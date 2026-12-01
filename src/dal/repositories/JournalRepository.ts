@@ -171,6 +171,11 @@ export class JournalRepository extends BaseRepository<'journal_entries'> {
         description: line.description ?? null,
         tax_code: line.tax_code ?? 'none',
         tax_amount: Number(line.tax_amount ?? 0),
+        // Payroll (and any other dimensioned journal) supplies a line-level
+        // branch/department. The command validates both against the tenant
+        // before inserting, so a dimension cannot leak across businesses.
+        branch_id: line.branch_id ?? null,
+        department_id: line.department_id ?? null,
       })) as unknown as Json,
       p_currency: entry.currency ?? null,
       p_exchange_rate: entry.exchange_rate ?? null,

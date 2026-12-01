@@ -7,6 +7,7 @@ import { ProtectedRoute, PublicOnlyRoute, PlatformAdminRoute } from '@/routes/Pr
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { SectionErrorBoundary } from '@/components/SectionErrorBoundary';
 import { AppLayout } from '@/components/layout/AppLayout';
+import { WorkspaceTabRedirect } from '@/components/layout/WorkspaceTabRedirect';
 import { InstallPrompt } from '@/offline/InstallPrompt';
 import {
   activateServiceWorkerUpdate,
@@ -28,6 +29,7 @@ import { BalanceSheetUpgradePrompt } from '@/components/reports/BalanceSheetUpgr
 import { CashFlowUpgradePrompt } from '@/components/reports/CashFlowUpgradePrompt';
 import { TaxReportUpgradePrompt } from '@/components/reports/TaxReportUpgradePrompt';
 import { CapabilityGate } from '@/components/billing/CapabilityGate';
+import { HealthcareVerticalGate } from '@/components/billing/HealthcareVerticalGate';
 import {
   isChunkLoadError,
   attemptChunkRecovery,
@@ -102,6 +104,59 @@ const HseIncidentDetailPage = lazyPage(() => import('@/pages/construction/HseInc
 const ToolboxTalkListPage = lazyPage(() => import('@/pages/construction/ToolboxTalkListPage'), 'ToolboxTalkListPage');
 const ToolboxTalkNewPage = lazyPage(() => import('@/pages/construction/ToolboxTalkNewPage'), 'ToolboxTalkNewPage');
 const SchedulePage = lazyPage(() => import('@/pages/construction/SchedulePage'), 'SchedulePage');
+const HealthcareWorkspacePage = lazyPage(
+  () => import('@/pages/healthcare/HealthcareWorkspacePage'),
+  'HealthcareWorkspacePage',
+);
+const PatientsPage = lazyPage(() => import('@/pages/healthcare/PatientsPage'), 'PatientsPage');
+const ConsultationRoomPage = lazyPage(
+  () => import('@/pages/healthcare/ConsultationRoomPage'),
+  'ConsultationRoomPage',
+);
+const HealthcareBillingPage = lazyPage(
+  () => import('@/pages/healthcare/BillingPage'),
+  'BillingPage',
+);
+const PharmacyStation = lazyPage(
+  () => import('@/pages/healthcare/PharmacyStation'),
+  'PharmacyStation',
+);
+const CataloguePage = lazyPage(
+  () => import('@/pages/healthcare/CataloguePage'),
+  'CataloguePage',
+);
+const LabStation = lazyPage(
+  () => import('@/pages/healthcare/LabStation'),
+  'LabStation',
+);
+const InsuranceStation = lazyPage(
+  () => import('@/pages/healthcare/InsuranceStation'),
+  'InsuranceStation',
+);
+const DoctorCommissionsStation = lazyPage(
+  () => import('@/pages/healthcare/DoctorCommissionsStation'),
+  'DoctorCommissionsStation',
+);
+const WardsAndBedsStation = lazyPage(
+  () => import('@/pages/healthcare/WardsAndBedsStation'),
+  'WardsAndBedsStation',
+);
+const InpatientAdmissionsStation = lazyPage(
+  () => import('@/pages/healthcare/InpatientAdmissionsStation'),
+  'InpatientAdmissionsStation',
+);
+const TriageStation = lazyPage(
+  () => import('@/pages/healthcare/TriageStation'),
+  'TriageStation',
+);
+const RadiologyStation = lazyPage(
+  () => import('@/pages/healthcare/RadiologyStation'),
+  'RadiologyStation',
+);
+const TelemedicineStation = lazyPage(
+  () => import('@/pages/healthcare/TelemedicineStation'),
+  'TelemedicineStation',
+);
 const ManufacturingDashboardPage = lazyPage(
   () => import('@/pages/manufacturing/ManufacturingDashboardPage'),
   'ManufacturingDashboardPage',
@@ -125,6 +180,7 @@ const WorkCentresPage = lazyPage(() => import('@/pages/manufacturing/WorkCentres
 const RoutingsPage = lazyPage(() => import('@/pages/manufacturing/RoutingsPage'), 'RoutingsPage');
 const ProductionRunsPage = lazyPage(() => import('@/pages/manufacturing/ProductionRunsPage'), 'ProductionRunsPage');
 const MrpWorkbenchPage = lazyPage(() => import('@/pages/manufacturing/MrpWorkbenchPage'), 'MrpWorkbenchPage');
+const ProductCostingPage = lazyPage(() => import('@/pages/manufacturing/ProductCostingPage'), 'ProductCostingPage');
 const PosPage = lazyPage(() => import('@/pages/PosPage'), 'PosPage');
 const PosRegistersPage = lazyPage(() => import('@/pages/pos/PosRegistersPage'), 'PosRegistersPage');
 const PosShiftsPage = lazyPage(() => import('@/pages/pos/PosShiftsPage'), 'PosShiftsPage');
@@ -154,6 +210,7 @@ const BudgetNewPage = lazyPage(() => import('@/pages/reports/BudgetNewPage'), 'B
 const BudgetVsActualPage = lazyPage(() => import('@/pages/reports/BudgetVsActualPage'), 'BudgetVsActualPage');
 const DepreciationRunPage = lazyPage(() => import('@/pages/reports/DepreciationRunPage'), 'DepreciationRunPage');
 const ExchangeRatesPage = lazyPage(() => import('@/pages/ExchangeRatesPage'), 'ExchangeRatesPage');
+const ReportsPage = lazyPage(() => import('@/pages/Reports'), 'ReportsPage');
 const TrialBalancePage = lazyPage(() => import('@/pages/reports/TrialBalancePage'), 'TrialBalancePage');
 const ProfitLossPage = lazyPage(() => import('@/pages/reports/ProfitLossPage'), 'ProfitLossPage');
 const BalanceSheetPage = lazyPage(() => import('@/pages/reports/BalanceSheetPage'), 'BalanceSheetPage');
@@ -224,6 +281,15 @@ export function RoleRoute() {
   }
 
   return <Outlet />;
+}
+
+function ReportsRoute() {
+  const { t } = useTranslation();
+  return (
+    <PlanGate capability="accounting_organisation" featureName={t('reports.reports')}>
+      <ReportsPage />
+    </PlanGate>
+  );
 }
 
 function TrialBalanceRoute() {
@@ -708,6 +774,129 @@ function App() {
                       </PlanGate>
                     }
                   />
+                  {/* Healthcare & Clinic is an Enterprise vertical. Every route is
+                      redirect-gated on the HEALTHCARE operating model, so a
+                      business without it never renders a clinic surface. */}
+                  <Route
+                    path="/healthcare"
+                    element={
+                      <HealthcareVerticalGate>
+                        <HealthcareWorkspacePage />
+                      </HealthcareVerticalGate>
+                    }
+                  />
+                  <Route
+                    path="/healthcare/patients"
+                    element={
+                      <HealthcareVerticalGate>
+                        <PatientsPage />
+                      </HealthcareVerticalGate>
+                    }
+                  />
+                  <Route
+                    path="/healthcare/consultation"
+                    element={
+                      <HealthcareVerticalGate>
+                        <ConsultationRoomPage />
+                      </HealthcareVerticalGate>
+                    }
+                  />
+                  <Route
+                    path="/healthcare/billing"
+                    element={
+                      <HealthcareVerticalGate>
+                        <HealthcareBillingPage />
+                      </HealthcareVerticalGate>
+                    }
+                  />
+                  <Route
+                    path="/healthcare/pharmacy"
+                    element={
+                      <HealthcareVerticalGate>
+                        <PharmacyStation />
+                      </HealthcareVerticalGate>
+                    }
+                  />
+                  <Route
+                    path="/healthcare/catalogue"
+                    element={
+                      <HealthcareVerticalGate>
+                        <CataloguePage />
+                      </HealthcareVerticalGate>
+                    }
+                  />
+                  <Route
+                    path="/healthcare/lab"
+                    element={
+                      <HealthcareVerticalGate>
+                        <LabStation />
+                      </HealthcareVerticalGate>
+                    }
+                  />
+                  <Route
+                    path="/healthcare/insurance"
+                    element={
+                      <HealthcareVerticalGate>
+                        <InsuranceStation />
+                      </HealthcareVerticalGate>
+                    }
+                  />
+                  <Route
+                    path="/healthcare/doctor-fees"
+                    element={
+                      <HealthcareVerticalGate>
+                        <DoctorCommissionsStation />
+                      </HealthcareVerticalGate>
+                    }
+                  />
+                  <Route
+                    path="/healthcare/wards"
+                    element={
+                      <HealthcareVerticalGate>
+                        <WardsAndBedsStation />
+                      </HealthcareVerticalGate>
+                    }
+                  />
+                  <Route
+                    path="/healthcare/admissions"
+                    element={
+                      <HealthcareVerticalGate>
+                        <InpatientAdmissionsStation />
+                      </HealthcareVerticalGate>
+                    }
+                  />
+                  <Route
+                    path="/healthcare/triage"
+                    element={
+                      <HealthcareVerticalGate>
+                        <TriageStation />
+                      </HealthcareVerticalGate>
+                    }
+                  />
+                  <Route
+                    path="/healthcare/radiology"
+                    element={
+                      <HealthcareVerticalGate>
+                        <RadiologyStation />
+                      </HealthcareVerticalGate>
+                    }
+                  />
+                  <Route
+                    path="/healthcare/telemedicine"
+                    element={
+                      <HealthcareVerticalGate>
+                        <TelemedicineStation />
+                      </HealthcareVerticalGate>
+                    }
+                  />
+                  <Route
+                    path="/healthcare/*"
+                    element={
+                      <HealthcareVerticalGate>
+                        <Navigate to="/healthcare" replace />
+                      </HealthcareVerticalGate>
+                    }
+                  />
                   {/* Every Manufacturing URL is Enterprise-only, business-capability gated, and role checked. */}
                   <Route
                     path="/manufacturing"
@@ -765,6 +954,16 @@ function App() {
                       <PlanGate minPlan="enterprise" featureName={t('navigation.sections.manufacturing')}>
                         <CapabilityGate capability="manufacturing">
                           <MrpWorkbenchPage />
+                        </CapabilityGate>
+                      </PlanGate>
+                    }
+                  />
+                  <Route
+                    path="/manufacturing/costing"
+                    element={
+                      <PlanGate minPlan="enterprise" featureName={t('navigation.sections.manufacturing')}>
+                        <CapabilityGate capability="manufacturing">
+                          <ProductCostingPage />
                         </CapabilityGate>
                       </PlanGate>
                     }
@@ -836,16 +1035,18 @@ function App() {
                   />
                   <Route path="/dashboard" element={<DashboardPage />} />
                   <Route path="/pos" element={
-                    <OperatingModelGate requiredOperatingModels={['RETAIL']} redirectTo="/income">
-                      <PlanGate minPlan="starter" featureNameKey="pos.pointOfSale">
-                        <CapabilityGate capability="pos">
-                          <PosPage />
-                        </CapabilityGate>
-                      </PlanGate>
-                    </OperatingModelGate>
+                    <WorkspaceTabRedirect basePath="/pos">
+                      <OperatingModelGate requiredOperatingModels={['RETAIL', 'HEALTHCARE']} redirectTo="/income">
+                        <PlanGate minPlan="starter" featureNameKey="pos.pointOfSale">
+                          <CapabilityGate capability="pos">
+                            <PosPage />
+                          </CapabilityGate>
+                        </PlanGate>
+                      </OperatingModelGate>
+                    </WorkspaceTabRedirect>
                   } />
                   <Route path="/pos/registers" element={
-                    <OperatingModelGate requiredOperatingModels={['RETAIL']} redirectTo="/income">
+                    <OperatingModelGate requiredOperatingModels={['RETAIL', 'HEALTHCARE']} redirectTo="/income">
                       <PlanGate minPlan="starter" featureNameKey="pos.registers">
                         <CapabilityGate capability="pos" rolePath="/pos/registers">
                           <PosRegistersPage />
@@ -854,7 +1055,7 @@ function App() {
                     </OperatingModelGate>
                   } />
                   <Route path="/pos/shifts" element={
-                    <OperatingModelGate requiredOperatingModels={['RETAIL']} redirectTo="/income">
+                    <OperatingModelGate requiredOperatingModels={['RETAIL', 'HEALTHCARE']} redirectTo="/income">
                       <PlanGate minPlan="growth" featureNameKey="pos.shiftHistory">
                         <CapabilityGate capability="pos" rolePath="/pos/shifts">
                           <PosShiftsPage />
@@ -902,7 +1103,10 @@ function App() {
                       <SectionErrorBoundary sectionName="Payroll leave requests" fallbackHeight="360px"><LeaveRequestsPage /></SectionErrorBoundary>
                     </PartnerPlanGate>
                   } />
-                  <Route path="/payroll" element={<Navigate to="/payroll/employees" replace />} />
+                  <Route
+                    path="/payroll"
+                    element={<WorkspaceTabRedirect basePath="/payroll" fallback="/payroll/employees" />}
+                  />
                   <Route path="/payroll/tax-config" element={
                     <PartnerPlanGate featureKey="payroll" capability="core_accounting" featureName={t('payroll.taxConfig')}>
                       <SectionErrorBoundary sectionName="Payroll tax configuration" fallbackHeight="360px"><TaxConfigPage /></SectionErrorBoundary>
@@ -953,6 +1157,7 @@ function App() {
                       <TaxPage />
                     </PlanGate>
                   } />
+                  <Route path="/reports" element={<ReportsRoute />} />
                   <Route path="/reports/trial-balance" element={<TrialBalanceRoute />} />
                   <Route path="/reports/profit-loss" element={<ProfitLossRoute />} />
                   <Route path="/reports/balance-sheet" element={<BalanceSheetRoute />} />
@@ -1096,6 +1301,30 @@ function App() {
                 </Route>
               </Route>
             </Route>
+
+            {/* Contextual workspace aliases. The clinical sidebar uses
+                department-facing labels and canonical module paths; these
+                redirects keep every link live without moving the existing
+                routes. */}
+            <Route
+              path="/banking"
+              element={<WorkspaceTabRedirect basePath="/banking" fallback="/bank-reconciliation/accounts" />}
+            />
+            <Route
+              path="/taxation"
+              element={<WorkspaceTabRedirect basePath="/taxation" fallback="/tax" />}
+            />
+            <Route
+              path="/accounting"
+              element={<WorkspaceTabRedirect basePath="/accounting" fallback="/accounts" />}
+            />
+            <Route path="/inventory" element={<Navigate to="/products" replace />} />
+            <Route path="/budgets" element={<Navigate to="/reports/budgets" replace />} />
+            <Route path="/audit-logs" element={<Navigate to="/audit" replace />} />
+            <Route path="/organization" element={<Navigate to="/departments" replace />} />
+            <Route path="/settings/organization" element={<Navigate to="/departments" replace />} />
+            <Route path="/settings/departments" element={<Navigate to="/departments" replace />} />
+            <Route path="/insights" element={<Navigate to="/ai" replace />} />
 
             {/* Fallbacks */}
             <Route

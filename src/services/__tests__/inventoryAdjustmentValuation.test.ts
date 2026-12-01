@@ -27,7 +27,10 @@ import { join } from 'node:path';
  * the subledger always give up the same amount.
  */
 
-const MIGRATION = '20261227000000_inventory_adjustment_uses_stock_cost.sql';
+// Renamed from 20261227000000 when main landed the manufacturing costing
+// engine on the same version number. Supabase keys migrations by version, so
+// two files sharing one would collide on push.
+const MIGRATION = '20261228000000_inventory_adjustment_uses_stock_cost.sql';
 const sql = readFileSync(join(process.cwd(), 'supabase/migrations', MIGRATION), 'utf8');
 
 describe('inventory adjustment valuation', () => {

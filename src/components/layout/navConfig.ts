@@ -38,6 +38,15 @@ import {
   CircleDollarSign,
   Calculator,
   Target,
+  Stethoscope,
+  Pill,
+  FlaskConical,
+  HeartPulse,
+  Video,
+  ScanLine,
+  HandCoins,
+  BedDouble,
+  UsersRound,
   type LucideIcon,
 } from 'lucide-react';
 import type { PlanCapability, PlanTier } from '@/lib/billing/plans';
@@ -47,10 +56,19 @@ import type { PartnerFeatureKey } from '@/types/partners';
 import type { OperatingModel, OrganisationCapability } from '@/lib/capabilities/profile';
 import { isPathAllowedForRole } from '@/hooks/usePermissions';
 
-export interface NavItemConfig {
+export interface NavSubItemConfig {
   labelKey: string;
   path: string;
   icon: LucideIcon;
+}
+
+export interface NavItemConfig {
+  labelKey: string;
+  /** Leaf destination; operational accordion parents are pathless. */
+  path?: string;
+  icon: LucideIcon;
+  /** Operational sub-menu rendered as a collapsible accordion. */
+  children?: NavSubItemConfig[];
   requiresCapability?: PlanCapability;
   minPlan?: PlanTier;
   partnerFeature?: PartnerFeatureKey;
@@ -98,7 +116,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     labelKey: 'navigation.sections.finance',
     items: [
       { labelKey: 'navigation.items.income', path: '/income', icon: DollarSign },
-      { labelKey: 'navigation.items.expenses', path: '/expenses', icon: Receipt },
+      { labelKey: 'navigation.items.expenses', path: '/expenses', icon: Receipt, verticalLabelOverrides: { HEALTHCARE: 'nav.clinicExpenses' } },
       { labelKey: 'navigation.items.invoices', path: '/invoices', icon: FileText },
     ],
   },
@@ -266,6 +284,13 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         requiresOrgCapability: 'manufacturing',
       },
       {
+        labelKey: 'navigation.items.manufacturingCosting',
+        path: '/manufacturing/costing',
+        icon: Calculator,
+        minPlan: 'enterprise',
+        requiresOrgCapability: 'manufacturing',
+      },
+      {
         labelKey: 'manufacturing.bom.production',
         path: '/manufacturing/production',
         icon: Factory,
@@ -292,6 +317,113 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         icon: MapPin,
         minPlan: 'enterprise',
         requiresOrgCapability: 'manufacturing',
+      },
+    ],
+  },
+  {
+    labelKey: 'nav.healthcare.title',
+    minPlan: 'enterprise',
+    items: [
+      {
+        // Vertical isolation: an absent HEALTHCARE operating model removes the
+        // whole section in pass 1, so a retail business never sees a clinic
+        // route or a locked clinic icon.
+        labelKey: 'nav.healthcare.workspace',
+        path: '/healthcare',
+        icon: Stethoscope,
+        minPlan: 'enterprise',
+        requiredOperatingModels: ['HEALTHCARE'],
+      },
+      {
+        labelKey: 'nav.healthcare.patients',
+        path: '/healthcare/patients',
+        icon: Users,
+        minPlan: 'enterprise',
+        requiredOperatingModels: ['HEALTHCARE'],
+      },
+      {
+        labelKey: 'nav.nurseTriage',
+        path: '/healthcare/triage',
+        icon: HeartPulse,
+        minPlan: 'enterprise',
+        requiredOperatingModels: ['HEALTHCARE'],
+      },
+      {
+        labelKey: 'nav.healthcare.consultation',
+        path: '/healthcare/consultation',
+        icon: ClipboardList,
+        minPlan: 'enterprise',
+        requiredOperatingModels: ['HEALTHCARE'],
+      },
+      {
+        labelKey: 'nav.telemedicine',
+        path: '/healthcare/telemedicine',
+        icon: Video,
+        minPlan: 'enterprise',
+        requiredOperatingModels: ['HEALTHCARE'],
+      },
+      {
+        labelKey: 'nav.radiologyStation',
+        path: '/healthcare/radiology',
+        icon: ScanLine,
+        minPlan: 'enterprise',
+        requiredOperatingModels: ['HEALTHCARE'],
+      },
+      {
+        labelKey: 'nav.healthcare.billing',
+        path: '/healthcare/billing',
+        icon: Receipt,
+        minPlan: 'enterprise',
+        requiredOperatingModels: ['HEALTHCARE'],
+      },
+      {
+        labelKey: 'nav.healthcare.pharmacy',
+        path: '/healthcare/pharmacy',
+        icon: Pill,
+        minPlan: 'enterprise',
+        requiredOperatingModels: ['HEALTHCARE'],
+      },
+      {
+        labelKey: 'nav.healthcare.catalogue',
+        path: '/healthcare/catalogue',
+        icon: Package,
+        minPlan: 'enterprise',
+        requiredOperatingModels: ['HEALTHCARE'],
+      },
+      {
+        labelKey: 'nav.healthcare.wardsAndBeds',
+        path: '/healthcare/wards',
+        icon: BedDouble,
+        minPlan: 'enterprise',
+        requiredOperatingModels: ['HEALTHCARE'],
+      },
+      {
+        labelKey: 'nav.healthcare.inpatientRegistry',
+        path: '/healthcare/admissions',
+        icon: UsersRound,
+        minPlan: 'enterprise',
+        requiredOperatingModels: ['HEALTHCARE'],
+      },
+      {
+        labelKey: 'nav.healthcare.lab',
+        path: '/healthcare/lab',
+        icon: FlaskConical,
+        minPlan: 'enterprise',
+        requiredOperatingModels: ['HEALTHCARE'],
+      },
+      {
+        labelKey: 'nav.healthcare.insurance',
+        path: '/healthcare/insurance',
+        icon: ShieldCheck,
+        minPlan: 'enterprise',
+        requiredOperatingModels: ['HEALTHCARE'],
+      },
+      {
+        labelKey: 'nav.healthcare.doctorFees',
+        path: '/healthcare/doctor-fees',
+        icon: HandCoins,
+        minPlan: 'enterprise',
+        requiredOperatingModels: ['HEALTHCARE'],
       },
     ],
   },
@@ -338,7 +470,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   {
     labelKey: 'navigation.sections.assetsCapital',
     items: [
-      { labelKey: 'navigation.items.fixedAssets', path: '/assets', icon: Landmark, minPlan: 'starter', requiresCapability: 'core_accounting' },
+      { labelKey: 'navigation.items.fixedAssets', path: '/assets', icon: Landmark, minPlan: 'starter', requiresCapability: 'core_accounting', verticalLabelOverrides: { HEALTHCARE: 'nav.medicalEquipment' } },
       { labelKey: 'navigation.items.depreciation', path: '/reports/depreciation', icon: Calculator, minPlan: 'growth' },
       { labelKey: 'navigation.items.capitalEquity', path: '/capital', icon: Coins, minPlan: 'starter', requiresCapability: 'core_accounting' },
     ],
@@ -349,13 +481,13 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       { labelKey: 'navigation.items.contacts', path: '/contacts', icon: BookUser, minPlan: 'growth', requiresCapability: 'accounting_organisation' },
       { labelKey: 'navigation.items.branches', path: '/branches', icon: GitBranch, minPlan: 'growth', requiresCapability: 'accounting_organisation', hiddenWhenSitesReplaceBranches: true },
       { labelKey: 'navigation.items.locations', path: '/locations', icon: MapPin, minPlan: 'growth', requiresCapability: 'accounting_organisation' },
-      { labelKey: 'navigation.items.departments', path: '/departments', icon: Users2, minPlan: 'growth', requiresCapability: 'accounting_organisation' },
+      { labelKey: 'navigation.items.departments', path: '/departments', icon: Users2, minPlan: 'growth', requiresCapability: 'accounting_organisation', verticalLabelOverrides: { HEALTHCARE: 'nav.clinicalDepartments' } },
     ],
   },
   {
     labelKey: 'navigation.sections.audit',
     items: [
-      { labelKey: 'navigation.items.auditLog', path: '/audit', icon: ShieldCheck, minPlan: 'growth', requiresCapability: 'accounting_organisation' },
+      { labelKey: 'navigation.items.auditLog', path: '/audit', icon: ShieldCheck, minPlan: 'growth', requiresCapability: 'accounting_organisation', verticalLabelOverrides: { HEALTHCARE: 'nav.complianceAudit' } },
     ],
   },
   {
@@ -533,7 +665,10 @@ export function visibleSectionsFor(
         if (item.requiresOrgCapability && !isOrgCapabilityEnabled(item.requiresOrgCapability)) return false;
         if (item.hiddenWhenSitesReplaceBranches && sitesReplaceBranches) return false;
         if (item.partnerFeature && !isFeatureEnabled(item.partnerFeature)) return false;
-        if (role && !item.allowAllAuthenticatedRoles && !isPathAllowedForRole(role, item.path.split('?')[0])) return false;
+        if (role && !item.allowAllAuthenticatedRoles) {
+          if (!item.path) return (item.children ?? []).some((child) => isPathAllowedForRole(role, child.path.split('?')[0]));
+          if (!isPathAllowedForRole(role, item.path.split('?')[0])) return false;
+        }
         return true;
       });
 
@@ -564,8 +699,8 @@ export function visibleSectionsFor(
 export const GATED_PATHS: Set<string> = new Set(
   NAV_SECTIONS.flatMap((s) =>
     s.items
-      .filter((i) => i.minPlan || i.requiresCapability || i.requiresOrgCapability || i.requiredOperatingModels)
-      .map((i) => i.path)
+      .filter((i) => i.path && (i.minPlan || i.requiresCapability || i.requiresOrgCapability || i.requiredOperatingModels))
+      .map((i) => i.path!)
   ),
 );
 
