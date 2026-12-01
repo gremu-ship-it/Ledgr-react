@@ -35,8 +35,12 @@
 -- is still stored on the movement row (it is the historical record of what was
 -- recorded) but no longer decides the GL amount.
 --
--- Inflows keep the caller's cost: adding stock does set the new average, so the
--- recorded cost is the right one.
+-- Inflows normally keep the caller's cost: adding stock does set the new
+-- average, so the recorded cost is the right one. The exception is an inflow
+-- recorded at zero cost, which is valued at the location's existing average —
+-- otherwise the row moves quantity without moving value, and the GL side used
+-- to skip the posting altogether. That is how 1,000 bags of known-average stock
+-- became free inventory on 2026-12-01.
 --
 -- `movement_type` now conveys direction. It previously only honoured
 -- `adjustment_out`; `transfer_out`, `return_out` and `write_off` are also
@@ -142,21 +146,35 @@ begin
       raise exception 'A line references a product that does not belong to this business.' using errcode = '42501';
     end if;
 
+    select b.average_cost into v_avg_cost
+      from public.inventory_balances b
+     where b.business_id = v_business
+       and b.product_id = v_product.id
+       and b.location_id = v_location;
+
     -- THE FIX: a write-off is valued at the cost the stock actually carries.
     -- The subledger only reduces quantity, so pricing the GL side off a typed
     -- figure invents a 1141-vs-subledger variance out of thin air.
+    --
+    -- An inflow recorded at zero cost is the mirror image and needs the same
+    -- treatment. The subledger trigger *does* reprice the location when the
+    -- inbound cost is blank ("a blank inbound cost leaves average_cost
+    -- unchanged" — 20261009000000_r06_single_stock_balance_writer.sql), but
+    -- the GL side skipped the posting entirely (`v_amount >= 0.005`), so
+    -- quantity and value drifted apart: on 2026-12-01 a 1,000-bag purchase at
+    -- Head Office was recorded with no cost, left the subledger untouched and
+    -- posted no journal, isolating 3,636,363.64 of the location's value.
+    -- Valuing that line at the location's existing average keeps the two in
+    -- step instead of guessing zero, which is never the right cost for goods
+    -- that already have a known average.
     if v_out then
-      select b.average_cost into v_avg_cost
-        from public.inventory_balances b
-       where b.business_id = v_business
-         and b.product_id = v_product.id
-         and b.location_id = v_location;
       -- No usable average (never received here, or genuine zero cost): fall
       -- back to the caller's figure rather than writing the stock off for
       -- nothing and leaving value stranded in 1141.
       v_gl_cost := case when v_avg_cost is null or v_avg_cost <= 0 then v_cost else v_avg_cost end;
     else
-      v_gl_cost := v_cost;
+      v_gl_cost := case when v_cost <= 0 and v_avg_cost is not null and v_avg_cost > 0
+                        then v_avg_cost else v_cost end;
     end if;
 
     insert into public.stock_movements (
@@ -211,4 +229,5 @@ comment on function public.record_inventory_journal_movement(jsonb) is
   'Records a stock receipt or manual adjustment and its balanced journal entry atomically. '
   'Outflows (adjustment_out, transfer_out, return_out, write_off) are valued at the location''s '
   'current weighted-average cost rather than the caller-supplied figure, so account 1141 and the '
-  'stock subledger always give up the same value.';
+  'stock subledger always give up the same value. An inflow recorded at zero cost is valued at the '
+  'same average, so adding stock can never add quantity without adding value.';

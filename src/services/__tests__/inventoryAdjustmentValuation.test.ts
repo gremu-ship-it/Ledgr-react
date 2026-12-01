@@ -46,8 +46,25 @@ describe('inventory adjustment valuation', () => {
     expect(sql).toMatch(/v_amount := round\(v_qty \* v_gl_cost, 2\)/i);
   });
 
-  it('keeps the caller cost for inflows, which is what sets a new average', () => {
-    expect(sql).toMatch(/else\s+v_gl_cost := v_cost;\s+end if;/i);
+  it('keeps the caller cost for a priced inflow, which is what sets a new average', () => {
+    // The inflow branch falls back to the caller's figure whenever it is a
+    // real cost; the average is only substituted for a zero-cost inflow.
+    expect(sql).toMatch(
+      /else\s+v_gl_cost := case when v_cost <= 0 and v_avg_cost is not null and v_avg_cost > 0\s+then v_avg_cost else v_cost end;\s+end if;/i,
+    );
+  });
+
+  it('values a zero-cost inflow at the location average so quantity and value move together', () => {
+    // 2026-12-01: 1,000 bags of Pure Chicken Manure were "purchased" at Head
+    // Office with unit_cost 0. The subledger trigger leaves average_cost
+    // unchanged for a blank inbound cost, but the GL side skipped the posting
+    // entirely, so the location's 3,636,363.64 of value was stranded against
+    // stock that showed no cost. A zero cost on goods with a known average is
+    // never the right answer.
+    expect(sql).toMatch(/v_cost <= 0 and v_avg_cost is not null and v_avg_cost > 0/i);
+    // The average must be read for inflows too, i.e. the lookup is not nested
+    // inside the outflow branch.
+    expect(sql).not.toMatch(/if v_out then\s+select b\.average_cost into v_avg_cost/i);
   });
 
   it('treats every outflow movement type as an outflow', () => {
