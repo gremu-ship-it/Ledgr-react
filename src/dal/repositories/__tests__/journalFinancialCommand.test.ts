@@ -126,6 +126,22 @@ describe('JournalRepository.createBalancedEntry command', () => {
     expect(result.lines).toHaveLength(2);
   });
 
+  it('carries per-line branch and department dimensions into the command payload', async () => {
+    const { client, spies } = makeClient();
+    const repo = new JournalRepository(client);
+    const dimensionedLines = lines.map((line, index) => (
+      index === 0 ? { ...line, branch_id: 'branch-1', department_id: 'dept-1' } : line
+    ));
+
+    await repo.createBalancedEntry(entryHeader, dimensionedLines);
+
+    const [, args] = spies.rpc.mock.calls[0] as [string, Record<string, unknown>];
+    expect(args.p_lines).toEqual([
+      expect.objectContaining({ branch_id: 'branch-1', department_id: 'dept-1' }),
+      expect.objectContaining({ branch_id: null, department_id: null }),
+    ]);
+  });
+
   it('rejects fewer than two lines before calling the command', async () => {
     const { client, spies } = makeClient();
     const repo = new JournalRepository(client);

@@ -38,6 +38,8 @@ describe('PayrollRepository approval & TPR pension account linking', () => {
       first_name: 'John',
       last_name: 'Doe',
       employee_number: 'EMP-001',
+      branch_id: 'branch-1',
+      department_id: 'dept-1',
       salary_account_id: 'acc-salary-exp',
       paye_liability_account_id: 'acc-paye-liab',
     };
@@ -245,6 +247,15 @@ describe('PayrollRepository approval & TPR pension account linking', () => {
       p_business_id: 'biz-1',
       p_status: 'draft',
     }));
+
+    // Every payroll line — gross, PAYE, pension and net pay — carries the
+    // employee's branch/department, and a single-branch run also dimensions
+    // the journal header.
+    const [, journalArgs] = rpc.mock.calls[0] as unknown as [string, Record<string, unknown>];
+    const journalLines = journalArgs.p_lines as Array<Record<string, unknown>>;
+    expect(journalLines.length).toBeGreaterThan(0);
+    expect(journalLines.every((line) => line.branch_id === 'branch-1' && line.department_id === 'dept-1')).toBe(true);
+    expect(journalArgs).toMatchObject({ p_branch_id: 'branch-1', p_department_id: 'dept-1' });
   });
 
   it('throws ValidationError if TPR pension account is not linked and no fallback account is found', async () => {
