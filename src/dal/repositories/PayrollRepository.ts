@@ -339,6 +339,31 @@ export class PayrollRepository extends BaseRepository<'payroll_runs'> {
       );
     }
 
+    // A pension payable credit must never land on an expense account. Production
+    // had tpr_pension pointed at 6110 Basic Salaries, which reduced salary
+    // expense instead of crediting 2132 Pension Payable.
+    let pensionPayableAccountId = tprConfig.tax_payable_account_id;
+    const { data: configuredPensionAccount } = await this.client
+      .from('accounts')
+      .select('id, account_type')
+      .eq('id', pensionPayableAccountId)
+      .eq('business_id', run.business_id)
+      .maybeSingle();
+    if (configuredPensionAccount?.account_type !== 'liability') {
+      const fallbackPensionAccountId = await this.findAccountByCode(run.business_id, '2132');
+      if (!fallbackPensionAccountId) {
+        throw new ValidationError(
+          'payroll_runs',
+          `Tax configuration 'tpr_pension' points at a non-liability account and no 2132 Pension Payable account exists.`,
+        );
+      }
+      pensionPayableAccountId = fallbackPensionAccountId;
+      await this.client
+        .from('tax_configurations')
+        .update({ tax_payable_account_id: fallbackPensionAccountId })
+        .eq('id', tprConfig.id);
+    }
+
     // Most businesses use the standard 6110 Basic Salaries account. Older
     // employee records may not have salary_account_id populated, so use that
     // chart-of-accounts default rather than making payroll approval depend on
@@ -362,9 +387,41 @@ export class PayrollRepository extends BaseRepository<'payroll_runs'> {
     const lines: Omit<InsertDto<'journal_lines'>, 'journal_entry_id' | 'business_id'>[] = [];
     let lineNum = 1;
 
+    type BranchTotal = { branchId: string; departmentId: string | null; amount: number };
+    const payeByBranch = new Map<string, BranchTotal>();
+    const pensionByBranch = new Map<string, BranchTotal>();
+    const pensionEmployerByBranch = new Map<string, BranchTotal>();
+    const netPayByBranch = new Map<string, BranchTotal>();
+    const branchIds = new Set<string>();
+    const departmentIds = new Set<string | null>();
+
+    const addBranchTotal = (
+      target: Map<string, BranchTotal>,
+      branchId: string,
+      departmentId: string | null,
+      amount: number,
+    ) => {
+      if (!Number.isFinite(amount) || amount === 0) return;
+      const key = `${branchId}:${departmentId ?? ''}`;
+      const current = target.get(key);
+      if (current) current.amount += amount;
+      else target.set(key, { branchId, departmentId, amount });
+    };
+
     // One salary expense line per employee (employee override first, then 6110).
+    // The branch is a hard prerequisite: payroll costs that cannot be attributed
+    // to a branch are rejected here before any journal is created.
     for (const line of run.lines) {
       const employee = await this.findEmployeeById(line.employee_id);
+      if (!employee.branch_id) {
+        throw new ValidationError(
+          'payroll_runs',
+          `Employee ${employee.employee_number} (${employee.first_name} ${employee.last_name}) has no branch assigned. Assign a branch before approving payroll.`,
+        );
+      }
+      branchIds.add(employee.branch_id);
+      departmentIds.add(employee.department_id ?? null);
+
       const expenseAccountId = employee.salary_account_id ?? defaultSalaryAccountId;
       if (!expenseAccountId) {
         throw new ValidationError(
@@ -383,17 +440,37 @@ export class PayrollRepository extends BaseRepository<'payroll_runs'> {
         line_number: lineNum++,
         tax_code: 'none',
         tax_amount: 0,
-        branch_id: employee.branch_id ?? null,
+        branch_id: employee.branch_id,
         department_id: employee.department_id ?? null,
         reconciled: false as const,
       });
+
+      addBranchTotal(payeByBranch, employee.branch_id, employee.department_id ?? null, Number(line.paye_deduction));
+      addBranchTotal(
+        pensionByBranch,
+        employee.branch_id,
+        employee.department_id ?? null,
+        Number(line.pension_employer) + Number(line.pension_employee),
+      );
+      addBranchTotal(
+        pensionEmployerByBranch,
+        employee.branch_id,
+        employee.department_id ?? null,
+        Number(line.pension_employer),
+      );
+      addBranchTotal(netPayByBranch, employee.branch_id, employee.department_id ?? null, Number(line.net_pay));
     }
 
     const totalPaye = run.lines.reduce((s, l) => s + Number(l.paye_deduction), 0);
     const totalPensionEmployer = run.lines.reduce((s, l) => s + Number(l.pension_employer), 0);
     const totalPensionEmployee = run.lines.reduce((s, l) => s + Number(l.pension_employee), 0);
+    const totalPension = totalPensionEmployer + totalPensionEmployee;
     const totalOtherDeductions = run.lines.reduce((s, l) => s + Number(l.other_deductions), 0);
-    const totalNetPay = run.lines.reduce((s, l) => s + Number(l.net_pay), 0);
+
+    // A single-branch/single-department run gets header dimensions too. A
+    // multi-branch run relies on the line dimensions below.
+    const entryBranchId = branchIds.size === 1 ? [...branchIds][0] : null;
+    const entryDepartmentId = departmentIds.size === 1 ? [...departmentIds][0] : null;
 
     let payeAccountId = payeConfig?.tax_payable_account_id ?? null;
     if (!payeAccountId && run.lines[0]) {
@@ -423,19 +500,21 @@ export class PayrollRepository extends BaseRepository<'payroll_runs'> {
     if (totalPaye > 0 && !payeAccountId) {
       throw new ValidationError('payroll_runs', `No PAYE payable account resolved (neither tax_configurations nor employee-level).`);
     }
-    if (totalPaye > 0) {
+    for (const total of payeByBranch.values()) {
       lines.push({
         account_id: payeAccountId!,
         description: `PAYE payable — ${run.run_number}`,
         is_debit: false,
-        amount: totalPaye,
-        amount_base: totalPaye,
+        amount: total.amount,
+        amount_base: total.amount,
         currency: 'MWK',
         exchange_rate: 1,
         line_number: lineNum++,
         tax_code: 'paye',
         reconciled: false as const,
-        tax_amount: totalPaye,
+        tax_amount: total.amount,
+        branch_id: total.branchId,
+        department_id: total.departmentId,
       });
     }
 
@@ -445,20 +524,21 @@ export class PayrollRepository extends BaseRepository<'payroll_runs'> {
     // The employer's 10% is an ADDITIONAL company cost not deducted from
     // any employee — it needs its own self-contained Dr Expense / Cr
     // Payable pair, or the entry will not balance.
-    const totalPension = Math.round((totalPensionEmployer + totalPensionEmployee) * 100) / 100;
-    if (totalPension > 0) {
+    for (const total of pensionByBranch.values()) {
       lines.push({
-        account_id: tprConfig.tax_payable_account_id,
+        account_id: pensionPayableAccountId,
         description: `Pension payable (employer + employee) — ${run.run_number}`,
         is_debit: false,
-        amount: totalPension,
-        amount_base: totalPension,
+        amount: total.amount,
+        amount_base: total.amount,
         currency: 'MWK',
         exchange_rate: 1,
         line_number: lineNum++,
         tax_code: 'tpr_pension',
-        tax_amount: totalPension,
+        tax_amount: total.amount,
         reconciled: false as const,
+        branch_id: total.branchId,
+        department_id: total.departmentId,
       });
     }
 
@@ -484,25 +564,29 @@ export class PayrollRepository extends BaseRepository<'payroll_runs'> {
           `No account found with code '6112'/'6130' or name 'Employer Pension Contributions' for business ${run.business_id}.`,
         );
       }
-      lines.push({
-        account_id: pensionExpenseAccountId,
-        description: `Employer pension contribution — ${run.run_number}`,
-        is_debit: true,
-        amount: totalPensionEmployer,
-        amount_base: totalPensionEmployer,
-        currency: 'MWK',
-        exchange_rate: 1,
-        line_number: lineNum++,
-        tax_code: 'tpr_pension',
-        tax_amount: totalPensionEmployer,
-        reconciled: false as const,
-      });
+      for (const total of pensionEmployerByBranch.values()) {
+        lines.push({
+          account_id: pensionExpenseAccountId,
+          description: `Employer pension contribution — ${run.run_number}`,
+          is_debit: true,
+          amount: total.amount,
+          amount_base: total.amount,
+          currency: 'MWK',
+          exchange_rate: 1,
+          line_number: lineNum++,
+          tax_code: 'tpr_pension',
+          tax_amount: total.amount,
+          reconciled: false as const,
+          branch_id: total.branchId,
+          department_id: total.departmentId,
+        });
+      }
     }
 
     if (totalOtherDeductions > 0) {
       // FLAGGED: no dedicated "other deductions payable" account identified
       // in the schema. Posting as a reduction against net pay payable
-      // instead (i.e. folded into totalNetPay below) rather than its own
+      // instead (i.e. folded into total net pay below) rather than its own
       // line — confirm if other_deductions need a separate payable account.
     }
 
@@ -520,19 +604,23 @@ export class PayrollRepository extends BaseRepository<'payroll_runs'> {
       salariesPayableAccountId = payableAcc?.id ?? bankAccountId;
     }
 
-    lines.push({
-      account_id: salariesPayableAccountId,
-      description: `Net pay payable — ${run.run_number}`,
-      is_debit: false,
-      amount: totalNetPay,
-      amount_base: totalNetPay,
-      currency: 'MWK',
-      exchange_rate: 1,
-      line_number: lineNum + 1,
-      tax_code: 'none',
-      tax_amount: 0,
-      reconciled: false as const,
-    });
+    for (const total of netPayByBranch.values()) {
+      lines.push({
+        account_id: salariesPayableAccountId,
+        description: `Net pay payable — ${run.run_number}`,
+        is_debit: false,
+        amount: total.amount,
+        amount_base: total.amount,
+        currency: 'MWK',
+        exchange_rate: 1,
+        line_number: lineNum++,
+        tax_code: 'none',
+        tax_amount: 0,
+        reconciled: false as const,
+        branch_id: total.branchId,
+        department_id: total.departmentId,
+      });
+    }
 
     const { entry } = await journalRepo.createBalancedEntry(
       {
@@ -545,6 +633,8 @@ export class PayrollRepository extends BaseRepository<'payroll_runs'> {
         currency: 'MWK',
         exchange_rate: 1,
         status: 'draft',
+        branch_id: entryBranchId,
+        department_id: entryDepartmentId,
         created_by: approvedBy,
       },
       lines,
