@@ -8,6 +8,7 @@ import { HealthcareModal } from '@/components/healthcare/HealthcareModal';
 import { useAppStore } from '@/store/useAppStore';
 import { formatCurrency } from '@/lib/formatters';
 import { formatDateValue, patientDisplayName } from '@/lib/healthcare/format';
+import { findAllergyWarnings, findDrugInteractions } from '@/services/healthcareService';
 import {
   NEAR_EXPIRY_DAYS,
   daysUntilExpiry,
@@ -81,11 +82,26 @@ function DispenseModalBody({
     String(Math.max(0.01, target.item.quantity - (target.item.quantity_dispensed ?? 0))),
   );
   const [notes, setNotes] = useState('');
+  const [allergyConfirmed, setAllergyConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<DispenseResult | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const medicationName = target.item.medication_name;
+  const allergies = useMemo(
+    () => (target.visit.patient?.allergies ?? []).filter(Boolean),
+    [target.visit.patient?.allergies],
+  );
+  const allergyConflicts = useMemo(
+    () => findAllergyWarnings(allergies, [medicationName]),
+    [allergies, medicationName],
+  );
+  const interactionWarnings = useMemo(() => {
+    const coMedications = (target.prescription.items ?? []).map((i) => i.medication_name);
+    return findDrugInteractions(
+      coMedications.includes(medicationName) ? coMedications : [...coMedications, medicationName],
+    );
+  }, [medicationName, target.prescription.items]);
 
   const batchesQuery = useQuery({
     queryKey: ['healthcare', 'pharmacy', 'batches', businessId, medicationName],
@@ -117,7 +133,8 @@ function DispenseModalBody({
     quantityValid &&
     !stockShort &&
     !selectedExpired &&
-    !overRemaining;
+    !overRemaining &&
+    (allergyConflicts.length === 0 || allergyConfirmed);
 
   const patientName = patientDisplayName(target.visit.patient) || t('healthcare.workspace.unknownPatient');
   const partialSuccess = result?.itemFullyDispensed === false;
@@ -440,6 +457,56 @@ function DispenseModalBody({
           {selectedDays > 0 && selectedDays <= NEAR_EXPIRY_DAYS && !selectedExpired ? (
             <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
               {t('healthcare.pharmacy.dispense.nearExpiryWarning', { days: selectedDays })}
+            </div>
+          ) : null}
+
+          {interactionWarnings.length > 0 ? (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+              <p className="flex items-center gap-1.5 font-bold">
+                <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden />
+                {t('healthcare.consultation.drugInteractionTitle')}
+              </p>
+              <ul className="mt-1 space-y-1">
+                {interactionWarnings.map((w) => (
+                  <li key={`${w.pair[0]}-${w.pair[1]}`}>
+                    <strong>
+                      {w.pair[0]} + {w.pair[1]}
+                    </strong>{' '}
+                    — {w.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {allergyConflicts.length > 0 ? (
+            <div
+              role="alert"
+              className="rounded-xl border-2 border-red-400 bg-red-50 p-3 text-xs text-red-900"
+            >
+              <p className="flex items-center gap-1.5 font-bold">
+                <AlertTriangle className="h-4 w-4 text-red-600" aria-hidden />
+                {t('healthcare.pharmacy.dispense.allergyConflictTitle')}
+              </p>
+              <ul className="mt-1 space-y-0.5">
+                {allergyConflicts.map((c) => (
+                  <li key={`${c.allergen}-${c.medication}`}>
+                    {t('healthcare.consultation.allergyConflict', {
+                      medication: c.medication,
+                      allergen: c.allergen,
+                    })}
+                  </li>
+                ))}
+              </ul>
+              <label className="mt-2.5 flex cursor-pointer items-center gap-2 font-semibold text-red-950">
+                <input
+                  type="checkbox"
+                  checked={allergyConfirmed}
+                  onChange={(e) => setAllergyConfirmed(e.target.checked)}
+                  className="h-4 w-4 rounded border-red-400 text-red-600 focus:ring-red-500"
+                />
+                {t('healthcare.pharmacy.dispense.allergyOverrideConfirm')}
+              </label>
             </div>
           ) : null}
         </div>

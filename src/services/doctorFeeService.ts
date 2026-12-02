@@ -86,6 +86,9 @@ export function normalizeDoctorEarning(row: Partial<DoctorFeeEarning>): DoctorFe
     consultation_amount: toMoney(row.consultation_amount),
     lab_amount: toMoney(row.lab_amount),
     pharmacy_amount: toMoney(row.pharmacy_amount),
+    radiology_amount: toMoney(row.radiology_amount),
+    procedure_amount: toMoney(row.procedure_amount),
+    accommodation_amount: toMoney(row.accommodation_amount),
     earned_commission: toMoney(row.earned_commission),
     status: isDoctorEarningStatus(row.status) ? row.status : 'pending',
     journal_entry_id: row.journal_entry_id ?? null,
@@ -102,15 +105,18 @@ export interface CommissionBreakdown {
   consultation: number;
   lab: number;
   pharmacy: number;
+  radiology?: number;
+  procedure?: number;
+  accommodation?: number;
 }
 
 /**
  * Doctor commission for one visit.
  *
- *   fixed       → fixed consultation fee + lab% + pharmacy%
- *   percentage  → consultation×Sc + lab×Sl + pharmacy×Sp
+ *   fixed       → fixed consultation fee + (lab+radiology+procedure)% + pharmacy%
+ *   percentage  → consultation×Sc + (lab+radiology+procedure)×Sl + pharmacy×Sp
  *   hybrid      → max(fixed consultation fee, consultation×Sc)
- *                 + lab×Sl + pharmacy×Sp
+ *                 + (lab+radiology+procedure)×Sl + pharmacy×Sp
  *
  * An inactive contract earns nothing.
  */
@@ -121,7 +127,10 @@ export function calculateDoctorCommission(
   if (contract.is_active === false) return 0;
 
   const consultation = Math.max(0, toNumber(breakdown.consultation));
-  const lab = Math.max(0, toNumber(breakdown.lab));
+  const labAndProcedures =
+    Math.max(0, toNumber(breakdown.lab)) +
+    Math.max(0, toNumber(breakdown.radiology)) +
+    Math.max(0, toNumber(breakdown.procedure));
   const pharmacy = Math.max(0, toNumber(breakdown.pharmacy));
 
   let totalCommission = 0;
@@ -137,7 +146,7 @@ export function calculateDoctorCommission(
     totalCommission += Math.max(fixedFee, percentAmount);
   }
 
-  totalCommission += lab * (percentage(contract.lab_procedure_share_percent) / 100);
+  totalCommission += labAndProcedures * (percentage(contract.lab_procedure_share_percent) / 100);
   totalCommission += pharmacy * (percentage(contract.pharmacy_share_percent) / 100);
 
   return roundMoney(totalCommission);
@@ -333,6 +342,9 @@ export async function accrueDoctorEarnings(
       consultation_amount: toMoney(amounts.consultation),
       lab_amount: toMoney(amounts.lab),
       pharmacy_amount: toMoney(amounts.pharmacy),
+      radiology_amount: toMoney(amounts.radiology),
+      procedure_amount: toMoney(amounts.procedure),
+      accommodation_amount: toMoney(amounts.accommodation),
       earned_commission: earnedCommission,
       status: 'pending',
     })

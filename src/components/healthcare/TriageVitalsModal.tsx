@@ -1,10 +1,15 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Activity, X } from 'lucide-react';
+import { Activity, AlertOctagon, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ErrorNotice } from '@/components/healthcare/healthcareUi';
 import { useAppStore } from '@/store/useAppStore';
-import { calculateBmi, recordTriageVitals, type PatientVisit } from '@/services/healthcareService';
+import {
+  calculateBmi,
+  evaluateVitalRedFlags,
+  recordTriageVitals,
+  type PatientVisit,
+} from '@/services/healthcareService';
 import { patientDisplayName } from '@/lib/healthcare/format';
 
 const INPUT_CLASS =
@@ -45,6 +50,18 @@ export function TriageVitalsModal({ visit, onClose, onSaved }: TriageVitalsModal
   const [error, setError] = useState<string | null>(null);
 
   const bmi = calculateBmi(weight, height);
+  const redFlagEval = useMemo(
+    () =>
+      evaluateVitalRedFlags({
+        systolic_bp: systolic || null,
+        diastolic_bp: diastolic || null,
+        heart_rate: heartRate || null,
+        temperature: temperature || null,
+        respiratory_rate: respiratoryRate || null,
+        oxygen_saturation: oxygenSaturation || null,
+      }),
+    [diastolic, heartRate, oxygenSaturation, respiratoryRate, systolic, temperature],
+  );
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -130,6 +147,32 @@ export function TriageVitalsModal({ visit, onClose, onSaved }: TriageVitalsModal
         </div>
 
         {error && <ErrorNotice message={error} />}
+
+        {redFlagEval.flags.length > 0 && (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-900"
+          >
+            <p className="flex items-center gap-1.5 font-bold">
+              <AlertOctagon className="h-4 w-4 text-red-600" aria-hidden />
+              {t('healthcare.triage.redFlags.title')} ({t(`healthcare.acuity.${redFlagEval.suggestedAcuity}`)})
+            </p>
+            <ul className="mt-1.5 flex flex-wrap gap-1.5">
+              {redFlagEval.flags.map((flag) => (
+                <li
+                  key={flag.code}
+                  className={`rounded-full px-2 py-0.5 font-semibold ${
+                    flag.severity === 'critical'
+                      ? 'bg-red-600 text-white'
+                      : 'bg-amber-200 text-amber-950'
+                  }`}
+                >
+                  {t(flag.labelKey)}: {flag.value}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <fieldset className="sm:col-span-2">

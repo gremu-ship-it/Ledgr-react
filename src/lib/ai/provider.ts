@@ -401,6 +401,18 @@ function renderFinancialAnalysis(ctx: DataContext): string {
     lines.push(`- **${anomalies.length} transaction anomal${anomalies.length === 1 ? 'y' : 'ies'}** flagged in the last 90 days (e.g. ${anomalies[0].description}).`);
   }
 
+  const hc = ctx.data?.healthcare;
+  if (hc) {
+    lines.push(
+      '',
+      '**5b. Healthcare Operational Snapshot**',
+      `- Live clinic queue: **${hc.active_queue_count}** active patient(s) · Today's appointments: **${hc.upcoming_appointments_today}**`,
+      `- Bed occupancy: **${hc.bed_occupancy_pct}%** (${hc.occupied_beds}/${hc.total_beds} beds occupied)`,
+      `- Open HMO/insurance claims: **${hc.open_hmo_claims_count}** (**${mk(hc.open_hmo_claims_amount)}** pending)`,
+      `- Pharmacy near-expiry stock (≤60d): **${mk(hc.expiring_pharmacy_stock_value)}**`,
+    );
+  }
+
   if (a.actions.length > 0) {
     lines.push('', '**6. Recommended Action Plan**');
     a.actions.slice(0, 4).forEach((action, i) => lines.push(`${i + 1}. ${action}`));

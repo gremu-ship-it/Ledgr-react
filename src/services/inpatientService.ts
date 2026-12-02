@@ -20,6 +20,7 @@ import type {
   BedAllocation,
   BedStatus,
   CareLogType,
+  DepartmentCentreType,
   DischargeCondition,
   GenderRestriction,
   HospitalBed,
@@ -28,6 +29,7 @@ import type {
   InpatientCareLog,
   InpatientStayCharge,
   PatientAdmission,
+  WardCostCentreRef,
   WardType,
 } from '@/types/healthcare';
 
@@ -69,7 +71,7 @@ const STAY_SELECT = `
   daily_rate_applied,
   bed:hospital_beds(
     bed_number,
-    ward:hospital_wards(name, ward_type)
+    ward:hospital_wards(id, name, ward_type, department_id)
   )
 `;
 
@@ -165,6 +167,8 @@ export function normalizeWard(
     floor_number: raw.floor_number ?? null,
     gender_restriction: (raw.gender_restriction ?? 'mixed') as GenderRestriction,
     total_capacity: Math.max(1, Math.trunc(toNumber(raw.total_capacity, 1))),
+    department_id: raw.department_id ?? null,
+    department: raw.department ?? null,
     is_active: raw.is_active !== false,
     beds: (beds ?? (raw.beds as Array<Partial<HospitalBed>> | undefined) ?? [])
       .map((bed) => normalizeBed(bed))
@@ -204,6 +208,11 @@ function normalizeCareLog(row: Partial<InpatientCareLog> | null | undefined): In
     log_type: (row.log_type ?? 'nurse_note') as CareLogType,
     note: text(row.note),
     recorded_at: text(row.recorded_at),
+    medication_name: row.medication_name ?? null,
+    dose_given: row.dose_given ?? null,
+    route: row.route ?? null,
+    administered_at: row.administered_at ?? null,
+    vitals_snapshot: row.vitals_snapshot ?? null,
     recorder_name: row.recorder_name ?? null,
   };
 }
@@ -327,6 +336,20 @@ export async function generateAdmissionNumber(
   return formatAdmissionNumber(year, next);
 }
 
+function suggestWardCostCentreCode(name: string): string {
+  const cleaned = name
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, '')
+    .split(/\s+/)
+    .filter(Boolean);
+  const short = cleaned
+    .slice(0, 2)
+    .map((part) => part.slice(0, 4))
+    .join('-');
+  return short ? `CC-${short}` : 'CC-WARD';
+}
+
 export async function getWardsAndBeds(businessId: string): Promise<HospitalWard[]> {
   const { data, error } = await db
     .from('hospital_wards')
@@ -334,7 +357,39 @@ export async function getWardsAndBeds(businessId: string): Promise<HospitalWard[
     .eq('business_id', businessId)
     .order('name', { ascending: true });
   if (error) throw error;
-  return ((data ?? []) as Array<Partial<HospitalWard>>).map((ward) => normalizeWard(ward));
+  const wards = ((data ?? []) as Array<Partial<HospitalWard>>).map((ward) => normalizeWard(ward));
+
+  const departmentIds = [
+    ...new Set(wards.map((ward) => ward.department_id).filter((id): id is string => Boolean(id))),
+  ];
+  if (departmentIds.length === 0) return wards;
+
+  try {
+    const { data: deptRows } = await db
+      .from('departments')
+      .select('id, name, code, cost_centre, parent_department_id, centre_type')
+      .eq('business_id', businessId)
+      .in('id', departmentIds);
+    const deptById = new Map<string, WardCostCentreRef>(
+      ((deptRows ?? []) as Array<Record<string, unknown>>).map((row) => [
+        String(row.id),
+        {
+          id: String(row.id),
+          name: String(row.name ?? ''),
+          code: (row.code as string | null) ?? null,
+          cost_centre: (row.cost_centre as string | null) ?? null,
+          parent_department_id: (row.parent_department_id as string | null) ?? null,
+          centre_type: ((row.centre_type as DepartmentCentreType | null) ?? 'ward'),
+        },
+      ]),
+    );
+    return wards.map((ward) => ({
+      ...ward,
+      department: ward.department_id ? deptById.get(ward.department_id) ?? null : null,
+    }));
+  } catch {
+    return wards;
+  }
 }
 
 export async function createWard(
@@ -345,21 +400,26 @@ export async function createWard(
     floorNumber?: string | null;
     genderRestriction?: GenderRestriction;
     totalCapacity?: number;
+    departmentId?: string | null;
   },
 ): Promise<HospitalWard> {
   const name = input.name.trim();
   if (!name) throw new Error('Ward name is required');
+  const payload: Record<string, unknown> = {
+    business_id: businessId,
+    name,
+    ward_type: input.wardType,
+    floor_number: nullableText(input.floorNumber),
+    gender_restriction: input.genderRestriction ?? 'mixed',
+    total_capacity: Math.max(1, Math.trunc(input.totalCapacity ?? 1)),
+    is_active: true,
+  };
+  if (input.departmentId !== undefined) {
+    payload.department_id = nullableText(input.departmentId);
+  }
   const { data, error } = await db
     .from('hospital_wards')
-    .insert({
-      business_id: businessId,
-      name,
-      ward_type: input.wardType,
-      floor_number: nullableText(input.floorNumber),
-      gender_restriction: input.genderRestriction ?? 'mixed',
-      total_capacity: Math.max(1, Math.trunc(input.totalCapacity ?? 1)),
-      is_active: true,
-    })
+    .insert(payload)
     .select('*')
     .single();
   if (error) throw error;
@@ -375,6 +435,7 @@ export async function updateWard(
     floorNumber?: string | null;
     genderRestriction?: GenderRestriction;
     totalCapacity?: number;
+    departmentId?: string | null;
     isActive?: boolean;
   },
 ): Promise<HospitalWard> {
@@ -386,6 +447,7 @@ export async function updateWard(
   if (patch.totalCapacity !== undefined) {
     payload.total_capacity = Math.max(1, Math.trunc(patch.totalCapacity));
   }
+  if (patch.departmentId !== undefined) payload.department_id = nullableText(patch.departmentId);
   if (patch.isActive !== undefined) payload.is_active = patch.isActive;
 
   const { data, error } = await db
@@ -444,15 +506,46 @@ export async function createWardAndBeds(
     bedCount: number;
     dailyRate: number;
     bedPrefix?: string;
+    departmentId?: string | null;
+    createCostCentre?: boolean;
+    parentDepartmentId?: string | null;
+    costCentreCode?: string | null;
   },
 ): Promise<HospitalWard> {
   const bedCount = Math.max(1, Math.trunc(input.bedCount));
+  let resolvedDepartmentId = nullableText(input.departmentId);
+
+  if (!resolvedDepartmentId && input.createCostCentre) {
+    const wardName = input.name.trim();
+    const costCentre = nullableText(input.costCentreCode)?.toUpperCase() ?? suggestWardCostCentreCode(wardName);
+    const shortCode = wardName
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 10) || 'WARD';
+    const { data: createdDept, error: deptError } = await db
+      .from('departments')
+      .insert({
+        business_id: businessId,
+        name: wardName,
+        code: shortCode,
+        cost_centre: costCentre,
+        centre_type: 'ward',
+        parent_department_id: nullableText(input.parentDepartmentId),
+        is_active: true,
+      })
+      .select('id')
+      .single();
+    if (deptError) throw deptError;
+    resolvedDepartmentId = createdDept?.id ? String(createdDept.id) : null;
+  }
+
   const ward = await createWard(businessId, {
     name: input.name,
     wardType: input.wardType,
     floorNumber: input.floorNumber,
     genderRestriction: input.genderRestriction,
     totalCapacity: bedCount,
+    departmentId: resolvedDepartmentId,
   });
   const prefix = input.bedPrefix?.trim() || 'Bed';
   for (let index = 1; index <= bedCount; index += 1) {
@@ -837,6 +930,11 @@ export async function addInpatientCareLog(input: {
   logType: CareLogType;
   note: string;
   recordedAt?: string;
+  medicationName?: string | null;
+  doseGiven?: string | null;
+  route?: string | null;
+  administeredAt?: string | null;
+  vitalsSnapshot?: InpatientCareLog['vitals_snapshot'];
 }): Promise<InpatientCareLog> {
   const note = input.note.trim();
   if (!note) throw new Error('Care note is required');
@@ -851,6 +949,11 @@ export async function addInpatientCareLog(input: {
       log_type: input.logType,
       note,
       recorded_at: isoOrNow(input.recordedAt, new Date()),
+      ...(input.medicationName ? { medication_name: input.medicationName.trim() } : {}),
+      ...(input.doseGiven ? { dose_given: input.doseGiven.trim() } : {}),
+      ...(input.route ? { route: input.route.trim() } : {}),
+      ...(input.administeredAt ? { administered_at: input.administeredAt } : {}),
+      ...(input.vitalsSnapshot ? { vitals_snapshot: input.vitalsSnapshot } : {}),
     })
     .select('*')
     .single();
@@ -900,8 +1003,10 @@ export async function calculateInpatientStayCharges(
     return {
       bedId: nullableText(bed.id) ?? undefined,
       bedNumber: text(bed.bed_number),
+      wardId: nullableText(ward.id),
       wardName: text(ward.name),
       wardType: (ward.ward_type ?? null) as WardType | null,
+      departmentId: nullableText(ward.department_id),
       assignedAt,
       releasedAt,
       nights,
@@ -938,6 +1043,7 @@ export function toAccommodationBillItems(
         nights: charge.nights,
         dailyRate: charge.dailyRate,
         total: charge.totalCharge,
+        departmentId: charge.departmentId ?? null,
       };
     });
 }

@@ -6,6 +6,7 @@ import {
   BedDouble,
   Building2,
   ClipboardList,
+  Link2,
   Plus,
   RefreshCw,
   UserPlus,
@@ -21,12 +22,14 @@ import { BedStatusBadge } from '@/components/healthcare/BedStatusBadge';
 import { ErrorNotice, LoadingNotice } from '@/components/healthcare/healthcareUi';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
+import { repos } from '@/lib/repositories';
 import { listClinicDoctors } from '@/services/doctorFeeService';
 import { listOpenVisits } from '@/services/healthcareService';
 import {
   listAdmissions,
   getWardsAndBeds,
   updateBedStatus,
+  updateWard,
 } from '@/services/inpatientService';
 import { formatCurrency } from '@/lib/formatters';
 import { patientDisplayName } from '@/lib/healthcare/format';
@@ -37,6 +40,7 @@ import {
 import type {
   BedStatus,
   HospitalBed,
+  HospitalWard,
   PatientAdmission,
 } from '@/types/healthcare';
 
@@ -65,6 +69,7 @@ export function WardsAndBedsStation() {
   const [transferTarget, setTransferTarget] = useState<PatientAdmission | null>(null);
   const [dischargeTarget, setDischargeTarget] = useState<PatientAdmission | null>(null);
   const [careLogTarget, setCareLogTarget] = useState<PatientAdmission | null>(null);
+  const [editingCostCentreWardId, setEditingCostCentreWardId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [dischargedNotice, setDischargedNotice] = useState<PatientAdmission | null>(null);
 
@@ -73,6 +78,13 @@ export function WardsAndBedsStation() {
     queryFn: () => getWardsAndBeds(businessId as string),
     enabled: Boolean(businessId),
     staleTime: 10_000,
+  });
+
+  const departmentsQuery = useQuery({
+    queryKey: ['departments', businessId],
+    queryFn: () => repos.department.findActive(businessId as string),
+    enabled: Boolean(businessId),
+    staleTime: 30_000,
   });
 
   const admissionsQuery = useQuery({
@@ -97,6 +109,11 @@ export function WardsAndBedsStation() {
   });
 
   const wards = useMemo(() => wardsQuery.data ?? [], [wardsQuery.data]);
+  const departments = useMemo(() => departmentsQuery.data ?? [], [departmentsQuery.data]);
+  const departmentById = useMemo(
+    () => new Map(departments.map((dept) => [dept.id, dept])),
+    [departments],
+  );
   const admissions = useMemo(() => admissionsQuery.data ?? [], [admissionsQuery.data]);
   const doctors = useMemo(() => doctorsQuery.data ?? [], [doctorsQuery.data]);
 
@@ -137,8 +154,23 @@ export function WardsAndBedsStation() {
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['healthcare', 'inpatient'] });
+    void queryClient.invalidateQueries({ queryKey: ['departments', businessId] });
     void queryClient.invalidateQueries({ queryKey: ['healthcare', 'openVisits', businessId] });
     void queryClient.invalidateQueries({ queryKey: ['healthcare', 'bill'] });
+  };
+
+  const assignWardCostCentre = async (ward: HospitalWard, departmentId: string) => {
+    if (!businessId) return;
+    setActionError(null);
+    try {
+      await updateWard(businessId, ward.id, { departmentId: departmentId || null });
+      setEditingCostCentreWardId(null);
+      invalidate();
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : t('healthcare.wards.actions.error'),
+      );
+    }
   };
 
   const admissionForBed = (bed: HospitalBed): PatientAdmission | null => {
@@ -350,6 +382,12 @@ export function WardsAndBedsStation() {
               : beds.filter((bed) => bed.status === statusFilter);
           const occupied = beds.filter((bed) => bed.status === 'occupied').length;
           const available = beds.filter((bed) => bed.status === 'available').length;
+          const linkedDept = ward.department_id
+            ? departmentById.get(ward.department_id) ?? ward.department ?? null
+            : null;
+          const parentDept = linkedDept?.parent_department_id
+            ? departmentById.get(linkedDept.parent_department_id) ?? null
+            : null;
           return (
             <section key={ward.id} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -362,17 +400,63 @@ export function WardsAndBedsStation() {
                     <span className="rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] font-semibold text-gray-600">
                       {t(GENDER_RESTRICTION_LABEL_KEYS[ward.gender_restriction])}
                     </span>
+                    {linkedDept ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700">
+                        <Link2 className="h-3 w-3" aria-hidden />
+                        {parentDept ? `${parentDept.name} → ` : ''}
+                        {linkedDept.name}
+                        {linkedDept.cost_centre ? ` [${linkedDept.cost_centre}]` : ''}
+                      </span>
+                    ) : null}
                   </div>
-                  <p className="mt-0.5 text-xs text-gray-500">
-                    {[
-                      ward.floor_number
-                        ? t('healthcare.wards.floorValue', { floor: ward.floor_number })
-                        : null,
-                      t('healthcare.wards.bedCountValue', { count: beds.length }),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                    <span>
+                      {[
+                        ward.floor_number
+                          ? t('healthcare.wards.floorValue', { floor: ward.floor_number })
+                          : null,
+                        t('healthcare.wards.bedCountValue', { count: beds.length }),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                    {canWrite ? (
+                      editingCostCentreWardId === ward.id ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <select
+                            aria-label={t('healthcare.wards.assignCostCentre')}
+                            value={ward.department_id ?? ''}
+                            onChange={(event) => void assignWardCostCentre(ward, event.target.value)}
+                            className="rounded-lg border border-gray-300 bg-white px-2 py-0.5 text-xs text-gray-800"
+                          >
+                            <option value="">{t('healthcare.wards.unlinkedCostCentre')}</option>
+                            {departments.map((dept) => (
+                              <option key={dept.id} value={dept.id}>
+                                {dept.name}{dept.cost_centre ? ` [${dept.cost_centre}]` : ''}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => setEditingCostCentreWardId(null)}
+                            className="text-xs font-medium text-gray-500 hover:text-gray-700"
+                          >
+                            {t('healthcare.inpatient.cancel')}
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setEditingCostCentreWardId(ward.id)}
+                          className="font-medium text-brand-700 hover:underline"
+                        >
+                          {linkedDept
+                            ? t('healthcare.wards.changeCostCentre')
+                            : t('healthcare.wards.linkCostCentre')}
+                        </button>
+                      )
+                    ) : null}
+                  </div>
                 </div>
                 <div className="flex items-center gap-2 text-[11px]">
                   <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">

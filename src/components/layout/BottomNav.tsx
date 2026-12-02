@@ -133,6 +133,7 @@ export function BottomNav() {
   const isOrgCapabilityEnabled = useOrganisationCapabilityVisibility();
   const { canWrite } = usePermissions();
   const role = currentBusiness?.role || null;
+  const clinicalRole = currentBusiness?.clinical_role ?? null;
 
   // Role filtering mirrors the desktop sidebar (navConfig.visibleSectionsFor):
   // hide what the role cannot open, instead of rendering a tab that RoleRoute
@@ -140,8 +141,8 @@ export function BottomNav() {
   // not yet known we keep the (plan-filtered) default list. Memoized because
   // the item lists below derive from it.
   const allowedForRole = useCallback(
-    (path: string) => !role || isPathAllowedForRole(role, path.split('?')[0]),
-    [role],
+    (path: string) => !role || isPathAllowedForRole(role, path.split('?')[0], clinicalRole),
+    [clinicalRole, role],
   );
 
   // Till-centric roles get the POS tab first — it is their home route, but

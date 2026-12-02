@@ -342,6 +342,9 @@ export interface DispenseResult {
   dispensationId: string;
   prescriptionItemId: string;
   batchId: string;
+  productId?: string | null;
+  unitCost?: number;
+  cogsAmount?: number;
   quantityDispensed: number;
   batchQuantityRemaining: number;
   prescriptionStatus: PrescriptionStatus;
@@ -576,6 +579,7 @@ export interface InsuranceClaim {
   patient_id: string;
   provider_id: string;
   invoice_id?: string | null;
+  copay_invoice_id?: string | null;
   claim_number: string;
   policy_number?: string | null;
   member_id?: string | null;
@@ -649,6 +653,9 @@ export interface DoctorFeeEarning {
   consultation_amount: number;
   lab_amount: number;
   pharmacy_amount: number;
+  radiology_amount?: number;
+  procedure_amount?: number;
+  accommodation_amount?: number;
   earned_commission: number;
   status: DoctorEarningStatus;
   journal_entry_id?: string | null;
@@ -779,8 +786,26 @@ export type CareLogType =
   | 'nurse_note'
   | 'dietary'
   | 'physiotherapy'
-  | 'incident';
+  | 'incident'
+  | 'medication_admin'
+  | 'vital_signs';
 export type GenderRestriction = 'male_only' | 'female_only' | 'mixed' | 'pediatric';
+
+export type DepartmentCentreType =
+  | 'department'
+  | 'ward'
+  | 'clinical_unit'
+  | 'diagnostic_unit'
+  | 'support';
+
+export interface WardCostCentreRef {
+  id: string;
+  name: string;
+  code?: string | null;
+  cost_centre?: string | null;
+  parent_department_id?: string | null;
+  centre_type?: DepartmentCentreType | null;
+}
 
 export interface HospitalWard {
   id: string;
@@ -790,6 +815,8 @@ export interface HospitalWard {
   floor_number?: string | null;
   gender_restriction: GenderRestriction;
   total_capacity: number;
+  department_id?: string | null;
+  department?: WardCostCentreRef | null;
   is_active: boolean;
   beds?: HospitalBed[];
   created_at: string;
@@ -871,15 +898,190 @@ export interface InpatientCareLog {
   log_type: CareLogType;
   note: string;
   recorded_at: string;
+  medication_name?: string | null;
+  dose_given?: string | null;
+  route?: string | null;
+  administered_at?: string | null;
+  vitals_snapshot?: {
+    systolic_bp?: number | null;
+    diastolic_bp?: number | null;
+    heart_rate?: number | null;
+    temperature?: number | null;
+    respiratory_rate?: number | null;
+    oxygen_saturation?: number | null;
+  } | null;
   recorder_name?: string | null;
+}
+
+// ── Clinical RBAC, appointments, red flags, drug interactions & printable summaries ──
+
+export type ClinicalRole =
+  | 'reception'
+  | 'nurse'
+  | 'clinician'
+  | 'lab_tech'
+  | 'radiologist'
+  | 'pharmacist'
+  | 'billing_clerk'
+  | 'medical_director';
+
+export type AppointmentStatus =
+  | 'scheduled'
+  | 'confirmed'
+  | 'checked_in'
+  | 'completed'
+  | 'no_show'
+  | 'cancelled';
+
+export interface HealthcareAppointment {
+  id: string;
+  business_id: string;
+  patient_id: string;
+  doctor_id?: string | null;
+  department_id?: string | null;
+  appointment_date: string;
+  start_time: string;
+  end_time?: string | null;
+  visit_type: string;
+  status: AppointmentStatus;
+  reason?: string | null;
+  notes?: string | null;
+  reminder_channel: 'none' | 'sms' | 'whatsapp';
+  reminder_sent_at?: string | null;
+  visit_id?: string | null;
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+  patient?: {
+    id: string;
+    mrn: string;
+    first_name: string;
+    last_name: string;
+    phone?: string | null;
+    billing_type?: string | null;
+  } | null;
+}
+
+export interface VitalRedFlag {
+  code: string;
+  severity: 'critical' | 'warning';
+  labelKey: string;
+  value: string;
+  suggestedAcuity: AcuityLevel;
+}
+
+export interface DrugInteractionWarning {
+  severity: 'major' | 'moderate';
+  pair: [string, string];
+  message: string;
+}
+
+export interface ConsultationSummaryPdfData {
+  businessName: string;
+  logoUrl?: string | null;
+  visitNumber: string;
+  visitDate: string;
+  patientName: string;
+  mrn: string;
+  age: string;
+  sex: string;
+  allergies: string[];
+  chronicConditions: string[];
+  doctorName: string;
+  chiefComplaint: string;
+  diagnosis: string;
+  icd10Code?: string | null;
+  treatmentPlan?: string | null;
+  followUpDate?: string | null;
+  vitalsSummary?: string | null;
+  prescriptions: Array<{
+    medicationName: string;
+    dosage: string;
+    frequency: string;
+    durationDays: number;
+    quantity: number;
+    instructions?: string | null;
+  }>;
+  labTests: string[];
+  radiologyStudies: string[];
+  labels: {
+    title: string;
+    visit: string;
+    date: string;
+    patient: string;
+    mrn: string;
+    ageSex: string;
+    allergies: string;
+    chronicConditions: string;
+    doctor: string;
+    vitals: string;
+    chiefComplaint: string;
+    diagnosis: string;
+    plan: string;
+    followUp: string;
+    prescriptions: string;
+    medication: string;
+    sig: string;
+    qty: string;
+    diagnostics: string;
+    signature: string;
+    disclaimer: string;
+  };
+}
+
+export interface DischargeSummaryPdfData {
+  businessName: string;
+  logoUrl?: string | null;
+  admissionNumber: string;
+  patientName: string;
+  mrn: string;
+  age: string;
+  sex: string;
+  wardBed: string;
+  admittedAt: string;
+  dischargedAt: string;
+  lengthOfStay: string;
+  attendingDoctor: string;
+  admissionReason: string;
+  dischargeCondition: string;
+  dischargeSummary: string;
+  allergies: string[];
+  medications: Array<{
+    medicationName: string;
+    dosage: string;
+    frequency: string;
+    durationDays: number;
+    instructions?: string | null;
+  }>;
+  labels: {
+    title: string;
+    admissionNumber: string;
+    patient: string;
+    mrn: string;
+    ageSex: string;
+    wardBed: string;
+    admittedAt: string;
+    dischargedAt: string;
+    lengthOfStay: string;
+    attendingDoctor: string;
+    admissionReason: string;
+    dischargeCondition: string;
+    dischargeSummary: string;
+    allergies: string;
+    dischargeMedications: string;
+    signature: string;
+    disclaimer: string;
+  };
 }
 
 /** One accommodation line for a single bed stay (a transfer creates two). */
 export interface InpatientStayCharge {
   bedId?: string;
   bedNumber: string;
+  wardId?: string | null;
   wardName: string;
   wardType?: WardType | null;
+  departmentId?: string | null;
   assignedAt: string;
   releasedAt: string;
   nights: number;
@@ -919,4 +1121,5 @@ export interface InpatientAccommodationBillItem {
   nights: number;
   dailyRate: number;
   total: number;
+  departmentId?: string | null;
 }

@@ -41,5 +41,6 @@ export interface Business {
 export interface BusinessMembership {
   id?: string;
   role: string;
+  clinical_role?: string | null;
   business: Business;
 }

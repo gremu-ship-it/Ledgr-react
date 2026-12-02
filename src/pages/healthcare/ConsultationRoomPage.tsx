@@ -8,10 +8,15 @@ import {
   ArrowLeft,
   ClipboardList,
   FlaskConical,
+  HeartPulse,
+  History,
   Pill,
   Plus,
+  Printer,
+  ScanLine,
   Search,
   Stethoscope,
+  Syringe,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -33,9 +38,11 @@ import {
   calculateBmi,
   checkInPatientVisit,
   findAllergyWarnings,
+  findDrugInteractions,
   getConsultationForVisit,
   getPatient,
   getPatientVisit,
+  getPatientVisitHistory,
   getVisitLabOrders,
   getVisitPrescriptions,
   listOpenVisits,
@@ -50,28 +57,32 @@ import {
   type PatientVisit,
   type PrescriptionRecord,
 } from '@/services/healthcareService';
+import { listHealthcareCatalogue } from '@/services/healthcareCatalogueService';
+import { listRadiologyOrders } from '@/services/radiologyService';
+import {
+  listVisitProcedureOrders,
+  markResultsReviewed,
+  sortVisitsByAcuity,
+} from '@/services/clinicalFlowService';
+import { buildConsultationSummaryHtml, printHtmlDocument } from '@/lib/healthcare/print';
 import {
   calculateAge,
   formatDateValue,
   hasVitals,
   patientDisplayName,
 } from '@/lib/healthcare/format';
-import {
-  markResultsReviewed,
-  sortVisitsByAcuity,
-} from '@/services/clinicalFlowService';
 
 const INPUT_CLASS =
   'mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
 const TABLE_INPUT_CLASS =
   'w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
 
-const QUICK_TESTS = [
-  { code: 'FBC', name: 'Full Blood Count (FBC)', labelKey: 'healthcare.consultation.testFbc', price: 8000 },
-  { code: 'MRDT', name: 'Malaria RDT', labelKey: 'healthcare.consultation.testMalaria', price: 3000 },
-  { code: 'URINE', name: 'Urinalysis', labelKey: 'healthcare.consultation.testUrinalysis', price: 5000 },
-  { code: 'RBS', name: 'Random Blood Sugar', labelKey: 'healthcare.consultation.testBloodSugar', price: 2500 },
-] as const;
+const DEFAULT_QUICK_TESTS: ReadonlyArray<{ code: string; name: string; price: number }> = [
+  { code: 'FBC', name: 'Full Blood Count (FBC)', price: 8000 },
+  { code: 'MRDT', name: 'Malaria RDT', price: 3000 },
+  { code: 'URINE', name: 'Urinalysis', price: 5000 },
+  { code: 'RBS', name: 'Random Blood Sugar', price: 2500 },
+];
 
 interface RxDraft {
   key: string;
@@ -585,21 +596,156 @@ function ConsultationEditor({
   const [customTestPrice, setCustomTestPrice] = useState('0');
   const [savingTarget, setSavingTarget] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [insightsTab, setInsightsTab] = useState<'diagnostics' | 'history'>('diagnostics');
+
+  const business = useAppStore((state) => state.currentBusiness?.business ?? null);
+  const currentUserName = useAppStore(
+    (state) => state.currentUser?.profile?.full_name ?? state.currentUser?.email ?? 'Clinician',
+  );
 
   const medicationResultsQuery = useQuery({
     queryKey: ['healthcare', 'medications', businessId, medicationSearch],
     queryFn: () => searchMedications(businessId, medicationSearch),
     enabled: medicationSearch.trim().length >= 2,
+    staleTime: 30_000,
+  });
+
+  const catalogueServicesQuery = useQuery({
+    queryKey: ['healthcare', 'catalogue', businessId, 'service'],
+    queryFn: () => listHealthcareCatalogue(businessId, { kind: 'service' }),
+    enabled: Boolean(businessId),
     staleTime: 60_000,
   });
 
+  const radiologyOrdersQuery = useQuery({
+    queryKey: ['healthcare', 'radiologyOrders', businessId, visit.id],
+    queryFn: async () => {
+      const orders = await listRadiologyOrders(businessId, { limit: 100 });
+      return orders.filter((o) => o.visit_id === visit.id);
+    },
+    enabled: Boolean(businessId && visit.id),
+    staleTime: 10_000,
+  });
+
+  const procedureOrdersQuery = useQuery({
+    queryKey: ['healthcare', 'procedureOrders', businessId, visit.id],
+    queryFn: () => listVisitProcedureOrders(businessId, visit.id as string),
+    enabled: Boolean(businessId && visit.id),
+    staleTime: 10_000,
+  });
+
+  const historyQuery = useQuery({
+    queryKey: ['healthcare', 'patientHistory', businessId, visit.patient_id, visit.id],
+    queryFn: () => getPatientVisitHistory(businessId, visit.patient_id, visit.id),
+    enabled: Boolean(businessId && visit.patient_id),
+    staleTime: 30_000,
+  });
+
+  const catalogueServices = useMemo(
+    () => catalogueServicesQuery.data ?? [],
+    [catalogueServicesQuery.data],
+  );
+  const labCatalogueTests = useMemo(() => {
+    const matched = catalogueServices
+      .filter((svc) =>
+        /lab|test|blood|fbc|cbc|malaria|urine|glucose|sugar|culture|panel|lipid|liver|renal|thyroid|hiv|hepatitis|assay|microscopy/i.test(
+          `${svc.name} ${svc.description ?? ''}`,
+        ),
+      )
+      .map((svc) => ({
+        code: svc.sku || svc.id.slice(0, 8).toUpperCase(),
+        name: svc.name,
+        price: svc.sale_price,
+      }));
+    return matched.length > 0 ? matched : [...DEFAULT_QUICK_TESTS];
+  }, [catalogueServices]);
+
   const allergies = useMemo(() => patient?.allergies ?? [], [patient?.allergies]);
+  const chronicConditions = useMemo(
+    () => patient?.chronic_conditions ?? [],
+    [patient?.chronic_conditions],
+  );
   const allergyWarnings = useMemo(
     () => findAllergyWarnings(allergies, rxItems.map((item) => item.medication_name)),
     [allergies, rxItems],
   );
+  const interactionWarnings = useMemo(
+    () => findDrugInteractions(rxItems.map((item) => item.medication_name)),
+    [rxItems],
+  );
 
   const bmi = calculateBmi(visit.weight_kg, visit.height_cm);
+
+  const handlePrintVisitSummary = () => {
+    const vitalsParts = [
+      visit.systolic_bp && visit.diastolic_bp ? `BP ${visit.systolic_bp}/${visit.diastolic_bp}` : null,
+      visit.temperature ? `Temp ${visit.temperature}°C` : null,
+      visit.heart_rate ? `HR ${visit.heart_rate} bpm` : null,
+      visit.oxygen_saturation ? `SpO2 ${visit.oxygen_saturation}%` : null,
+      visit.weight_kg ? `Wt ${visit.weight_kg} kg` : null,
+    ].filter(Boolean);
+
+    const html = buildConsultationSummaryHtml({
+      businessName: business?.name ?? 'Ledgr Clinic',
+      logoUrl: null,
+      visitNumber: visit.visit_number,
+      visitDate: formatDateValue(visit.visit_date),
+      patientName: patientDisplayName(patient) || t('healthcare.workspace.unknownPatient'),
+      mrn: patient?.mrn ?? '—',
+      age:
+        patient?.date_of_birth && calculateAge(patient.date_of_birth) !== null
+          ? `${calculateAge(patient.date_of_birth)} yrs`
+          : '—',
+      sex: patient?.gender ?? '—',
+      allergies,
+      chronicConditions,
+      doctorName: currentUserName,
+      chiefComplaint,
+      diagnosis,
+      icd10Code: icd10 || null,
+      treatmentPlan: treatmentPlan || null,
+      followUpDate: followUpDate || null,
+      vitalsSummary: vitalsParts.length > 0 ? vitalsParts.join(' · ') : null,
+      prescriptions: rxItems
+        .filter((i) => i.medication_name.trim())
+        .map((i) => ({
+          medicationName: i.medication_name,
+          dosage: i.dosage,
+          frequency: i.frequency,
+          durationDays: toNumber(i.duration_days) || 1,
+          quantity: toNumber(i.quantity) || 1,
+          instructions: i.instructions || null,
+        })),
+      labTests: labItems.map((i) => i.test_name),
+      radiologyStudies: (radiologyOrdersQuery.data ?? []).flatMap((o) =>
+        (o.items ?? []).map((i) => i.procedure_name),
+      ),
+      labels: {
+        title: t('healthcare.print.visitSummaryTitle'),
+        visit: t('healthcare.print.visit'),
+        date: t('healthcare.print.date'),
+        patient: t('healthcare.print.patient'),
+        mrn: t('healthcare.print.mrn'),
+        ageSex: t('healthcare.print.ageSex'),
+        allergies: t('healthcare.print.allergies'),
+        chronicConditions: t('healthcare.print.chronicConditions'),
+        doctor: t('healthcare.print.clinician'),
+        vitals: t('healthcare.print.vitals'),
+        chiefComplaint: t('healthcare.consultation.chiefComplaint'),
+        diagnosis: t('healthcare.consultation.diagnosis'),
+        plan: t('healthcare.consultation.treatmentPlan'),
+        followUp: t('healthcare.consultation.followUpDate'),
+        prescriptions: t('healthcare.consultation.prescriptionsTitle'),
+        medication: t('healthcare.consultation.medication'),
+        sig: t('healthcare.print.sig'),
+        qty: t('healthcare.consultation.quantity'),
+        diagnostics: t('healthcare.print.diagnostics'),
+        signature: t('healthcare.print.clinicianSignature'),
+        disclaimer: t('healthcare.print.confidentialDisclaimer'),
+      },
+    });
+    printHtmlDocument(html, 'ledgr-consultation-summary-print');
+  };
 
   const updateRx = (key: string, patch: Partial<RxDraft>) => {
     setRxItems((current) =>
@@ -618,10 +764,16 @@ function ConsultationEditor({
     setMedicationSearch('');
   };
 
-  const toggleQuickTest = (test: (typeof QUICK_TESTS)[number]) => {
+  const toggleQuickTest = (test: { code: string; name: string; price: number }) => {
     setLabItems((current) => {
-      const exists = current.some((item) => item.test_code === test.code);
-      if (exists) return current.filter((item) => item.test_code !== test.code);
+      const exists = current.some(
+        (item) => item.test_code === test.code || item.test_name === test.name,
+      );
+      if (exists) {
+        return current.filter(
+          (item) => item.test_code !== test.code && item.test_name !== test.name,
+        );
+      }
       return [...current, { test_code: test.code, test_name: test.name, unit_price: test.price }];
     });
   };
@@ -746,41 +898,78 @@ function ConsultationEditor({
               {patient?.phone && <span className="text-[11px] text-gray-500">{patient.phone}</span>}
             </div>
           </div>
-          <div className="text-right">
-            <p className="text-[11px] uppercase tracking-wide text-gray-400">
-              {t('healthcare.consultation.visitTypeLabel')}
-            </p>
-            <p className="text-sm font-medium text-gray-700">
-              {t(`healthcare.visitType.${visit.visit_type}`)}
-            </p>
-            <p className="text-[11px] text-gray-400">{formatDateValue(visit.visit_date)}</p>
+          <div className="flex flex-col items-end gap-1.5 text-right">
+            <Button type="button" size="sm" variant="secondary" onClick={handlePrintVisitSummary}>
+              <Printer className="h-3.5 w-3.5" aria-hidden />
+              {t('healthcare.print.printVisitSummary')}
+            </Button>
+            <div>
+              <p className="text-[11px] uppercase tracking-wide text-gray-400">
+                {t('healthcare.consultation.visitTypeLabel')}
+              </p>
+              <p className="text-sm font-medium text-gray-700">
+                {t(`healthcare.visitType.${visit.visit_type}`)}
+              </p>
+              <p className="text-[11px] text-gray-400">{formatDateValue(visit.visit_date)}</p>
+            </div>
           </div>
         </div>
       </header>
 
-      {allergies.length > 0 && (
+      {(allergies.length > 0 || chronicConditions.length > 0) && (
         <section
           role="alert"
-          className="rounded-2xl border-2 border-red-300 bg-red-50 p-4"
+          className={`rounded-2xl border-2 p-4 ${
+            allergies.length > 0
+              ? 'border-red-300 bg-red-50'
+              : 'border-amber-300 bg-amber-50'
+          }`}
           aria-labelledby="allergy-warning-title"
         >
           <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-red-600" aria-hidden />
-            <div className="min-w-0">
-              <h2 id="allergy-warning-title" className="text-sm font-bold text-red-800">
-                {t('healthcare.consultation.allergyBannerTitle')}
-              </h2>
-              <p className="mt-0.5 text-xs text-red-700">{t('healthcare.consultation.allergyBannerBody')}</p>
-              <ul className="mt-2 flex flex-wrap gap-1.5">
-                {allergies.map((allergy) => (
-                  <li
-                    key={allergy}
-                    className="rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-white"
-                  >
-                    {allergy}
-                  </li>
-                ))}
-              </ul>
+            <AlertTriangle
+              className={`mt-0.5 h-6 w-6 shrink-0 ${
+                allergies.length > 0 ? 'text-red-600' : 'text-amber-600'
+              }`}
+              aria-hidden
+            />
+            <div className="min-w-0 space-y-2">
+              {allergies.length > 0 && (
+                <div>
+                  <h2 id="allergy-warning-title" className="text-sm font-bold text-red-800">
+                    {t('healthcare.consultation.allergyBannerTitle')}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-red-700">{t('healthcare.consultation.allergyBannerBody')}</p>
+                  <ul className="mt-2 flex flex-wrap gap-1.5">
+                    {allergies.map((allergy) => (
+                      <li
+                        key={allergy}
+                        className="rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-white"
+                      >
+                        {allergy}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {chronicConditions.length > 0 && (
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-amber-900">
+                    <HeartPulse className="h-3.5 w-3.5" aria-hidden />
+                    {t('healthcare.consultation.chronicConditionsBanner')}
+                  </h3>
+                  <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                    {chronicConditions.map((condition) => (
+                      <li
+                        key={condition}
+                        className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900"
+                      >
+                        {condition}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {allergyWarnings.length > 0 && (
                 <ul className="mt-2 space-y-1">
                   {allergyWarnings.map((warning) => (
@@ -959,25 +1148,81 @@ function ConsultationEditor({
                   <p className="px-2 py-1 text-xs text-gray-500">{t('healthcare.consultation.noMedicationResults')}</p>
                 )}
                 <ul className="divide-y divide-gray-200">
-                  {(medicationResultsQuery.data ?? []).map((medication) => (
-                    <li key={medication.id}>
-                      <button
-                        type="button"
-                        onClick={() => addMedication({
-                          name: medication.name,
-                          price: medication.unit_price,
-                          productId: medication.id,
-                        })}
-                        className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-xs hover:bg-white"
-                      >
-                        <span className="font-medium text-gray-800">{medication.name}</span>
-                        <span className="text-gray-500">{medication.unit_price.toLocaleString()}</span>
-                      </button>
-                    </li>
-                  ))}
+                  {(medicationResultsQuery.data ?? []).map((medication) => {
+                    const outOfStock = (medication.available_stock ?? 0) <= 0;
+                    return (
+                      <li key={medication.id}>
+                        <button
+                          type="button"
+                          onClick={() => addMedication({
+                            name: medication.name,
+                            price: medication.unit_price,
+                            productId: medication.id,
+                          })}
+                          className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-xs hover:bg-white"
+                        >
+                          <span className="min-w-0">
+                            <span className="font-medium text-gray-800">{medication.name}</span>
+                            {medication.strength ? (
+                              <span className="ml-1 text-[11px] text-gray-500">
+                                ({medication.strength})
+                              </span>
+                            ) : null}
+                            <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                              <span
+                                className={`rounded-full px-1.5 py-0.5 font-semibold ${
+                                  outOfStock
+                                    ? 'bg-red-100 text-red-700'
+                                    : 'bg-emerald-100 text-emerald-700'
+                                }`}
+                              >
+                                {outOfStock
+                                  ? t('healthcare.consultation.outOfStock')
+                                  : t('healthcare.consultation.inStockCount', {
+                                      qty: medication.available_stock,
+                                    })}
+                              </span>
+                              {medication.nearest_expiry ? (
+                                <span className="text-gray-400">
+                                  {t('healthcare.consultation.nearestExpiry', {
+                                    date: medication.nearest_expiry,
+                                  })}
+                                </span>
+                              ) : null}
+                            </span>
+                          </span>
+                          <span className="shrink-0 font-mono text-gray-600">
+                            {medication.unit_price.toLocaleString()}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             )}
+          </div>
+        )}
+
+        {interactionWarnings.length > 0 && (
+          <div
+            role="alert"
+            className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900"
+          >
+            <p className="flex items-center gap-1.5 font-bold">
+              <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden />
+              {t('healthcare.consultation.drugInteractionTitle')}
+            </p>
+            <ul className="mt-1.5 space-y-1">
+              {interactionWarnings.map((warn) => (
+                <li key={`${warn.pair[0]}-${warn.pair[1]}`}>
+                  <span className="font-semibold">
+                    {warn.pair[0]} + {warn.pair[1]}
+                  </span>{' '}
+                  — {warn.message}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 
@@ -1103,11 +1348,13 @@ function ConsultationEditor({
             {t('healthcare.consultation.quickPanel')}
           </legend>
           <div className="mt-1 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {QUICK_TESTS.map((test) => {
-              const checked = labItems.some((item) => item.test_code === test.code);
+            {labCatalogueTests.map((test) => {
+              const checked = labItems.some(
+                (item) => item.test_code === test.code || item.test_name === test.name,
+              );
               return (
                 <label
-                  key={test.code}
+                  key={`${test.code}-${test.name}`}
                   className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm ${
                     checked ? 'border-brand-300 bg-brand-50 text-brand-800' : 'border-gray-200 bg-white text-gray-700'
                   }`}
@@ -1119,9 +1366,9 @@ function ConsultationEditor({
                       onChange={() => toggleQuickTest(test)}
                       className="h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500"
                     />
-                    {t(test.labelKey)}
+                    <span className="truncate">{test.name}</span>
                   </span>
-                  <span className="text-[11px] text-gray-500">{test.price.toLocaleString()}</span>
+                  <span className="shrink-0 text-[11px] text-gray-500">{test.price.toLocaleString()}</span>
                 </label>
               );
             })}
@@ -1211,6 +1458,211 @@ function ConsultationEditor({
             disabled={!canWrite}
           />
         </Field>
+      </section>
+
+      {/* Inline Diagnostic Results & Longitudinal Patient History */}
+      <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setInsightsTab('diagnostics')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                insightsTab === 'diagnostics'
+                  ? 'bg-brand-50 text-brand-700 ring-1 ring-brand-200'
+                  : 'text-gray-600 hover:bg-gray-50'
+              }`}
+            >
+              <FlaskConical className="h-3.5 w-3.5" aria-hidden />
+              {t('healthcare.consultation.diagnosticsResultsTab')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setInsightsTab('history')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                insightsTab === 'history'
+                  ? 'bg-brand-50 text-brand-700 ring-1 ring-brand-200'
+                  : 'text-gray-600 hover:bg-gray-50'
+              }`}
+            >
+              <History className="h-3.5 w-3.5" aria-hidden />
+              {t('healthcare.consultation.longitudinalHistoryTab')} ({(historyQuery.data ?? []).length})
+            </button>
+          </div>
+        </div>
+
+        {insightsTab === 'diagnostics' ? (
+          <div className="mt-3 space-y-4">
+            {/* Lab results */}
+            <div>
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                <FlaskConical className="h-3.5 w-3.5 text-amber-600" aria-hidden />
+                {t('healthcare.consultation.labResultsHeading')}
+              </h3>
+              {labOrders.length === 0 ? (
+                <p className="mt-1.5 text-xs text-gray-400">{t('healthcare.consultation.noLabResults')}</p>
+              ) : (
+                <div className="mt-2 overflow-x-auto">
+                  <table className="min-w-full divide-y divide-gray-100 text-xs">
+                    <thead>
+                      <tr className="text-left text-[10px] uppercase tracking-wide text-gray-400">
+                        <th className="py-1.5 pr-3">{t('healthcare.lab.test')}</th>
+                        <th className="py-1.5 pr-3">{t('healthcare.lab.resultColumn')}</th>
+                        <th className="py-1.5 pr-3">{t('healthcare.lab.reference')}</th>
+                        <th className="py-1.5">{t('healthcare.lab.status')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {labOrders.flatMap((order) => order.items ?? []).map((item) => (
+                        <tr key={item.id}>
+                          <td className="py-1.5 pr-3 font-medium text-gray-800">{item.test_name}</td>
+                          <td className="py-1.5 pr-3 font-mono text-gray-900">
+                            {item.result_value ?? '—'}
+                          </td>
+                          <td className="py-1.5 pr-3 text-gray-500">{item.reference_range ?? '—'}</td>
+                          <td className="py-1.5">
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                                item.result_status === 'critical'
+                                  ? 'bg-red-100 text-red-800'
+                                  : item.result_status === 'abnormal'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : item.result_status === 'normal'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-gray-100 text-gray-600'
+                              }`}
+                            >
+                              {item.result_status ?? 'pending'}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Radiology findings */}
+            <div>
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                <ScanLine className="h-3.5 w-3.5 text-cyan-600" aria-hidden />
+                {t('healthcare.consultation.radiologyResultsHeading')}
+              </h3>
+              {(radiologyOrdersQuery.data ?? []).length === 0 ? (
+                <p className="mt-1.5 text-xs text-gray-400">{t('healthcare.consultation.noRadiologyResults')}</p>
+              ) : (
+                <ul className="mt-2 space-y-2">
+                  {(radiologyOrdersQuery.data ?? []).flatMap((order) =>
+                    (order.items ?? []).map((scan) => (
+                      <li key={scan.id} className="rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-gray-900">
+                            {scan.procedure_name} ({scan.modality.toUpperCase()})
+                          </span>
+                          <span className="rounded-full bg-cyan-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-cyan-800">
+                            {scan.status}
+                          </span>
+                        </div>
+                        {scan.findings && (
+                          <p className="mt-1 text-gray-700">
+                            <strong>{t('healthcare.radiology.findings')}:</strong> {scan.findings}
+                          </p>
+                        )}
+                        {scan.impression && (
+                          <p className="mt-0.5 text-gray-800">
+                            <strong>{t('healthcare.radiology.impression')}:</strong> {scan.impression}
+                          </p>
+                        )}
+                        {scan.image_urls && scan.image_urls.length > 0 && (
+                          <a
+                            href={scan.image_urls[0]}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-1 inline-flex font-semibold text-brand-700 underline"
+                          >
+                            {t('healthcare.consultation.viewStudyImage')}
+                          </a>
+                        )}
+                      </li>
+                    )),
+                  )}
+                </ul>
+              )}
+            </div>
+
+            {/* Procedures */}
+            <div>
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                <Syringe className="h-3.5 w-3.5 text-violet-600" aria-hidden />
+                {t('healthcare.consultation.proceduresHeading')}
+              </h3>
+              {(procedureOrdersQuery.data ?? []).length === 0 ? (
+                <p className="mt-1.5 text-xs text-gray-400">{t('healthcare.consultation.noProcedureOrders')}</p>
+              ) : (
+                <ul className="mt-2 divide-y divide-gray-100 rounded-xl border border-gray-200 text-xs">
+                  {(procedureOrdersQuery.data ?? []).map((proc) => (
+                    <li key={proc.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                      <span className="font-medium text-gray-800">{proc.procedure_name}</span>
+                      <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-violet-800">
+                        {proc.status}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="mt-3 space-y-3">
+            {historyQuery.isLoading && <LoadingNotice label={t('healthcare.consultation.loading')} />}
+            {historyQuery.isSuccess && (historyQuery.data ?? []).length === 0 && (
+              <p className="text-xs text-gray-400">{t('healthcare.consultation.noPriorVisits')}</p>
+            )}
+            {(historyQuery.data ?? []).map((entry) => (
+              <div key={entry.visit.id} className="rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-gray-900">
+                    {entry.visit.visit_number} · {formatDateValue(entry.visit.visit_date)}
+                  </span>
+                  <StageBadge stage={entry.visit.stage} />
+                </div>
+                {entry.consultation ? (
+                  <div className="mt-1.5 space-y-1 text-gray-700">
+                    <p>
+                      <strong>{t('healthcare.consultation.diagnosis')}:</strong>{' '}
+                      {entry.consultation.diagnosis}
+                      {entry.consultation.icd10_code ? ` (${entry.consultation.icd10_code})` : ''}
+                    </p>
+                    {entry.consultation.chief_complaint && (
+                      <p>
+                        <strong>{t('healthcare.consultation.chiefComplaint')}:</strong>{' '}
+                        {entry.consultation.chief_complaint}
+                      </p>
+                    )}
+                    {entry.consultation.treatment_plan && (
+                      <p>
+                        <strong>{t('healthcare.consultation.treatmentPlan')}:</strong>{' '}
+                        {entry.consultation.treatment_plan}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-1 text-gray-400">{t('healthcare.consultation.noSoapNote')}</p>
+                )}
+                {entry.prescriptions.some((p) => (p.items ?? []).length > 0) && (
+                  <p className="mt-1.5 text-gray-600">
+                    <strong>Rx:</strong>{' '}
+                    {entry.prescriptions
+                      .flatMap((p) => p.items ?? [])
+                      .map((i) => `${i.medication_name} (${i.dosage})`)
+                      .join(', ')}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {error && <ErrorNotice message={error} />}

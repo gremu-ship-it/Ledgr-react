@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
+import { useQuery } from '@tanstack/react-query';
 import {
   BedDouble,
   FlaskConical,
@@ -14,6 +15,7 @@ import { Button } from '@/components/ui/Button';
 import { HealthcareModal } from '@/components/healthcare/HealthcareModal';
 import { createClinicalProcedureOrder } from '@/services/clinicalFlowService';
 import { createRadiologyOrder, RADIOLOGY_MODALITIES } from '@/services/radiologyService';
+import { listHealthcareCatalogue } from '@/services/healthcareCatalogueService';
 import type { ClinicalProcedureOrder } from '@/types/healthcare';
 import type { ClinicalFlowVisit } from '@/services/clinicalFlowService';
 
@@ -86,6 +88,33 @@ export function MultiOrderSheet({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  const catalogueQuery = useQuery({
+    queryKey: ['healthcare', 'catalogue', businessId, 'service'],
+    queryFn: () => listHealthcareCatalogue(businessId, { kind: 'service' }),
+    enabled: Boolean(businessId) && open,
+    staleTime: 60_000,
+  });
+
+  const catalogueServices = useMemo(() => catalogueQuery.data ?? [], [catalogueQuery.data]);
+  const radiologyCatalogue = useMemo(
+    () =>
+      catalogueServices.filter((s) =>
+        /x-ray|xray|ultrasound|scan|ct|mri|ecg|echo|imaging|radiology/i.test(
+          `${s.name} ${s.description ?? ''}`,
+        ),
+      ),
+    [catalogueServices],
+  );
+  const procedureCatalogue = useMemo(
+    () =>
+      catalogueServices.filter((s) =>
+        /procedure|suture|dressing|biopsy|incision|catheter|injection|debridement|circumcision|excision/i.test(
+          `${s.name} ${s.description ?? ''}`,
+        ),
+      ),
+    [catalogueServices],
+  );
 
   const resetMessages = () => {
     setError(null);
@@ -253,6 +282,52 @@ export function MultiOrderSheet({
         {tab === 'radiology' && (
           <div className="space-y-3">
             <p className="text-xs text-gray-500">{t('healthcare.orders.radiologyHint')}</p>
+            {(radiologyCatalogue.length > 0 || catalogueServices.length > 0) && (
+              <label className="block text-xs font-medium text-gray-700">
+                {t('healthcare.orders.pickFromCatalogue')}
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const selected = catalogueServices.find((s) => s.id === e.target.value);
+                    if (!selected) return;
+                    setScans((prev) => {
+                      const nextItem: ScanDraft = {
+                        key: newDraftKey(),
+                        modality: /ct/i.test(selected.name)
+                          ? 'ct'
+                          : /mri/i.test(selected.name)
+                            ? 'mri'
+                            : /ultrasound|usg/i.test(selected.name)
+                              ? 'ultrasound'
+                              : /ecg/i.test(selected.name)
+                                ? 'ecg'
+                                : /echo/i.test(selected.name)
+                                  ? 'echo'
+                                  : 'xray',
+                        procedureName: selected.name,
+                        bodySite: '',
+                        unitPrice: String(selected.sale_price),
+                      };
+                      if (prev.length === 1 && !prev[0].procedureName.trim()) {
+                        return [nextItem];
+                      }
+                      return [...prev, nextItem];
+                    });
+                    e.target.value = '';
+                  }}
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-sm font-normal"
+                >
+                  <option value="">{t('healthcare.orders.cataloguePickerPlaceholder')}</option>
+                  {(radiologyCatalogue.length > 0 ? radiologyCatalogue : catalogueServices).map(
+                    (svc) => (
+                      <option key={svc.id} value={svc.id}>
+                        {svc.name} — {svc.sale_price.toLocaleString()}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
+            )}
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="text-xs font-medium text-gray-700">
                 {t('healthcare.radiology.indication')}
@@ -365,6 +440,34 @@ export function MultiOrderSheet({
         {tab === 'procedure' && (
           <div className="space-y-3">
             <p className="text-xs text-gray-500">{t('healthcare.orders.procedureHint')}</p>
+            {(procedureCatalogue.length > 0 || catalogueServices.length > 0) && (
+              <label className="block text-xs font-medium text-gray-700">
+                {t('healthcare.orders.pickFromCatalogue')}
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const selected = catalogueServices.find((s) => s.id === e.target.value);
+                    if (!selected) return;
+                    setProcedure((current) => ({
+                      ...current,
+                      procedureName: selected.name,
+                      unitPrice: String(selected.sale_price),
+                    }));
+                    e.target.value = '';
+                  }}
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-sm font-normal"
+                >
+                  <option value="">{t('healthcare.orders.cataloguePickerPlaceholder')}</option>
+                  {(procedureCatalogue.length > 0 ? procedureCatalogue : catalogueServices).map(
+                    (svc) => (
+                      <option key={svc.id} value={svc.id}>
+                        {svc.name} — {svc.sale_price.toLocaleString()}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
+            )}
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="text-xs font-medium text-gray-700">
                 {t('healthcare.orders.procedureName')}

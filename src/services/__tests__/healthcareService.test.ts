@@ -461,6 +461,58 @@ describe('patient bill calculation', () => {
     expect(visitUpdate?.values).toMatchObject({ invoice_id: 'invoice-1' });
   });
 
+  it('propagates cost-centre department_id from invoiceLines onto invoice_lines and omits header department when split across units', async () => {
+    hc.handlers.set('patient_visits', (operation) => {
+      if (operation === 'select') return { data: visitRow(), error: null };
+      return { data: null, error: null };
+    });
+    hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
+    hc.handlers.set('prescriptions', () => ({ data: [], error: null }));
+    hc.handlers.set('invoices', () => ({
+      data: { id: 'invoice-2', invoice_number: 'INV-0043', total_amount: 65_000 },
+      error: null,
+    }));
+    hc.handlers.set('invoice_lines', () => ({ data: null, error: null }));
+
+    await createInvoiceForVisit({
+      businessId: BUSINESS_ID,
+      visitId: VISIT_ID,
+      contactId: 'contact-1',
+      currency: 'MWK',
+      invoiceLines: [
+        {
+          description: 'Medical Consultation & Clinical Assessment',
+          category: 'consultation',
+          quantity: 1,
+          unitPrice: 15_000,
+          total: 15_000,
+          departmentId: 'dept-opd',
+        },
+        {
+          description: 'Bed stay: Labour Ward - Bed 1 (1 night)',
+          category: 'accommodation',
+          quantity: 1,
+          unitPrice: 50_000,
+          total: 50_000,
+          departmentId: 'dept-labour-ward',
+        },
+      ],
+    });
+
+    const invoiceInsert = hc.calls.find(
+      (call) => call.table === 'invoices' && call.operation === 'insert',
+    );
+    expect(invoiceInsert?.values).toMatchObject({ department_id: null });
+
+    const invoiceLineInsert = hc.calls.find(
+      (call) => call.table === 'invoice_lines' && call.operation === 'insert',
+    );
+    expect(invoiceLineInsert?.values).toEqual([
+      expect.objectContaining({ description: 'Medical Consultation & Clinical Assessment', department_id: 'dept-opd' }),
+      expect.objectContaining({ description: 'Bed stay: Labour Ward - Bed 1 (1 night)', department_id: 'dept-labour-ward' }),
+    ]);
+  });
+
   it('stamps the treating clinician on the visit so billing can accrue commission', async () => {
     hc.handlers.set('clinical_consultations', () => ({
       data: {
@@ -606,5 +658,69 @@ describe('allergy safety warnings', () => {
   it('matches case-insensitively and ignores very short allergen tokens', () => {
     expect(findAllergyWarnings(['penicillin'], ['AMOXICILLIN'])).toHaveLength(1);
     expect(findAllergyWarnings(['ab'], ['Abciximab'])).toEqual([]);
+  });
+});
+
+describe('vital sign red flags & clinical safety helpers', () => {
+  it('flags critical hypoxia, severe hypertension, high fever, and suggests emergency acuity', async () => {
+    const { evaluateVitalRedFlags } = await import('../healthcareService');
+    const result = evaluateVitalRedFlags({
+      oxygen_saturation: 86,
+      systolic_bp: 195,
+      diastolic_bp: 115,
+      temperature: 39.8,
+      heart_rate: 132,
+      respiratory_rate: 28,
+    });
+    expect(result.suggestedAcuity).toBe('emergency');
+    expect(result.flags.length).toBeGreaterThanOrEqual(4);
+    expect(result.flags.some((f) => f.severity === 'critical')).toBe(true);
+  });
+
+  it('returns routine acuity and zero flags for normal vitals', async () => {
+    const { evaluateVitalRedFlags } = await import('../healthcareService');
+    const result = evaluateVitalRedFlags({
+      oxygen_saturation: 98,
+      systolic_bp: 118,
+      diastolic_bp: 76,
+      temperature: 36.8,
+      heart_rate: 74,
+      respiratory_rate: 16,
+    });
+    expect(result.suggestedAcuity).toBe('routine');
+    expect(result.flags).toEqual([]);
+  });
+
+  it('detects clinically significant drug-drug interactions', async () => {
+    const { findDrugInteractions } = await import('../healthcareService');
+    const interactions = findDrugInteractions(['Warfarin 5mg', 'Ibuprofen 400mg']);
+    expect(interactions.length).toBeGreaterThanOrEqual(1);
+    expect(interactions[0].severity).toBe('major');
+    expect(findDrugInteractions(['Paracetamol 500mg', 'Amoxicillin 500mg'])).toEqual([]);
+  });
+
+  it('resolves consultation tariff from catalogue service or falls back to default', async () => {
+    const { resolveConsultationTariff } = await import('../healthcareService');
+    hc.handlers.set('products', () => ({ data: [], error: null }));
+    const fallbackRes = await resolveConsultationTariff(BUSINESS_ID, 'in_person');
+    expect(fallbackRes.fee).toBe(15_000);
+
+    hc.handlers.set('products', () => ({
+      data: [
+        {
+          id: 'svc-1',
+          name: 'General Outpatient Consultation',
+          sale_price: 22_500,
+          unit_price: 22_500,
+          healthcare_item_type: 'service',
+          is_active: true,
+          department_id: 'dept-opd',
+        },
+      ],
+      error: null,
+    }));
+    const catalogueRes = await resolveConsultationTariff(BUSINESS_ID, 'in_person');
+    expect(catalogueRes.fee).toBe(22_500);
+    expect(catalogueRes.departmentId).toBe('dept-opd');
   });
 });

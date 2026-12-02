@@ -650,6 +650,7 @@ export function visibleSectionsFor(
   isOrgCapabilityEnabled: (capability: OrganisationCapability) => boolean,
   currentTier?: PlanTier,
   operatingModels?: readonly string[] | null,
+  clinicalRole?: string | null,
 ): NavSectionConfig[] {
   const useSitesVocabulary = isOrgCapabilityEnabled('construction')
     || isOrgCapabilityEnabled('manufacturing');
@@ -666,8 +667,8 @@ export function visibleSectionsFor(
         if (item.hiddenWhenSitesReplaceBranches && sitesReplaceBranches) return false;
         if (item.partnerFeature && !isFeatureEnabled(item.partnerFeature)) return false;
         if (role && !item.allowAllAuthenticatedRoles) {
-          if (!item.path) return (item.children ?? []).some((child) => isPathAllowedForRole(role, child.path.split('?')[0]));
-          if (!isPathAllowedForRole(role, item.path.split('?')[0])) return false;
+          if (!item.path) return (item.children ?? []).some((child) => isPathAllowedForRole(role, child.path.split('?')[0], clinicalRole));
+          if (!isPathAllowedForRole(role, item.path.split('?')[0], clinicalRole)) return false;
         }
         return true;
       });

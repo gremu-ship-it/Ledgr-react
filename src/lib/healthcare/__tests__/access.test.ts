@@ -92,4 +92,41 @@ describe('healthcare vertical boundary', () => {
     expect(items).toHaveLength(14);
     expect(items.every((item) => item.locked === true)).toBe(true);
   });
+
+  it('restricts station visibility by clinical sub-role while keeping owner full access', () => {
+    const pharmacistItems = visibleSectionsFor(
+      () => true,
+      'staff',
+      () => true,
+      'enterprise',
+      ['HEALTHCARE'],
+      'pharmacist',
+    )
+      .flatMap((section) => section.items)
+      .filter((item) => item.path?.startsWith('/healthcare'))
+      .map((item) => item.path);
+
+    expect(pharmacistItems).toEqual([
+      '/healthcare',
+      '/healthcare/patients',
+      '/healthcare/pharmacy',
+      '/healthcare/catalogue',
+    ]);
+
+    const nurseItems = visibleSectionsFor(
+      () => true,
+      'staff',
+      () => true,
+      'enterprise',
+      ['HEALTHCARE'],
+      'nurse',
+    )
+      .flatMap((section) => section.items)
+      .filter((item) => item.path?.startsWith('/healthcare'))
+      .map((item) => item.path);
+
+    expect(nurseItems).toContain('/healthcare/triage');
+    expect(nurseItems).toContain('/healthcare/admissions');
+    expect(nurseItems).not.toContain('/healthcare/billing');
+  });
 });

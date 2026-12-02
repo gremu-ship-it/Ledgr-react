@@ -18,6 +18,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import { nextEntryNumber, postKeyedEntry } from '@/services/journalService';
 import type {
   DispensationRecord,
   DispenseItemPayload,
@@ -253,7 +254,249 @@ export async function createMedicationBatch(
     .single();
 
   if (error) throw error;
-  return data as unknown as MedicationBatch;
+  const created = data as unknown as MedicationBatch;
+
+  // Bridge stock receipt to inventory subledger + GL (Dr 1141 Inventory / Cr 2114 GRNI)
+  // when a linked product and COA accounts exist.
+  if (created?.id && quantity > 0) {
+    void syncBatchReceiptToStockAndGl(created, quantity, unitCost).catch(() => undefined);
+  }
+
+  return created;
+}
+
+async function resolvePharmacyAccounts(
+  businessId: string,
+  productId?: string | null,
+): Promise<{
+  inventoryAccountId: string | null;
+  cogsAccountId: string | null;
+  grniAccountId: string | null;
+  departmentId: string | null;
+}> {
+  let inventoryAccountId: string | null = null;
+  let cogsAccountId: string | null = null;
+  let departmentId: string | null = null;
+
+  if (productId) {
+    const { data: prod } = await db
+      .from('products')
+      .select('inventory_account_id, cogs_account_id, department_id')
+      .eq('business_id', businessId)
+      .eq('id', productId)
+      .maybeSingle();
+    const row = prod as {
+      inventory_account_id?: string | null;
+      cogs_account_id?: string | null;
+      department_id?: string | null;
+    } | null;
+    inventoryAccountId = row?.inventory_account_id ?? null;
+    cogsAccountId = row?.cogs_account_id ?? null;
+    departmentId = row?.department_id ?? null;
+  }
+
+  const { data: accounts } = await db
+    .from('accounts')
+    .select('id, code')
+    .eq('business_id', businessId)
+    .in('code', ['1141', '5100', '2114']);
+
+  const byCode = new Map(
+    ((accounts ?? []) as Array<{ id?: string; code?: string }>)
+      .filter((a) => a.id && a.code)
+      .map((a) => [String(a.code), String(a.id)]),
+  );
+
+  return {
+    inventoryAccountId: inventoryAccountId ?? byCode.get('1141') ?? null,
+    cogsAccountId: cogsAccountId ?? byCode.get('5100') ?? null,
+    grniAccountId: byCode.get('2114') ?? null,
+    departmentId,
+  };
+}
+
+async function syncBatchReceiptToStockAndGl(
+  batch: MedicationBatch,
+  quantity: number,
+  unitCost: number,
+): Promise<void> {
+  let productId = batch.product_id ?? null;
+  if (!productId) {
+    const { data: matched } = await db
+      .from('products')
+      .select('id')
+      .eq('business_id', batch.business_id)
+      .ilike('name', batch.medication_name.trim())
+      .is('deleted_at', null)
+      .limit(1)
+      .maybeSingle();
+    productId = (matched as { id?: string } | null)?.id ?? null;
+  }
+
+  if (productId) {
+    const { data: location } = await db
+      .from('inventory_locations')
+      .select('id')
+      .eq('business_id', batch.business_id)
+      .eq('is_active', true)
+      .order('is_default', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const locationId = (location as { id?: string } | null)?.id ?? null;
+    if (locationId) {
+      await db.from('stock_movements').insert({
+        business_id: batch.business_id,
+        product_id: productId,
+        location_id: locationId,
+        movement_type: 'purchase',
+        quantity,
+        unit_cost: unitCost,
+        reference: `BATCH-${batch.batch_number}`,
+        notes: `Medication batch received: ${batch.medication_name}`,
+        source_type: 'medication_batch',
+        source_id: batch.id,
+      });
+    }
+  }
+
+  const totalCost = Math.round(quantity * unitCost * 100) / 100;
+  if (totalCost <= 0) return;
+
+  const { inventoryAccountId, grniAccountId, departmentId } = await resolvePharmacyAccounts(
+    batch.business_id,
+    productId,
+  );
+  if (!inventoryAccountId || !grniAccountId) return;
+
+  const entryNumber = await nextEntryNumber(batch.business_id);
+  const entry = await postKeyedEntry(
+    {
+      business_id: batch.business_id,
+      entry_number: entryNumber,
+      entry_date: batch.received_date || toDateKey(),
+      description: `Pharmacy stock receipt: ${batch.medication_name} (${batch.batch_number})`,
+      source_type: 'medication_batch',
+      source_id: batch.id,
+      posting_key: `med_batch:${batch.id}:receipt`,
+      currency: 'MWK',
+      exchange_rate: 1,
+      status: 'draft',
+      department_id: departmentId,
+    },
+    [
+      {
+        line_number: 1,
+        account_id: inventoryAccountId,
+        is_debit: true,
+        amount: totalCost,
+        amount_base: totalCost,
+        currency: 'MWK',
+        exchange_rate: 1,
+        tax_code: 'none',
+        tax_amount: 0,
+        reconciled: false,
+        description: `Pharmacy inventory received (${batch.batch_number})`,
+        department_id: departmentId ?? null,
+      },
+      {
+        line_number: 2,
+        account_id: grniAccountId,
+        is_debit: false,
+        amount: totalCost,
+        amount_base: totalCost,
+        currency: 'MWK',
+        exchange_rate: 1,
+        tax_code: 'none',
+        tax_amount: 0,
+        reconciled: false,
+        description: `GRNI — ${batch.medication_name} (${batch.batch_number})`,
+        department_id: departmentId ?? null,
+      },
+    ],
+  );
+
+  if (entry?.id) {
+    await db
+      .from('medication_batches')
+      .update({ journal_entry_id: entry.id })
+      .eq('id', batch.id)
+      .eq('business_id', batch.business_id);
+  }
+}
+
+async function postPharmacyDispenseCogs(
+  businessId: string,
+  dispensationId: string,
+  productId: string | null,
+  cogsAmount: number,
+  notes?: string | null,
+): Promise<void> {
+  const rounded = Math.round(cogsAmount * 100) / 100;
+  if (!dispensationId || rounded <= 0) return;
+
+  const { inventoryAccountId, cogsAccountId, departmentId } = await resolvePharmacyAccounts(
+    businessId,
+    productId,
+  );
+  if (!inventoryAccountId || !cogsAccountId) return;
+
+  const entryNumber = await nextEntryNumber(businessId);
+  const entry = await postKeyedEntry(
+    {
+      business_id: businessId,
+      entry_number: entryNumber,
+      entry_date: toDateKey(),
+      description: notes?.trim()
+        ? `Cost of drugs dispensed — ${notes.trim()}`
+        : `Cost of drugs dispensed (${dispensationId.slice(0, 8)})`,
+      source_type: 'dispensation',
+      source_id: dispensationId,
+      posting_key: `dispense:${dispensationId}:cogs`,
+      currency: 'MWK',
+      exchange_rate: 1,
+      status: 'draft',
+      department_id: departmentId,
+    },
+    [
+      {
+        line_number: 1,
+        account_id: cogsAccountId,
+        is_debit: true,
+        amount: rounded,
+        amount_base: rounded,
+        currency: 'MWK',
+        exchange_rate: 1,
+        tax_code: 'none',
+        tax_amount: 0,
+        reconciled: false,
+        description: 'Cost of Drugs Dispensed',
+        department_id: departmentId ?? null,
+      },
+      {
+        line_number: 2,
+        account_id: inventoryAccountId,
+        is_debit: false,
+        amount: rounded,
+        amount_base: rounded,
+        currency: 'MWK',
+        exchange_rate: 1,
+        tax_code: 'none',
+        tax_amount: 0,
+        reconciled: false,
+        description: 'Pharmacy Inventory relieved on dispense',
+        department_id: departmentId ?? null,
+      },
+    ],
+  );
+
+  if (entry?.id) {
+    await db
+      .from('dispensation_records')
+      .update({ journal_entry_id: entry.id })
+      .eq('id', dispensationId)
+      .eq('business_id', businessId);
+  }
 }
 
 /**
@@ -347,12 +590,30 @@ export async function dispensePrescriptionItem(
   const result = data as Record<string, unknown>;
   const fullyDispensed = result.itemFullyDispensed ?? result.item_fully_dispensed;
   const itemRemaining = result.quantityRemainingOnItem ?? result.quantity_remaining_on_item;
+  const dispensationId = String(result.dispensationId ?? result.dispensation_id ?? '');
+  const productId = (result.productId ?? result.product_id ?? null) as string | null;
+  const unitCost = toNumber(result.unitCost ?? result.unit_cost, 0);
+  const cogsAmount = toNumber(result.cogsAmount ?? result.cogs_amount, 0);
+
+  if (dispensationId && cogsAmount > 0) {
+    void postPharmacyDispenseCogs(
+      input.businessId,
+      dispensationId,
+      productId,
+      cogsAmount,
+      input.notes,
+    ).catch(() => undefined);
+  }
+
   return {
-    dispensationId: String(result.dispensationId ?? result.dispensation_id ?? ''),
+    dispensationId,
     prescriptionItemId: String(
       result.prescriptionItemId ?? result.prescription_item_id ?? input.prescriptionItemId,
     ),
     batchId: String(result.batchId ?? result.batch_id ?? input.batchId),
+    ...(productId ? { productId } : {}),
+    ...(unitCost > 0 ? { unitCost } : {}),
+    ...(cogsAmount > 0 ? { cogsAmount } : {}),
     quantityDispensed: toNumber(result.quantityDispensed ?? result.quantity_dispensed, quantity),
     batchQuantityRemaining: toNumber(
       result.batchQuantityRemaining ?? result.batch_quantity_remaining,

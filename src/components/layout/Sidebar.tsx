@@ -274,6 +274,7 @@ export function Sidebar() {
   const setSidebarOpen = useAppStore((s) => s.setSidebarOpen);
   const businessId = useAppStore((s) => s.currentBusiness?.business?.id);
   const role = useAppStore((s) => s.currentBusiness?.role);
+  const clinicalRole = useAppStore((s) => s.currentBusiness?.clinical_role ?? null);
   const operatingModels = useAppStore((s) => s.currentBusiness?.business?.operating_models ?? null);
   const { logoUrl, businessName } = useBrandTheme();
   const { planTier } = useUsage();
@@ -296,7 +297,7 @@ export function Sidebar() {
   const clinicalSections = useMemo<NavSectionConfig[]>(() => {
     if (!isClinicalWorkspace) return [];
     const canReach = (path: string) =>
-      !role || isPathAllowedForRole(role, resolveNavigationTarget(path));
+      !role || isPathAllowedForRole(role, resolveNavigationTarget(path), clinicalRole);
     return clinicalNavigation
       .map((section) => ({
         labelKey: section.titleKey,
@@ -321,13 +322,13 @@ export function Sidebar() {
           .filter((item) => !item.path || canReach(item.path)),
       }))
       .filter((section) => section.items.length > 0);
-  }, [clinicalNavigation, isClinicalWorkspace, role]);
+  }, [clinicalNavigation, clinicalRole, isClinicalWorkspace, role]);
 
   // `visibleSectionsFor` already applies business labels; the resolver keeps
   // the collapsed-rail tooltip and upgrade prompt aligned with the link text.
   const visibleSections = isClinicalWorkspace
     ? clinicalSections
-    : visibleSectionsFor(isFeatureEnabled, role, isOrgCapabilityEnabled, planTier, operatingModels);
+    : visibleSectionsFor(isFeatureEnabled, role, isOrgCapabilityEnabled, planTier, operatingModels, clinicalRole);
   const labelKeyFor = navLabelResolver(isOrgCapabilityEnabled, operatingModels);
 
   const [isResizing, setIsResizing] = useState(false);

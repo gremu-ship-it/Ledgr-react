@@ -19,6 +19,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { repos } from '@/lib/repositories';
 import { accrueDoctorEarnings } from '@/services/doctorFeeService';
+import { createInvoiceReceivableEntry } from '@/services/journalService';
 import {
   getVisitBedStayCharges,
   toAccommodationBillItems,
@@ -26,8 +27,10 @@ import {
 import { nextQueueToken } from '@/lib/healthcare/queue';
 import type {
   AcuityLevel,
+  DrugInteractionWarning,
   InpatientAccommodationBillItem,
   TelemedicineStatus,
+  VitalRedFlag,
 } from '@/types/healthcare';
 
 /**
@@ -163,6 +166,7 @@ export interface PatientVisit {
   results_ready_at?: string | null;
   completed_at?: string | null;
   invoice_id?: string | null;
+  copay_invoice_id?: string | null;
   created_at?: string;
   updated_at?: string;
   patient?: PatientRecord | null;
@@ -255,6 +259,8 @@ export interface BillItem {
   quantity: number;
   unitPrice: number;
   total: number;
+  departmentId?: string | null;
+  departmentName?: string | null;
 }
 
 export interface PatientBillSummary {
@@ -277,6 +283,12 @@ export interface MedicationSearchResult {
   id: string;
   name: string;
   unit_price: number;
+  strength?: string | null;
+  dosage_form?: string | null;
+  unit_of_measure?: string | null;
+  available_stock?: number;
+  nearest_expiry?: string | null;
+  is_dispensable?: boolean;
 }
 
 export interface CreatedInvoice {
@@ -420,6 +432,218 @@ export function describeAllergyWarnings(warnings: readonly AllergyWarning[]): st
     .join('; ');
 }
 
+const DRUG_INTERACTION_RULES: ReadonlyArray<{
+  a: readonly string[];
+  b: readonly string[];
+  severity: 'major' | 'moderate';
+  message: string;
+}> = [
+  {
+    a: ['warfarin'],
+    b: ['ibuprofen', 'diclofenac', 'naproxen', 'aspirin', 'ketorolac', 'celecoxib'],
+    severity: 'major',
+    message: 'Increased gastrointestinal and systemic bleeding risk when NSAIDs are combined with warfarin.',
+  },
+  {
+    a: ['metformin'],
+    b: ['ciprofloxacin', 'levofloxacin'],
+    severity: 'moderate',
+    message: 'Fluoroquinolones can disturb glycaemic control alongside metformin; monitor blood glucose.',
+  },
+  {
+    a: ['enalapril', 'lisinopril', 'ramipril', 'captopril', 'losartan', 'valsartan'],
+    b: ['spironolactone', 'potassium', 'ibuprofen', 'diclofenac', 'naproxen'],
+    severity: 'major',
+    message: 'Risk of hyperkalaemia or acute renal impairment when combining RAAS blockade with potassium-sparing agents or NSAIDs.',
+  },
+  {
+    a: ['clarithromycin', 'erythromycin', 'azithromycin'],
+    b: ['simvastatin', 'atorvastatin', 'amiodarone'],
+    severity: 'major',
+    message: 'CYP3A4 / QT prolongation risk; monitor ECG or consider an alternative antibiotic/statin.',
+  },
+  {
+    a: ['glibenclamide', 'glimepiride', 'gliclazide'],
+    b: ['fluconazole', 'cotrimoxazole', 'sulfamethoxazole', 'ciprofloxacin'],
+    severity: 'major',
+    message: 'Potentiated hypoglycaemia risk with sulfonylureas; check capillary glucose closely.',
+  },
+  {
+    a: ['atenolol', 'propranolol', 'bisoprolol', 'metoprolol'],
+    b: ['verapamil', 'diltiazem'],
+    severity: 'major',
+    message: 'Additive bradycardia and AV conduction block risk.',
+  },
+  {
+    a: ['artemether', 'lumefantrine', 'coartem'],
+    b: ['ciprofloxacin', 'halofantrine', 'ondansetron', 'fluconazole'],
+    severity: 'moderate',
+    message: 'Potential QT interval prolongation; monitor clinically.',
+  },
+];
+
+/** Detect clinically notable drug-drug interactions among prescribed medications. */
+export function findDrugInteractions(
+  medications: ReadonlyArray<string | null | undefined>,
+): DrugInteractionWarning[] {
+  const cleaned = medications
+    .map((m) => (m ?? '').trim())
+    .filter((m) => m.length >= 2);
+  if (cleaned.length < 2) return [];
+
+  const warnings: DrugInteractionWarning[] = [];
+  const seen = new Set<string>();
+
+  for (let i = 0; i < cleaned.length; i += 1) {
+    for (let j = i + 1; j < cleaned.length; j += 1) {
+      const nameA = cleaned[i];
+      const nameB = cleaned[j];
+      const normA = nameA.toLowerCase();
+      const normB = nameB.toLowerCase();
+      if (normA === normB) continue;
+
+      for (const rule of DRUG_INTERACTION_RULES) {
+        const matchAB =
+          rule.a.some((kw) => normA.includes(kw)) && rule.b.some((kw) => normB.includes(kw));
+        const matchBA =
+          rule.a.some((kw) => normB.includes(kw)) && rule.b.some((kw) => normA.includes(kw));
+        if (!matchAB && !matchBA) continue;
+        const key = `${[normA, normB].sort().join('|')}|${rule.message}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        warnings.push({
+          severity: rule.severity,
+          pair: [nameA, nameB],
+          message: rule.message,
+        });
+      }
+    }
+  }
+  return warnings;
+}
+
+/** Evaluate triage vital signs for automated clinical red flags & acuity suggestions. */
+export function evaluateVitalRedFlags(vitals: {
+  systolic_bp?: number | string | null;
+  diastolic_bp?: number | string | null;
+  heart_rate?: number | string | null;
+  temperature?: number | string | null;
+  respiratory_rate?: number | string | null;
+  oxygen_saturation?: number | string | null;
+}): { flags: VitalRedFlag[]; suggestedAcuity: AcuityLevel } {
+  const flags: VitalRedFlag[] = [];
+  const sbp = toNumber(vitals.systolic_bp, 0);
+  const dbp = toNumber(vitals.diastolic_bp, 0);
+  const hr = toNumber(vitals.heart_rate, 0);
+  const temp = toNumber(vitals.temperature, 0);
+  const rr = toNumber(vitals.respiratory_rate, 0);
+  const spo2 = toNumber(vitals.oxygen_saturation, 0);
+
+  if (spo2 > 0 && spo2 < 90) {
+    flags.push({
+      code: 'HYPOXIA_CRITICAL',
+      severity: 'critical',
+      labelKey: 'healthcare.triage.redFlags.criticalHypoxia',
+      value: `${spo2}%`,
+      suggestedAcuity: 'emergency',
+    });
+  } else if (spo2 > 0 && spo2 < 94) {
+    flags.push({
+      code: 'HYPOXIA_WARNING',
+      severity: 'warning',
+      labelKey: 'healthcare.triage.redFlags.lowSpo2',
+      value: `${spo2}%`,
+      suggestedAcuity: 'urgent',
+    });
+  }
+
+  if (sbp > 0 && sbp < 90) {
+    flags.push({
+      code: 'HYPOTENSION',
+      severity: 'critical',
+      labelKey: 'healthcare.triage.redFlags.hypotension',
+      value: `${sbp}/${dbp || '--'}`,
+      suggestedAcuity: 'emergency',
+    });
+  } else if (sbp >= 180 || dbp >= 120) {
+    flags.push({
+      code: 'HYPERTENSIVE_CRISIS',
+      severity: 'critical',
+      labelKey: 'healthcare.triage.redFlags.hypertensiveCrisis',
+      value: `${sbp}/${dbp || '--'}`,
+      suggestedAcuity: 'emergency',
+    });
+  }
+
+  if (hr > 0 && (hr >= 130 || hr < 45)) {
+    flags.push({
+      code: 'CRITICAL_HEART_RATE',
+      severity: 'critical',
+      labelKey: 'healthcare.triage.redFlags.criticalHeartRate',
+      value: `${hr} bpm`,
+      suggestedAcuity: 'emergency',
+    });
+  } else if (hr >= 110) {
+    flags.push({
+      code: 'TACHYCARDIA',
+      severity: 'warning',
+      labelKey: 'healthcare.triage.redFlags.tachycardia',
+      value: `${hr} bpm`,
+      suggestedAcuity: 'urgent',
+    });
+  }
+
+  if (temp >= 39.5 || (temp > 0 && temp < 35.0)) {
+    flags.push({
+      code: 'EXTREME_TEMP',
+      severity: 'critical',
+      labelKey: 'healthcare.triage.redFlags.extremeTemp',
+      value: `${temp}°C`,
+      suggestedAcuity: 'emergency',
+    });
+  } else if (temp >= 38.0) {
+    flags.push({
+      code: 'FEVER',
+      severity: 'warning',
+      labelKey: 'healthcare.triage.redFlags.fever',
+      value: `${temp}°C`,
+      suggestedAcuity: 'urgent',
+    });
+  }
+
+  if (rr > 0 && (rr >= 30 || rr < 10)) {
+    flags.push({
+      code: 'RESPIRATORY_DISTRESS',
+      severity: 'critical',
+      labelKey: 'healthcare.triage.redFlags.respiratoryDistress',
+      value: `${rr}/min`,
+      suggestedAcuity: 'emergency',
+    });
+  } else if (rr >= 24) {
+    flags.push({
+      code: 'TACHYPNOEA',
+      severity: 'warning',
+      labelKey: 'healthcare.triage.redFlags.tachypnoea',
+      value: `${rr}/min`,
+      suggestedAcuity: 'urgent',
+    });
+  }
+
+  const priorityOrder: Record<AcuityLevel, number> = {
+    routine: 0,
+    priority: 1,
+    urgent: 2,
+    emergency: 3,
+  };
+  const suggestedAcuity = flags.reduce<AcuityLevel>(
+    (best, flag) =>
+      priorityOrder[flag.suggestedAcuity] > priorityOrder[best] ? flag.suggestedAcuity : best,
+    'routine',
+  );
+
+  return { flags, suggestedAcuity };
+}
+
 export function nextVisitStage(stage: VisitStage): VisitStage | null {
   const index = VISIT_STAGE_SEQUENCE.indexOf(stage);
   if (index < 0 || index === VISIT_STAGE_SEQUENCE.length - 1) return null;
@@ -538,6 +762,7 @@ export function buildBillItems(input: BillBuildInput): BillItem[] {
       quantity: nights,
       unitPrice: nightlyRate,
       total,
+      ...(stay.departmentId ? { departmentId: stay.departmentId } : {}),
     });
   }
 
@@ -1099,9 +1324,78 @@ export async function saveVisitLabOrder(input: {
   return data as unknown as LabOrderRecord;
 }
 
-// ── Medications catalogue ───────────────────────────────────────────────────
+// ── Medications & consultation tariff catalogue ─────────────────────────────
 
-/** Search the tenant's product catalogue for a dispensable drug. */
+/**
+ * Resolve the active consultation service fee from the Healthcare Catalogue
+ * (`products` where `healthcare_item_type = 'service'`). Falls back to
+ * `CONSULTATION_FEE` when no matching tariff is configured.
+ */
+export async function resolveConsultationTariff(
+  businessId: string,
+  visitType?: string | null,
+  preferredProductId?: string | null,
+): Promise<{ fee: number; label: string; departmentId: string | null }> {
+  try {
+    const { data, error } = await db
+      .from('products')
+      .select('id, name, sale_price, unit_price, healthcare_item_type, is_active, department_id')
+      .eq('business_id', businessId)
+      .eq('healthcare_item_type', 'service')
+      .order('name', { ascending: true });
+
+    if (error || !data || data.length === 0) {
+      return { fee: CONSULTATION_FEE, label: 'Medical Consultation & Clinical Assessment', departmentId: null };
+    }
+
+    const rows = (data as Array<Record<string, unknown>>).filter(
+      (r) => r.is_active !== false,
+    );
+    if (rows.length === 0) {
+      return { fee: CONSULTATION_FEE, label: 'Medical Consultation & Clinical Assessment', departmentId: null };
+    }
+
+    const matchById = preferredProductId
+      ? rows.find((r) => String(r.id) === preferredProductId)
+      : undefined;
+
+    const normalizedType = (visitType ?? '').toLowerCase();
+    const keywordHints =
+      normalizedType === 'follow_up'
+        ? ['follow-up', 'follow up', 'review']
+        : normalizedType === 'telemedicine'
+          ? ['telemedicine', 'telehealth', 'video consult']
+          : normalizedType === 'emergency'
+            ? ['emergency', 'urgent', 'casualty']
+            : ['general consultation', 'outpatient consultation', 'consultation', 'opd consult'];
+
+    const matchByType =
+      matchById ??
+      rows.find((r) => {
+        const name = String(r.name ?? '').toLowerCase();
+        return keywordHints.some((kw) => name.includes(kw));
+      }) ??
+      rows.find((r) => String(r.name ?? '').toLowerCase().includes('consult'));
+
+    if (!matchByType) {
+      return { fee: CONSULTATION_FEE, label: 'Medical Consultation & Clinical Assessment', departmentId: null };
+    }
+
+    const price = roundMoney(toNumber(matchByType.sale_price ?? matchByType.unit_price, CONSULTATION_FEE));
+    return {
+      fee: price > 0 ? price : CONSULTATION_FEE,
+      label: String(matchByType.name ?? 'Medical Consultation & Clinical Assessment'),
+      departmentId: matchByType.department_id ? String(matchByType.department_id) : null,
+    };
+  } catch {
+    return { fee: CONSULTATION_FEE, label: 'Medical Consultation & Clinical Assessment', departmentId: null };
+  }
+}
+
+/**
+ * Search the tenant's product catalogue for active, dispensable medications
+ * and enrich each match with live FEFO batch stock & nearest expiry.
+ */
 export async function searchMedications(
   businessId: string,
   term: string,
@@ -1112,24 +1406,69 @@ export async function searchMedications(
 
   const { data, error } = await db
     .from('products')
-    .select('id, name, sale_price, unit_price')
+    .select('id, name, sale_price, unit_price, is_active, is_dispensable, strength, dosage_form, unit_of_measure')
     .eq('business_id', businessId)
     .ilike('name', `%${cleaned}%`)
     .order('name', { ascending: true })
-    .limit(limit);
+    .limit(Math.max(limit * 2, limit));
 
   if (error) throw error;
-  return ((data ?? []) as Array<Record<string, unknown>>).map((row) => ({
-    id: String(row.id),
-    name: String(row.name ?? ''),
-    unit_price: roundMoney(toNumber(row.sale_price ?? row.unit_price)),
-  }));
+
+  const activeProducts = ((data ?? []) as Array<Record<string, unknown>>)
+    .filter((row) => row.is_active !== false && row.is_dispensable !== false)
+    .slice(0, limit);
+
+  if (activeProducts.length === 0) return [];
+
+  const today = new Date().toISOString().slice(0, 10);
+  const stockByName = new Map<string, { qty: number; nearestExpiry: string | null }>();
+  try {
+    const { data: batchRows } = await db
+      .from('medication_batches')
+      .select('medication_name, quantity_on_hand, expiry_date')
+      .eq('business_id', businessId)
+      .order('expiry_date', { ascending: true });
+
+    for (const batch of (batchRows ?? []) as Array<Record<string, unknown>>) {
+      const nameKey = String(batch.medication_name ?? '').trim().toLowerCase();
+      const qty = toNumber(batch.quantity_on_hand, 0);
+      const expiry = String(batch.expiry_date ?? '');
+      if (!nameKey || qty <= 0 || (expiry && expiry <= today)) continue;
+      const existing = stockByName.get(nameKey) ?? { qty: 0, nearestExpiry: null };
+      existing.qty = roundMoney(existing.qty + qty);
+      if (!existing.nearestExpiry || (expiry && expiry < existing.nearestExpiry)) {
+        existing.nearestExpiry = expiry || existing.nearestExpiry;
+      }
+      stockByName.set(nameKey, existing);
+    }
+  } catch {
+    // Stock lookup is advisory; minimal test mocks may omit medication_batches.
+  }
+
+  return activeProducts.map((row) => {
+    const name = String(row.name ?? '');
+    const stock = stockByName.get(name.trim().toLowerCase());
+    return {
+      id: String(row.id),
+      name,
+      unit_price: roundMoney(toNumber(row.sale_price ?? row.unit_price)),
+      strength: row.strength ? String(row.strength) : null,
+      dosage_form: row.dosage_form ? String(row.dosage_form) : null,
+      unit_of_measure: row.unit_of_measure ? String(row.unit_of_measure) : null,
+      available_stock: stock?.qty ?? 0,
+      nearest_expiry: stock?.nearestExpiry ?? null,
+      is_dispensable: row.is_dispensable !== false,
+    };
+  });
 }
 
 // ── Billing ─────────────────────────────────────────────────────────────────
 
-/** Compile the itemized bill for a patient visit (consultation + lab + Rx). */
-export async function getPatientVisitBill(visitId: string): Promise<PatientBillSummary> {
+/** Compile the itemized bill for a patient visit (consultation + lab + radiology + procedure + Rx + accommodation). */
+export async function getPatientVisitBill(
+  visitId: string,
+  options?: { consultationFee?: number; consultationLabel?: string },
+): Promise<PatientBillSummary> {
   const { data: visit, error: visitError } = await db
     .from('patient_visits')
     .select('*, patient:patients(*)')
@@ -1147,6 +1486,7 @@ export async function getPatientVisitBill(visitId: string): Promise<PatientBillS
     { data: prescriptions, error: rxError },
     { data: radiologyOrders, error: radiologyError },
     { data: procedureOrders, error: procedureError },
+    resolvedConsult,
   ] = await Promise.all([
     db
       .from('lab_orders')
@@ -1168,6 +1508,13 @@ export async function getPatientVisitBill(visitId: string): Promise<PatientBillS
       .select('*')
       .eq('visit_id', visitId)
       .neq('status', 'cancelled'),
+    options?.consultationFee !== undefined
+      ? Promise.resolve({
+          fee: options.consultationFee,
+          label: options.consultationLabel ?? 'Medical Consultation & Clinical Assessment',
+          departmentId: null,
+        })
+      : resolveConsultationTariff(typedVisit.business_id, typedVisit.visit_type),
   ]);
 
   if (labError) throw labError;
@@ -1215,13 +1562,25 @@ export async function getPatientVisitBill(visitId: string): Promise<PatientBillS
   // Inpatient bed-stay lines are computed from the admission's allocation
   // history, so a transfer produces one line per ward at its applied rate.
   const bedStayCharges = await getVisitBedStayCharges(typedVisit.business_id, visitId);
-  const items = buildBillItems({
-    consultationFee: CONSULTATION_FEE,
+  const rawItems = buildBillItems({
+    consultationFee: resolvedConsult.fee,
     labItems,
     radiologyItems,
     procedureItems,
     prescriptionItems,
     bedStayItems: toAccommodationBillItems(bedStayCharges),
+  });
+  if (rawItems[0] && rawItems[0].category === 'consultation') {
+    rawItems[0].description = resolvedConsult.label;
+    if (resolvedConsult.departmentId) {
+      rawItems[0].departmentId = resolvedConsult.departmentId;
+    }
+  }
+
+  // Resolve department / cost-centre attribution for each bill line (gracefully
+  // skipping if departments or products are unavailable in minimal test doubles).
+  const items = await attachCostCentresToBillItems(typedVisit.business_id, rawItems, {
+    prescriptionItems,
   });
   const totals = computeBillTotals(items, MEDICAL_TAX_RATE);
 
@@ -1240,6 +1599,120 @@ export async function getPatientVisitBill(visitId: string): Promise<PatientBillS
     tax: totals.tax,
     total: totals.total,
   };
+}
+
+async function attachCostCentresToBillItems(
+  businessId: string,
+  items: BillItem[],
+  context: { prescriptionItems: PrescriptionItemRecord[] },
+): Promise<BillItem[]> {
+  try {
+    const [{ data: deptRows }, { data: productRows }] = await Promise.all([
+      db
+        .from('departments')
+        .select('id, name, code, cost_centre, centre_type, is_active')
+        .eq('business_id', businessId)
+        .eq('is_active', true),
+      db
+        .from('products')
+        .select('id, name, department_id')
+        .eq('business_id', businessId)
+        .not('department_id', 'is', null),
+    ]);
+
+    const depts = (deptRows ?? []) as Array<{
+      id: string;
+      name: string;
+      code?: string | null;
+      cost_centre?: string | null;
+      centre_type?: string | null;
+    }>;
+    const products = (productRows ?? []) as Array<{
+      id: string;
+      name: string;
+      department_id?: string | null;
+    }>;
+
+    if (depts.length === 0 && items.every((item) => !item.departmentId)) {
+      return items;
+    }
+
+    const deptById = new Map(depts.map((dept) => [dept.id, dept]));
+    const productDeptById = new Map<string, string>();
+    const productDeptByName = new Map<string, string>();
+    for (const product of products) {
+      if (!product.department_id) continue;
+      productDeptById.set(product.id, product.department_id);
+      productDeptByName.set(product.name.trim().toLowerCase(), product.department_id);
+    }
+
+    const findDeptByHints = (
+      keywords: readonly string[],
+      preferredTypes: readonly string[] = [],
+    ): { id: string; name: string } | null => {
+      const match = depts.find((dept) => {
+        const haystack = `${dept.name} ${dept.code ?? ''} ${dept.cost_centre ?? ''}`.toLowerCase();
+        const keywordMatch = keywords.some((kw) => haystack.includes(kw));
+        if (!keywordMatch) return false;
+        return preferredTypes.length === 0 || preferredTypes.includes(dept.centre_type ?? 'department');
+      });
+      if (match) return match;
+      return (
+        depts.find((dept) => {
+          const haystack = `${dept.name} ${dept.code ?? ''} ${dept.cost_centre ?? ''}`.toLowerCase();
+          return keywords.some((kw) => haystack.includes(kw));
+        }) ?? null
+      );
+    };
+
+    const rxDeptByDescription = new Map<string, string>();
+    for (const rx of context.prescriptionItems) {
+      const productDept =
+        (rx.product_id ? productDeptById.get(rx.product_id) : undefined) ??
+        productDeptByName.get(rx.medication_name.trim().toLowerCase());
+      if (productDept) {
+        const dosage = rx.dosage ? ` (${rx.dosage})` : '';
+        rxDeptByDescription.set(`Rx: ${rx.medication_name}${dosage}`, productDept);
+      }
+    }
+
+    const defaultForCategory: Partial<Record<BillingCategory, { id: string; name: string } | null>> = {
+      consultation: findDeptByHints(['outpatient', 'opd', 'consult', 'clinic'], ['clinical_unit', 'department']),
+      laboratory: findDeptByHints(['lab', 'pathology', 'diagnostic'], ['diagnostic_unit', 'department']),
+      radiology: findDeptByHints(['radiology', 'imaging', 'x-ray', 'xray', 'ultrasound'], ['diagnostic_unit', 'department']),
+      pharmacy: findDeptByHints(['pharmacy', 'dispensary'], ['clinical_unit', 'department']),
+      procedure: findDeptByHints(['theatre', 'procedure', 'surgical', 'opd', 'nursing'], ['clinical_unit', 'department']),
+    };
+
+    return items.map((item) => {
+      if (item.departmentId) {
+        const dept = deptById.get(item.departmentId);
+        return {
+          ...item,
+          departmentName: item.departmentName ?? dept?.name ?? null,
+        };
+      }
+      if (item.category === 'pharmacy') {
+        const rxDeptId = rxDeptByDescription.get(item.description);
+        if (rxDeptId) {
+          return {
+            ...item,
+            departmentId: rxDeptId,
+            departmentName: deptById.get(rxDeptId)?.name ?? null,
+          };
+        }
+      }
+      const fallback = defaultForCategory[item.category] ?? null;
+      if (!fallback) return item;
+      return {
+        ...item,
+        departmentId: fallback.id,
+        departmentName: fallback.name,
+      };
+    });
+  } catch {
+    return items;
+  }
 }
 
 /**
@@ -1262,10 +1735,21 @@ export async function createInvoiceForVisit(input: {
    * bill. Cash billing omits this and keeps the Phase 1 full-bill behaviour.
    */
   invoiceLines?: BillItem[];
+  /**
+   * When true, this invoice bills the patient's co-pay share in a split-billed
+   * visit: links `copay_invoice_id` on `patient_visits` and skips duplicate
+   * doctor commission accrual (already accrued on the full visit bill).
+   */
+  isCopay?: boolean;
+  consultationFee?: number;
+  consultationLabel?: string;
 }): Promise<CreatedInvoice> {
   if (!input.contactId) throw new Error('Select the invoice customer or payer first');
 
-  const bill = await getPatientVisitBill(input.visitId);
+  const bill = await getPatientVisitBill(input.visitId, {
+    ...(input.consultationFee !== undefined ? { consultationFee: input.consultationFee } : {}),
+    ...(input.consultationLabel ? { consultationLabel: input.consultationLabel } : {}),
+  });
   if (bill.items.length === 0) throw new Error('This visit has no billable items');
 
   const invoiceItems = (input.invoiceLines ?? bill.items).filter(
@@ -1280,6 +1764,19 @@ export async function createInvoiceForVisit(input: {
   const issueDate = new Date();
   const dueDate = new Date(issueDate);
   dueDate.setDate(dueDate.getDate() + (input.dueInDays ?? 0));
+
+  const distinctDepartments = [
+    ...new Set(
+      invoiceItems
+        .map((item) => item.departmentId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const headerDepartmentId =
+    distinctDepartments.length === 1 &&
+    invoiceItems.every((item) => item.departmentId === distinctDepartments[0])
+      ? distinctDepartments[0]
+      : null;
 
   const { data: invoice, error: invoiceError } = await db
     .from('invoices')
@@ -1304,7 +1801,10 @@ export async function createInvoiceForVisit(input: {
       total_amount: invoiceSubtotal,
       amount_paid: 0,
       amount_due: invoiceSubtotal,
-      notes: `Patient visit ${input.visitId} · MRN ${bill.mrn}`,
+      department_id: headerDepartmentId,
+      notes: input.isCopay
+        ? `Patient co-pay · visit ${input.visitId} · MRN ${bill.mrn}`
+        : `Patient visit ${input.visitId} · MRN ${bill.mrn}`,
       created_by: input.createdBy ?? null,
     })
     .select('id, invoice_number, total_amount')
@@ -1328,13 +1828,17 @@ export async function createInvoiceForVisit(input: {
       tax_amount: 0,
       tax_rate: MEDICAL_TAX_RATE,
       tax_code: 'vat_exempt',
+      department_id: item.departmentId ?? null,
     })),
   );
   if (linesError) throw linesError;
 
+  const visitPatch = input.isCopay
+    ? { copay_invoice_id: invoiceId, updated_at: new Date().toISOString() }
+    : { invoice_id: invoiceId, updated_at: new Date().toISOString() };
   const { error: linkError } = await db
     .from('patient_visits')
-    .update({ invoice_id: invoiceId, updated_at: new Date().toISOString() })
+    .update(visitPatch)
     .eq('id', input.visitId)
     .eq('business_id', input.businessId);
   if (linkError) throw linkError;
@@ -1342,27 +1846,27 @@ export async function createInvoiceForVisit(input: {
   // Automated doctor accrual: the commission is earned by the clinical work,
   // not by the payer mix, so it is calculated from the full visit bill even
   // when the invoice itself only bills the insurer share.
-  if (bill.doctorId) {
-    const consultation = roundMoney(
-      bill.items
-        .filter((item) => item.category === 'consultation')
-        .reduce((total, item) => total + item.total, 0),
-    );
-    const lab = roundMoney(
-      bill.items
-        .filter((item) => item.category === 'laboratory')
-        .reduce((total, item) => total + item.total, 0),
-    );
-    const pharmacy = roundMoney(
-      bill.items
-        .filter((item) => item.category === 'pharmacy')
-        .reduce((total, item) => total + item.total, 0),
-    );
+  if (bill.doctorId && !input.isCopay) {
+    const sumCategory = (category: BillingCategory) =>
+      roundMoney(
+        bill.items
+          .filter((item) => item.category === category)
+          .reduce((total, item) => total + item.total, 0),
+      );
+    const consultation = sumCategory('consultation');
+    const lab = sumCategory('laboratory');
+    const pharmacy = sumCategory('pharmacy');
+    const radiology = sumCategory('radiology');
+    const procedure = sumCategory('procedure');
+    const accommodation = sumCategory('accommodation');
     try {
       await accrueDoctorEarnings(input.businessId, input.visitId, bill.doctorId, invoiceId, {
         consultation,
         lab,
         pharmacy,
+        radiology,
+        procedure,
+        accommodation,
       });
     } catch (accrualError) {
       // The invoice is already posted; failing the whole request would make the
@@ -1376,6 +1880,412 @@ export async function createInvoiceForVisit(input: {
     invoiceId,
     invoiceNumber: String(invoice.invoice_number ?? invoiceNumber),
     total: roundMoney(toNumber(invoice.total_amount, invoiceSubtotal)),
+  };
+}
+
+export interface FinalizeAndPayVisitInvoiceInput {
+  businessId: string;
+  visitId: string;
+  invoiceId: string;
+  amount: number;
+  currency: string;
+  paymentMethod:
+    | 'cash'
+    | 'bank_transfer'
+    | 'airtel_money'
+    | 'tnm_mpamba'
+    | 'mobile_money'
+    | 'card'
+    | 'cheque'
+    | 'other';
+  paymentDate?: string;
+  reference?: string | null;
+  bankAccountId?: string | null;
+  createdBy?: string | null;
+  markVisitCompleted?: boolean;
+}
+
+/**
+ * Finalize a draft healthcare invoice (posting Dr AR / Cr Revenue), record
+ * payment atomically via `record_invoice_payment`, and advance the patient
+ * visit to `completed` when settled.
+ */
+export async function finalizeAndPayVisitInvoice(
+  input: FinalizeAndPayVisitInvoiceInput,
+): Promise<{
+  invoiceId: string;
+  status: string;
+  amountPaid: number;
+  amountDue: number;
+  visitCompleted: boolean;
+}> {
+  const amount = roundMoney(toNumber(input.amount));
+  if (amount <= 0) throw new Error('Payment amount must be greater than zero.');
+
+  const { data: invoiceRow, error: fetchError } = await db
+    .from('invoices')
+    .select('*')
+    .eq('id', input.invoiceId)
+    .eq('business_id', input.businessId)
+    .single();
+  if (fetchError) throw fetchError;
+  if (!invoiceRow) throw new Error('Invoice not found.');
+
+  let activeInvoice = invoiceRow as Record<string, unknown>;
+  if (activeInvoice.status === 'draft') {
+    const { data: sentInvoice, error: sentError } = await db
+      .from('invoices')
+      .update({ status: 'sent', updated_at: new Date().toISOString() })
+      .eq('id', input.invoiceId)
+      .eq('business_id', input.businessId)
+      .select('*')
+      .single();
+    if (sentError) throw sentError;
+    activeInvoice = (sentInvoice as Record<string, unknown>) ?? activeInvoice;
+
+    try {
+      await createInvoiceReceivableEntry(
+        input.businessId,
+        activeInvoice as unknown as Parameters<typeof createInvoiceReceivableEntry>[1],
+        null,
+        (activeInvoice.department_id as string | null) ?? null,
+      );
+    } catch (glErr) {
+      console.warn('Invoice AR posting deferred:', glErr);
+    }
+  }
+
+  const paymentDate = input.paymentDate ?? new Date().toISOString().slice(0, 10);
+  const resolvedMethod: 'cash' | 'bank_transfer' | 'cheque' | 'airtel_money' | 'tnm_mpamba' | 'card' | 'other' =
+    input.paymentMethod === 'mobile_money' ? 'airtel_money' : input.paymentMethod;
+  const paymentResult = await repos.invoice.recordPayment(
+    {
+      business_id: input.businessId,
+      invoice_id: input.invoiceId,
+      payment_date: paymentDate,
+      amount,
+      currency: input.currency,
+      exchange_rate: 1,
+      original_currency: input.currency,
+      original_amount: amount,
+      functional_currency: input.currency,
+      functional_amount: amount,
+      rate_date: paymentDate,
+      rate_is_stale: false,
+      payment_method: resolvedMethod,
+      reference: input.reference ?? null,
+      bank_account_id: input.bankAccountId ?? null,
+      created_by: input.createdBy ?? null,
+    },
+    `hc-pay:${input.invoiceId}:${amount}:${paymentDate}`,
+  );
+
+  const updatedStatus = String(paymentResult.invoice.status ?? 'paid');
+  const amountDue = roundMoney(toNumber(paymentResult.invoice.amount_due, 0));
+  const amountPaid = roundMoney(toNumber(paymentResult.invoice.amount_paid, amount));
+  const shouldComplete =
+    input.markVisitCompleted !== false && (updatedStatus === 'paid' || amountDue <= 0.01);
+
+  if (shouldComplete) {
+    await db
+      .from('patient_visits')
+      .update({
+        stage: 'completed',
+        completed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', input.visitId)
+      .eq('business_id', input.businessId);
+  }
+
+  return {
+    invoiceId: input.invoiceId,
+    status: updatedStatus,
+    amountPaid,
+    amountDue,
+    visitCompleted: shouldComplete,
+  };
+}
+
+// ── Longitudinal patient clinical history ───────────────────────────────────
+
+export interface PatientClinicalHistoryEntry {
+  visit: PatientVisit;
+  consultation: ConsultationRecord | null;
+  prescriptions: PrescriptionRecord[];
+  labOrders: LabOrderRecord[];
+  radiologyOrders: Array<{
+    id: string;
+    status: string;
+    clinical_indication?: string | null;
+    created_at?: string;
+    items?: Array<{
+      id: string;
+      procedure_name: string;
+      modality?: string | null;
+      findings?: string | null;
+      impression?: string | null;
+      image_url?: string | null;
+      status?: string | null;
+    }>;
+  }>;
+  procedureOrders: Array<{
+    id: string;
+    procedure_name: string;
+    status: string;
+    notes?: string | null;
+    created_at?: string;
+  }>;
+}
+
+/** Fetch longitudinal clinical history (prior visits, SOAP notes, Rx, Lab, Radiology, Procedures) for a patient. */
+export async function getPatientVisitHistory(
+  businessId: string,
+  patientId: string,
+  excludeVisitId?: string,
+  limit = 12,
+): Promise<PatientClinicalHistoryEntry[]> {
+  if (!businessId || !patientId) return [];
+
+  const { data: visitRows, error } = await db
+    .from('patient_visits')
+    .select('*')
+    .eq('business_id', businessId)
+    .eq('patient_id', patientId)
+    .order('visit_date', { ascending: false })
+    .limit(limit + 1);
+
+  if (error) throw error;
+
+  const visits = ((visitRows ?? []) as PatientVisit[]).filter(
+    (v) => v.id && v.id !== excludeVisitId,
+  ).slice(0, limit);
+  if (visits.length === 0) return [];
+
+  const visitIds = visits.map((v) => v.id as string);
+  const [
+    { data: consultRows },
+    { data: rxRows },
+    { data: labRows },
+    { data: radRows },
+    { data: procRows },
+  ] = await Promise.all([
+    db.from('clinical_consultations').select('*').eq('business_id', businessId).in('visit_id', visitIds),
+    db
+      .from('prescriptions')
+      .select('*, items:prescription_items(*)')
+      .eq('business_id', businessId)
+      .in('visit_id', visitIds),
+    db
+      .from('lab_orders')
+      .select('*, items:lab_order_items(*)')
+      .eq('business_id', businessId)
+      .in('visit_id', visitIds),
+    db
+      .from('radiology_orders')
+      .select('*, items:radiology_order_items(*)')
+      .eq('business_id', businessId)
+      .in('visit_id', visitIds),
+    db
+      .from('clinical_procedure_orders')
+      .select('*')
+      .eq('business_id', businessId)
+      .in('visit_id', visitIds),
+  ]);
+
+  const consultByVisit = new Map<string, ConsultationRecord>();
+  for (const row of (consultRows ?? []) as ConsultationRecord[]) {
+    if (row.visit_id) consultByVisit.set(row.visit_id, row);
+  }
+  const rxByVisit = new Map<string, PrescriptionRecord[]>();
+  for (const row of (rxRows ?? []) as PrescriptionRecord[]) {
+    const arr = rxByVisit.get(row.visit_id) ?? [];
+    arr.push(row);
+    rxByVisit.set(row.visit_id, arr);
+  }
+  const labByVisit = new Map<string, LabOrderRecord[]>();
+  for (const row of (labRows ?? []) as LabOrderRecord[]) {
+    const arr = labByVisit.get(row.visit_id) ?? [];
+    arr.push(row);
+    labByVisit.set(row.visit_id, arr);
+  }
+  const radByVisit = new Map<string, PatientClinicalHistoryEntry['radiologyOrders']>();
+  for (const row of (radRows ?? []) as Array<PatientClinicalHistoryEntry['radiologyOrders'][number] & { visit_id?: string }>) {
+    const vid = row.visit_id ?? '';
+    if (!vid) continue;
+    const arr = radByVisit.get(vid) ?? [];
+    arr.push(row);
+    radByVisit.set(vid, arr);
+  }
+  const procByVisit = new Map<string, PatientClinicalHistoryEntry['procedureOrders']>();
+  for (const row of (procRows ?? []) as Array<PatientClinicalHistoryEntry['procedureOrders'][number] & { visit_id?: string }>) {
+    const vid = row.visit_id ?? '';
+    if (!vid) continue;
+    const arr = procByVisit.get(vid) ?? [];
+    arr.push(row);
+    procByVisit.set(vid, arr);
+  }
+
+  return visits.map((visit) => {
+    const vid = visit.id as string;
+    return {
+      visit,
+      consultation: consultByVisit.get(vid) ?? null,
+      prescriptions: rxByVisit.get(vid) ?? [],
+      labOrders: labByVisit.get(vid) ?? [],
+      radiologyOrders: radByVisit.get(vid) ?? [],
+      procedureOrders: procByVisit.get(vid) ?? [],
+    };
+  });
+}
+
+// ── Appointment scheduling & Doctor calendar ────────────────────────────────
+
+export async function listHealthcareAppointments(
+  businessId: string,
+  options?: { date?: string; doctorId?: string },
+): Promise<import('@/types/healthcare').HealthcareAppointment[]> {
+  if (!businessId) return [];
+  let query = db
+    .from('healthcare_appointments')
+    .select('*, patient:patients(id, mrn, first_name, last_name, phone, billing_type)')
+    .eq('business_id', businessId)
+    .order('appointment_date', { ascending: true })
+    .order('start_time', { ascending: true });
+
+  if (options?.date) query = query.eq('appointment_date', options.date);
+  if (options?.doctorId) query = query.eq('doctor_id', options.doctorId);
+
+  const { data, error } = await query;
+  if (error) throw error;
+  return (data ?? []) as unknown as import('@/types/healthcare').HealthcareAppointment[];
+}
+
+export async function createHealthcareAppointment(input: {
+  businessId: string;
+  patientId: string;
+  doctorId?: string | null;
+  departmentId?: string | null;
+  appointmentDate: string;
+  startTime: string;
+  endTime?: string | null;
+  visitType?: VisitType;
+  reason?: string | null;
+  notes?: string | null;
+  reminderChannel?: 'none' | 'sms' | 'whatsapp';
+  createdBy?: string | null;
+}): Promise<import('@/types/healthcare').HealthcareAppointment> {
+  const { data, error } = await db
+    .from('healthcare_appointments')
+    .insert({
+      business_id: input.businessId,
+      patient_id: input.patientId,
+      doctor_id: input.doctorId ?? null,
+      department_id: input.departmentId ?? null,
+      appointment_date: input.appointmentDate,
+      start_time: input.startTime,
+      end_time: input.endTime ?? null,
+      visit_type: input.visitType ?? 'in_person',
+      status: 'scheduled',
+      reason: input.reason?.trim() || null,
+      notes: input.notes?.trim() || null,
+      reminder_channel: input.reminderChannel ?? 'none',
+      created_by: input.createdBy ?? null,
+    })
+    .select('*, patient:patients(id, mrn, first_name, last_name, phone, billing_type)')
+    .single();
+  if (error) throw error;
+  return data as unknown as import('@/types/healthcare').HealthcareAppointment;
+}
+
+export async function updateHealthcareAppointmentStatus(
+  businessId: string,
+  appointmentId: string,
+  status: import('@/types/healthcare').AppointmentStatus,
+  extra?: { reminderSentAt?: string | null; visitId?: string | null },
+): Promise<void> {
+  const patch: Record<string, unknown> = {
+    status,
+    updated_at: new Date().toISOString(),
+  };
+  if (extra?.reminderSentAt !== undefined) patch.reminder_sent_at = extra.reminderSentAt;
+  if (extra?.visitId !== undefined) patch.visit_id = extra.visitId;
+  const { error } = await db
+    .from('healthcare_appointments')
+    .update(patch)
+    .eq('id', appointmentId)
+    .eq('business_id', businessId);
+  if (error) throw error;
+}
+
+/** Auto check-in a scheduled appointment: creates a live patient visit and marks checked_in. */
+export async function checkInAppointment(
+  appointment: import('@/types/healthcare').HealthcareAppointment,
+): Promise<PatientVisit> {
+  const visitType =
+    appointment.visit_type === 'follow_up' ||
+    appointment.visit_type === 'emergency' ||
+    appointment.visit_type === 'telemedicine' ||
+    appointment.visit_type === 'outpatient'
+      ? appointment.visit_type
+      : 'outpatient';
+  const visit = await checkInPatientVisit(
+    appointment.business_id,
+    appointment.patient_id,
+    visitType,
+  );
+  if (visit.id && (appointment.doctor_id || appointment.reason)) {
+    await db
+      .from('patient_visits')
+      .update({
+        ...(appointment.doctor_id ? { attending_doctor_id: appointment.doctor_id } : {}),
+        ...(appointment.reason ? { chief_complaint: appointment.reason } : {}),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', visit.id)
+      .eq('business_id', appointment.business_id);
+  }
+  await updateHealthcareAppointmentStatus(
+    appointment.business_id,
+    appointment.id,
+    'checked_in',
+    { visitId: visit.id ?? null },
+  );
+  return visit;
+}
+
+/** Operational analytics payload for clinical diagnoses & visit turnaround times. */
+export async function getHealthcareAnalyticsStats(businessId: string): Promise<{
+  consults: Array<{ icd10_code?: string | null; diagnosis?: string | null }>;
+  recentVisits: Array<{
+    created_at?: string | null;
+    triaged_at?: string | null;
+    completed_at?: string | null;
+    stage?: string | null;
+  }>;
+}> {
+  const [{ data: consults }, { data: recentVisits }] = await Promise.all([
+    db
+      .from('clinical_consultations')
+      .select('icd10_code, diagnosis')
+      .eq('business_id', businessId)
+      .order('created_at', { ascending: false })
+      .limit(200),
+    db
+      .from('patient_visits')
+      .select('created_at, triaged_at, completed_at, stage')
+      .eq('business_id', businessId)
+      .order('created_at', { ascending: false })
+      .limit(200),
+  ]);
+  return {
+    consults: (consults ?? []) as Array<{ icd10_code?: string | null; diagnosis?: string | null }>,
+    recentVisits: (recentVisits ?? []) as Array<{
+      created_at?: string | null;
+      triaged_at?: string | null;
+      completed_at?: string | null;
+      stage?: string | null;
+    }>,
   };
 }
 

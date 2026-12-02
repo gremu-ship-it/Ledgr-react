@@ -9,6 +9,8 @@
 
 import { buildCode39Svg } from './barcode';
 import type {
+  ConsultationSummaryPdfData,
+  DischargeSummaryPdfData,
   DoctorPayoutVoucherData,
   LabReportData,
   MedicationLabelFormat,
@@ -610,4 +612,231 @@ export function printHtmlDocument(html: string, frameId = 'ledgr-healthcare-prin
   iframe.srcdoc = html;
   // Safety net for browsers that never fire load on a zero-sized srcdoc frame.
   setTimeout(print, 1_500);
+}
+
+/** A4 printable consultation prescription / visit summary / sick note / referral. */
+export function buildConsultationSummaryHtml(data: ConsultationSummaryPdfData): string {
+  const rxRows = data.prescriptions
+    .map(
+      (rx) => `<tr>
+        <td><strong>${escapeHtml(rx.medicationName)}</strong>${
+          rx.instructions ? `<div class="muted">${escapeHtml(rx.instructions)}</div>` : ''
+        }</td>
+        <td>${escapeHtml(rx.dosage)} · ${escapeHtml(rx.frequency)} · ${rx.durationDays}d</td>
+        <td class="num">${rx.quantity}</td>
+      </tr>`,
+    )
+    .join('');
+
+  const diagnosticsList = [
+    ...data.labTests.map((t) => `Lab: ${t}`),
+    ...data.radiologyStudies.map((r) => `Imaging: ${r}`),
+  ];
+
+  return `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>${escapeHtml(data.labels.title)}</title>
+    <style>
+      @page { size: A4; margin: 12mm; }
+      * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+      body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #111; background: #fff; font-size: 10pt; line-height: 1.45; }
+      .letterhead { display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #0f766e; padding-bottom: 4mm; }
+      .brand { display: flex; align-items: center; gap: 4mm; }
+      .brand img { max-height: 16mm; max-width: 38mm; object-fit: contain; }
+      .brand h1 { font-size: 15pt; margin: 0; color: #0f172a; }
+      .doc-title { text-align: right; }
+      .doc-title h2 { margin: 0; font-size: 12pt; text-transform: uppercase; letter-spacing: .05em; color: #0f766e; }
+      .doc-title p { margin: 1mm 0 0; font-size: 9pt; color: #555; }
+      .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5mm 8mm; margin: 5mm 0; padding: 3.5mm; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 2mm; }
+      .meta div { display: flex; gap: 2mm; font-size: 9.5pt; }
+      .label { color: #475569; min-width: 28mm; font-weight: 500; }
+      .value { font-weight: 600; color: #0f172a; }
+      .alert-banner { margin: 3mm 0; padding: 2.5mm 3.5mm; background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; border-radius: 2mm; font-size: 9pt; font-weight: 600; }
+      .section { margin-top: 4.5mm; }
+      .section h3 { margin: 0 0 1.5mm; font-size: 9.5pt; text-transform: uppercase; letter-spacing: .04em; color: #334155; border-bottom: 1px solid #e2e8f0; padding-bottom: 1mm; }
+      .section p { margin: 0; white-space: pre-wrap; }
+      .muted { font-size: 8.5pt; color: #475569; margin-top: 0.5mm; }
+      table { width: 100%; border-collapse: collapse; margin-top: 2mm; }
+      th, td { border: 1px solid #cbd5e1; padding: 2mm 2.5mm; text-align: left; vertical-align: top; font-size: 9.5pt; }
+      th { background: #f1f5f9; font-size: 8.5pt; text-transform: uppercase; letter-spacing: .04em; }
+      td.num, th.num { text-align: right; white-space: nowrap; }
+      .signoff { margin-top: 12mm; display: flex; justify-content: space-between; align-items: flex-end; gap: 10mm; font-size: 9pt; }
+      .sig-line { border-top: 1px solid #111; padding-top: 1.5mm; min-width: 58mm; }
+      .footer { margin-top: 8mm; border-top: 1px solid #e2e8f0; padding-top: 2mm; font-size: 8pt; color: #64748b; }
+    </style>
+  </head>
+  <body>
+    <header class="letterhead">
+      <div class="brand">
+        ${data.logoUrl ? `<img src="${escapeHtml(data.logoUrl)}" alt="" />` : ''}
+        <div><h1>${escapeHtml(data.businessName)}</h1></div>
+      </div>
+      <div class="doc-title">
+        <h2>${escapeHtml(data.labels.title)}</h2>
+        <p>${escapeHtml(data.labels.visit)}: ${escapeHtml(data.visitNumber)} · ${escapeHtml(data.visitDate)}</p>
+      </div>
+    </header>
+
+    <section class="meta">
+      <div><span class="label">${escapeHtml(data.labels.patient)}</span><span class="value">${escapeHtml(data.patientName)}</span></div>
+      <div><span class="label">${escapeHtml(data.labels.mrn)}</span><span class="value">${escapeHtml(data.mrn)}</span></div>
+      <div><span class="label">${escapeHtml(data.labels.ageSex)}</span><span class="value">${escapeHtml(data.age)} / ${escapeHtml(data.sex)}</span></div>
+      <div><span class="label">${escapeHtml(data.labels.doctor)}</span><span class="value">${escapeHtml(data.doctorName)}</span></div>
+      ${data.vitalsSummary ? `<div style="grid-column: 1 / -1;"><span class="label">${escapeHtml(data.labels.vitals)}</span><span class="value">${escapeHtml(data.vitalsSummary)}</span></div>` : ''}
+      ${data.chronicConditions.length > 0 ? `<div style="grid-column: 1 / -1;"><span class="label">${escapeHtml(data.labels.chronicConditions)}</span><span class="value">${escapeHtml(data.chronicConditions.join(', '))}</span></div>` : ''}
+    </section>
+
+    ${data.allergies.length > 0 ? `<div class="alert-banner">${escapeHtml(data.labels.allergies)}: ${escapeHtml(data.allergies.join(', '))}</div>` : ''}
+
+    <section class="section">
+      <h3>${escapeHtml(data.labels.chiefComplaint)}</h3>
+      <p>${escapeHtml(data.chiefComplaint || '—')}</p>
+    </section>
+
+    <section class="section">
+      <h3>${escapeHtml(data.labels.diagnosis)}</h3>
+      <p><strong>${escapeHtml(data.diagnosis || '—')}</strong>${data.icd10Code ? ` (${escapeHtml(data.icd10Code)})` : ''}</p>
+    </section>
+
+    ${data.treatmentPlan ? `<section class="section"><h3>${escapeHtml(data.labels.plan)}</h3><p>${escapeHtml(data.treatmentPlan)}</p></section>` : ''}
+
+    ${data.prescriptions.length > 0 ? `
+      <section class="section">
+        <h3>${escapeHtml(data.labels.prescriptions)}</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>${escapeHtml(data.labels.medication)}</th>
+              <th>${escapeHtml(data.labels.sig)}</th>
+              <th class="num">${escapeHtml(data.labels.qty)}</th>
+            </tr>
+          </thead>
+          <tbody>${rxRows}</tbody>
+        </table>
+      </section>
+    ` : ''}
+
+    ${diagnosticsList.length > 0 ? `
+      <section class="section">
+        <h3>${escapeHtml(data.labels.diagnostics)}</h3>
+        <p>${escapeHtml(diagnosticsList.join(' · '))}</p>
+      </section>
+    ` : ''}
+
+    ${data.followUpDate ? `<section class="section"><h3>${escapeHtml(data.labels.followUp)}</h3><p>${escapeHtml(data.followUpDate)}</p></section>` : ''}
+
+    <div class="signoff">
+      <div class="sig-line">${escapeHtml(data.labels.signature)}: ${escapeHtml(data.doctorName)}</div>
+      <div class="muted">${escapeHtml(data.visitDate)}</div>
+    </div>
+    <footer class="footer">${escapeHtml(data.labels.disclaimer)}</footer>
+  </body>
+</html>`;
+}
+
+/** A4 printable inpatient discharge summary. */
+export function buildDischargeSummaryHtml(data: DischargeSummaryPdfData): string {
+  const medRows = data.medications
+    .map(
+      (m) => `<tr>
+        <td><strong>${escapeHtml(m.medicationName)}</strong>${
+          m.instructions ? `<div class="muted">${escapeHtml(m.instructions)}</div>` : ''
+        }</td>
+        <td>${escapeHtml(m.dosage)} · ${escapeHtml(m.frequency)} · ${m.durationDays}d</td>
+      </tr>`,
+    )
+    .join('');
+
+  return `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>${escapeHtml(data.labels.title)}</title>
+    <style>
+      @page { size: A4; margin: 12mm; }
+      * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+      body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #111; background: #fff; font-size: 10pt; line-height: 1.45; }
+      .letterhead { display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #0f766e; padding-bottom: 4mm; }
+      .brand { display: flex; align-items: center; gap: 4mm; }
+      .brand img { max-height: 16mm; max-width: 38mm; object-fit: contain; }
+      .brand h1 { font-size: 15pt; margin: 0; }
+      .doc-title { text-align: right; }
+      .doc-title h2 { margin: 0; font-size: 12pt; text-transform: uppercase; letter-spacing: .05em; color: #0f766e; }
+      .doc-title p { margin: 1mm 0 0; font-size: 9pt; color: #555; }
+      .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5mm 8mm; margin: 5mm 0; padding: 3.5mm; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 2mm; }
+      .meta div { display: flex; gap: 2mm; font-size: 9.5pt; }
+      .label { color: #475569; min-width: 30mm; font-weight: 500; }
+      .value { font-weight: 600; color: #0f172a; }
+      .alert-banner { margin: 3mm 0; padding: 2.5mm 3.5mm; background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; border-radius: 2mm; font-size: 9pt; font-weight: 600; }
+      .section { margin-top: 4.5mm; }
+      .section h3 { margin: 0 0 1.5mm; font-size: 9.5pt; text-transform: uppercase; letter-spacing: .04em; color: #334155; border-bottom: 1px solid #e2e8f0; padding-bottom: 1mm; }
+      .section p { margin: 0; white-space: pre-wrap; }
+      .muted { font-size: 8.5pt; color: #475569; margin-top: 0.5mm; }
+      table { width: 100%; border-collapse: collapse; margin-top: 2mm; }
+      th, td { border: 1px solid #cbd5e1; padding: 2mm 2.5mm; text-align: left; vertical-align: top; font-size: 9.5pt; }
+      th { background: #f1f5f9; font-size: 8.5pt; text-transform: uppercase; }
+      .signoff { margin-top: 12mm; display: flex; justify-content: space-between; align-items: flex-end; gap: 10mm; font-size: 9pt; }
+      .sig-line { border-top: 1px solid #111; padding-top: 1.5mm; min-width: 58mm; }
+      .footer { margin-top: 8mm; border-top: 1px solid #e2e8f0; padding-top: 2mm; font-size: 8pt; color: #64748b; }
+    </style>
+  </head>
+  <body>
+    <header class="letterhead">
+      <div class="brand">
+        ${data.logoUrl ? `<img src="${escapeHtml(data.logoUrl)}" alt="" />` : ''}
+        <div><h1>${escapeHtml(data.businessName)}</h1></div>
+      </div>
+      <div class="doc-title">
+        <h2>${escapeHtml(data.labels.title)}</h2>
+        <p>${escapeHtml(data.labels.admissionNumber)}: ${escapeHtml(data.admissionNumber)}</p>
+      </div>
+    </header>
+
+    <section class="meta">
+      <div><span class="label">${escapeHtml(data.labels.patient)}</span><span class="value">${escapeHtml(data.patientName)}</span></div>
+      <div><span class="label">${escapeHtml(data.labels.mrn)}</span><span class="value">${escapeHtml(data.mrn)}</span></div>
+      <div><span class="label">${escapeHtml(data.labels.ageSex)}</span><span class="value">${escapeHtml(data.age)} / ${escapeHtml(data.sex)}</span></div>
+      <div><span class="label">${escapeHtml(data.labels.wardBed)}</span><span class="value">${escapeHtml(data.wardBed)}</span></div>
+      <div><span class="label">${escapeHtml(data.labels.admittedAt)}</span><span class="value">${escapeHtml(data.admittedAt)}</span></div>
+      <div><span class="label">${escapeHtml(data.labels.dischargedAt)}</span><span class="value">${escapeHtml(data.dischargedAt)}</span></div>
+      <div><span class="label">${escapeHtml(data.labels.lengthOfStay)}</span><span class="value">${escapeHtml(data.lengthOfStay)}</span></div>
+      <div><span class="label">${escapeHtml(data.labels.attendingDoctor)}</span><span class="value">${escapeHtml(data.attendingDoctor)}</span></div>
+    </section>
+
+    ${data.allergies.length > 0 ? `<div class="alert-banner">${escapeHtml(data.labels.allergies)}: ${escapeHtml(data.allergies.join(', '))}</div>` : ''}
+
+    <section class="section">
+      <h3>${escapeHtml(data.labels.admissionReason)}</h3>
+      <p>${escapeHtml(data.admissionReason || '—')}</p>
+    </section>
+
+    <section class="section">
+      <h3>${escapeHtml(data.labels.dischargeCondition)}</h3>
+      <p><strong>${escapeHtml(data.dischargeCondition || '—')}</strong></p>
+    </section>
+
+    <section class="section">
+      <h3>${escapeHtml(data.labels.dischargeSummary)}</h3>
+      <p>${escapeHtml(data.dischargeSummary || '—')}</p>
+    </section>
+
+    ${data.medications.length > 0 ? `
+      <section class="section">
+        <h3>${escapeHtml(data.labels.dischargeMedications)}</h3>
+        <table>
+          <thead><tr><th>Medication</th><th>Instructions</th></tr></thead>
+          <tbody>${medRows}</tbody>
+        </table>
+      </section>
+    ` : ''}
+
+    <div class="signoff">
+      <div class="sig-line">${escapeHtml(data.labels.signature)}: ${escapeHtml(data.attendingDoctor)}</div>
+      <div class="muted">${escapeHtml(data.dischargedAt)}</div>
+    </div>
+    <footer class="footer">${escapeHtml(data.labels.disclaimer)}</footer>
+  </body>
+</html>`;
 }

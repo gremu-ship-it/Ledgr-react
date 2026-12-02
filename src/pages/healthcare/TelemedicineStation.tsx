@@ -16,6 +16,7 @@ import { AcuityBadge } from '@/components/healthcare/AcuityBadge';
 import { QueueTokenBadge } from '@/components/healthcare/QueueTokenBadge';
 import { TelemedicineVideoModal } from '@/components/healthcare/TelemedicineVideoModal';
 import { ErrorNotice, LoadingNotice } from '@/components/healthcare/healthcareUi';
+import { useHealthcareRealtime } from '@/hooks/useHealthcareRealtime';
 import { useAppStore } from '@/store/useAppStore';
 import {
   buildSmsInviteUrl,
@@ -58,6 +59,8 @@ export function TelemedicineStation() {
   const [notes, setNotes] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
   const [endingCall, setEndingCall] = useState(false);
+
+  useHealthcareRealtime(businessId, ['patient_visits'], 'telemedicine');
 
   const queueQuery = useQuery({
     queryKey: ['healthcare', 'telemedicine', 'queue', businessId],

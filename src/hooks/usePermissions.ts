@@ -44,6 +44,15 @@ export interface Permissions {
 
   /** True when no business is selected or user has no membership */
   isGuest: boolean;
+
+  /** Granular clinical sub-role when configured on business_users.clinical_role */
+  clinicalRole?: string | null;
+
+  /** True when the user can view clinical SOAP notes / diagnoses */
+  canReadClinicalNotes?: boolean;
+
+  /** True when the user can author clinical SOAP notes / diagnoses / orders */
+  canWriteClinicalNotes?: boolean;
 }
 
 const GUEST: Permissions = {
@@ -60,6 +69,9 @@ const GUEST: Permissions = {
   canViewFinance: false,
   role: null,
   isGuest: true,
+  clinicalRole: null,
+  canReadClinicalNotes: false,
+  canWriteClinicalNotes: false,
 };
 
 export function usePermissions(): Permissions {
@@ -68,8 +80,10 @@ export function usePermissions(): Permissions {
   if (!currentBusiness) return GUEST;
 
   const role = currentBusiness.role;
+  const clinicalRole = currentBusiness.clinical_role ?? null;
 
-  switch (role) {
+  const base = ((): Permissions => {
+    switch (role) {
     case 'owner':
       return {
         canRead: true,
@@ -446,21 +460,95 @@ export function usePermissions(): Permissions {
 
     default:
       return GUEST;
-  }
+    }
+  })();
+
+  if (base.isGuest) return GUEST;
+
+  const canReadClinicalNotes = clinicalRole
+    ? ['clinician', 'nurse', 'medical_director', 'pharmacist', 'lab_tech', 'radiologist'].includes(clinicalRole)
+    : ['owner', 'admin', 'accountant', 'auditor', 'manager', 'board_member'].includes(role);
+
+  const canWriteClinicalNotes = clinicalRole
+    ? ['clinician', 'medical_director'].includes(clinicalRole)
+    : ['owner', 'admin', 'accountant'].includes(role);
+
+  return {
+    ...base,
+    clinicalRole,
+    canReadClinicalNotes,
+    canWriteClinicalNotes,
+  };
 }
 
-export function isPathAllowedForRole(role: string | null, path: string): boolean {
+const HEALTHCARE_STATION_ALLOWLIST: Readonly<Record<string, readonly string[]>> = {
+  reception: ['/healthcare', '/healthcare/patients'],
+  nurse: ['/healthcare', '/healthcare/patients', '/healthcare/triage', '/healthcare/wards', '/healthcare/admissions'],
+  clinician: [
+    '/healthcare',
+    '/healthcare/patients',
+    '/healthcare/triage',
+    '/healthcare/consultation',
+    '/healthcare/telemedicine',
+    '/healthcare/radiology',
+    '/healthcare/lab',
+    '/healthcare/wards',
+    '/healthcare/admissions',
+  ],
+  lab_tech: ['/healthcare', '/healthcare/patients', '/healthcare/lab'],
+  radiologist: ['/healthcare', '/healthcare/patients', '/healthcare/radiology'],
+  pharmacist: ['/healthcare', '/healthcare/patients', '/healthcare/pharmacy', '/healthcare/catalogue'],
+  billing_clerk: [
+    '/healthcare',
+    '/healthcare/patients',
+    '/healthcare/billing',
+    '/healthcare/insurance',
+    '/healthcare/doctor-fees',
+    '/healthcare/catalogue',
+  ],
+};
+
+export function isHealthcarePathAllowedForRole(
+  role: string | null,
+  path: string,
+  clinicalRole?: string | null,
+): boolean {
+  if (!role) return false;
+  if (role === 'owner' || role === 'admin' || clinicalRole === 'medical_director') return true;
+  if (clinicalRole && clinicalRole in HEALTHCARE_STATION_ALLOWLIST) {
+    return HEALTHCARE_STATION_ALLOWLIST[clinicalRole].includes(path);
+  }
+  return false;
+}
+
+export function isPathAllowedForRole(
+  role: string | null,
+  path: string,
+  clinicalRole?: string | null,
+): boolean {
   if (!role) return false;
 
   // The Support assistant is available to every authenticated role.
   if (path === '/support') return true;
   const isPayrollRoute = path === '/payroll' || path.startsWith('/payroll/');
+  const isHealthcareRoute = path === '/healthcare' || path.startsWith('/healthcare/');
   const isCashDepositsPath = path === '/cash-deposits' || path.startsWith('/cash-deposits/');
   const isBankReconciliationPath = path === '/bank-reconciliation/accounts'
     || path === '/bank-reconciliation/reconcile'
     || path === '/bank-reconciliation/statements'
     || path.startsWith('/bank-reconciliation/statements/')
     || path.startsWith('/bank-reconciliation/reconcile/');
+
+  // When a granular clinical_role is assigned, enforce focused healthcare station visibility
+  // for non-owner/non-admin staff so Reception only sees Front Desk/Patients, Lab Tech sees Lab, etc.
+  if (
+    isHealthcareRoute &&
+    clinicalRole &&
+    role !== 'owner' &&
+    role !== 'admin'
+  ) {
+    return isHealthcarePathAllowedForRole(role, path, clinicalRole);
+  }
 
   switch (role) {
     case 'owner':
@@ -524,7 +612,7 @@ export function isPathAllowedForRole(role: string | null, path: string): boolean
       return true;
 
     case 'payroll_manager':
-      if (isCashDepositsPath || isBankReconciliationPath || ['/products', '/warehouse', '/transfers', '/accounts', '/tax', '/assets', '/capital', '/journals', '/periods', '/audit', '/branches', '/locations', '/departments', '/reports', '/reports/trial-balance', '/reports/profit-loss', '/reports/balance-sheet', '/reports/cash-flow', '/cash-forecast', '/reports/changes-in-equity', '/reports/revenue-breakdown', '/reports/branch-performance'].includes(path)) {
+      if (isHealthcareRoute || isCashDepositsPath || isBankReconciliationPath || ['/products', '/warehouse', '/transfers', '/accounts', '/tax', '/assets', '/capital', '/journals', '/periods', '/audit', '/branches', '/locations', '/departments', '/reports', '/reports/trial-balance', '/reports/profit-loss', '/reports/balance-sheet', '/reports/cash-flow', '/cash-forecast', '/reports/changes-in-equity', '/reports/revenue-breakdown', '/reports/branch-performance'].includes(path)) {
         return false;
       }
       return true;
