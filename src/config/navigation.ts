@@ -153,6 +153,13 @@ export function buildNavigation(options: BuildNavOptions = {}): NavSection[] {
         titleKey: 'nav.sections.clinicalOperations',
         defaultTitle: 'Clinical Operations',
         items: [
+          {
+            key: 'dashboard',
+            labelKey: 'nav.dashboard',
+            defaultLabel: 'Dashboard',
+            path: '/dashboard',
+            icon: 'LayoutDashboard',
+          },
           healthcareItem('clinic_hub', 'nav.clinicHub', 'Clinic Hub & Queue', '/healthcare', 'Activity'),
           healthcareItem('patient_directory', 'nav.patients', 'Patient Intake & Registry', '/healthcare/patients', 'Users'),
           healthcareItem('nurse_triage', 'nav.nurseTriage', 'Nurse Triage', '/healthcare/triage', 'HeartPulse'),

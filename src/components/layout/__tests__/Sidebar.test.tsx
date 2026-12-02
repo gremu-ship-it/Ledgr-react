@@ -104,6 +104,7 @@ describe('healthcare sidebar', () => {
     }
 
     const paths = linkPaths();
+    expect(paths).toContain('/dashboard');
     expect(paths).toContain('/healthcare');
     expect(paths).toContain('/healthcare/pharmacy');
     expect(paths).toContain('/healthcare/lab');
