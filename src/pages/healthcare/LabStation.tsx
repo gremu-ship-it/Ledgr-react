@@ -29,6 +29,7 @@ import {
   type SpecimenLabelPayload,
 } from '@/components/healthcare/SpecimenBarcodeLabel';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareRealtime } from '@/hooks/useHealthcareRealtime';
 import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { useAppStore } from '@/store/useAppStore';
 import { formatDateValue, patientDisplayName, calculateAge } from '@/lib/healthcare/format';
@@ -76,6 +77,8 @@ export function LabStation() {
   const [reportData, setReportData] = useState<LabReportData | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
+
+  useHealthcareRealtime(businessId, ['lab_orders', 'patient_visits'], 'lab');
 
   const ordersQuery = useQuery({
     queryKey: ['healthcare', 'lab', 'orders', businessId],

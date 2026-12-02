@@ -29,6 +29,8 @@ export const GENDER_RESTRICTIONS: readonly GenderRestriction[] = [
 export const CARE_LOG_TYPES: readonly CareLogType[] = [
   'doctor_round',
   'nurse_note',
+  'medication_admin',
+  'vital_signs',
   'dietary',
   'physiotherapy',
   'incident',
@@ -67,6 +69,8 @@ export const GENDER_RESTRICTION_LABEL_KEYS: Record<GenderRestriction, string> = 
 export const CARE_LOG_LABEL_KEYS: Record<CareLogType, string> = {
   doctor_round: 'healthcare.inpatient.careLogType.doctor_round',
   nurse_note: 'healthcare.inpatient.careLogType.nurse_note',
+  medication_admin: 'healthcare.inpatient.careLogType.medication_admin',
+  vital_signs: 'healthcare.inpatient.careLogType.vital_signs',
   dietary: 'healthcare.inpatient.careLogType.dietary',
   physiotherapy: 'healthcare.inpatient.careLogType.physiotherapy',
   incident: 'healthcare.inpatient.careLogType.incident',

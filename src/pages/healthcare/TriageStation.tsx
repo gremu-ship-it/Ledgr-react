@@ -16,8 +16,9 @@ import { PatientFlightBoard } from '@/components/healthcare/PatientFlightBoard';
 import { QueueTokenBadge } from '@/components/healthcare/QueueTokenBadge';
 import { ErrorNotice, Field, LoadingNotice } from '@/components/healthcare/healthcareUi';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareRealtime } from '@/hooks/useHealthcareRealtime';
 import { useAppStore } from '@/store/useAppStore';
-import { calculateBmi } from '@/services/healthcareService';
+import { calculateBmi, evaluateVitalRedFlags } from '@/services/healthcareService';
 import {
   ACUITY_LEVELS,
   listReceptionQueue,
@@ -97,6 +98,8 @@ export function TriageStation() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  useHealthcareRealtime(businessId, ['patient_visits'], 'triage');
 
   const queueQuery = useQuery({
     queryKey: ['healthcare', 'clinical-flow', 'triage', businessId],
@@ -271,6 +274,18 @@ function TriageForm({
   const [error, setError] = useState<string | null>(null);
 
   const bmi = calculateBmi(vitals.weight_kg, vitals.height_cm);
+  const redFlagEval = useMemo(
+    () =>
+      evaluateVitalRedFlags({
+        systolic_bp: vitals.systolic_bp || null,
+        diastolic_bp: vitals.diastolic_bp || null,
+        heart_rate: vitals.heart_rate || null,
+        temperature: vitals.temperature || null,
+        respiratory_rate: vitals.respiratory_rate || null,
+        oxygen_saturation: vitals.oxygen_saturation || null,
+      }),
+    [vitals],
+  );
 
   const updateVital = (key: keyof NurseTriageVitals, value: string) => {
     setVitals((current) => ({ ...current, [key]: value }));
@@ -365,6 +380,45 @@ function TriageForm({
             </button>
           ))}
         </div>
+
+        {redFlagEval.flags.length > 0 && (
+          <div
+            role="alert"
+            className="mt-4 rounded-xl border-2 border-red-300 bg-red-50 p-3 text-xs text-red-900"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 font-bold">
+                <AlertOctagon className="h-4 w-4 text-red-600" aria-hidden />
+                {t('healthcare.triage.redFlags.title')}
+              </p>
+              {acuity !== redFlagEval.suggestedAcuity && (
+                <button
+                  type="button"
+                  onClick={() => setAcuity(redFlagEval.suggestedAcuity)}
+                  className="rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-700"
+                >
+                  {t('healthcare.triage.redFlags.applyAcuity', {
+                    acuity: t(`healthcare.acuity.${redFlagEval.suggestedAcuity}`),
+                  })}
+                </button>
+              )}
+            </div>
+            <ul className="mt-1.5 flex flex-wrap gap-1.5">
+              {redFlagEval.flags.map((flag) => (
+                <li
+                  key={flag.code}
+                  className={`rounded-full px-2.5 py-0.5 font-semibold ${
+                    flag.severity === 'critical'
+                      ? 'bg-red-600 text-white'
+                      : 'bg-amber-200 text-amber-950'
+                  }`}
+                >
+                  {t(flag.labelKey)}: {flag.value}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="mt-4 flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-gray-900">{t('healthcare.triage.vitals')}</h3>

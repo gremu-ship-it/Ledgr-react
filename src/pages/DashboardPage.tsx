@@ -30,6 +30,7 @@ import { ConstructionDashboard } from '@/components/construction/dashboard/Const
 import { ExecutiveHealthStrip } from '@/components/dashboard/ExecutiveHealthStrip';
 import { ActionableExceptions } from '@/components/dashboard/ActionableExceptions';
 import { ManufacturingDashboardPage } from '@/pages/manufacturing/ManufacturingDashboardPage';
+import { HealthcarePlatformDashboard } from '@/components/healthcare/dashboard/HealthcarePlatformDashboard';
 import { DashboardVerticalModules } from '@/components/dashboard/DashboardVerticalModules';
 import { DashboardFreshnessToolbar } from '@/components/dashboard/DashboardFreshnessToolbar';
 
@@ -137,13 +138,16 @@ export function DashboardPage() {
   const operatingModels = useAppStore((state) => state.currentBusiness?.business?.operating_models);
   const hasManufacturingOperatingModel = Array.isArray(operatingModels)
     && operatingModels.some((model) => typeof model === 'string' && model.trim().toUpperCase() === 'MANUFACTURING');
+  const hasHealthcareOperatingModel = Array.isArray(operatingModels)
+    && operatingModels.some((model) => typeof model === 'string' && model.trim().toUpperCase() === 'HEALTHCARE');
   const isManufacturing = hasManufacturingCapability || hasManufacturingOperatingModel;
+  const isHealthcare = !isConstruction && !isManufacturing && hasHealthcareOperatingModel;
   const businessId = useAppStore((state) => state.currentBusiness?.business?.id);
   const isMobile = useIsMobile();
 
   // MobileDashboard owns the compact summaries for standard businesses. Keep
-  // the full manufacturing workspace responsive rather than replacing it.
-  if (!isConstruction && !isManufacturing && isMobile) return <MobileDashboard />;
+  // the full manufacturing and healthcare workspaces responsive rather than replacing them.
+  if (!isConstruction && !isManufacturing && !isHealthcare && isMobile) return <MobileDashboard />;
 
   const exceptions = (
     <SectionErrorBoundary sectionName="Actionable Exceptions" fallbackHeight="220px">
@@ -154,7 +158,7 @@ export function DashboardPage() {
       />
     </SectionErrorBoundary>
   );
-  const hasSpecializedDashboard = isConstruction || isManufacturing;
+  const hasSpecializedDashboard = isConstruction || isManufacturing || isHealthcare;
 
   return (
     <div className="space-y-6" data-testid="executive-hub-dashboard">
@@ -169,6 +173,13 @@ export function DashboardPage() {
           <SectionErrorBoundary sectionName="Manufacturing Executive Dashboard" fallbackHeight="560px">
             <ManufacturingDashboardPage />
           </SectionErrorBoundary>
+        </>
+      ) : isHealthcare ? (
+        <>
+          <SectionErrorBoundary sectionName="Healthcare Platform Dashboard" fallbackHeight="560px">
+            <HealthcarePlatformDashboard />
+          </SectionErrorBoundary>
+          {exceptions}
         </>
       ) : (
         <>

@@ -270,10 +270,11 @@ import { ConfigError } from '@/components/ConfigError';
 export function RoleRoute() {
   const currentBusiness = useAppStore((s) => s.currentBusiness);
   const role = currentBusiness?.role || null;
+  const clinicalRole = currentBusiness?.clinical_role ?? null;
   const location = useLocation();
   const isOrgCapabilityEnabled = useOrganisationCapabilityVisibility();
 
-  if (!isPathAllowedForRole(role, location.pathname)) {
+  if (!isPathAllowedForRole(role, location.pathname, clinicalRole)) {
     // Capability-aware: a till role in a business without POS (e.g.
     // construction) must not be bounced "home" to a gated /pos page.
     const fallback = getHomePathForRole(role, isOrgCapabilityEnabled);

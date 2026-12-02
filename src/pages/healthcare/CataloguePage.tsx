@@ -20,6 +20,7 @@ import { HealthcareModal } from '@/components/healthcare/HealthcareModal';
 import { ReceiveMedicationBatchModal } from '@/components/healthcare/ReceiveMedicationBatchModal';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
+import { repos } from '@/lib/repositories';
 import { formatCurrency } from '@/lib/formatters';
 import { listMedicationBatches } from '@/services/pharmacyService';
 import {
@@ -550,9 +551,18 @@ function CatalogueItemForm({
   const [reorderLevel, setReorderLevel] = useState(
     item?.reorder_level == null ? '' : String(item.reorder_level),
   );
+  const [departmentId, setDepartmentId] = useState(item?.department_id ?? '');
   const [isActive, setIsActive] = useState(item?.is_active ?? true);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  const departmentsQuery = useQuery({
+    queryKey: ['departments', businessId],
+    queryFn: () => repos.department.findActive(businessId),
+    enabled: Boolean(businessId),
+    staleTime: 30_000,
+  });
+  const departments = departmentsQuery.data ?? [];
 
   const changeKind = (next: CatalogueItemKind) => {
     setKind(next);
@@ -577,6 +587,7 @@ function CatalogueItemForm({
         purchasePrice: Number(purchasePrice || 0),
         trackInventory,
         reorderLevel: reorderLevel === '' ? null : Number(reorderLevel),
+        departmentId: departmentId || null,
         isActive,
         currency,
       };
@@ -744,6 +755,25 @@ function CatalogueItemForm({
               </Field>
             </>
           ) : null}
+
+          <Field
+            label={t('healthcare.catalogue.form.costCentre')}
+            hint={t('healthcare.catalogue.form.costCentreHint')}
+            className="sm:col-span-2"
+          >
+            <select
+              value={departmentId}
+              onChange={(event) => setDepartmentId(event.target.value)}
+              className={INPUT_CLASS}
+            >
+              <option value="">{t('healthcare.catalogue.form.costCentreNone')}</option>
+              {departments.map((dept) => (
+                <option key={dept.id} value={dept.id}>
+                  {dept.name}{dept.cost_centre ? ` [${dept.cost_centre}]` : ''}
+                </option>
+              ))}
+            </select>
+          </Field>
 
           <Field label={t('healthcare.catalogue.form.description')} className="sm:col-span-2">
             <textarea

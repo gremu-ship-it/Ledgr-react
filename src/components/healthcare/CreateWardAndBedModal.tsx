@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useQuery } from '@tanstack/react-query';
 import { Building2, Save } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ErrorNotice, Field } from '@/components/healthcare/healthcareUi';
 import { HealthcareModal } from '@/components/healthcare/HealthcareModal';
+import { repos } from '@/lib/repositories';
 import { createWardAndBeds } from '@/services/inpatientService';
 import {
   GENDER_RESTRICTIONS,
@@ -31,6 +33,8 @@ export function CreateWardAndBedModal(props: CreateWardAndBedModalProps) {
   return <CreateWardAndBedModalBody {...props} />;
 }
 
+type CostCentreMode = 'auto' | 'existing' | 'none';
+
 function CreateWardAndBedModalBody({
   businessId,
   currency,
@@ -46,8 +50,20 @@ function CreateWardAndBedModalBody({
   const [bedCount, setBedCount] = useState('4');
   const [bedPrefix, setBedPrefix] = useState('Bed');
   const [dailyRate, setDailyRate] = useState('');
+  const [costCentreMode, setCostCentreMode] = useState<CostCentreMode>('auto');
+  const [parentDepartmentId, setParentDepartmentId] = useState('');
+  const [costCentreCode, setCostCentreCode] = useState('');
+  const [existingDepartmentId, setExistingDepartmentId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  const departmentsQuery = useQuery({
+    queryKey: ['departments', businessId],
+    queryFn: () => repos.department.findActive(businessId as string),
+    enabled: Boolean(businessId),
+    staleTime: 30_000,
+  });
+  const departments = departmentsQuery.data ?? [];
 
   const submit = async () => {
     if (!businessId) return;
@@ -66,6 +82,10 @@ function CreateWardAndBedModalBody({
       setError(t('healthcare.wards.configure.rateInvalid'));
       return;
     }
+    if (costCentreMode === 'existing' && !existingDepartmentId) {
+      setError(t('healthcare.wards.configure.selectExistingCostCentre'));
+      return;
+    }
 
     setIsSaving(true);
     try {
@@ -77,6 +97,10 @@ function CreateWardAndBedModalBody({
         bedCount: Math.trunc(count),
         dailyRate: rate,
         bedPrefix: bedPrefix.trim() || 'Bed',
+        departmentId: costCentreMode === 'existing' ? existingDepartmentId : null,
+        createCostCentre: costCentreMode === 'auto',
+        parentDepartmentId: costCentreMode === 'auto' ? parentDepartmentId || null : null,
+        costCentreCode: costCentreMode === 'auto' ? costCentreCode.trim() || null : null,
       });
       onCreated(ward);
       onClose();
@@ -208,6 +232,87 @@ function CreateWardAndBedModalBody({
               disabled={!canWrite}
             />
           </Field>
+        </div>
+
+        <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 space-y-3">
+          <div>
+            <p className="text-xs font-semibold text-gray-800">
+              {t('healthcare.wards.configure.costCentreSectionTitle')}
+            </p>
+            <p className="text-[11px] text-gray-500">
+              {t('healthcare.wards.configure.costCentreSectionHint')}
+            </p>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {(
+              [
+                ['auto', t('healthcare.wards.configure.costCentreAuto')],
+                ['existing', t('healthcare.wards.configure.costCentreExisting')],
+                ['none', t('healthcare.wards.configure.costCentreNone')],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setCostCentreMode(mode)}
+                disabled={!canWrite}
+                className={`rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors ${
+                  costCentreMode === mode
+                    ? 'border-brand-500 bg-brand-50 text-brand-800'
+                    : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-100'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {costCentreMode === 'auto' ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={t('healthcare.wards.configure.parentDepartment')}>
+                <select
+                  value={parentDepartmentId}
+                  onChange={(event) => setParentDepartmentId(event.target.value)}
+                  className={INPUT_CLASS}
+                  disabled={!canWrite}
+                >
+                  <option value="">{t('healthcare.wards.configure.noParentDepartment')}</option>
+                  {departments.map((dept) => (
+                    <option key={dept.id} value={dept.id}>
+                      {dept.name}{dept.cost_centre ? ` [${dept.cost_centre}]` : ''}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label={t('healthcare.wards.configure.costCentreCode')}>
+                <input
+                  value={costCentreCode}
+                  onChange={(event) => setCostCentreCode(event.target.value.toUpperCase())}
+                  className={`${INPUT_CLASS} uppercase`}
+                  placeholder="CC-LABOUR"
+                  disabled={!canWrite}
+                />
+              </Field>
+            </div>
+          ) : null}
+
+          {costCentreMode === 'existing' ? (
+            <Field label={t('healthcare.wards.configure.selectExistingLabel')}>
+              <select
+                value={existingDepartmentId}
+                onChange={(event) => setExistingDepartmentId(event.target.value)}
+                className={INPUT_CLASS}
+                disabled={!canWrite}
+              >
+                <option value="">{t('healthcare.wards.configure.selectExistingPlaceholder')}</option>
+                {departments.map((dept) => (
+                  <option key={dept.id} value={dept.id}>
+                    {dept.name}{dept.cost_centre ? ` [${dept.cost_centre}]` : ''}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : null}
         </div>
 
         {Number.isFinite(preview) && preview > 0 ? (

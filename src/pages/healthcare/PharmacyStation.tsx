@@ -27,6 +27,7 @@ import {
   type DispenseTarget,
 } from '@/components/healthcare/DispensePrescriptionModal';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareRealtime } from '@/hooks/useHealthcareRealtime';
 import { useAppStore } from '@/store/useAppStore';
 import { formatCurrency } from '@/lib/formatters';
 import { formatDateValue, patientDisplayName } from '@/lib/healthcare/format';
@@ -68,6 +69,8 @@ export function PharmacyStation() {
   const [target, setTarget] = useState<DispenseTarget | null>(null);
   const [labelPayload, setLabelPayload] = useState<MedicationLabelPayload | null>(null);
   const [receiveOpen, setReceiveOpen] = useState(false);
+
+  useHealthcareRealtime(businessId, ['prescriptions', 'patient_visits'], 'pharmacy');
 
   const queueQuery = useQuery({
     queryKey: ['healthcare', 'pharmacy', 'queue', businessId],

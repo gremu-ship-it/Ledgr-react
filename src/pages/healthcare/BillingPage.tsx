@@ -24,6 +24,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { repos } from '@/lib/repositories';
 import {
   createInvoiceForVisit,
+  finalizeAndPayVisitInvoice,
   getPatientVisitBill,
   listOpenVisits,
   type BillItem,
@@ -76,10 +77,19 @@ export function BillingPage() {
   const { canWrite } = usePermissions();
 
   const [contactId, setContactId] = useState('');
+  const [copayContactId, setCopayContactId] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [createdInvoice, setCreatedInvoice] = useState<CreatedInvoice | null>(null);
+  const [createdCopayInvoice, setCreatedCopayInvoice] = useState<CreatedInvoice | null>(null);
   const [createdClaim, setCreatedClaim] = useState<InsuranceClaim | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
+
+  // Direct Finalize & Record Payment state
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'mobile_money' | 'card' | 'bank_transfer'>('cash');
+  const [paymentReference, setPaymentReference] = useState('');
+  const [isPaying, setIsPaying] = useState(false);
+  const [paymentDone, setPaymentDone] = useState<{ invoiceNumber: string; amount: number; completed: boolean } | null>(null);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
 
   // Insurance split-billing state. `null` means "use the payer default", so a
   // business that has not customised the co-pay still gets the provider rate.
@@ -206,14 +216,45 @@ export function BillingPage() {
     };
     return splitBreakdown.items
       .filter((item) => item.insurerShare > 0)
-      .map((item) => ({
-        description: item.description,
-        category: categoryForInvoice(item.category),
-        quantity: 1,
-        unitPrice: item.insurerShare,
-        total: item.insurerShare,
-      }));
-  }, [splitBreakdown]);
+      .map((item, idx) => {
+        const sourceBillItem = bill?.items[idx];
+        return {
+          description: item.description,
+          category: categoryForInvoice(item.category),
+          quantity: 1,
+          unitPrice: item.insurerShare,
+          total: item.insurerShare,
+          departmentId: sourceBillItem?.departmentId ?? null,
+          departmentName: sourceBillItem?.departmentName ?? null,
+        };
+      });
+  }, [bill?.items, splitBreakdown]);
+
+  const copayInvoiceLines: BillItem[] = useMemo(() => {
+    if (!splitBreakdown) return [];
+    const categoryForInvoice = (category: ClaimServiceCategory): BillingCategory => {
+      if (category === 'medication') return 'pharmacy';
+      if (category === 'laboratory') return 'laboratory';
+      if (category === 'consultation') return 'consultation';
+      if (category === 'procedure') return 'procedure';
+      if (category === 'accommodation') return 'accommodation';
+      return 'procedure';
+    };
+    return splitBreakdown.items
+      .filter((item) => item.patientShare > 0)
+      .map((item, idx) => {
+        const sourceBillItem = bill?.items[idx];
+        return {
+          description: `${item.description} (Patient Co-Pay)`,
+          category: categoryForInvoice(item.category),
+          quantity: 1,
+          unitPrice: item.patientShare,
+          total: item.patientShare,
+          departmentId: sourceBillItem?.departmentId ?? null,
+          departmentName: sourceBillItem?.departmentName ?? null,
+        };
+      });
+  }, [bill?.items, splitBreakdown]);
 
   const insuranceReady = Boolean(
     businessId &&
@@ -333,11 +374,26 @@ export function BillingPage() {
       });
       setCreatedInvoice(invoice);
 
+      let copayInv: CreatedInvoice | null = null;
+      if (copayContactId && splitBreakdown.patientCopay > 0 && copayInvoiceLines.length > 0) {
+        copayInv = await createInvoiceForVisit({
+          businessId,
+          visitId,
+          contactId: copayContactId,
+          currency,
+          dueInDays: 0,
+          invoiceLines: copayInvoiceLines,
+          isCopay: true,
+        });
+        setCreatedCopayInvoice(copayInv);
+      }
+
       const claim = await createClaimForVisit(businessId, {
         visitId,
         patientId: bill.patientId ?? selectedVisit?.patient_id ?? '',
         providerId: selectedProvider.id,
         invoiceId: invoice.invoiceId,
+        ...(copayInv ? { copayInvoiceId: copayInv.invoiceId } : {}),
         policyNumber: policyNumber.trim() || bill.insurancePolicyNumber || undefined,
         memberId: memberId.trim() || bill.insuranceMemberId || undefined,
         preAuthCode: preAuthCode.trim() || undefined,
@@ -358,6 +414,86 @@ export function BillingPage() {
       );
     } finally {
       setIsCreating(false);
+    }
+  };
+
+  const patientCopayAmount = splitBreakdown?.patientCopay ?? 0;
+
+  const payableTarget = useMemo(() => {
+    if (isInsuranceBill) {
+      if (createdCopayInvoice) {
+        return {
+          invoiceId: createdCopayInvoice.invoiceId,
+          invoiceNumber: createdCopayInvoice.invoiceNumber,
+          amount: createdCopayInvoice.total,
+          label: t('healthcare.billing.copayInvoiceLabel'),
+          markVisitCompleted: false,
+        };
+      }
+      if (selectedVisit?.copay_invoice_id && patientCopayAmount > 0) {
+        return {
+          invoiceId: selectedVisit.copay_invoice_id,
+          invoiceNumber: 'CO-PAY',
+          amount: patientCopayAmount,
+          label: t('healthcare.billing.copayInvoiceLabel'),
+          markVisitCompleted: false,
+        };
+      }
+      return null;
+    }
+    if (createdInvoice) {
+      return {
+        invoiceId: createdInvoice.invoiceId,
+        invoiceNumber: createdInvoice.invoiceNumber,
+        amount: createdInvoice.total,
+        label: t('healthcare.billing.visitInvoiceLabel'),
+        markVisitCompleted: true,
+      };
+    }
+    if (selectedVisit?.invoice_id && bill) {
+      return {
+        invoiceId: selectedVisit.invoice_id,
+        invoiceNumber: selectedVisit.visit_number,
+        amount: bill.total,
+        label: t('healthcare.billing.visitInvoiceLabel'),
+        markVisitCompleted: true,
+      };
+    }
+    return null;
+  }, [bill, createdCopayInvoice, createdInvoice, isInsuranceBill, patientCopayAmount, selectedVisit, t]);
+
+  const handleFinalizeAndPay = async () => {
+    if (!businessId || !visitId || !payableTarget) return;
+    setPaymentError(null);
+    setIsPaying(true);
+    try {
+      const res = await finalizeAndPayVisitInvoice({
+        businessId,
+        visitId,
+        invoiceId: payableTarget.invoiceId,
+        amount: payableTarget.amount,
+        currency,
+        paymentMethod,
+        reference: paymentReference.trim() || null,
+        markVisitCompleted: payableTarget.markVisitCompleted,
+      });
+      setPaymentDone({
+        invoiceNumber: payableTarget.invoiceNumber,
+        amount: res.amountPaid,
+        completed: res.visitCompleted,
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['healthcare', 'bill', visitId] }),
+        queryClient.invalidateQueries({ queryKey: ['healthcare', 'openVisits', businessId] }),
+        queryClient.invalidateQueries({ queryKey: ['healthcare', 'queue', businessId] }),
+        queryClient.invalidateQueries({ queryKey: ['invoices'] }),
+      ]);
+    } catch (error) {
+      setPaymentError(
+        error instanceof Error ? error.message : t('healthcare.billing.paymentError'),
+      );
+    } finally {
+      setIsPaying(false);
     }
   };
 
@@ -404,8 +540,11 @@ export function BillingPage() {
           value={visitId ?? ''}
           onChange={(event) => {
             setCreatedInvoice(null);
+            setCreatedCopayInvoice(null);
             setCreatedClaim(null);
             setCreateError(null);
+            setPaymentDone(null);
+            setPaymentError(null);
             setProviderId('');
             setCopayPercent(null);
             setCopayCap('');
@@ -511,7 +650,14 @@ export function BillingPage() {
                 <tbody className="divide-y divide-gray-100">
                   {billQuery.data.items.map((item, index) => (
                     <tr key={`${item.category}-${index}-${item.description}`}>
-                      <td className="px-2 py-2 text-gray-800">{item.description}</td>
+                      <td className="px-2 py-2 text-gray-800">
+                        <div>{item.description}</div>
+                        {item.departmentName ? (
+                          <div className="mt-0.5 text-[11px] font-medium text-brand-700">
+                            {t('healthcare.billing.costCentreLabel', { name: item.departmentName })}
+                          </div>
+                        ) : null}
+                      </td>
                       <td className="px-2 py-2">
                         <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${CATEGORY_STYLES[item.category]}`}>
                           {t(CATEGORY_LABEL_KEYS[item.category])}
@@ -704,6 +850,15 @@ export function BillingPage() {
                     })}
                   </p>
                 ) : null}
+                {createdCopayInvoice ? (
+                  <p className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-teal-800">
+                    <Receipt className="h-3.5 w-3.5" aria-hidden />
+                    {t('healthcare.billing.copayInvoiceCreated', {
+                      number: createdCopayInvoice.invoiceNumber,
+                      amount: formatCurrency(createdCopayInvoice.total, currency),
+                    })}
+                  </p>
+                ) : null}
                 {isInsuranceBill && !createdClaim ? (
                   <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                     <p>{t('healthcare.insurance.billing.claimRetryHint')}</p>
@@ -744,12 +899,30 @@ export function BillingPage() {
                       <option key={contact.id} value={contact.id}>{contact.name}</option>
                     ))}
                   </select>
-                  <span className="mt-1 block text-[11px] text-gray-400">
+                    <span className="mt-1 block text-[11px] text-gray-400">
                     {isInsuranceBill
                       ? t('healthcare.insurance.billing.contactHint')
                       : t('healthcare.billing.invoiceCustomerHint')}
                   </span>
                 </label>
+                {isInsuranceBill && splitBreakdown && splitBreakdown.patientCopay > 0 ? (
+                  <label className="min-w-[240px] flex-1">
+                    <span className="text-xs font-semibold text-gray-600">
+                      {t('healthcare.billing.copayCustomer')}
+                    </span>
+                    <select
+                      value={copayContactId}
+                      onChange={(event) => setCopayContactId(event.target.value)}
+                      className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                      disabled={!canWrite || contactsQuery.isLoading}
+                    >
+                      <option value="">{t('healthcare.billing.copayCustomerOptional')}</option>
+                      {(contactsQuery.data ?? []).map((contact) => (
+                        <option key={contact.id} value={contact.id}>{contact.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
                 {isInsuranceBill ? (
                   <Button
                     type="button"
@@ -786,6 +959,78 @@ export function BillingPage() {
               <p className="mt-2 text-[11px] text-gray-400">{t('healthcare.billing.readOnly')}</p>
             )}
           </section>
+
+          {payableTarget && canWrite && (
+            <section className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                <BadgeCheck className="h-4 w-4 text-emerald-600" aria-hidden />
+                {t('healthcare.billing.finalizePayTitle')}
+              </h2>
+              <p className="mt-1 text-xs text-gray-500">
+                {t('healthcare.billing.finalizePayHint', {
+                  label: payableTarget.label,
+                  amount: formatCurrency(payableTarget.amount, currency),
+                })}
+              </p>
+
+              {paymentDone ? (
+                <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+                  <p className="font-semibold">
+                    {t('healthcare.billing.paymentRecorded', {
+                      number: paymentDone.invoiceNumber,
+                      amount: formatCurrency(paymentDone.amount, currency),
+                    })}
+                  </p>
+                  {paymentDone.completed ? (
+                    <p className="mt-1 text-xs">{t('healthcare.billing.visitMarkedCompleted')}</p>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="mt-3 flex flex-wrap items-end gap-3">
+                  <label className="min-w-[170px]">
+                    <span className="text-xs font-semibold text-gray-600">
+                      {t('healthcare.billing.paymentMethod')}
+                    </span>
+                    <select
+                      value={paymentMethod}
+                      onChange={(e) =>
+                        setPaymentMethod(
+                          e.target.value as 'cash' | 'mobile_money' | 'card' | 'bank_transfer',
+                        )
+                      }
+                      className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-emerald-500"
+                    >
+                      <option value="cash">{t('healthcare.billing.methodCash')}</option>
+                      <option value="mobile_money">{t('healthcare.billing.methodMobileMoney')}</option>
+                      <option value="card">{t('healthcare.billing.methodCard')}</option>
+                      <option value="bank_transfer">{t('healthcare.billing.methodBankTransfer')}</option>
+                    </select>
+                  </label>
+                  <label className="min-w-[200px] flex-1">
+                    <span className="text-xs font-semibold text-gray-600">
+                      {t('healthcare.billing.paymentReference')}
+                    </span>
+                    <input
+                      value={paymentReference}
+                      onChange={(e) => setPaymentReference(e.target.value)}
+                      placeholder={t('healthcare.billing.paymentReferencePlaceholder')}
+                      className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-emerald-500"
+                    />
+                  </label>
+                  <Button
+                    type="button"
+                    onClick={() => void handleFinalizeAndPay()}
+                    isLoading={isPaying}
+                    disabled={isPaying}
+                  >
+                    <CreditCard className="h-4 w-4" aria-hidden />
+                    {t('healthcare.billing.finalizePayButton')}
+                  </Button>
+                </div>
+              )}
+              {paymentError && <div className="mt-3"><ErrorNotice message={paymentError} /></div>}
+            </section>
+          )}
         </div>
       )}
     </div>

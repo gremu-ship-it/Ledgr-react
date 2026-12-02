@@ -1340,6 +1340,7 @@ export type Database = {
           invited_at: string | null
           invited_by: string | null
           is_active: boolean
+          clinical_role: string | null
           role: Database["public"]["Enums"]["user_role"]
           updated_at: string
           user_id: string
@@ -1349,6 +1350,7 @@ export type Database = {
           accepted_at?: string | null
           branch_id?: string | null
           business_id: string
+          clinical_role?: string | null
           created_at?: string
           id?: string
           invitation_expires_at?: string | null
@@ -1364,6 +1366,7 @@ export type Database = {
           accepted_at?: string | null
           branch_id?: string | null
           business_id?: string
+          clinical_role?: string | null
           created_at?: string
           id?: string
           invitation_expires_at?: string | null
@@ -4770,6 +4773,7 @@ export type Database = {
         Row: {
           branch_id: string | null
           business_id: string
+          centre_type: string
           code: string | null
           cost_centre: string | null
           created_at: string
@@ -4778,12 +4782,14 @@ export type Database = {
           id: string
           is_active: boolean
           name: string
+          parent_department_id: string | null
           updated_at: string
         }
         ComputedFields: never
         Insert: {
           branch_id?: string | null
           business_id: string
+          centre_type?: string
           code?: string | null
           cost_centre?: string | null
           created_at?: string
@@ -4792,11 +4798,13 @@ export type Database = {
           id?: string
           is_active?: boolean
           name: string
+          parent_department_id?: string | null
           updated_at?: string
         }
         Update: {
           branch_id?: string | null
           business_id?: string
+          centre_type?: string
           code?: string | null
           cost_centre?: string | null
           created_at?: string
@@ -4805,6 +4813,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           name?: string
+          parent_department_id?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -6624,6 +6633,7 @@ export type Database = {
           account_id: string | null
           business_id: string
           created_at: string
+          department_id: string | null
           description: string
           discount_amount: number
           discount_percent: number
@@ -6644,6 +6654,7 @@ export type Database = {
           account_id?: string | null
           business_id: string
           created_at?: string
+          department_id?: string | null
           description: string
           discount_amount?: number
           discount_percent?: number
@@ -6663,6 +6674,7 @@ export type Database = {
           account_id?: string | null
           business_id?: string
           created_at?: string
+          department_id?: string | null
           description?: string
           discount_amount?: number
           discount_percent?: number
@@ -10547,6 +10559,7 @@ export type Database = {
           created_at: string
           currency: Database["public"]["Enums"]["currency_code"]
           deleted_at: string | null
+          department_id: string | null
           description: string | null
           id: string
           image_url: string | null
@@ -10577,6 +10590,7 @@ export type Database = {
           created_at?: string
           currency?: Database["public"]["Enums"]["currency_code"]
           deleted_at?: string | null
+          department_id?: string | null
           description?: string | null
           id?: string
           image_url?: string | null
@@ -10606,6 +10620,7 @@ export type Database = {
           created_at?: string
           currency?: Database["public"]["Enums"]["currency_code"]
           deleted_at?: string | null
+          department_id?: string | null
           description?: string | null
           id?: string
           image_url?: string | null

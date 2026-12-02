@@ -9,6 +9,8 @@ import { supabase } from '@/lib/supabase';
 import { invokeFunction } from '@/lib/edgeFunctionErrors';
 import { useAppStore } from '@/store/useAppStore';
 import { usePermissions } from '@/hooks/usePermissions';
+import { isHealthcareBusiness } from '@/lib/healthcare/access';
+import type { ClinicalRole } from '@/types/healthcare';
 import { PermissionGate } from '@/components/rbac/PermissionGate';
 import { clsx } from 'clsx';
 import { createLogger } from '@/lib/logger';
@@ -49,10 +51,22 @@ type UserRole =
   | 'cashier'
   | 'stock_clerk';
 
+const CLINICAL_ROLE_OPTIONS: ReadonlyArray<{ value: ClinicalRole; label: string }> = [
+  { value: 'reception', label: 'Reception / Front Desk' },
+  { value: 'nurse', label: 'Nurse / Triage' },
+  { value: 'clinician', label: 'Clinician / Doctor' },
+  { value: 'lab_tech', label: 'Lab Technician' },
+  { value: 'radiologist', label: 'Radiologist' },
+  { value: 'pharmacist', label: 'Pharmacist' },
+  { value: 'billing_clerk', label: 'Billing & Insurance Clerk' },
+  { value: 'medical_director', label: 'Medical Director' },
+];
+
 interface Member {
   id: string;
   user_id: string;
   role: UserRole;
+  clinical_role?: ClinicalRole | null;
   is_active: boolean;
   invited_at: string | null;
   accepted_at: string | null;
@@ -845,6 +859,7 @@ export function TeamManagementPage() {
 
   const businessId = currentBusiness?.business.id;
   const currentRole = (currentBusiness?.role ?? 'viewer') as UserRole;
+  const showClinicalRoles = isHealthcareBusiness(currentBusiness?.business);
 
   const loadMembersAndInvites = useCallback(async () => {
     if (!businessId) return;
@@ -870,26 +885,39 @@ export function TeamManagementPage() {
           phone?: string | null;
           full_name: string | null;
         }> }).members;
-        setMembers(
-          enriched.map((m) => ({
-            id: m.id,
-            user_id: m.user_id,
-            role: m.role,
-            is_active: m.is_active,
-            invited_at: m.invited_at,
-            accepted_at: m.accepted_at,
-            invitation_token: m.invitation_token ?? null,
-            invitation_expires_at: m.invitation_expires_at ?? null,
-            email: m.email,
-            phone: m.phone ?? null,
-            full_name: m.full_name,
-          })),
-        );
+        const mappedMembers = enriched.map((m) => ({
+          id: m.id,
+          user_id: m.user_id,
+          role: m.role,
+          is_active: m.is_active,
+          invited_at: m.invited_at,
+          accepted_at: m.accepted_at,
+          invitation_token: m.invitation_token ?? null,
+          invitation_expires_at: m.invitation_expires_at ?? null,
+          email: m.email,
+          phone: m.phone ?? null,
+          full_name: m.full_name,
+        }));
+        if (showClinicalRoles && mappedMembers.length > 0) {
+          const { data: clinicalRows } = await supabase
+            .from('business_users')
+            .select('id, clinical_role')
+            .eq('business_id', businessId);
+          const byId = new Map(
+            ((clinicalRows ?? []) as Array<{ id: string; clinical_role?: string | null }>).map((r) => [
+              r.id,
+              (r.clinical_role ?? null) as ClinicalRole | null,
+            ]),
+          );
+          setMembers(mappedMembers.map((m) => ({ ...m, clinical_role: byId.get(m.id) ?? null })));
+        } else {
+          setMembers(mappedMembers);
+        }
       } else {
         // Fallback Client-side query
         const { data: directMembers, error: fetchError } = await supabase
           .from('business_users')
-          .select('id, user_id, role, is_active, invited_at, accepted_at, invitation_token, invitation_expires_at')
+          .select('id, user_id, role, clinical_role, is_active, invited_at, accepted_at, invitation_token, invitation_expires_at')
           .eq('business_id', businessId)
           .order('created_at', { ascending: true });
 
@@ -899,6 +927,7 @@ export function TeamManagementPage() {
           id: string;
           user_id: string;
           role: string;
+          clinical_role?: string | null;
           is_active: boolean;
           invited_at: string | null;
           accepted_at: string | null;
@@ -917,6 +946,7 @@ export function TeamManagementPage() {
           id: row.id,
           user_id: row.user_id,
           role: row.role as UserRole,
+          clinical_role: (row.clinical_role ?? null) as ClinicalRole | null,
           is_active: row.is_active,
           invited_at: row.invited_at,
           accepted_at: row.accepted_at,
@@ -951,7 +981,7 @@ export function TeamManagementPage() {
     } finally {
       setLoading(false);
     }
-  }, [businessId]);
+  }, [businessId, showClinicalRoles]);
 
   // didMount ref pattern: react-hooks v6 flags the synchronous setState
   // in `loadMembersAndInvites` (sets loading/error) when called from the
@@ -1180,6 +1210,24 @@ export function TeamManagementPage() {
     );
   }
 
+  async function handleChangeClinicalRole(memberId: string, newClinicalRole: ClinicalRole | '') {
+    const value = newClinicalRole || null;
+    const { error: updateError } = await supabase
+      .from('business_users')
+      .update({ clinical_role: value, updated_at: new Date().toISOString() })
+      .eq('id', memberId)
+      .eq('business_id', businessId!);
+
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
+
+    setMembers((prev) =>
+      prev.map((m) => (m.id === memberId ? { ...m, clinical_role: value } : m))
+    );
+  }
+
   async function handleRevokeInviteLink(inviteId: string) {
     if (!window.confirm('Are you sure you want to revoke this invitation link? It will immediately stop working.')) return;
     setRevoking(inviteId);
@@ -1302,20 +1350,46 @@ export function TeamManagementPage() {
                   </div>
 
                   {canModify ? (
-                    <select
-                      value={member.role}
-                      onChange={(e) => void handleChangeRole(member.id, e.target.value as UserRole)}
-                      className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-medium text-gray-700 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
-                    >
-                      {currentRole !== 'owner' && member.role === 'admin' && (
-                        <option value="admin" disabled>{ROLE_CONFIG.admin.label}</option>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <select
+                        value={member.role}
+                        onChange={(e) => void handleChangeRole(member.id, e.target.value as UserRole)}
+                        className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-medium text-gray-700 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                      >
+                        {currentRole !== 'owner' && member.role === 'admin' && (
+                          <option value="admin" disabled>{ROLE_CONFIG.admin.label}</option>
+                        )}
+                        {(currentRole === 'owner' ? Object.keys(ROLE_CONFIG) as UserRole[] : INVITABLE_ROLES.filter((r) => r !== 'admin')).map((r) => (
+                          <option key={r} value={r}>{ROLE_CONFIG[r]?.label || r}</option>
+                        ))}
+                      </select>
+                      {showClinicalRoles && (
+                        <select
+                          aria-label="Clinical role"
+                          value={member.clinical_role ?? ''}
+                          onChange={(e) =>
+                            void handleChangeClinicalRole(member.id, e.target.value as ClinicalRole | '')
+                          }
+                          className="rounded-lg border border-teal-200 bg-teal-50/40 px-2 py-1 text-xs font-medium text-teal-800 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                        >
+                          <option value="">Default clinical access</option>
+                          {CLINICAL_ROLE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
                       )}
-                      {(currentRole === 'owner' ? Object.keys(ROLE_CONFIG) as UserRole[] : INVITABLE_ROLES.filter((r) => r !== 'admin')).map((r) => (
-                        <option key={r} value={r}>{ROLE_CONFIG[r]?.label || r}</option>
-                      ))}
-                    </select>
+                    </div>
                   ) : (
-                    <RoleBadge role={member.role} />
+                    <div className="flex items-center gap-1.5">
+                      <RoleBadge role={member.role} />
+                      {showClinicalRoles && member.clinical_role && (
+                        <span className="inline-flex items-center rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-700 border border-teal-200">
+                          {CLINICAL_ROLE_OPTIONS.find((o) => o.value === member.clinical_role)?.label ?? member.clinical_role}
+                        </span>
+                      )}
+                    </div>
                   )}
 
                   {canModify && member.phone && (

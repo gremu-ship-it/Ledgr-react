@@ -9,6 +9,7 @@ import {
   ClipboardPlus,
   DoorOpen,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   UserPlus,
@@ -30,7 +31,8 @@ import {
   listAdmissions,
 } from '@/services/inpatientService';
 import { formatCurrency } from '@/lib/formatters';
-import { formatDateValue, patientDisplayName } from '@/lib/healthcare/format';
+import { buildDischargeSummaryHtml, printHtmlDocument } from '@/lib/healthcare/print';
+import { calculateAge, formatDateValue, patientDisplayName } from '@/lib/healthcare/format';
 import type { AdmissionStatus, PatientAdmission } from '@/types/healthcare';
 
 type RegistryFilter = AdmissionStatus | 'all';
@@ -154,6 +156,73 @@ export function InpatientAdmissionsStation() {
   const losNights = (admission: PatientAdmission): number => {
     const end = admission.discharged_at ? new Date(admission.discharged_at) : now;
     return calculateBedNights(admission.admitted_at, end);
+  };
+
+  const interimWardBalance = (admission: PatientAdmission): number => {
+    const allocations = admission.allocations ?? [];
+    if (allocations.length > 0) {
+      return allocations.reduce((sum, alloc) => {
+        const end = alloc.released_at ? new Date(alloc.released_at) : now;
+        const nights = calculateBedNights(alloc.assigned_at, end);
+        return sum + nights * (alloc.daily_rate_applied || 0);
+      }, 0);
+    }
+    const bedRate = admission.current_bed?.daily_rate ?? 0;
+    return losNights(admission) * bedRate;
+  };
+
+  const handlePrintDischargeSummary = (admission: PatientAdmission) => {
+    const nights = losNights(admission);
+    const bed = admission.current_bed;
+    const html = buildDischargeSummaryHtml({
+      businessName: business?.name ?? 'Ledgr Hospital',
+      logoUrl: null,
+      admissionNumber: admission.admission_number,
+      patientName:
+        patientDisplayName(admission.patient) || t('healthcare.inpatient.unknownPatient'),
+      mrn: admission.patient?.mrn ?? '—',
+      age:
+        admission.patient?.date_of_birth && calculateAge(admission.patient.date_of_birth) !== null
+          ? `${calculateAge(admission.patient.date_of_birth)} yrs`
+          : '—',
+      sex: admission.patient?.gender ?? '—',
+      wardBed: bed ? `${bed.ward?.name ?? ''} · ${bed.bed_number}`.trim() : '—',
+      admittedAt: formatDateValue(admission.admitted_at),
+      dischargedAt: admission.discharged_at
+        ? formatDateValue(admission.discharged_at)
+        : t('healthcare.inpatient.status.admitted'),
+      lengthOfStay: t('healthcare.inpatient.losNights', { count: nights }),
+      attendingDoctor:
+        admission.attending_doctor_name ??
+        admission.attending_doctor_id.slice(0, 8).toUpperCase(),
+      admissionReason: admission.admission_reason,
+      dischargeCondition: admission.discharge_condition
+        ? t(`healthcare.inpatient.dischargeCondition.${admission.discharge_condition}`)
+        : t(`healthcare.inpatient.status.${admission.status}`),
+      dischargeSummary: admission.discharge_summary ?? '—',
+      allergies: admission.patient?.allergies ?? [],
+      medications: [],
+      labels: {
+        title: t('healthcare.print.dischargeSummaryTitle'),
+        admissionNumber: t('healthcare.inpatient.columns.admission'),
+        patient: t('healthcare.print.patient'),
+        mrn: t('healthcare.print.mrn'),
+        ageSex: t('healthcare.print.ageSex'),
+        wardBed: t('healthcare.inpatient.columns.bed'),
+        admittedAt: t('healthcare.inpatient.columns.admitted'),
+        dischargedAt: t('healthcare.print.dischargedAt'),
+        lengthOfStay: t('healthcare.inpatient.columns.los'),
+        attendingDoctor: t('healthcare.inpatient.columns.doctor'),
+        admissionReason: t('healthcare.print.admissionReason'),
+        dischargeCondition: t('healthcare.print.dischargeCondition'),
+        dischargeSummary: t('healthcare.print.dischargeSummary'),
+        allergies: t('healthcare.print.allergies'),
+        dischargeMedications: t('healthcare.print.dischargeMedications'),
+        signature: t('healthcare.print.clinicianSignature'),
+        disclaimer: t('healthcare.print.confidentialDisclaimer'),
+      },
+    });
+    printHtmlDocument(html, 'ledgr-discharge-summary-print');
   };
 
   const requireAdmission = (admission: PatientAdmission) => {
@@ -380,7 +449,12 @@ export function InpatientAdmissionsStation() {
                       ) : null}
                     </td>
                     <td className="px-3 py-3 text-right font-semibold text-gray-900">
-                      {t('healthcare.inpatient.losNights', { count: nights })}
+                      <p>{t('healthcare.inpatient.losNights', { count: nights })}</p>
+                      <p className="text-[11px] font-medium text-sky-700">
+                        {t('healthcare.inpatient.interimBalance', {
+                          amount: formatCurrency(interimWardBalance(admission), currency),
+                        })}
+                      </p>
                     </td>
                     <td className="px-3 py-3 text-gray-700">
                       {admission.attending_doctor_name ??
@@ -438,9 +512,24 @@ export function InpatientAdmissionsStation() {
                             <DoorOpen className="h-3.5 w-3.5" aria-hidden />
                             {t('healthcare.inpatient.actions.discharge')}
                           </Button>
+                          <Link
+                            to={`/healthcare/billing?visitId=${admission.visit_id}`}
+                            className="inline-flex items-center rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800 hover:bg-sky-100"
+                          >
+                            {t('healthcare.inpatient.interimBill')}
+                          </Link>
                         </div>
                       ) : admission.status === 'discharged' ? (
-                        <div className="text-right">
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => handlePrintDischargeSummary(admission)}
+                          >
+                            <Printer className="h-3.5 w-3.5" aria-hidden />
+                            {t('healthcare.print.printDischargeSummary')}
+                          </Button>
                           <Link
                             to={`/healthcare/billing?visitId=${admission.visit_id}`}
                             className="text-xs font-semibold text-brand-700 underline"

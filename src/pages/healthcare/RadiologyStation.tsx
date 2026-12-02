@@ -16,6 +16,7 @@ import { QueueTokenBadge } from '@/components/healthcare/QueueTokenBadge';
 import { RadiologyReportPdfModal } from '@/components/healthcare/RadiologyReportPdfModal';
 import { ErrorNotice, Field, LoadingNotice } from '@/components/healthcare/healthcareUi';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareRealtime } from '@/hooks/useHealthcareRealtime';
 import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { useAppStore } from '@/store/useAppStore';
 import {
@@ -86,6 +87,8 @@ export function RadiologyStation() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [reportData, setReportData] = useState<RadiologyReportData | null>(null);
+
+  useHealthcareRealtime(businessId, ['radiology_orders', 'patient_visits'], 'radiology');
 
   const ordersQuery = useQuery({
     queryKey: ['healthcare', 'radiology', 'orders', businessId],

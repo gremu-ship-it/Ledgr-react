@@ -396,6 +396,7 @@ export interface CreateClaimForVisitInput {
   patientId: string;
   providerId: string;
   invoiceId?: string;
+  copayInvoiceId?: string;
   policyNumber?: string;
   memberId?: string;
   preAuthCode?: string;
@@ -440,6 +441,7 @@ export async function createClaimForVisit(
         status: 'submitted',
         submission_date: todayIsoDate(),
         ...(payload.invoiceId ? { invoice_id: payload.invoiceId } : {}),
+        ...(payload.copayInvoiceId ? { copay_invoice_id: payload.copayInvoiceId } : {}),
       })
       .select()
       .single();

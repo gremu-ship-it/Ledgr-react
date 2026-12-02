@@ -38,6 +38,7 @@ export interface HealthcareCatalogueItem {
   purchase_price: number;
   track_inventory: boolean;
   reorder_level: number | null;
+  department_id: string | null;
   is_active: boolean;
   created_at: string;
 }
@@ -55,6 +56,7 @@ export interface CatalogueItemInput {
   purchasePrice?: number;
   trackInventory?: boolean;
   reorderLevel?: number | null;
+  departmentId?: string | null;
   isActive?: boolean;
   currency?: string;
 }
@@ -125,6 +127,7 @@ function normaliseItem(row: Record<string, unknown>): HealthcareCatalogueItem {
       row.reorder_level === null || row.reorder_level === undefined
         ? null
         : toNumber(row.reorder_level),
+    department_id: (row.department_id as string | null) ?? null,
     is_active: row.is_active !== false,
     created_at: String(row.created_at ?? ''),
   };
@@ -188,6 +191,7 @@ export function cataloguePayload(input: CatalogueItemInput): Record<string, unkn
     purchase_price: purchasePrice,
     track_inventory: trackInventory,
     reorder_level: input.reorderLevel == null ? null : Math.max(0, toNumber(input.reorderLevel)),
+    department_id: nullableText(input.departmentId),
     is_active: input.isActive ?? true,
   };
 }

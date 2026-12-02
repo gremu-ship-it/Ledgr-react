@@ -4,18 +4,26 @@ import { useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
+  BarChart3,
   BedDouble,
+  CalendarDays,
+  CheckCircle2,
   ClipboardList,
   Clock3,
   HeartPulse,
+  LayoutDashboard,
+  MessageCircle,
+  Phone,
   Plus,
   Receipt,
   RefreshCw,
   ScanLine,
   Stethoscope,
+  UserCheck,
   UserPlus,
   UsersRound,
   Video,
+  XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import {
@@ -26,17 +34,29 @@ import {
 } from '@/components/healthcare/healthcareUi';
 import { PatientRegistrationModal } from '@/components/healthcare/PatientRegistrationModal';
 import { TriageVitalsModal } from '@/components/healthcare/TriageVitalsModal';
-import { usePermissions } from '@/hooks/usePermissions';
+import { isPathAllowedForRole, usePermissions } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
 import { supabase } from '@/lib/supabase';
 import {
   advanceVisitStage,
+  checkInAppointment,
   countVisitsByStage,
+  createHealthcareAppointment,
+  getHealthcareAnalyticsStats,
   listActiveVisits,
+  listHealthcareAppointments,
+  listPatients,
   nextVisitStage,
+  updateHealthcareAppointmentStatus,
   type PatientVisit,
   type QueueCounters,
 } from '@/services/healthcareService';
+import { listClinicDoctors } from '@/services/doctorFeeService';
+import { getWardsAndBeds } from '@/services/inpatientService';
+import { getBatchExpiryStatus, listMedicationBatches } from '@/services/pharmacyService';
+import { listInsuranceClaims } from '@/services/insuranceService';
+import { formatCurrency } from '@/lib/formatters';
+import { smsShareLink, whatsappShareLink } from '@/lib/phone';
 import { formatDateValue, hasVitals, patientDisplayName } from '@/lib/healthcare/format';
 
 const COUNTER_STAGES: Array<keyof QueueCounters> = [
@@ -65,9 +85,11 @@ export function HealthcareWorkspacePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const business = useAppStore((state) => state.currentBusiness?.business ?? null);
+  const currentBusiness = useAppStore((state) => state.currentBusiness);
+  const business = currentBusiness?.business ?? null;
   const businessId = business?.id ?? null;
-  const { canWrite } = usePermissions();
+  const { canWrite, clinicalRole } = usePermissions();
+  const canOpenDashboard = isPathAllowedForRole(currentBusiness?.role ?? null, '/dashboard', clinicalRole);
 
   const [showRegistration, setShowRegistration] = useState(false);
   const [triageVisit, setTriageVisit] = useState<PatientVisit | null>(null);
@@ -75,6 +97,19 @@ export function HealthcareWorkspacePage() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [advancingId, setAdvancingId] = useState<string | null>(null);
   const [advanceError, setAdvanceError] = useState<string | null>(null);
+  const [hubTab, setHubTab] = useState<'queue' | 'appointments' | 'analytics'>('queue');
+
+  // Appointments & Doctor Calendar state
+  const [apptDate, setApptDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [apptDoctorFilter, setApptDoctorFilter] = useState('');
+  const [newApptPatientId, setNewApptPatientId] = useState('');
+  const [newApptDoctorId, setNewApptDoctorId] = useState('');
+  const [newApptTime, setNewApptTime] = useState('09:00');
+  const [newApptType, setNewApptType] = useState<'in_person' | 'follow_up' | 'telemedicine'>('in_person');
+  const [newApptReason, setNewApptReason] = useState('');
+  const [newApptChannel, setNewApptChannel] = useState<'none' | 'sms' | 'whatsapp'>('whatsapp');
+  const [savingAppt, setSavingAppt] = useState(false);
+  const currency = business?.base_currency ?? 'MWK';
 
   const queueQuery = useQuery({
     queryKey: ['healthcare', 'queue', businessId],
@@ -84,9 +119,145 @@ export function HealthcareWorkspacePage() {
     refetchInterval: 20_000,
   });
 
+  const doctorsQuery = useQuery({
+    queryKey: ['healthcare', 'doctors', businessId],
+    queryFn: () => listClinicDoctors(businessId as string),
+    enabled: Boolean(businessId) && hubTab === 'appointments',
+    staleTime: 60_000,
+  });
+
+  const patientsQuery = useQuery({
+    queryKey: ['healthcare', 'patients', businessId],
+    queryFn: () => listPatients(businessId as string),
+    enabled: Boolean(businessId) && hubTab === 'appointments',
+    staleTime: 30_000,
+  });
+
+  const appointmentsQuery = useQuery({
+    queryKey: ['healthcare', 'appointments', businessId, apptDate, apptDoctorFilter],
+    queryFn: () =>
+      listHealthcareAppointments(businessId as string, {
+        date: apptDate || undefined,
+        doctorId: apptDoctorFilter || undefined,
+      }),
+    enabled: Boolean(businessId) && hubTab === 'appointments',
+    staleTime: 10_000,
+  });
+
+  const analyticsWardsQuery = useQuery({
+    queryKey: ['healthcare', 'inpatient', 'wards', businessId],
+    queryFn: () => getWardsAndBeds(businessId as string),
+    enabled: Boolean(businessId) && hubTab === 'analytics',
+    staleTime: 30_000,
+  });
+
+  const analyticsBatchesQuery = useQuery({
+    queryKey: ['healthcare', 'pharmacy', 'batches', businessId, 'all'],
+    queryFn: () => listMedicationBatches(businessId as string),
+    enabled: Boolean(businessId) && hubTab === 'analytics',
+    staleTime: 30_000,
+  });
+
+  const analyticsClaimsQuery = useQuery({
+    queryKey: ['healthcare', 'insurance', 'claims', businessId],
+    queryFn: () => listInsuranceClaims(businessId as string),
+    enabled: Boolean(businessId) && hubTab === 'analytics',
+    staleTime: 30_000,
+  });
+
+  const analyticsConsultsQuery = useQuery({
+    queryKey: ['healthcare', 'analytics', 'diagnoses', businessId],
+    queryFn: () => getHealthcareAnalyticsStats(businessId as string),
+    enabled: Boolean(businessId) && hubTab === 'analytics',
+    staleTime: 30_000,
+  });
+
   const visits = useMemo(() => queueQuery.data ?? [], [queueQuery.data]);
   const counters = useMemo(() => countVisitsByStage(visits), [visits]);
   const selectedVisit = visits.find((visit) => visit.id === selectedVisitId) ?? null;
+
+  const analyticsSummary = useMemo(() => {
+    const allBeds = (analyticsWardsQuery.data ?? []).flatMap((w) => w.beds ?? []);
+    const occupiedBeds = allBeds.filter((b) => b.status === 'occupied').length;
+    const occupancyPct = allBeds.length > 0 ? Math.round((occupiedBeds / allBeds.length) * 100) : 0;
+
+    const batches = analyticsBatchesQuery.data ?? [];
+    const expiringStockValue = batches
+      .filter((b) => getBatchExpiryStatus(b) === 'near_expiry' && b.quantity_on_hand > 0)
+      .reduce((sum, b) => sum + b.quantity_on_hand * (b.unit_cost || 0), 0);
+    const totalStockValue = batches
+      .filter((b) => getBatchExpiryStatus(b) !== 'expired' && b.quantity_on_hand > 0)
+      .reduce((sum, b) => sum + b.quantity_on_hand * (b.unit_cost || 0), 0);
+
+    const claims = analyticsClaimsQuery.data ?? [];
+    const claimsByPayer = new Map<
+      string,
+      { name: string; total: number; rejected: number; claimed: number; disallowed: number }
+    >();
+    for (const c of claims) {
+      const name = c.provider?.name ?? 'Unknown Payer';
+      const entry = claimsByPayer.get(name) ?? {
+        name,
+        total: 0,
+        rejected: 0,
+        claimed: 0,
+        disallowed: 0,
+      };
+      entry.total += 1;
+      if (c.status === 'rejected') entry.rejected += 1;
+      entry.claimed += c.insurer_claim_amount || 0;
+      entry.disallowed += c.disallowance_amount || 0;
+      claimsByPayer.set(name, entry);
+    }
+
+    const diagCounts = new Map<string, number>();
+    for (const c of analyticsConsultsQuery.data?.consults ?? []) {
+      const label = [c.icd10_code, c.diagnosis].filter(Boolean).join(' · ').trim();
+      if (!label) continue;
+      diagCounts.set(label, (diagCounts.get(label) ?? 0) + 1);
+    }
+    const topDiagnoses = [...diagCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+
+    const triageWaits: number[] = [];
+    const totalTurnarounds: number[] = [];
+    for (const v of analyticsConsultsQuery.data?.recentVisits ?? []) {
+      if (v.created_at && v.triaged_at) {
+        const mins = (new Date(v.triaged_at).getTime() - new Date(v.created_at).getTime()) / 60_000;
+        if (mins >= 0 && mins < 1440) triageWaits.push(mins);
+      }
+      if (v.created_at && v.completed_at) {
+        const mins = (new Date(v.completed_at).getTime() - new Date(v.created_at).getTime()) / 60_000;
+        if (mins >= 0 && mins < 10_080) totalTurnarounds.push(mins);
+      }
+    }
+    const avgTriageWaitMins =
+      triageWaits.length > 0
+        ? Math.round(triageWaits.reduce((a, b) => a + b, 0) / triageWaits.length)
+        : 0;
+    const avgVisitMins =
+      totalTurnarounds.length > 0
+        ? Math.round(totalTurnarounds.reduce((a, b) => a + b, 0) / totalTurnarounds.length)
+        : 0;
+
+    return {
+      totalBeds: allBeds.length,
+      occupiedBeds,
+      occupancyPct,
+      expiringStockValue,
+      totalStockValue,
+      payerRates: [...claimsByPayer.values()],
+      topDiagnoses,
+      avgTriageWaitMins,
+      avgVisitMins,
+    };
+  }, [
+    analyticsBatchesQuery.data,
+    analyticsClaimsQuery.data,
+    analyticsConsultsQuery.data,
+    analyticsWardsQuery.data,
+  ]);
 
   // Realtime queue: another station moving a patient must show up here without
   // a manual refresh. The 20s poll stays as a fallback for a dropped socket.
@@ -152,6 +323,31 @@ export function HealthcareWorkspacePage() {
     }
   };
 
+  const handleCreateAppointment = async () => {
+    if (!businessId || !newApptPatientId || !apptDate || !newApptTime) return;
+    setSavingAppt(true);
+    setAdvanceError(null);
+    try {
+      await createHealthcareAppointment({
+        businessId,
+        patientId: newApptPatientId,
+        doctorId: newApptDoctorId || null,
+        appointmentDate: apptDate,
+        startTime: newApptTime,
+        visitType: newApptType,
+        reason: newApptReason || null,
+        reminderChannel: newApptChannel,
+      });
+      setNewApptReason('');
+      setStatusMessage(t('healthcare.appointments.created'));
+      await queryClient.invalidateQueries({ queryKey: ['healthcare', 'appointments', businessId] });
+    } catch (err) {
+      setAdvanceError(err instanceof Error ? err.message : t('healthcare.appointments.createError'));
+    } finally {
+      setSavingAppt(false);
+    }
+  };
+
   if (!businessId) {
     return (
       <div className="mx-auto max-w-[1200px] px-4 py-6">
@@ -174,7 +370,17 @@ export function HealthcareWorkspacePage() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {canOpenDashboard && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate('/dashboard')}
+            >
+              <LayoutDashboard className="h-3.5 w-3.5" aria-hidden />
+              {t('healthcare.dashboard.openPlatformDashboard', 'Platform Dashboard')}
+            </Button>
+          )}
           <Button
             variant="secondary"
             size="sm"
@@ -203,6 +409,375 @@ export function HealthcareWorkspacePage() {
           </div>
         ))}
       </section>
+
+      <div role="tablist" className="mt-5 flex flex-wrap gap-1.5 border-b border-gray-200 pb-2">
+        {(
+          [
+            { key: 'queue', icon: Stethoscope, labelKey: 'healthcare.workspace.tabs.queue' },
+            { key: 'appointments', icon: CalendarDays, labelKey: 'healthcare.workspace.tabs.appointments' },
+            { key: 'analytics', icon: BarChart3, labelKey: 'healthcare.workspace.tabs.analytics' },
+          ] as const
+        ).map(({ key, icon: Icon, labelKey }) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={hubTab === key}
+            onClick={() => setHubTab(key)}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+              hubTab === key
+                ? 'bg-brand-600 text-white shadow-sm'
+                : 'border border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
+            }`}
+          >
+            <Icon className="h-3.5 w-3.5" aria-hidden />
+            {t(labelKey)}
+          </button>
+        ))}
+      </div>
+
+      {hubTab === 'appointments' && (
+        <div className="mt-5 space-y-4">
+          <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+              <CalendarDays className="h-4 w-4 text-brand-600" aria-hidden />
+              {t('healthcare.appointments.scheduleTitle')}
+            </h2>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+              <label className="text-xs font-semibold text-gray-600 lg:col-span-2">
+                {t('healthcare.appointments.patient')}
+                <select
+                  value={newApptPatientId}
+                  onChange={(e) => setNewApptPatientId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-normal"
+                >
+                  <option value="">{t('healthcare.appointments.selectPatient')}</option>
+                  {(patientsQuery.data ?? []).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.first_name} {p.last_name} ({p.mrn})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-gray-600">
+                {t('healthcare.appointments.doctor')}
+                <select
+                  value={newApptDoctorId}
+                  onChange={(e) => setNewApptDoctorId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-normal"
+                >
+                  <option value="">{t('healthcare.appointments.anyDoctor')}</option>
+                  {(doctorsQuery.data ?? []).map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-gray-600">
+                {t('healthcare.appointments.date')}
+                <input
+                  type="date"
+                  value={apptDate}
+                  onChange={(e) => setApptDate(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="text-xs font-semibold text-gray-600">
+                {t('healthcare.appointments.time')}
+                <input
+                  type="time"
+                  value={newApptTime}
+                  onChange={(e) => setNewApptTime(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="text-xs font-semibold text-gray-600">
+                {t('healthcare.appointments.visitType')}
+                <select
+                  value={newApptType}
+                  onChange={(e) =>
+                    setNewApptType(e.target.value as 'in_person' | 'follow_up' | 'telemedicine')
+                  }
+                  className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-normal"
+                >
+                  <option value="in_person">{t('healthcare.visitType.in_person')}</option>
+                  <option value="follow_up">{t('healthcare.visitType.follow_up')}</option>
+                  <option value="telemedicine">{t('healthcare.visitType.telemedicine')}</option>
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-gray-600 lg:col-span-3">
+                {t('healthcare.appointments.reason')}
+                <input
+                  value={newApptReason}
+                  onChange={(e) => setNewApptReason(e.target.value)}
+                  placeholder={t('healthcare.appointments.reasonPlaceholder')}
+                  className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="text-xs font-semibold text-gray-600">
+                {t('healthcare.appointments.reminderChannel')}
+                <select
+                  value={newApptChannel}
+                  onChange={(e) =>
+                    setNewApptChannel(e.target.value as 'none' | 'sms' | 'whatsapp')
+                  }
+                  className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-normal"
+                >
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="sms">SMS</option>
+                  <option value="none">{t('healthcare.appointments.noReminder')}</option>
+                </select>
+              </label>
+              <div className="flex items-end lg:col-span-2">
+                <Button
+                  type="button"
+                  onClick={() => void handleCreateAppointment()}
+                  isLoading={savingAppt}
+                  disabled={!canWrite || !newApptPatientId}
+                  className="w-full"
+                >
+                  <Plus className="h-4 w-4" aria-hidden />
+                  {t('healthcare.appointments.bookButton')}
+                </Button>
+              </div>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-gray-900">
+                {t('healthcare.appointments.calendarTitle', { date: apptDate })}
+              </h3>
+              <select
+                value={apptDoctorFilter}
+                onChange={(e) => setApptDoctorFilter(e.target.value)}
+                className="rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs"
+              >
+                <option value="">{t('healthcare.appointments.allDoctors')}</option>
+                {(doctorsQuery.data ?? []).map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {appointmentsQuery.isLoading && <LoadingNotice label={t('healthcare.workspace.loading')} />}
+            {appointmentsQuery.isSuccess && (appointmentsQuery.data ?? []).length === 0 && (
+              <p className="py-8 text-center text-xs text-gray-500">
+                {t('healthcare.appointments.empty')}
+              </p>
+            )}
+            <ul className="divide-y divide-gray-100">
+              {(appointmentsQuery.data ?? []).map((appt) => {
+                const phone = appt.patient?.phone ?? '';
+                const reminderText = `Hello ${appt.patient?.first_name ?? ''}, reminder of your clinic appointment at ${business?.name ?? 'our clinic'} on ${appt.appointment_date} at ${appt.start_time.slice(0, 5)}.`;
+                return (
+                  <li key={appt.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                    <div>
+                      <p className="font-semibold text-gray-900">
+                        <span className="mr-2 font-mono text-brand-700">{appt.start_time.slice(0, 5)}</span>
+                        {appt.patient ? `${appt.patient.first_name} ${appt.patient.last_name}` : '—'}
+                        <span className="ml-2 font-mono text-xs text-gray-400">{appt.patient?.mrn}</span>
+                      </p>
+                      <p className="text-xs text-gray-500">
+                        {t(`healthcare.visitType.${appt.visit_type}`)}
+                        {appt.reason ? ` · ${appt.reason}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-[11px] font-semibold uppercase text-gray-700">
+                        {appt.status}
+                      </span>
+                      {phone && (appt.status === 'scheduled' || appt.status === 'confirmed') && (
+                        <>
+                          <a
+                            href={whatsappShareLink(phone, reminderText) ?? '#'}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={() =>
+                              void updateHealthcareAppointmentStatus(businessId, appt.id, 'confirmed', {
+                                reminderSentAt: new Date().toISOString(),
+                              }).then(() => invalidateClinic())
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                          >
+                            <MessageCircle className="h-3 w-3" aria-hidden />
+                            WhatsApp
+                          </a>
+                          <a
+                            href={smsShareLink(phone, reminderText) ?? '#'}
+                            onClick={() =>
+                              void updateHealthcareAppointmentStatus(businessId, appt.id, 'confirmed', {
+                                reminderSentAt: new Date().toISOString(),
+                              }).then(() => invalidateClinic())
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-100"
+                          >
+                            <Phone className="h-3 w-3" aria-hidden />
+                            SMS
+                          </a>
+                        </>
+                      )}
+                      {(appt.status === 'scheduled' || appt.status === 'confirmed') && canWrite && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() =>
+                              void checkInAppointment(appt).then(async () => {
+                                setStatusMessage(t('healthcare.appointments.checkedInSuccess'));
+                                await Promise.all([
+                                  invalidateClinic(),
+                                  queryClient.invalidateQueries({
+                                    queryKey: ['healthcare', 'appointments', businessId],
+                                  }),
+                                ]);
+                              })
+                            }
+                          >
+                            <UserCheck className="h-3.5 w-3.5" aria-hidden />
+                            {t('healthcare.appointments.checkIn')}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              void updateHealthcareAppointmentStatus(businessId, appt.id, 'no_show').then(() =>
+                                queryClient.invalidateQueries({
+                                  queryKey: ['healthcare', 'appointments', businessId],
+                                }),
+                              )
+                            }
+                          >
+                            <XCircle className="h-3.5 w-3.5 text-amber-600" aria-hidden />
+                            {t('healthcare.appointments.noShow')}
+                          </Button>
+                        </>
+                      )}
+                      {appt.status === 'checked_in' && (
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden />
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </div>
+      )}
+
+      {hubTab === 'analytics' && (
+        <div className="mt-5 space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">
+                {t('healthcare.analytics.bedOccupancy')}
+              </p>
+              <p className="mt-1 text-2xl font-bold text-gray-900">
+                {analyticsSummary.occupancyPct}%
+              </p>
+              <p className="mt-0.5 text-xs text-gray-500">
+                {analyticsSummary.occupiedBeds} / {analyticsSummary.totalBeds}{' '}
+                {t('healthcare.analytics.bedsOccupied')}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">
+                {t('healthcare.analytics.avgWaitTime')}
+              </p>
+              <p className="mt-1 text-2xl font-bold text-gray-900">
+                {analyticsSummary.avgTriageWaitMins} min
+              </p>
+              <p className="mt-0.5 text-xs text-gray-500">
+                {t('healthcare.analytics.avgTurnaround', { mins: analyticsSummary.avgVisitMins })}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">
+                {t('healthcare.analytics.expiringStockValue')}
+              </p>
+              <p className="mt-1 text-2xl font-bold text-amber-700">
+                {formatCurrency(analyticsSummary.expiringStockValue, currency)}
+              </p>
+              <p className="mt-0.5 text-xs text-gray-500">
+                {t('healthcare.analytics.totalPharmacyStock', {
+                  amount: formatCurrency(analyticsSummary.totalStockValue, currency),
+                })}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">
+                {t('healthcare.analytics.activeQueue')}
+              </p>
+              <p className="mt-1 text-2xl font-bold text-brand-700">{visits.length}</p>
+              <p className="mt-0.5 text-xs text-gray-500">
+                {t('healthcare.analytics.activeQueueHint')}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+              <h3 className="text-sm font-semibold text-gray-900">
+                {t('healthcare.analytics.topDiagnoses')}
+              </h3>
+              {analyticsSummary.topDiagnoses.length === 0 ? (
+                <p className="mt-3 text-xs text-gray-400">{t('healthcare.analytics.noData')}</p>
+              ) : (
+                <ul className="mt-3 divide-y divide-gray-100 text-xs">
+                  {analyticsSummary.topDiagnoses.map(([label, count]) => (
+                    <li key={label} className="flex items-center justify-between py-2">
+                      <span className="font-medium text-gray-800">{label}</span>
+                      <span className="rounded-full bg-brand-50 px-2.5 py-0.5 font-semibold text-brand-700">
+                        {count}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+              <h3 className="text-sm font-semibold text-gray-900">
+                {t('healthcare.analytics.hmoRejectionRates')}
+              </h3>
+              {analyticsSummary.payerRates.length === 0 ? (
+                <p className="mt-3 text-xs text-gray-400">{t('healthcare.analytics.noData')}</p>
+              ) : (
+                <table className="mt-3 min-w-full divide-y divide-gray-100 text-xs">
+                  <thead>
+                    <tr className="text-left text-[10px] uppercase text-gray-400">
+                      <th className="py-1.5">{t('healthcare.insurance.payer')}</th>
+                      <th className="py-1.5 text-right">{t('healthcare.analytics.claims')}</th>
+                      <th className="py-1.5 text-right">{t('healthcare.analytics.rejectionRate')}</th>
+                      <th className="py-1.5 text-right">{t('healthcare.analytics.disallowed')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {analyticsSummary.payerRates.map((p) => {
+                      const rejPct = p.total > 0 ? Math.round((p.rejected / p.total) * 100) : 0;
+                      return (
+                        <tr key={p.name}>
+                          <td className="py-2 font-medium text-gray-800">{p.name}</td>
+                          <td className="py-2 text-right">{p.total}</td>
+                          <td className="py-2 text-right font-semibold text-rose-700">{rejPct}%</td>
+                          <td className="py-2 text-right">
+                            {formatCurrency(p.disallowed, currency)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
+
+      {hubTab === 'queue' && (
+        <>
 
       <section className="mt-5 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -384,6 +959,12 @@ export function HealthcareWorkspacePage() {
         </ul>
       </section>
 
+      {selectedVisit && !hasVitals(selectedVisit) && selectedVisit.stage === 'registered' && (
+        <p className="mt-3 text-xs text-gray-400">{t('healthcare.workspace.vitalsRequiredHint')}</p>
+      )}
+      </>
+      )}
+
       {showRegistration && (
         <PatientRegistrationModal
           businessId={businessId}
@@ -411,10 +992,6 @@ export function HealthcareWorkspacePage() {
             await invalidateClinic();
           }}
         />
-      )}
-
-      {selectedVisit && !hasVitals(selectedVisit) && selectedVisit.stage === 'registered' && (
-        <p className="mt-3 text-xs text-gray-400">{t('healthcare.workspace.vitalsRequiredHint')}</p>
       )}
     </div>
   );

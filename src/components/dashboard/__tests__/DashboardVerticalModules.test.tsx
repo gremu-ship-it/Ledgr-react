@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   capabilities: {
     construction: false,
     manufacturing: false,
+    healthcare: false,
     pos: false,
     inventory: false,
   } as Record<string, boolean>,
@@ -19,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   getDashboardMetrics: vi.fn(),
   getPortfolioSummary: vi.fn(),
   getManufacturingDashboardMetrics: vi.fn(),
+  getHealthcarePlatformDashboard: vi.fn(),
   findDashboardActiveShift: vi.fn(),
   getDashboardSummary: vi.fn(),
   findByBusiness: vi.fn(),
@@ -47,6 +49,9 @@ vi.mock('@/lib/repositories', () => ({
 vi.mock('@/dal/repositories/ManufacturingDashboardRepository', () => ({
   getManufacturingDashboardMetrics: mocks.getManufacturingDashboardMetrics,
 }));
+vi.mock('@/services/healthcareDashboardService', () => ({
+  getHealthcarePlatformDashboard: mocks.getHealthcarePlatformDashboard,
+}));
 vi.mock('@/hooks/usePosOwnerAnalytics', () => ({
   usePosOwnerAnalytics: () => ({
     data: { net_sales: 250, order_count: 2 },
@@ -73,7 +78,7 @@ function renderModules() {
 afterEach(() => cleanup());
 
 beforeEach(() => {
-  Object.assign(mocks.capabilities, { construction: false, manufacturing: false, pos: false, inventory: false });
+  Object.assign(mocks.capabilities, { construction: false, manufacturing: false, healthcare: false, pos: false, inventory: false });
   mocks.payrollAllowed = false;
   mocks.currentBusiness.business.operating_models = [];
   mocks.getDashboardMetrics.mockResolvedValue({ total_billed_this_period: 1000, total_paid_this_period: 800 });
@@ -83,6 +88,12 @@ beforeEach(() => {
     completed_this_period: 2,
     total_output_this_period: 120,
     avg_yield_pct: 96.5,
+  });
+  mocks.getHealthcarePlatformDashboard.mockResolvedValue({
+    queue: { activeTotal: 4, encountersInWindow: 12, avgTriageWaitMins: 9 },
+    inpatient: { totalBeds: 10, occupiedBeds: 6, occupancyPct: 60 },
+    appointmentsToday: { total: 8, checkedIn: 3 },
+    claims: { totalClaims: 3, openClaimsCount: 1, openClaimsAmount: 45000 },
   });
   mocks.findDashboardActiveShift.mockResolvedValue(null);
   mocks.getDashboardSummary.mockResolvedValue({ stockValue: 0, lowStockCount: 0, stockoutCount: 0, trackedBalanceCount: 0 });
@@ -102,7 +113,7 @@ describe('DashboardVerticalModules', () => {
     mocks.capabilities.manufacturing = true;
     mocks.capabilities.pos = true;
     mocks.capabilities.inventory = true;
-    mocks.currentBusiness.business.operating_models = ['RETAIL'];
+    mocks.currentBusiness.business.operating_models = ['RETAIL', 'HEALTHCARE'];
     mocks.payrollAllowed = true;
 
     renderModules();
@@ -110,6 +121,7 @@ describe('DashboardVerticalModules', () => {
     for (const slot of [
       'construction-executive-section',
       'manufacturing-summary-section',
+      'healthcare-summary-section',
       'pos-summary-section',
       'inventory-summary-section',
       'payroll-summary-section',

@@ -249,10 +249,11 @@ export class BusinessRepository extends BaseRepository<'businesses'> {
    * dependency issues where only id+name were previously selected.
    */
   async findMembershipsWithRole(userId: string): Promise<BusinessMembership[]> {
-    const { data, error } = await this.client
+    let { data, error } = await this.client
       .from('business_users')
       .select(`
         role,
+        clinical_role,
         is_active,
         business:businesses!inner (
           *
@@ -263,26 +264,43 @@ export class BusinessRepository extends BaseRepository<'businesses'> {
       .eq('businesses.is_active', true)
       .is('businesses.deleted_at', null);
 
+    // Graceful fallback if deployed against a DB predating migration 20270112000000
+    if (error && (error.code === '42703' || String(error.message ?? '').includes('clinical_role'))) {
+      const retry = await this.client
+        .from('business_users')
+        .select(`
+          role,
+          is_active,
+          business:businesses!inner (
+            *
+          )
+        `)
+        .eq('user_id', userId)
+        .eq('is_active', true)
+        .eq('businesses.is_active', true)
+        .is('businesses.deleted_at', null);
+      data = retry.data as typeof data;
+      error = retry.error;
+    }
+
     if (error) {
       throw toRepositoryError('business_users', error);
     }
 
-    type MembershipRow = { role: string; business: Row<'businesses'> | Row<'businesses'>[] };
+    type MembershipRow = {
+      role: string;
+      clinical_role?: string | null;
+      business: Row<'businesses'> | Row<'businesses'>[];
+    };
     const memberships = (data ?? [])
       .map((row: MembershipRow) => {
         const business = Array.isArray(row.business) ? row.business[0] : row.business;
-        return { role: row.role, business };
+        return { role: row.role, clinical_role: row.clinical_role ?? null, business };
       })
-      .filter((m): m is { role: string; business: Row<'businesses'> } =>
+      .filter((m): m is { role: string; clinical_role: string | null; business: Row<'businesses'> } =>
         Boolean(m.business?.id && m.business.name),
       );
 
-    // Boundary refinement: `Business` (src/types) narrows generated columns
-    // that the live schema constrains at the DB level (e.g.
-    // organisation_type text + CHECK IN ('FOR_PROFIT','NON_PROFIT',
-    // 'GOVERNMENT','OTHER'), jsonb profile columns backed by app shapes).
-    // The regenerated Row<'businesses'> now includes those columns as
-    // `string`/`Json`, so the assignment needs one explicit cast here.
     return memberships as unknown as BusinessMembership[];
   }
 }
