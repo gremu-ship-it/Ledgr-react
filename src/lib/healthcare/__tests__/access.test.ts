@@ -78,6 +78,7 @@ describe('healthcare vertical boundary', () => {
       '/healthcare/billing',
       '/healthcare/pharmacy',
       '/healthcare/catalogue',
+      '/healthcare/inventory',
       '/healthcare/wards',
       '/healthcare/admissions',
       '/healthcare/lab',
@@ -89,7 +90,7 @@ describe('healthcare vertical boundary', () => {
 
   it('keeps the Enterprise upsell path for a healthcare business below Enterprise', () => {
     const items = healthcarePaths(['HEALTHCARE'], 'growth');
-    expect(items).toHaveLength(14);
+    expect(items).toHaveLength(15);
     expect(items.every((item) => item.locked === true)).toBe(true);
   });
 
@@ -111,6 +112,7 @@ describe('healthcare vertical boundary', () => {
       '/healthcare/patients',
       '/healthcare/pharmacy',
       '/healthcare/catalogue',
+      '/healthcare/inventory',
     ]);
 
     const nurseItems = visibleSectionsFor(

@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowRight,
   BedDouble,
+  Boxes,
   CalendarClock,
   CheckCircle2,
   ClipboardList,
@@ -127,6 +128,13 @@ const STATION_CARDS = [
     fallback: 'Pharmacy & FEFO',
     icon: Pill,
     tone: 'bg-emerald-50 text-emerald-700',
+  },
+  {
+    path: '/healthcare/inventory',
+    labelKey: 'healthcare.dashboard.stations.inventory',
+    fallback: 'Medical Inventory',
+    icon: Boxes,
+    tone: 'bg-teal-50 text-teal-700',
   },
   {
     path: '/healthcare/wards',

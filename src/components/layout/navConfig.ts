@@ -47,6 +47,7 @@ import {
   HandCoins,
   BedDouble,
   UsersRound,
+  Boxes,
   type LucideIcon,
 } from 'lucide-react';
 import type { PlanCapability, PlanTier } from '@/lib/billing/plans';
@@ -387,6 +388,13 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         labelKey: 'nav.healthcare.catalogue',
         path: '/healthcare/catalogue',
         icon: Package,
+        minPlan: 'enterprise',
+        requiredOperatingModels: ['HEALTHCARE'],
+      },
+      {
+        labelKey: 'nav.healthcare.inventory',
+        path: '/healthcare/inventory',
+        icon: Boxes,
         minPlan: 'enterprise',
         requiredOperatingModels: ['HEALTHCARE'],
       },

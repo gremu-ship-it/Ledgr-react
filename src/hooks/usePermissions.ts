@@ -497,7 +497,13 @@ const HEALTHCARE_STATION_ALLOWLIST: Readonly<Record<string, readonly string[]>> 
   ],
   lab_tech: ['/healthcare', '/healthcare/patients', '/healthcare/lab'],
   radiologist: ['/healthcare', '/healthcare/patients', '/healthcare/radiology'],
-  pharmacist: ['/healthcare', '/healthcare/patients', '/healthcare/pharmacy', '/healthcare/catalogue'],
+  pharmacist: [
+    '/healthcare',
+    '/healthcare/patients',
+    '/healthcare/pharmacy',
+    '/healthcare/catalogue',
+    '/healthcare/inventory',
+  ],
   billing_clerk: [
     '/healthcare',
     '/healthcare/patients',
@@ -505,6 +511,7 @@ const HEALTHCARE_STATION_ALLOWLIST: Readonly<Record<string, readonly string[]>> 
     '/healthcare/insurance',
     '/healthcare/doctor-fees',
     '/healthcare/catalogue',
+    '/healthcare/inventory',
   ],
 };
 
@@ -572,13 +579,13 @@ export function isPathAllowedForRole(
       return ['/pos', '/pos/shifts', '/pos/reports', '/dashboard', '/income', '/expenses', '/invoices', '/contacts', '/products', '/warehouse', '/transfers', '/reports', '/reports/trial-balance', '/reports/profit-loss', '/reports/balance-sheet', '/reports/cash-flow', '/cash-forecast', '/reports/changes-in-equity', '/reports/revenue-breakdown', '/reports/branch-performance', '/manufacturing'].includes(path);
 
     case 'stock_clerk':
-      return path.startsWith('/construction') || ['/products', '/warehouse', '/transfers'].includes(path);
+      return path.startsWith('/construction') || ['/products', '/warehouse', '/transfers', '/healthcare/inventory'].includes(path);
 
     case 'purchasing_officer':
-      return path.startsWith('/construction') || ['/expenses', '/contacts', '/products', '/warehouse', '/transfers', '/dashboard'].includes(path);
+      return path.startsWith('/construction') || ['/expenses', '/contacts', '/products', '/warehouse', '/transfers', '/dashboard', '/healthcare/inventory'].includes(path);
 
     case 'warehouse_worker':
-      return path.startsWith('/construction') || ['/dashboard', '/products', '/warehouse', '/transfers'].includes(path);
+      return path.startsWith('/construction') || ['/dashboard', '/products', '/warehouse', '/transfers', '/healthcare/inventory'].includes(path);
 
     case 'sales_manager':
       return ['/dashboard', '/income', '/expenses', '/invoices', '/contacts', '/products', '/warehouse', '/transfers', '/reports', '/reports/trial-balance', '/reports/profit-loss', '/reports/balance-sheet', '/reports/cash-flow', '/cash-forecast', '/reports/changes-in-equity', '/reports/revenue-breakdown', '/reports/branch-performance', '/pos', '/pos/shifts', '/pos/reports'].includes(path);
