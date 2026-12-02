@@ -238,7 +238,8 @@
       "doctorFees": "Doctor Commissions",
       "wardsAndBeds": "Wards & Beds",
       "inpatientRegistry": "Inpatient Registry",
-      "catalogue": "Drug & Service Catalogue"
+      "catalogue": "Drug & Service Catalogue",
+      "inventory": "Medical & Pharmacy Inventory"
     },
     "sections": {
       "clinicalOperations": "Clinical Operations",
@@ -7129,6 +7130,94 @@
       "noScans": "Add at least one scan.",
       "pickFromCatalogue": "Pick from Service Catalogue",
       "cataloguePickerPlaceholder": "Choose tariff item (optional)…"
+    },
+    "inventory": {
+      "title": "Medical & Pharmacy Inventory",
+      "subtitle": "Track medicines, FEFO drug batches, medical consumables, and clinic supplies across storage locations.",
+      "loading": "Loading medical inventory…",
+      "addStore": "Add Store",
+      "receiveSupplies": "Receive Supplies",
+      "receiveDrugBatch": "Receive Drug Batch",
+      "addItem": "New Medicine / Supply",
+      "searchPlaceholder": "Search item, SKU, batch, or ref…",
+      "alertsOnly": "Low / Expiring Only",
+      "receive": "Receive",
+      "adjust": "Adjust / Issue",
+      "adjustBatchBtn": "Adjust / Write-Off",
+      "emptyRegister": "No tracked medicines or supplies match the current filter. Add a medicine or medical supply to begin tracking stock.",
+      "emptyBatches": "No medication batches found. Receive a drug batch to start FEFO expiry tracking.",
+      "emptyMovements": "No stock movements recorded yet. Receive medicines or medical supplies to generate an audit trail.",
+      "movementError": "Failed to record stock movement.",
+      "kpi": {
+        "stockValue": "Total Stock Value",
+        "drugs": "Medicines & Drugs",
+        "supplies": "Supplies & Devices",
+        "lowOut": "Low / Out of Stock",
+        "expiring": "Expiring / Expired"
+      },
+      "tabs": {
+        "register": "Stock Register",
+        "batches": "Drug Batches (FEFO)",
+        "movements": "Stock Movements"
+      },
+      "filters": {
+        "all": "All Stock Items"
+      },
+      "status": {
+        "inStock": "In Stock",
+        "nearExpiry": "Near Expiry",
+        "lowStock": "Low Stock",
+        "outOfStock": "Out of Stock",
+        "notTracked": "Not Tracked"
+      },
+      "col": {
+        "item": "Item",
+        "category": "Category",
+        "onHand": "On Hand",
+        "status": "Status",
+        "expiryOrStore": "Expiry / Store",
+        "value": "Stock Value",
+        "actions": "Actions"
+      },
+      "movementTypes": {
+        "purchase": "Supplier Delivery / Purchase",
+        "opening_balance": "Opening Stock Balance",
+        "adjustment_in": "Stock Count Gain / Return In",
+        "adjustment_out": "Ward Issue / Consumption / Write-Off"
+      },
+      "movementModal": {
+        "title": "Record Medical Stock Movement",
+        "subtitle": "Receive supplies, set opening balances, or record ward issues and adjustments.",
+        "submit": "Save Movement",
+        "noItems": "Add at least one tracked supply, product, or medicine first.",
+        "item": "Item",
+        "type": "Movement Type",
+        "location": "Clinic Store / Location",
+        "autoStore": "Main Clinic Store (auto-created)",
+        "quantity": "Quantity",
+        "unitCost": "Unit Cost",
+        "date": "Date",
+        "reference": "GRN / Invoice Ref",
+        "referenceRequired": "Reason / Reference *",
+        "notes": "Notes"
+      },
+      "adjustBatch": {
+        "title": "Adjust Drug Batch Stock",
+        "direction": "Adjustment Type",
+        "deduct": "Deduct (Ward Issue / Expired / Damaged)",
+        "add": "Add (Physical Count Gain / Return)",
+        "quantity": "Quantity",
+        "reason": "Reason / Reference",
+        "submit": "Apply Adjustment"
+      },
+      "storeModal": {
+        "title": "Add Clinic Storage Location",
+        "subtitle": "Track stock across Pharmacy Dispensary, Main Store, Lab Room, or Theatre.",
+        "name": "Location Name",
+        "code": "Store Code (optional)",
+        "isDefault": "Set as default receiving store",
+        "submit": "Create Store"
+      }
     },
     "catalogue": {
       "title": "Drug & Service Catalogue",

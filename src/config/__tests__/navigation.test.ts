@@ -81,6 +81,7 @@ describe('Healthcare navigation & workspace architecture', () => {
     expect(clinicalItems).toContain('/healthcare');
     expect(clinicalItems).toContain('/healthcare/pharmacy');
     expect(clinicalItems).toContain('/healthcare/catalogue');
+    expect(clinicalItems).toContain('/healthcare/inventory');
     expect(clinicalItems).toContain('/healthcare/lab');
     expect(clinicalItems).toContain('/healthcare/triage');
     expect(clinicalItems).toContain('/healthcare/telemedicine');

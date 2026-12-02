@@ -169,6 +169,7 @@ export function buildNavigation(options: BuildNavOptions = {}): NavSection[] {
           healthcareItem('lab_diagnostics', 'nav.labDiagnostics', 'Lab Diagnostics', '/healthcare/lab', 'FlaskConical'),
           healthcareItem('pharmacy_dispensary', 'nav.pharmacyDispensary', 'Pharmacy & Dispensary', '/healthcare/pharmacy', 'Pill'),
           healthcareItem('healthcare_catalogue', 'nav.healthcare.catalogue', 'Drug & Service Catalogue', '/healthcare/catalogue', 'Package'),
+          healthcareItem('healthcare_inventory', 'nav.healthcare.inventory', 'Medical & Pharmacy Inventory', '/healthcare/inventory', 'Boxes'),
           healthcareItem('hospital_wards', 'nav.wardsAndBeds', 'Wards & Visual Bed Grid', '/healthcare/wards', 'BedDouble'),
           healthcareItem('inpatient_admissions', 'nav.inpatientRegistry', 'Inpatient Admissions (IPD)', '/healthcare/admissions', 'UsersRound'),
         ],

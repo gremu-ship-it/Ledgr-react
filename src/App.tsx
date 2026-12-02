@@ -125,6 +125,10 @@ const CataloguePage = lazyPage(
   () => import('@/pages/healthcare/CataloguePage'),
   'CataloguePage',
 );
+const MedicalInventoryStation = lazyPage(
+  () => import('@/pages/healthcare/MedicalInventoryStation'),
+  'MedicalInventoryStation',
+);
 const LabStation = lazyPage(
   () => import('@/pages/healthcare/LabStation'),
   'LabStation',
@@ -823,6 +827,14 @@ function App() {
                     element={
                       <HealthcareVerticalGate>
                         <CataloguePage />
+                      </HealthcareVerticalGate>
+                    }
+                  />
+                  <Route
+                    path="/healthcare/inventory"
+                    element={
+                      <HealthcareVerticalGate>
+                        <MedicalInventoryStation />
                       </HealthcareVerticalGate>
                     }
                   />

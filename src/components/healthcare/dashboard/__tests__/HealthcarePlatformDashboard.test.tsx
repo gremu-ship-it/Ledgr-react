@@ -213,7 +213,7 @@ describe('HealthcarePlatformDashboard', () => {
     expect(screen.getByText('MASM')).toBeTruthy();
     expect(screen.getByText('J06.9 · Acute URI')).toBeTruthy();
     expect(screen.getByText('1 emergency case(s) in active queue')).toBeTruthy();
-    expect(screen.getByText('13 stations enabled for your role')).toBeTruthy();
+    expect(screen.getByText('14 stations enabled for your role')).toBeTruthy();
   });
 
   it('refetches with the selected window when switching between 7d / 30d / 90d', async () => {

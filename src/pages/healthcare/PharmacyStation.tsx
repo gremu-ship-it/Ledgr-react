@@ -159,6 +159,13 @@ export function PharmacyStation() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
+            to="/healthcare/inventory"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
+          >
+            <Boxes className="h-4 w-4" aria-hidden />
+            {t('healthcare.inventory.title', 'Medical Inventory')}
+          </Link>
+          <Link
             to="/healthcare/catalogue"
             className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
           >

@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/Button';
 import { ErrorNotice, Field, LoadingNotice } from '@/components/healthcare/healthcareUi';
 import { HealthcareModal } from '@/components/healthcare/HealthcareModal';
 import { ReceiveMedicationBatchModal } from '@/components/healthcare/ReceiveMedicationBatchModal';
+import { SupplyStockMovementModal } from '@/components/healthcare/HealthcareStockModals';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
 import { repos } from '@/lib/repositories';
@@ -77,6 +78,7 @@ export function CataloguePage() {
   const [receiveTarget, setReceiveTarget] = useState<{ name: string; productId: string } | null>(
     null,
   );
+  const [supplyReceiveProductId, setSupplyReceiveProductId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const catalogueQuery = useQuery({
@@ -97,16 +99,56 @@ export function CataloguePage() {
     staleTime: 15_000,
   });
 
+  const balancesQuery = useQuery({
+    queryKey: ['healthcare', 'inventory', 'balances', businessId],
+    queryFn: () => repos.inventory.findAllWithDetails(businessId as string),
+    enabled: Boolean(businessId),
+    staleTime: 15_000,
+  });
+
+  const locationsQuery = useQuery({
+    queryKey: ['healthcare', 'inventory', 'locations', businessId],
+    queryFn: () => repos.inventory.findLocations(businessId as string),
+    enabled: Boolean(businessId),
+    staleTime: 30_000,
+  });
+
   const items = useMemo(() => catalogueQuery.data ?? [], [catalogueQuery.data]);
   const batches = useMemo(() => batchesQuery.data ?? [], [batchesQuery.data]);
+  const balances = useMemo(() => balancesQuery.data ?? [], [balancesQuery.data]);
+  const locations = useMemo(() => locationsQuery.data ?? [], [locationsQuery.data]);
 
   const stockByItem = useMemo(() => {
+    const balanceQtyByProduct = new Map<string, number>();
+    for (const bal of balances) {
+      const pid = (bal as unknown as { product_id?: string; productid?: string }).product_id ?? bal.productid;
+      if (!pid) continue;
+      balanceQtyByProduct.set(pid, (balanceQtyByProduct.get(pid) ?? 0) + Number(bal.quantity_on_hand || 0));
+    }
+
     const map = new Map<string, ReturnType<typeof summariseStockForItem>>();
     for (const item of items) {
-      map.set(item.id, summariseStockForItem(item, batches));
+      if (item.kind === 'drug') {
+        const batchSum = summariseStockForItem(item, batches);
+        if (batchSum.batchCount > 0) {
+          map.set(item.id, batchSum);
+        } else {
+          map.set(item.id, {
+            onHand: Math.round((balanceQtyByProduct.get(item.id) ?? 0) * 100) / 100,
+            nearestExpiry: null,
+            batchCount: 0,
+          });
+        }
+      } else {
+        map.set(item.id, {
+          onHand: Math.round((balanceQtyByProduct.get(item.id) ?? 0) * 100) / 100,
+          nearestExpiry: null,
+          batchCount: 0,
+        });
+      }
     }
     return map;
-  }, [batches, items]);
+  }, [balances, batches, items]);
 
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -130,7 +172,8 @@ export function CataloguePage() {
       services: active.filter((item) => item.kind === 'service').length,
       outOfStock: active.filter(
         (item) =>
-          item.kind === 'drug' &&
+          item.track_inventory &&
+          item.kind !== 'service' &&
           (stockByItem.get(item.id)?.onHand ?? 0) <= 0,
       ).length,
     };
@@ -138,6 +181,7 @@ export function CataloguePage() {
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['healthcare', 'catalogue'] });
+    void queryClient.invalidateQueries({ queryKey: ['healthcare', 'inventory'] });
     void queryClient.invalidateQueries({ queryKey: ['healthcare', 'pharmacy'] });
     void queryClient.invalidateQueries({ queryKey: ['products'] });
   };
@@ -176,6 +220,13 @@ export function CataloguePage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/healthcare/inventory"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
+          >
+            <PackagePlus className="h-4 w-4" aria-hidden />
+            {t('healthcare.inventory.title', 'Medical Inventory')}
+          </Link>
           <Link
             to="/healthcare/pharmacy"
             className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
@@ -412,10 +463,14 @@ export function CataloguePage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap justify-end gap-1.5">
-                        {item.kind === 'drug' && item.is_active ? (
+                        {item.is_active && item.track_inventory && item.kind !== 'service' ? (
                           <button
                             type="button"
-                            onClick={() => setReceiveTarget({ name: item.name, productId: item.id })}
+                            onClick={() =>
+                              item.kind === 'drug'
+                                ? setReceiveTarget({ name: item.name, productId: item.id })
+                                : setSupplyReceiveProductId(item.id)
+                            }
                             disabled={!canWrite}
                             className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
                           >
@@ -485,11 +540,26 @@ export function CataloguePage() {
           setReceiveTarget(null);
         }}
       />
+
+      <SupplyStockMovementModal
+        open={Boolean(supplyReceiveProductId)}
+        onClose={() => setSupplyReceiveProductId(null)}
+        businessId={businessId}
+        canWrite={canWrite}
+        items={items}
+        locations={locations}
+        defaultProductId={supplyReceiveProductId}
+        defaultMode="purchase"
+        onSaved={() => {
+          invalidate();
+          setSupplyReceiveProductId(null);
+        }}
+      />
     </div>
   );
 }
 
-function CatalogueItemModal({
+export function CatalogueItemModal({
   open,
   item,
   businessId,
