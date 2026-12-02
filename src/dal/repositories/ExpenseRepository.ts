@@ -330,6 +330,47 @@ export class ExpenseRepository extends BaseRepository<'expenses'> {
   }
 
   /**
+   * Clear goods received not invoiced against the bill that covers the goods.
+   *
+   * Every stock receipt credits 2114 GRNI and nothing ever debited it, so the
+   * liability could only grow (55,710,671 in one business by 2026-11-24). This
+   * calls `clear_grni_on_supplier_bill`, which posts DR 2114 / CR 1141 for the
+   * value the bill actually capitalised into stock, and refuses:
+   *
+   *   - a bill whose lines received no stock (an ordinary expense — nothing on
+   *     2114 to clear),
+   *   - a bill already cleared at this amount (idempotent, not an error),
+   *   - any amount exceeding the GRNI actually accrued.
+   *
+   * The command is keyed on (bill, amount), so a retry resumes rather than
+   * double-posting. `idempotent: true` means it had already been run.
+   */
+  async clearGrniForBill(
+    expenseId: string,
+    clearedBy?: string | null,
+  ): Promise<{ entryId: string; amount: number; idempotent: boolean }> {
+    const { data, error } = await (this.client as unknown as {
+      rpc: (fn: 'clear_grni_on_supplier_bill', args: { p_expense_id: string; p_cleared_by: string | null }) =>
+        Promise<{ data: { entry_id: string; amount: number; idempotent: boolean } | null; error: { code?: string; message?: string } | null }>;
+    }).rpc('clear_grni_on_supplier_bill', {
+      p_expense_id: expenseId,
+      p_cleared_by: clearedBy ?? null,
+    });
+
+    if (error) throw toRepositoryError('expenses', error);
+    if (!data) {
+      throw toRepositoryError('expenses', {
+        message: 'Goods received not invoiced was not cleared; the command returned no result.',
+      });
+    }
+    return {
+      entryId: data.entry_id,
+      amount: Number(data.amount),
+      idempotent: Boolean(data.idempotent),
+    };
+  }
+
+  /**
    * Record a payment against a bill and move the bill's status with it.
    *
    * `recordPayment` above is the atomic server command and does everything
