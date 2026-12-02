@@ -24,6 +24,7 @@ import { resolveTransactionRate } from '@/lib/currency';
 import { enqueue, generateOfflineNumber, isOfflineError } from '@/offline/queueApi';
 import { invalidateAfterExpense } from '@/lib/queryInvalidation';
 import { createLogger } from '@/lib/logger';
+import { deriveClientKey } from '@/lib/clientKeys';
 import { webhookService } from '@/services/webhook/WebhookService';
 import { isAbortError } from '@/lib/supabase';
 import {
@@ -151,6 +152,16 @@ async function addStockForBranchPurchase(
   const movements = [];
   for (const line of linesWithProducts) {
     if (trackedProductIds.has(line.productId)) {
+      // One bill can bring in the same product at two different costs (two
+      // batches, two sizes). Stock movements are unique per
+      // business/source/product/location, so without a per-line key the
+      // second line is silently dropped as a duplicate and the subledger ends
+      // up short. The key also makes an offline replay a no-op.
+      const stockKey = deriveClientKey(
+        `expense-stock:${sourceId}:${line.productId}:${line.quantity}:${line.unitCost}`,
+        0,
+      );
+
       movements.push({
         business_id: businessId,
         product_id: line.productId,
@@ -164,6 +175,7 @@ async function addStockForBranchPurchase(
         source_id: sourceId,
         reference,
         created_by: createdBy,
+        client_key: stockKey,
       });
     }
   }
