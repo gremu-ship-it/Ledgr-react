@@ -157,12 +157,15 @@ function slimContext(context: DataContext): Omit<DataContext, 'knowledgeBase'> &
 
 const INTENT = {
   greeting: /^\s*(hi|hey|hello|good\s*(morning|afternoon|evening)|yo|habari|moni)\b/i,
+  financialAnalysis: /\b(financial\s+analys(is|e)|analy[sz]e\s+(my|the|our)?\s*(business|company|finances|books|performance)|financial\s+(health|review|check|audit|assessment|report|breakdown|position|ratios?|statement)|business\s+(analysis|health|review|assessment)|working\s+capital|p\s*&\s*l\s*(breakdown|analysis)|profit\s+and\s+loss\s*(breakdown|analysis))\b/i,
   forecast: /\b(forecast|projection|project(ed|ion)?|cash\s*flow|cashflow|runway|next\s+(month|quarter|3\s*months)|enough\s+cash|will\s+i\s+have)\b/i,
   revenueForecast: /\b(revenue|sales|income)\b.*\b(forecast|project|next month|outlook|expect)\b|\b(forecast|project)\b.*\b(revenue|sales|income)\b/i,
   expenseForecast: /\b(expense|spend|cost)s?\b.*\b(forecast|project|next month|outlook|expect)\b|\b(forecast|project)\b.*\b(expense|spend|cost)/i,
   advice: /\b(advice|advise|recommend(ation)?s?|what should i|how am i doing|improve|do better|suggestions?|help me grow)\b/i,
-  performance: /\b(perform(ance|ing)?|overview|summary|health|kpis?|snapshot|profit(able|ability)?|margin|bottom\s*line)\b|\bhow\s+(is|are|'?s|was)\b[^?.!]{0,20}\b(business|company|things|we|it|trading)\b|\bhow\s+(are\s+we|am\s+i|is\s+it)\s+doing\b/i,
-  overdue: /\b(overdue|past\s*due|late\s+(invoice|payment)|unpaid|owe(s|d)?\s+me|debtors?|receivables?|chase)\b/i,
+  performance: /\b(perform(ance|ing)?|overview|summary|health|kpis?|snapshot|profit(able|ability)?|margin|bottom\s*line|burn\s*rate|cash\s*(position|balance|on\s*hand))\b|\bhow\s+(is|are|'?s|was)\b[^?.!]{0,20}\b(business|company|things|we|it|trading)\b|\bhow\s+(are\s+we|am\s+i|is\s+it)\s+doing\b/i,
+  overdue: /\b(overdue|past\s*due|late\s+(invoice|payment)|unpaid\s+invoice|owe(s|d)?\s+me|debtors?|receivables?|chase)\b/i,
+  payables: /\b(payables?|bills?\s+(due|to\s+pay|owed)|who\s+do\s+(i|we)\s+owe|upcoming\s+(bills?|payments?|obligations?)|unpaid\s+bills?)\b/i,
+  taxCompliance: /\b(tax|vat|paye|wht|withholding|mra|tpin|remittance|filing\s+deadline)\b/i,
   topExpenses: /\b(top|biggest|largest|highest|main)\b.*\b(expense|spend|cost)|(\bexpense|\bspending)\b.*\b(breakdown|categor|where)/i,
   topCustomers: /\b(top|best|biggest|largest)\b.*\b(customer|client)|\bcustomer\b.*\b(revenue|concentration|risk)/i,
   anomalies: /\b(anomal|unusual|suspicious|fraud|duplicate|irregular|strange|outlier)/i,
@@ -196,11 +199,18 @@ export function answerLocally(question: string, context: DataContext): string {
   // 2. Knowledge base (scored). A KB hit wins whenever it scores at all,
   //    EXCEPT when the question is clearly about the user's own numbers.
   const dataIntent =
-    INTENT.forecast.test(q) || INTENT.advice.test(q) || INTENT.performance.test(q)
-    || INTENT.overdue.test(q) || INTENT.topExpenses.test(q) || INTENT.topCustomers.test(q)
-    || INTENT.anomalies.test(q);
+    INTENT.financialAnalysis.test(q)
+    || INTENT.forecast.test(q) || INTENT.advice.test(q) || INTENT.performance.test(q)
+    || INTENT.overdue.test(q) || INTENT.payables.test(q) || INTENT.taxCompliance.test(q)
+    || INTENT.topExpenses.test(q) || INTENT.topCustomers.test(q) || INTENT.anomalies.test(q);
 
   if (!dataIntent || !hasData) {
+    // If the user explicitly asked for a financial analysis of their business
+    // and there's no posted data yet, give the data-missing guidance rather
+    // than a generic how-to article.
+    if (INTENT.financialAnalysis.test(q) && !hasData) {
+      return renderFinancialAnalysis(context);
+    }
     const article = matchArticle(q, context.knowledgeBase ?? []);
     if (article) return `**${article.topic}**\n\n${article.body}`;
   }
@@ -208,10 +218,13 @@ export function answerLocally(question: string, context: DataContext): string {
   // 3. Data intents (ordered)
   if (INTENT.revenueForecast.test(q)) return renderSeriesForecast(context, 'revenue');
   if (INTENT.expenseForecast.test(q)) return renderSeriesForecast(context, 'expenses');
+  if (INTENT.financialAnalysis.test(q)) return renderFinancialAnalysis(context);
   if (INTENT.forecast.test(q)) return renderCashForecast(context);
   if (INTENT.advice.test(q)) return renderAdvice(context);
   if (INTENT.performance.test(q)) return renderPerformance(context);
   if (INTENT.overdue.test(q)) return renderOverdue(context);
+  if (INTENT.payables.test(q)) return renderPayables(context);
+  if (INTENT.taxCompliance.test(q)) return renderTaxCompliance(context);
   if (INTENT.topExpenses.test(q)) return renderTopExpenses(context);
   if (INTENT.topCustomers.test(q)) return renderTopCustomers(context);
   if (INTENT.anomalies.test(q)) return renderAnomalies(context);
@@ -282,6 +295,171 @@ function noData(ctx: DataContext, what: string): string {
     '',
     'This usually means there is no posted activity yet, or the assistant could not reach the database. Capture some invoices in **/invoices** and expenses in **/expenses**, then ask again.',
   ].join('\n');
+}
+
+function renderFinancialAnalysis(ctx: DataContext): string {
+  const k = ctx.data?.kpis;
+  if (!k) {
+    return [
+      `### Financial Analysis — ${companyOf(ctx)}`,
+      '',
+      `I could not find posted financial activity yet for **${companyOf(ctx)}** to compute live ratios and P&L metrics.`,
+      '',
+      '**To unlock live financial analysis:**',
+      '1. Set opening cash, bank, and receivable balances in **Accounts** (`/accounts`).',
+      '2. Record or import customer invoices in **Invoices** (`/invoices`) and supplier bills/receipts in **Expenses** (`/expenses`).',
+      '3. Ensure draft journals are posted in **Journals** (`/journals`) — only posted journals count in financial statements.',
+      '4. You can also generate a working-capital & runway snapshot in the **Financial Intelligence** tab at `/insights`.',
+    ].join('\n');
+  }
+
+  const a = advise(ctx);
+  const ratingIcon = a.rating === 'healthy' ? '🟢' : a.rating === 'watch' ? '🟡' : '🔴';
+  const trend = [...(ctx.data?.monthlyTrend ?? [])].sort((x, y) => String(x.month).localeCompare(String(y.month)));
+  const outflows = trend.map((m) => m.cash_out).filter((v) => v > 0);
+  const avgMonthlyOut = outflows.length > 0 ? outflows.reduce((s, v) => s + v, 0) / outflows.length : 0;
+  const runway = avgMonthlyOut > 0 ? k.cash_balance / avgMonthlyOut : null;
+  const overdueRatio = k.receivables_total > 0 ? (k.overdue_total / k.receivables_total) * 100 : 0;
+
+  const lines: string[] = [
+    `### Financial Analysis — ${companyOf(ctx)}`,
+    `${ratingIcon} **Overall Health: ${a.rating.toUpperCase()}** — ${a.headline}`,
+    '',
+    `**1. Profitability & Margins (${shortDate(k.period_start)} to today)**`,
+    '| Metric | Amount / Value |',
+    '| --- | ---: |',
+    `| Revenue (MTD) | **${mk(k.revenue_mtd)}** |`,
+    `| Expenses (MTD) | ${mk(k.expenses_mtd)} |`,
+    `| Net Profit (MTD) | **${mk(k.net_profit_mtd)}** |`,
+    `| Net Profit Margin | ${pct(k.profit_margin_pct)} |`,
+    `| Expense-to-Revenue Ratio | ${pct(k.expense_ratio_pct)} |`,
+  ];
+
+  if (trend.length >= 2) {
+    const recent = trend.slice(-3);
+    lines.push(
+      '',
+      `Recent monthly trajectory: ${recent.map((m) => `${monthName(m.month)} (${mk(m.revenue)} rev / ${mk(m.profit)} net)`).join(' · ')}.`,
+    );
+  }
+
+  lines.push(
+    '',
+    '**2. Cash Position, Liquidity & Runway**',
+    `- Cash & bank balance: **${mk(k.cash_balance)}**`,
+    runway !== null
+      ? `- Estimated cash runway: **${runway.toFixed(1)} months** (at ${mk(avgMonthlyOut)}/month average cash outflow)`
+      : '- Estimated cash runway: insufficient cash-outflow history to compute monthly burn rate',
+  );
+
+  const f = ctx.forecast;
+  if (f && f.cashFlow.length > 0) {
+    const endMonth = f.cashFlow[f.cashFlow.length - 1];
+    lines.push(
+      `- 3-month projected closing cash: **${mk(endMonth.projected_balance)}** by ${monthName(endMonth.month)} (confidence: **${f.confidence}**)`,
+    );
+  }
+
+  lines.push(
+    '',
+    '**3. Working Capital — Receivables & Payables**',
+    `- Open receivables: **${mk(k.receivables_total)}** across ${Math.round(k.open_invoice_count)} open invoice(s)`,
+    `- Overdue receivables: **${mk(k.overdue_total)}** (${overdueRatio.toFixed(1)}% of total receivables)`,
+    `- Open payables: **${mk(k.payables_total)}**`,
+  );
+  if (k.avg_days_to_pay !== null) {
+    lines.push(`- Average customer collection time: **${k.avg_days_to_pay.toFixed(0)} days**`);
+  }
+
+  const overdueList = [...(ctx.data?.overdueInvoices ?? [])].sort((x, y) => y.amount_outstanding - x.amount_outstanding);
+  if (overdueList.length > 0) {
+    const topOverdue = overdueList[0];
+    lines.push(`- Largest overdue account: **${topOverdue.customer}** (${topOverdue.invoice_number}: **${mk(topOverdue.amount_outstanding)}**, ${Math.round(topOverdue.days_overdue)} days overdue)`);
+  }
+
+  const topExpenses = [...(ctx.data?.topExpenses ?? [])].sort((x, y) => y.amount - x.amount).slice(0, 3);
+  const totalExp90 = (ctx.data?.topExpenses ?? []).reduce((s, e) => s + e.amount, 0);
+  if (topExpenses.length > 0) {
+    lines.push('', '**4. Top Expense Drivers (Last 90 Days)**');
+    topExpenses.forEach((e) => {
+      const share = totalExp90 > 0 ? ` (${((e.amount / totalExp90) * 100).toFixed(1)}%)` : '';
+      lines.push(`- **${e.category}**: ${mk(e.amount)}${share}`);
+    });
+  }
+
+  const conc = ctx.data?.concentration;
+  if (conc && conc.concentration_pct !== null) {
+    lines.push(
+      '',
+      '**5. Customer Concentration & Risks**',
+      `- Top customer **${conc.top_customer}** represents **${pct(conc.concentration_pct)}** of rolling 12-month revenue (${mk(conc.top_customer_revenue)} across ${Math.round(conc.customer_count)} customers)${conc.concentration_pct > 40 ? ' — ⚠️ high concentration risk' : ''}.`,
+    );
+  }
+
+  const anomalies = ctx.data?.anomalies ?? [];
+  if (anomalies.length > 0) {
+    lines.push(`- **${anomalies.length} transaction anomal${anomalies.length === 1 ? 'y' : 'ies'}** flagged in the last 90 days (e.g. ${anomalies[0].description}).`);
+  }
+
+  if (a.actions.length > 0) {
+    lines.push('', '**6. Recommended Action Plan**');
+    a.actions.slice(0, 4).forEach((action, i) => lines.push(`${i + 1}. ${action}`));
+  }
+
+  return lines.join('\n');
+}
+
+function renderPayables(ctx: DataContext): string {
+  const k = ctx.data?.kpis;
+  const list = ctx.data?.upcomingPayables ?? [];
+  if (!ctx.data) return noData(ctx, 'your upcoming payables');
+
+  if (list.length === 0) {
+    return k
+      ? `No scheduled upcoming bills, payroll, or tax payables are currently queued for **${companyOf(ctx)}** (open payables balance: **${mk(k.payables_total)}**). Review supplier bills in **/expenses**.`
+      : `No upcoming payables found for **${companyOf(ctx)}**.`;
+  }
+
+  const sorted = [...list].sort((a, b) => String(a.due_date).localeCompare(String(b.due_date))).slice(0, 8);
+  const total = list.reduce((s, p) => s + p.amount, 0);
+
+  const lines = [
+    `**Upcoming payables & commitments — ${mk(total)} total**`,
+    '',
+    '| Item | Type | Amount | Due date |',
+    '| --- | --- | ---: | ---: |',
+    ...sorted.map((p) => `| ${p.label} (${p.counterparty}) | ${p.source} | ${mk(p.amount)} | ${shortDate(p.due_date)} |`),
+    '',
+    'Review supplier bills in **/expenses**, payroll runs in **/payroll**, and MRA filings in **/tax**.',
+  ];
+  return lines.join('\n');
+}
+
+function renderTaxCompliance(ctx: DataContext): string {
+  const company = companyOf(ctx);
+  const vatRegistered = ctx.data?.company?.vat_registered;
+  const taxDue = (ctx.data?.upcomingPayables ?? []).filter((p) => p.source === 'tax');
+
+  const lines = [`**Tax & MRA Compliance — ${company}**`, ''];
+  if (vatRegistered === true) {
+    lines.push('- VAT Status: **VAT Registered** (standard rate 17.5%, VAT returns due by the **25th** of the following month).');
+  } else if (vatRegistered === false) {
+    lines.push('- VAT Status: **Not VAT Registered** (update in **Settings → Business Profile** if registered).');
+  }
+  lines.push('- PAYE & Withholding Tax (WHT): due to MRA by the **14th** of the following month.');
+
+  if (taxDue.length > 0) {
+    const total = taxDue.reduce((s, t) => s + t.amount, 0);
+    lines.push('', `**Unpaid MRA obligations (${mk(total)}):**`);
+    taxDue.slice(0, 5).forEach((t) => {
+      lines.push(`- **${t.label}**: ${mk(t.amount)} due **${shortDate(t.due_date)}**`);
+    });
+  } else if (ctx.data) {
+    lines.push('', 'No unpaid tax return liabilities are currently queued in upcoming payables.');
+  }
+
+  lines.push('', 'Manage returns, TPIN settings, and filing references in **/tax**.');
+  return lines.join('\n');
 }
 
 function renderPerformance(ctx: DataContext): string {
@@ -569,7 +747,7 @@ function renderFallback(ctx: DataContext): string {
 // ── Suggestion chips ─────────────────────────────────────────────────────────
 
 export const AI_SUGGESTIONS: string[] = [
-  'How is my business performing?',
+  'Conduct a financial analysis of my business',
   'Which invoices are overdue?',
   'Forecast my cash flow for 3 months',
   'What should I improve?',
@@ -581,11 +759,17 @@ export function suggestionsFor(question: string, ctx: DataContext): string[] {
 
   const q = question ?? '';
 
+  if (INTENT.financialAnalysis.test(q)) {
+    return ['Forecast my cash flow for 3 months', 'Which invoices are overdue?', 'What are my biggest expenses?', 'What should I improve?'];
+  }
   if (INTENT.forecast.test(q)) {
-    return ['What should I improve?', 'Which invoices are overdue?', 'Forecast my revenue', 'How is my business performing?'];
+    return ['What should I improve?', 'Which invoices are overdue?', 'Forecast my revenue', 'Conduct a financial analysis of my business'];
   }
   if (INTENT.overdue.test(q)) {
     return ['Forecast my cash flow for 3 months', 'Who are my top customers?', 'What should I improve?', 'How is my business performing?'];
+  }
+  if (INTENT.payables.test(q) || INTENT.taxCompliance.test(q)) {
+    return ['Forecast my cash flow for 3 months', 'Which invoices are overdue?', 'What are my biggest expenses?', 'Conduct a financial analysis of my business'];
   }
   if (INTENT.topExpenses.test(q)) {
     return ['Forecast my expenses', 'How is my business performing?', 'Any unusual transactions?', 'What should I improve?'];

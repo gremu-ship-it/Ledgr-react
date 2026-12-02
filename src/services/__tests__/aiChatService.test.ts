@@ -71,8 +71,14 @@ describe('getContextualPromptChips', () => {
     }
   });
 
-  it('serves payroll prompts and a general set elsewhere', () => {
+  it('serves payroll prompts, insights analysis prompts, and a general set elsewhere', () => {
     expect(getContextualPromptChips('/payroll/pay-runs')[0]).toBe('How is PAYE tax calculated on salaries?');
+    expect(getContextualPromptChips('/insights')).toEqual([
+      'Conduct a financial analysis of my business',
+      'Which invoices are overdue?',
+      'Forecast my cash flow for 3 months',
+      'What should I improve right now?',
+    ]);
     expect(getContextualPromptChips('/dashboard')).toEqual([
       'How do I issue shares and record equity capital?',
       'What are the 11 Construction workflow stages in Ledgr?',
@@ -162,5 +168,55 @@ describe('sendAiChatMessage', () => {
     const reply = await sendAiChatMessage([], context);
     expect(reply.role).toBe('assistant');
     expect(reply.content).toContain('Ledger Ltd');
+  });
+
+  it('uses live ledger context when the Edge Function fails instead of returning a generic menu', async () => {
+    aiApi.invoke.mockResolvedValue({ data: null, error: new Error('not configured') });
+    const liveContext = {
+      companyName: 'Eagle Nova Horizon Holdings Ltd. Co.',
+      data: {
+        generated_at: '2026-12-01T00:00:00Z',
+        company: { id: 'business-1', name: 'Eagle Nova Horizon Holdings Ltd. Co.', currency: 'MWK', vat_registered: true, financial_year_start: '01-01' },
+        kpis: {
+          period_start: '2026-12-01',
+          period_end: '2026-12-31',
+          revenue_mtd: 25_000_000,
+          expenses_mtd: 18_000_000,
+          net_profit_mtd: 7_000_000,
+          profit_margin_pct: 28,
+          cash_balance: 14_000_000,
+          receivables_total: 6_000_000,
+          overdue_total: 2_500_000,
+          open_invoice_count: 4,
+          payables_total: 1_800_000,
+          avg_days_to_pay: 32,
+          expense_ratio_pct: 72,
+        },
+        monthlyTrend: [],
+        overdueInvoices: [
+          { invoice_id: 'inv-1', invoice_number: 'INV-101', customer: 'Shire Builders', amount_outstanding: 2_500_000, issue_date: '2026-10-01', due_date: '2026-10-31', days_overdue: 31 },
+        ],
+        topExpenses: [{ category: 'Materials', account_code: '5100', amount: 12_000_000, document_count: 10, period_days: 90 }],
+        topCustomers: [],
+        concentration: null,
+        anomalies: [],
+        upcomingReceivables: [],
+        upcomingPayables: [],
+      },
+      knowledgeBase: [],
+    };
+
+    const reply = await sendAiChatMessage(
+      [userMessage('can you conduct financial analysis of my business')],
+      { ...context, businessName: 'Eagle Nova Horizon Holdings Ltd. Co.' },
+      { liveContext },
+    );
+
+    expect(reply.content).toContain('Financial Analysis — Eagle Nova Horizon Holdings Ltd. Co.');
+    expect(reply.content).toContain('MK 25,000,000');
+    expect(reply.content).toContain('Shire Builders');
+    expect(reply.content).not.toContain('Feel free to ask a specific question or choose one of the suggestion chips below');
+    expect(reply.actionUrl).toBe('/reports/trial-balance');
+    expect(reply.suggestions?.length).toBeGreaterThan(0);
   });
 });

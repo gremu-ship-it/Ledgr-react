@@ -1401,8 +1401,15 @@
         "generalEquity": "How do I issue shares and record equity capital?",
         "generalStages": "What are the 11 Construction workflow stages in Ledgr?",
         "generalOffline": "How does local-first offline desktop sync work?",
-        "generalPnl": "Help me understand my profit and loss report"
+        "generalPnl": "Help me understand my profit and loss report",
+        "insightsAnalysis": "Conduct a financial analysis of my business",
+        "insightsOverdue": "Which invoices are overdue?",
+        "insightsForecast": "Forecast my cash flow for 3 months",
+        "insightsImprove": "What should I improve right now?"
       },
+      "liveBooksBadge": "Live ledger connected",
+      "localAnalysisNote": "Answered from your live Ledgr books",
+      "followUpTitle": "Suggested follow-ups:",
       "fallback": {
         "cost": "### Manufacturing Costing & Pricing Formulas\n\n• **Unit Manufacturing Cost (COGM)** = Direct Materials (BOM per 1 unit × Scrap Factor) + Direct Labor Hours + Factory Overhead.\n\n• **Target Gross Margin % Formula**:\n  $$\\text{Selling Price} = \\frac{\\text{Total Unit Cost}}{1 - \\text{Target Margin \\%}}$$\n  *(e.g., Cost MK 100,000 at 35% margin = MK 153,846 selling price)*\n\n• **Cost-Plus Markup % Formula**:\n  $$\\text{Selling Price} = \\text{Total Unit Cost} \\times (1 + \\text{Markup \\%})$$\n  *(e.g., Cost MK 100,000 at 50% markup = MK 150,000 selling price)*",
         "construction": "### Construction Management in Ledgr ERP\n\nLedgr provides all 11 workflow items in sequence:\n1. Workspace & Procurement · 2. Subcontractors · 3. Payment Certificates\n4. RFIs · 5. Change Orders · 6. Inspection Test Plans (ITPs)\n7. Non-Conformance Reports (NCRs) · 8. HSE Incidents · 9. Toolbox Talks\n10. Project Schedule · 11. Retention Register\n\n*Retention Tip: Gross valuation amounts are recorded per period, with retention withheld (e.g. 5% or 10%) tracked in the Retention Aging register until release after practical completion.*",
@@ -1415,7 +1422,14 @@
         "paymentCertificates": "View Payment Certificates",
         "pos": "Open POS Terminal",
         "dashboard": "Return to Dashboard",
-        "insights": "View AI Insights Dashboard"
+        "insights": "View AI Insights Dashboard",
+        "invoices": "Open Invoices",
+        "expenses": "Open Expenses",
+        "tax": "Open Tax & Compliance",
+        "payroll": "Open Payroll",
+        "reports": "Open Financial Reports",
+        "bankReconciliation": "Open Bank Reconciliation",
+        "journals": "Open Journals"
       }
     }
   },
