@@ -60,6 +60,26 @@ describe('LedgrAiChatDrawer', () => {
     expect(screen.getByRole('button', { name: /View Reports/ })).toBeTruthy();
   });
 
+  it('renders markdown tables and updates follow-up suggestion chips from responses', async () => {
+    aiApi.invoke.mockResolvedValueOnce({
+      data: {
+        content: '### Financial Summary\n\n| Metric | Value |\n| --- | ---: |\n| Revenue | MK 12,000,000 |',
+        suggestions: ['Which invoices are overdue?', 'Forecast my cash flow for 3 months'],
+      },
+      error: null,
+    });
+
+    renderDrawer('/insights');
+    const input = screen.getByPlaceholderText('Ask Ledgr AI about finances, BOM costing, construction, POS...');
+    fireEvent.change(input, { target: { value: 'Conduct a financial analysis of my business' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(await screen.findByRole('table')).toBeTruthy();
+    expect(screen.getByText('MK 12,000,000')).toBeTruthy();
+    expect(screen.getByText('Suggested follow-ups:')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Which invoices are overdue?' })).toBeTruthy();
+  });
+
   it('clears the conversation back to the welcome message', async () => {
     renderDrawer();
     fireEvent.click(screen.getByRole('button', { name: 'Clear Conversation' }));

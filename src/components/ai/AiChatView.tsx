@@ -15,7 +15,19 @@ interface AiChatViewProps {
 export function AiChatView({ variant, onClose }: AiChatViewProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { messages, input, setInput, send, clear, isThinking, error, chips, context } = useLedgrAiChat();
+  const {
+    messages,
+    input,
+    setInput,
+    send,
+    clear,
+    isThinking,
+    error,
+    chips,
+    hasDynamicChips,
+    hasLiveBooks,
+    context,
+  } = useLedgrAiChat();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -44,9 +56,17 @@ export function AiChatView({ variant, onClose }: AiChatViewProps) {
             <div className="min-w-0">
               <h2 className="truncate text-sm font-bold text-slate-900">{t('ai.chat.drawerTitle')}</h2>
               <p className="text-[11px] text-slate-500">{t('ai.chat.drawerSubtitle')}</p>
-              <span className="mt-1 inline-block rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
-                {t('ai.chat.businessBadge', { name: context.businessName, plan: context.plan })}
-              </span>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <span className="inline-block rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
+                  {t('ai.chat.businessBadge', { name: context.businessName, plan: context.plan })}
+                </span>
+                {hasLiveBooks && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                    {t('ai.chat.liveBooksBadge')}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -75,10 +95,18 @@ export function AiChatView({ variant, onClose }: AiChatViewProps) {
       ) : (
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-4 py-3">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <Sparkles className="h-4 w-4 text-brand-600" aria-hidden="true" />
-              {t('ai.chat.consoleTitle')}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                <Sparkles className="h-4 w-4 text-brand-600" aria-hidden="true" />
+                {t('ai.chat.consoleTitle')}
+              </h2>
+              {hasLiveBooks && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                  {t('ai.chat.liveBooksBadge')}
+                </span>
+              )}
+            </div>
             <p className="mt-0.5 text-xs text-slate-500">{t('ai.chat.consoleSubtitle')}</p>
           </div>
           <button
@@ -102,7 +130,9 @@ export function AiChatView({ variant, onClose }: AiChatViewProps) {
       </div>
 
       <div className="border-t border-slate-200 bg-white px-4 py-3">
-        <p className="mb-1.5 text-[11px] font-semibold text-slate-500">{t('ai.chat.suggestionsTitle')}</p>
+        <p className="mb-1.5 text-[11px] font-semibold text-slate-500">
+          {hasDynamicChips ? t('ai.chat.followUpTitle') : t('ai.chat.suggestionsTitle')}
+        </p>
         <div className="mb-3 flex flex-wrap gap-1.5">
           {chips.map((chip) => (
             <button

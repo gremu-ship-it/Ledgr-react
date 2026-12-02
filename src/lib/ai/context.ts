@@ -71,6 +71,7 @@ export async function buildAssistantContext(
  * filters to own branch for assigned-scope roles (P5-E).
  */
 export async function fetchAiData(companyId: string, branchId?: string | null): Promise<AiData | null> {
+  if (typeof supabase?.rpc !== 'function') return null;
   try {
     const { data, error } = await supabase.rpc('ai_context' as never, {
       p_business_id: companyId,
@@ -89,7 +90,7 @@ export async function fetchAiData(companyId: string, branchId?: string | null): 
 }
 
 async function fetchCompanyName(companyId: string | null | undefined): Promise<string | undefined> {
-  if (!companyId) return undefined;
+  if (!companyId || typeof supabase?.from !== 'function') return undefined;
   try {
     const { data, error } = await supabase
       .from('businesses')

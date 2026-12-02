@@ -1,7 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/store/useAppStore';
+import { buildAssistantContext } from '@/lib/ai/context';
+import type { DataContext } from '@/lib/ai/types';
 import {
   getContextualPromptChips,
   sendAiChatMessage,
@@ -20,6 +22,7 @@ export function useLedgrAiChat() {
   const { t } = useTranslation();
   const location = useLocation();
   const business = useAppStore((s) => s.currentBusiness?.business);
+  const currentUser = useAppStore((s) => s.currentUser);
 
   const context = useMemo<BusinessContextSnapshot>(() => ({
     businessId: business?.id ?? '',
@@ -41,8 +44,39 @@ export function useLedgrAiChat() {
   const [input, setInput] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dynamicChips, setDynamicChips] = useState<string[] | null>(null);
+  const [liveContext, setLiveContext] = useState<DataContext | null>(null);
+  const loadedBusinessRef = useRef<string>('');
+  const userId = currentUser?.id ?? null;
 
-  const chips = useMemo(() => getContextualPromptChips(location.pathname), [location.pathname]);
+  useEffect(() => {
+    const businessId = context.businessId;
+    if (!businessId) {
+      loadedBusinessRef.current = '';
+      return;
+    }
+    if (loadedBusinessRef.current === businessId) return;
+
+    let cancelled = false;
+    void buildAssistantContext(userId, businessId, 'ai')
+      .then((ctx) => {
+        if (!cancelled) {
+          loadedBusinessRef.current = businessId;
+          setLiveContext(ctx);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLiveContext(null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [context.businessId, userId]);
+
+  const activeLiveContext = context.businessId ? liveContext : null;
+  const routeChips = useMemo(() => getContextualPromptChips(location.pathname), [location.pathname]);
+  const chips = dynamicChips && dynamicChips.length > 0 ? dynamicChips : routeChips;
 
   const send = useCallback(async (text: string) => {
     const question = text.trim();
@@ -60,8 +94,14 @@ export function useLedgrAiChat() {
     setError(null);
     setIsThinking(true);
     try {
-      const reply = await sendAiChatMessage(conversation, context);
+      const reply = await sendAiChatMessage(conversation, context, {
+        userId,
+        liveContext: activeLiveContext,
+      });
       setMessages((current) => [...current, reply]);
+      if (reply.suggestions && reply.suggestions.length > 0) {
+        setDynamicChips(reply.suggestions);
+      }
     } catch {
       const failure: ChatMessage = {
         id: nextId(),
@@ -74,13 +114,14 @@ export function useLedgrAiChat() {
     } finally {
       setIsThinking(false);
     }
-  }, [context, isThinking, messages, t]);
+  }, [activeLiveContext, context, isThinking, messages, t, userId]);
 
   const clear = useCallback(() => {
     setMessages([{ ...welcome, id: nextId() }]);
     setInput('');
     setError(null);
     setIsThinking(false);
+    setDynamicChips(null);
   }, [welcome]);
 
   return {
@@ -92,6 +133,8 @@ export function useLedgrAiChat() {
     isThinking,
     error,
     chips,
+    hasDynamicChips: Boolean(dynamicChips && dynamicChips.length > 0),
+    hasLiveBooks: Boolean(activeLiveContext?.data?.kpis),
     context,
     isEnterprise: business?.plan_tier === 'enterprise',
   };

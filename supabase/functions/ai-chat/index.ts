@@ -35,9 +35,13 @@ const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 // Supabase injects SUPABASE_ANON_KEY into every Edge Function; if it is absent
 // the handler fails closed (no context, no provider call).
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
-const AI_PROVIDER = (Deno.env.get('AI_PROVIDER') || 'groq').toLowerCase();
-const AI_API_KEY = Deno.env.get('AI_API_KEY')
-  || (AI_PROVIDER === 'anthropic' ? Deno.env.get('ANTHROPIC_API_KEY') : undefined);
+const EXPLICIT_PROVIDER = Deno.env.get('AI_PROVIDER')?.trim().toLowerCase();
+const RAW_AI_API_KEY = Deno.env.get('AI_API_KEY')?.trim();
+const RAW_ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_API_KEY')?.trim();
+const AI_PROVIDER = EXPLICIT_PROVIDER
+  || (!RAW_AI_API_KEY && RAW_ANTHROPIC_KEY ? 'anthropic' : 'groq');
+const AI_API_KEY = RAW_AI_API_KEY
+  || (AI_PROVIDER === 'anthropic' ? RAW_ANTHROPIC_KEY : undefined);
 const AI_MODEL = Deno.env.get('AI_MODEL');
 
 /** Requests per user per rolling minute (mirrors the former ai-insights fn). */
@@ -373,7 +377,18 @@ function buildAdvice(data: Json, f: ServerForecast): Json {
 const MAX_DATA_CHARS = 16_000;
 const MAX_KB_CHARS = 20_000;
 
-function buildSystemPrompt(companyName: string, payload: Json, knowledgeBase: string, branchId: string | null): string {
+interface FramingMeta {
+  currentRoute?: string;
+  operatingModels?: string[];
+}
+
+function buildSystemPrompt(
+  companyName: string,
+  payload: Json,
+  knowledgeBase: string,
+  branchId: string | null,
+  framing: FramingMeta = {},
+): string {
   let dataJson = JSON.stringify(payload);
   if (dataJson.length > MAX_DATA_CHARS) {
     const data = (payload.data ?? {}) as Json;
@@ -387,24 +402,108 @@ function buildSystemPrompt(companyName: string, payload: Json, knowledgeBase: st
     dataJson = dataJson.slice(0, MAX_DATA_CHARS);
   }
   const branchScope = branchId ? ` for branch ${branchId} (branch-filtered data)` : ' (org-wide data, all branches)';
+  const companyData = ((payload.data as Json | undefined)?.company ?? {}) as Json;
+  const currency = typeof companyData.currency === 'string' && companyData.currency.trim()
+    ? companyData.currency.trim().toUpperCase()
+    : 'MWK';
+  const currencyRule = currency === 'MWK'
+    ? '2. Format every amount as MK 1,234,567 — Malawi Kwacha, thousands separators, no decimals.'
+    : `2. Format every amount using the company currency (${currency}) with thousands separators (e.g. ${currency} 1,234,567).`;
+  const framingLines: string[] = [];
+  if (framing.operatingModels && framing.operatingModels.length > 0) {
+    framingLines.push(`Active operating models: ${framing.operatingModels.join(', ')}.`);
+  }
+  if (framing.currentRoute) {
+    framingLines.push(`User is currently viewing route: ${framing.currentRoute}.`);
+  }
 
   return [
-    `You are Ledgr AI, the financial assistant built into Ledgr, an accounting platform for small and medium businesses in Malawi. You are answering for the business "${companyName}"${branchScope}.`,
+    `You are Ledgr AI, the senior financial analyst and ERP advisor built into Ledgr for businesses in Malawi and Southern Africa. You are answering for "${companyName}"${branchScope}.`,
+    ...framingLines,
     '',
     'RULES — these are absolute:',
-    '1. Use ONLY the numbers in the JSON below. Never invent, estimate or extrapolate a figure that is not there. If the answer is not in the data, say so plainly.',
-    '2. Format every amount as MK 1,234,567 — Malawi Kwacha, thousands separators, no decimals.',
-    '3. When you discuss a forecast, state its confidence and the assumptions behind it (they are in the JSON).',
-    '4. Give specific advice tied to a real figure and a named entity — "chase Blantyre Traders Ltd for MK 4,250,000, 43 days overdue", never "improve collections".',
+    '1. Use ONLY the numbers in the JSON below. Never invent, estimate or extrapolate a figure that is not there. If the answer is not in the data or a field is empty/zero because no transactions are posted yet, say so plainly and tell the user exactly where to capture the data.',
+    currencyRule,
+    '3. When you discuss a forecast, state its confidence and the key assumptions behind it (they are in the JSON).',
+    '4. Give specific, concrete advice tied to a real figure and a named entity — e.g. "chase Blantyre Traders Ltd for MK 4,250,000, 43 days overdue", never vague filler like "improve collections" or a generic welcome menu.',
     '5. Flag anomalies and compliance risks (MRA VAT by the 25th, PAYE and withholding tax by the 14th) when the data shows them.',
-    '6. Answer in markdown. Be concise: under 200 words unless the user asks you to expand. Small tables are fine for forecasts.',
-    '7. You advise, you do not act. Point at the relevant screen: /invoices, /expenses, /reports/trial-balance, /payroll, /tax, /bank-reconciliation/accounts, /contacts.',
+    '6. Answer in clean markdown. For quick questions stay concise (under 220 words). When the user asks for a full financial analysis, review, or P&L/cash-flow breakdown, provide a structured analysis with clear headings and small markdown tables covering: (a) Profitability & Margins, (b) Cash Position & 3-Month Runway, (c) Receivables, Overdue Invoices & Payables, (d) Top Cost Drivers & Customer Concentration, (e) Risks/Anomalies & Action Plan.',
+    '7. You advise, you do not act. Point at the relevant screen: /invoices, /expenses, /reports/trial-balance, /reports/profit-loss, /reports/balance-sheet, /payroll, /tax, /bank-reconciliation/accounts, /contacts, /insights.',
     '8. Never ask for or repeat passwords, API keys, card numbers or other secrets.',
     branchId ? '9. You are answering for a SINGLE BRANCH. Every figure in the JSON is already filtered to that branch — do not claim org-wide totals and do not reveal data from other branches.' : '9. You are answering org-wide (all branches).',
     '',
     `LIVE BUSINESS DATA (JSON):\n${dataJson}`,
     knowledgeBase ? `\nPRODUCT KNOWLEDGE BASE:\n${knowledgeBase.slice(0, MAX_KB_CHARS)}` : '',
   ].filter(Boolean).join('\n');
+}
+
+function inferActionAndSuggestions(latestPrompt: string, currentRoute: string): {
+  actionUrl?: string;
+  actionLabel?: string;
+  suggestions: string[];
+} {
+  const q = latestPrompt.toLowerCase();
+  if (/\b(overdue|receivable|debtor|unpaid\s+invoice|collect)\b/.test(q)) {
+    return {
+      actionUrl: '/invoices',
+      actionLabel: 'Open Invoices',
+      suggestions: ['Forecast my cash flow for 3 months', 'Who are my top customers?', 'What should I improve?'],
+    };
+  }
+  if (/\b(expense|spend|cost\s+driver|bill|payable|supplier)\b/.test(q)) {
+    return {
+      actionUrl: '/expenses',
+      actionLabel: 'Open Expenses',
+      suggestions: ['Any unusual transactions?', 'Conduct a financial analysis of my business', 'Forecast my cash flow for 3 months'],
+    };
+  }
+  if (/\b(tax|vat|paye|wht|mra|withholding)\b/.test(q)) {
+    return {
+      actionUrl: '/tax',
+      actionLabel: 'Open Tax & Compliance',
+      suggestions: ['Forecast my cash flow for 3 months', 'What are my biggest expenses?', 'Conduct a financial analysis of my business'],
+    };
+  }
+  if (/\b(payroll|salary|payslip)\b/.test(q)) {
+    return {
+      actionUrl: '/payroll',
+      actionLabel: 'Open Payroll',
+      suggestions: ['Forecast my cash flow for 3 months', 'What are my biggest expenses?', 'What should I improve?'],
+    };
+  }
+  if (/\b(reconcil|bank|statement|airtel\s*money|mpamba)\b/.test(q)) {
+    return {
+      actionUrl: '/bank-reconciliation/accounts',
+      actionLabel: 'Open Bank Reconciliation',
+      suggestions: ['Forecast my cash flow for 3 months', 'How is my business performing?'],
+    };
+  }
+  if (/\b(bom|scrap|costing|markup|manufacturing)\b/.test(q) || currentRoute.includes('/manufacturing')) {
+    return {
+      actionUrl: '/manufacturing/costing',
+      actionLabel: 'Open Costing & Pricing Engine',
+      suggestions: ['Conduct a financial analysis of my business', 'What are my biggest expenses?', 'Forecast my cash flow for 3 months'],
+    };
+  }
+  if (/\b(construction|retention|certificate|boq)\b/.test(q) || currentRoute.includes('/construction')) {
+    return {
+      actionUrl: '/construction/payment-certificates',
+      actionLabel: 'View Payment Certificates',
+      suggestions: ['Which invoices are overdue?', 'Forecast my cash flow for 3 months', 'Conduct a financial analysis of my business'],
+    };
+  }
+  if (/\b(forecast|cash\s*flow|runway|projection)\b/.test(q)) {
+    return {
+      actionUrl: '/insights',
+      actionLabel: 'View AI Insights Dashboard',
+      suggestions: ['Which invoices are overdue?', 'What should I improve?', 'What are my biggest expenses?'],
+    };
+  }
+  return {
+    actionUrl: '/reports/trial-balance',
+    actionLabel: 'Open Financial Reports',
+    suggestions: ['Which invoices are overdue?', 'Forecast my cash flow for 3 months', 'What are my biggest expenses?', 'Any unusual transactions?'],
+  };
 }
 
 // ── Providers ───────────────────────────────────────────────────────────────
@@ -423,7 +522,7 @@ async function callProvider(system: string, messages: ChatMessage[]): Promise<st
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: system }] },
-          generationConfig: { temperature: 0.2, maxOutputTokens: 900 },
+          generationConfig: { temperature: 0.2, maxOutputTokens: 1400 },
           contents: messages.map((m) => ({
             role: m.role === 'assistant' ? 'model' : 'user',
             parts: [{ text: m.content }],
@@ -447,10 +546,10 @@ async function callProvider(system: string, messages: ChatMessage[]): Promise<st
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
-        model: model || 'claude-3-5-haiku-latest',
+        model: model || 'claude-sonnet-4-20250514',
         system,
         temperature: 0.2,
-        max_tokens: 900,
+        max_tokens: 1400,
         messages: chatOnly(messages),
       }),
     });
@@ -475,7 +574,7 @@ async function callProvider(system: string, messages: ChatMessage[]): Promise<st
     body: JSON.stringify({
       model: model || defaultModel,
       temperature: 0.2,
-      max_tokens: 900,
+      max_tokens: 1400,
       messages: [{ role: 'system', content: system }, ...chatOnly(messages)],
     }),
   });
@@ -536,11 +635,13 @@ serve(async (req: Request): Promise<Response> => {
     //    only ever a HINT; it is validated against the user's memberships.
     const clientContext = (body.context ?? {}) as Json;
     const hintedId =
-      typeof (clientContext.companyId as string | undefined) === 'string'
-        ? (clientContext.companyId as string)
-        : typeof ((clientContext.data as Json | undefined)?.company as Json | undefined)?.id === 'string'
-          ? String(((clientContext.data as Json).company as Json).id)
-          : null;
+      typeof (clientContext.companyId as string | undefined) === 'string' && (clientContext.companyId as string).trim()
+        ? (clientContext.companyId as string).trim()
+        : typeof (clientContext.businessId as string | undefined) === 'string' && (clientContext.businessId as string).trim()
+          ? (clientContext.businessId as string).trim()
+          : typeof ((clientContext.data as Json | undefined)?.company as Json | undefined)?.id === 'string'
+            ? String(((clientContext.data as Json).company as Json).id)
+            : null;
 
     const business = await resolveBusiness(userId, hintedId);
     if (!business) return json(req, { error: 'No active business found for this user.' }, 403);
@@ -605,11 +706,17 @@ serve(async (req: Request): Promise<Response> => {
       ? `Ledgr covers these help topics; point the user at the matching screen: ${kbTopics.join('; ')}.`
       : '';
 
+    const currentRoute = typeof clientContext.currentRoute === 'string' ? clientContext.currentRoute.slice(0, 120) : '';
+    const operatingModels = Array.isArray(clientContext.operatingModels)
+      ? (clientContext.operatingModels as unknown[]).filter((m): m is string => typeof m === 'string').slice(0, 10)
+      : [];
+
     const system = buildSystemPrompt(
       business.name,
       { data, forecast: serverForecast, advice },
       knowledgeBase,
       branchId,
+      { currentRoute, operatingModels },
     );
 
     const content = (await callProvider(system, messages)).trim();
@@ -617,7 +724,15 @@ serve(async (req: Request): Promise<Response> => {
       return json(req, { error: 'The AI provider returned an empty answer.' }, 502);
     }
 
-    return json(req, { content, provider: AI_PROVIDER });
+    const latestUserPrompt = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+    const meta = inferActionAndSuggestions(latestUserPrompt, currentRoute);
+
+    return json(req, {
+      content,
+      provider: AI_PROVIDER,
+      suggestions: meta.suggestions,
+      ...(meta.actionUrl ? { actionUrl: meta.actionUrl, actionLabel: meta.actionLabel } : {}),
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unexpected error';
     console.error('[ai-chat]', message);
