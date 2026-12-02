@@ -77,6 +77,8 @@ describe('Healthcare navigation & workspace architecture', () => {
     const clinicalItems = nav
       .find((section) => section.key === 'clinical_operations')
       ?.items.map((item) => item.path);
+    expect(clinicalItems).toContain('/dashboard');
+    expect(clinicalItems).toContain('/healthcare');
     expect(clinicalItems).toContain('/healthcare/pharmacy');
     expect(clinicalItems).toContain('/healthcare/catalogue');
     expect(clinicalItems).toContain('/healthcare/lab');
