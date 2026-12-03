@@ -14,15 +14,96 @@
 import type { Database as GeneratedDatabase } from './database.generated'
 
 /**
- * The generated schema. Phase 9.1 regenerated database.generated.ts directly
- * from the live staging database, so the former hand-written supplement
- * (database.supplement.ts) is obsolete and has been deleted — every table and
- * view it covered is now part of the generated output.
+ * The generated schema augmented only where `20250101000000_base_schema.sql`
+ * omitted live-DB defaults (`[CONVENTION]` columns) or PostgreSQL views report
+ * non-null columns as nullable in `pg_attribute`.
  *
- * Everything downstream — the `supabase` client, Row/InsertDto/UpdateDto,
- * TableName — resolves through this type.
+ * Healthcare tables, views, functions, and enums are NOT overridden here —
+ * every healthcare type resolves straight from `database.generated.ts`.
  */
-export type Database = GeneratedDatabase
+type OverrideRow<T, Patch> = Omit<T, keyof Patch> & Patch;
+type PublicSchema = GeneratedDatabase['public'];
+
+type PatchedTables = Omit<
+  PublicSchema['Tables'],
+  'accounts' | 'budgets' | 'contacts' | 'invoice_lines' | 'products'
+> & {
+  accounts: Omit<PublicSchema['Tables']['accounts'], 'Insert'> & {
+    Insert: Omit<
+      PublicSchema['Tables']['accounts']['Insert'],
+      'is_bank_account' | 'opening_balance'
+    > & {
+      is_bank_account?: boolean;
+      opening_balance?: number;
+    };
+  };
+  budgets: Omit<PublicSchema['Tables']['budgets'], 'Row' | 'Insert' | 'Update'> & {
+    Row: OverrideRow<PublicSchema['Tables']['budgets']['Row'], { status: 'draft' | 'active' | 'closed' }>;
+    Insert: OverrideRow<
+      PublicSchema['Tables']['budgets']['Insert'],
+      { status?: 'draft' | 'active' | 'closed' }
+    >;
+    Update: OverrideRow<
+      PublicSchema['Tables']['budgets']['Update'],
+      { status?: 'draft' | 'active' | 'closed' }
+    >;
+  };
+  contacts: Omit<PublicSchema['Tables']['contacts'], 'Insert'> & {
+    Insert: Omit<PublicSchema['Tables']['contacts']['Insert'], 'wht_exempt'> & {
+      wht_exempt?: boolean;
+    };
+  };
+  invoice_lines: Omit<PublicSchema['Tables']['invoice_lines'], 'Insert'> & {
+    Insert: Omit<PublicSchema['Tables']['invoice_lines']['Insert'], 'discount_percent'> & {
+      discount_percent?: number;
+    };
+  };
+  products: Omit<PublicSchema['Tables']['products'], 'Insert'> & {
+    Insert: Omit<
+      PublicSchema['Tables']['products']['Insert'],
+      'purchase_tax_code' | 'sales_tax_code'
+    > & {
+      purchase_tax_code?: PublicSchema['Tables']['products']['Insert']['purchase_tax_code'];
+      sales_tax_code?: PublicSchema['Tables']['products']['Insert']['sales_tax_code'];
+    };
+  };
+};
+
+type PatchedViews = Omit<
+  PublicSchema['Views'],
+  'v_partner_client_activity' | 'v_partner_client_usage'
+> & {
+  v_partner_client_activity: Omit<PublicSchema['Views']['v_partner_client_activity'], 'Row'> & {
+    Row: {
+      business_id: string;
+      business_name: string;
+      event_at: string;
+      event_id: string;
+      event_type: string;
+      partner_id: string;
+      status: string;
+      title: string;
+    };
+  };
+  v_partner_client_usage: Omit<PublicSchema['Views']['v_partner_client_usage'], 'Row'> & {
+    Row: OverrideRow<
+      PublicSchema['Views']['v_partner_client_usage']['Row'],
+      {
+        business_id: string;
+        business_name: string;
+        partner_id: string;
+        status: string;
+      }
+    >;
+  };
+};
+
+export type Database = Omit<GeneratedDatabase, 'public'> & {
+  public: Omit<PublicSchema, 'Tables' | 'Views'> & {
+    Tables: PatchedTables;
+    Views: PatchedViews;
+  };
+};
 
 // ---------------------------------------------------------------------------
 // Enum convenience aliases — exact members from live DB enum table

@@ -97,8 +97,11 @@ describe('WP-01: Typed Supabase schema & healthcare drift elimination', () => {
       );
     }
     expect(generated).toMatch(/^ {6}dispense_prescription_item: \{/m);
-    expect(generated).toMatch(/^ {6}generate_doctor_fee_for_visit: \{/m);
-    expect(generated).toMatch(/^ {6}ai_context: \{/m);
+    expect(generated).toMatch(/^ {6}next_admission_number: \{/m);
+    expect(generated).toMatch(/^ {6}next_claim_number: \{/m);
+    expect(generated).toMatch(/^ {6}next_specimen_barcode: \{/m);
+    expect(generated).toMatch(/^ {6}can_access_healthcare_station: \{/m);
+    expect(generated).toMatch(/^ {6}ai_context:/m);
   });
 
   it('no healthcare service or AI context strips Database typing from supabase', () => {

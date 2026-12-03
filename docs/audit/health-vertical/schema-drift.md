@@ -6,17 +6,20 @@ Every table, column, enum/CHECK value, and RPC referenced across `src/services/{
 
 ## 1. Confirmed Schema & Contract Drift (Runtime Failures / Silent Data Loss)
 
+*All schema/column/table/enum drift defects identified in WP-01 have been resolved and enforced via typed `SupabaseClient<Database>` + CI type-regeneration check (`scripts/database/generate-db-types.mjs --check`). Runtime behavioral defects `DEF-01` (non-UUID `p_client_key`, scheduled for WP-02) and `DEF-03` (multi-site `branch_id` feature scope, scheduled for WP-15) remain tracked in `docs/audit/health-vertical/findings-and-reconciliation.md`.*
+
 | Severity | Client Location | Client Reference | Migration / Schema Truth | Actual Runtime Effect | Defect ID |
 | :---: | :--- | :--- | :--- | :--- | :---: |
-| **P0** | `src/services/healthcareService.ts:1980` via `InvoiceRepository.ts:346` | `p_client_key: \`hc-pay:${invoiceId}:${amount}:${paymentDate}\`` (`string`) | `public.record_invoice_payment(p_payment jsonb, p_client_key uuid)` (`20261011000002`, `20270110000000`) | **100% crash (`22P02: invalid input syntax for type uuid`)** on every visit payment | `DEF-01` |
-| **P1** | `src/services/healthcareService.ts:2243` (`checkInAppointment`) | `.from('patient_visits').update({ chief_complaint: appointment.reason })` | `patient_visits` has `triage_notes` (`20261229000000`), **no `chief_complaint` column** (`chief_complaint` is on `clinical_consultations`) | **PostgREST `42703` / `PGRST204` error** whenever an appointment with `reason` is checked in | `DEF-06a` |
-| **P1** | `src/services/healthcareDashboardService.ts:226,440,456` | `.from('doctor_fee_earnings').select('status, net_doctor_fee, ...')` | `doctor_fee_earnings` column is **`earned_commission`** (`20261231000000:155`); `net_doctor_fee` does not exist | **PostgREST `42703` error** (silently ignored); all dashboard commission amounts render as `0` | `DEF-07` |
-| **P1** | `src/services/healthcareDashboardService.ts:457` | `if (r.status === 'settled')` on `doctor_fee_earnings` | `doctor_fee_earnings.status CHECK (status IN ('pending', 'approved', 'posted', 'paid'))` (`20261231000000:157`) | Paid commissions never match `'settled'` and report as `0` | `DEF-07` |
-| **P1** | `src/lib/ai/context.ts:129` (`fetchHealthcareAiMetrics`) | `db.from('ward_beds').select('status')` | Table is **`public.hospital_beds`** (`20270102000000` / `20270104000000`); `ward_beds` does not exist | **PostgREST `42P01` / `PGRST205` error**; AI bed occupancy always returns `0` | `DEF-08` |
-| **P1** | `src/lib/ai/context.ts:136` (`fetchHealthcareAiMetrics`) | `.from('insurance_claims').select('status, insurer_claim_amount, insurer_approved_amount')` | Column is **`approved_amount`** (`20261231000000:71`); `insurer_approved_amount` does not exist | **PostgREST `42703` error**; AI claim totals always fail/return empty | `DEF-08` |
-| **P1** | `src/lib/ai/context.ts:160` (`fetchHealthcareAiMetrics`) | `c.status === 'partially_approved'` on `insurance_claims` | `insurance_claims.status CHECK (status IN ('draft', 'submitted', 'under_review', 'approved', 'rejected', 'settled', 'disputed'))` | Never matches any valid claim row | `DEF-08` |
-| **P1** | `src/pages/healthcare/MedicalInventoryStation.tsx:95` | `useHealthcareRealtime(businessId, ['pharmacy'])` | No `public.pharmacy` table exists (tables are `medication_batches`, `stock_movements`, `products`) | Realtime channel receives zero Postgres change events; inventory grid never auto-refreshes | `DEF-11` |
-| **P1** | `src/services/healthcareService.ts:1782-1812` vs `20270111000000` | `invoices.insert({ ..., branch_id: omitted })` | `invoices.branch_id` exists (`branches`), whereas healthcare tables lack `branch_id` completely | Every clinic invoice lands with `branch_id = NULL`, breaking multi-site & branch P&L | `DEF-03` |
+| *None* | — | — | — | Zero open schema/contract drift items | — |
+
+### Resolved in WP-01 (Typed Schema & Drift Remediation)
+
+| Defect ID | Previously Drifted Reference | Remediated Contract | Location |
+| :---: | :--- | :--- | :--- |
+| `DEF-06a` (drift) | `patient_visits.chief_complaint` | `patient_visits.triage_notes` | `src/services/healthcareService.ts` |
+| `DEF-07` | `doctor_fee_earnings.net_doctor_fee`, `'settled'` | `doctor_fee_earnings.earned_commission`, `'paid'` | `src/services/healthcareDashboardService.ts` |
+| `DEF-08` | `ward_beds`, `insurer_approved_amount`, `'partially_approved'` | `hospital_beds`, `approved_amount`, `'submitted' \| 'under_review' \| 'disputed'` | `src/lib/ai/context.ts` |
+| `DEF-11` | `useHealthcareRealtime(businessId, ['pharmacy'])` | Typed `readonly TableName[]` (`['medication_batches', 'stock_movements', 'products']`) | `src/hooks/useHealthcareRealtime.ts`, `src/pages/healthcare/MedicalInventoryStation.tsx` |
 
 ---
 

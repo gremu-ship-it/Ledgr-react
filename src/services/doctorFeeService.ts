@@ -11,7 +11,6 @@
  * RPC to clear the payable against the bank/cash account.
  */
 
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import type {
   ClinicDoctor,
@@ -21,7 +20,7 @@ import type {
   DoctorFeeEarning,
 } from '@/types/healthcare';
 
-const db = supabase as unknown as SupabaseClient;
+const db = supabase;
 
 export const DOCTOR_EARNING_STATUSES: readonly DoctorEarningStatus[] = [
   'pending',
@@ -353,14 +352,16 @@ export async function accrueDoctorEarnings(
 
   if (error) {
     if (isUniqueViolation(error)) {
-      const { data: existing } = await db
+      let existingQuery = db
         .from('doctor_fee_earnings')
         .select('*')
         .eq('business_id', businessId)
         .eq('doctor_id', doctorId)
-        .eq('visit_id', visitId)
-        .eq('invoice_id', invoiceId)
-        .maybeSingle();
+        .eq('visit_id', visitId);
+      existingQuery = invoiceId
+        ? existingQuery.eq('invoice_id', invoiceId)
+        : existingQuery.is('invoice_id', null);
+      const { data: existing } = await existingQuery.maybeSingle();
       return existing ? normalizeDoctorEarning(existing as Partial<DoctorFeeEarning>) : null;
     }
     throw error;
@@ -463,7 +464,12 @@ export async function postDoctorCommissionsToLedger(
     p_reference: `DOC-COMM-${Date.now()}`,
     p_source_type: 'doctor_commission',
     p_source_id: pending[0]?.id ?? null,
-    p_lines: lines,
+    p_lines: lines.map((line) => ({
+      account_id: line.account_id,
+      debit: line.debit,
+      credit: line.credit,
+      description: line.description,
+    })),
     p_posting_key: postingKey,
   });
 
@@ -545,7 +551,12 @@ export async function postDoctorPayoutToLedger(
     p_reference: `DOC-PAY-${Date.now()}`,
     p_source_type: 'doctor_payout',
     p_source_id: posted[0]?.id ?? null,
-    p_lines: lines,
+    p_lines: lines.map((line) => ({
+      account_id: line.account_id,
+      debit: line.debit,
+      credit: line.credit,
+      description: line.description,
+    })),
     p_posting_key: postingKey,
   });
 

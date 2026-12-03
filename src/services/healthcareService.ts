@@ -15,9 +15,9 @@
  * too so they can be unit-tested without a database.
  */
 
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { repos } from '@/lib/repositories';
+import type { InsertDto, UpdateDto } from '@/dal/types/database';
 import { accrueDoctorEarnings } from '@/services/doctorFeeService';
 import { createInvoiceReceivableEntry } from '@/services/journalService';
 import {
@@ -33,13 +33,8 @@ import type {
   VitalRedFlag,
 } from '@/types/healthcare';
 
-/**
- * The generated Database type predates this vertical, so healthcare tables are
- * not in it yet. Using the untyped client here keeps `from('patients')` legal
- * without weakening the rest of the app, and every response is re-typed to the
- * interfaces below at the boundary.
- */
-const db = supabase as unknown as SupabaseClient;
+/** Typed Supabase client (`Database` schema generated from migrations). */
+const db = supabase;
 
 /** Standard walk-in consultation fee (functional currency, VAT exempt). */
 export const CONSULTATION_FEE = 15_000;
@@ -805,7 +800,7 @@ export async function generateNextMrn(businessId: string, now = new Date()): Pro
 
 /** Create or update a patient. MRNs are generated once and never reissued. */
 export async function savePatient(patient: PatientRecord): Promise<PatientRecord> {
-  const payload: PatientRecord = {
+  const payload: InsertDto<'patients'> = {
     ...patient,
     mrn: patient.mrn?.trim() || (await generateNextMrn(patient.business_id)),
     first_name: patient.first_name.trim(),
@@ -2204,7 +2199,7 @@ export async function updateHealthcareAppointmentStatus(
   status: import('@/types/healthcare').AppointmentStatus,
   extra?: { reminderSentAt?: string | null; visitId?: string | null },
 ): Promise<void> {
-  const patch: Record<string, unknown> = {
+  const patch: UpdateDto<'healthcare_appointments'> = {
     status,
     updated_at: new Date().toISOString(),
   };
@@ -2239,7 +2234,7 @@ export async function checkInAppointment(
       .from('patient_visits')
       .update({
         ...(appointment.doctor_id ? { attending_doctor_id: appointment.doctor_id } : {}),
-        ...(appointment.reason ? { chief_complaint: appointment.reason } : {}),
+        ...(appointment.reason ? { triage_notes: appointment.reason } : {}),
         updated_at: new Date().toISOString(),
       })
       .eq('id', visit.id)

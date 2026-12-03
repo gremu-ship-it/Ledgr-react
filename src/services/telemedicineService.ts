@@ -1,9 +1,9 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import type { UpdateDto } from '@/dal/types/database';
 import type { TelemedicineStatus } from '@/types/healthcare';
 import type { ClinicalFlowVisit } from '@/services/clinicalFlowService';
 
-const db = supabase as unknown as SupabaseClient;
+const db = supabase;
 
 /** Jitsi Meet is embedded directly; no video SDK or npm package is used. */
 export const JITSI_MEET_ORIGIN = 'https://meet.jit.si';
@@ -161,7 +161,7 @@ export async function updateTelemedicineStatus(
   status: TelemedicineStatus,
 ): Promise<ClinicalFlowVisit> {
   const nowIso = new Date().toISOString();
-  const payload: Record<string, unknown> = { telemedicine_status: status };
+  const payload: UpdateDto<'patient_visits'> = { telemedicine_status: status };
   if (status === 'in_call') {
     payload.telemedicine_started_at = nowIso;
   }

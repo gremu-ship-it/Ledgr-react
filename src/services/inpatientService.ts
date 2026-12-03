@@ -10,8 +10,8 @@
  * partial transition (a failed transfer) on a best-effort basis.
  */
 
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import type { InsertDto, UpdateDto } from '@/dal/types/database';
 import { calculateAccommodationCoverage } from '@/lib/healthcare/accommodation';
 import type {
   AccommodationCoveragePolicy,
@@ -33,7 +33,7 @@ import type {
   WardType,
 } from '@/types/healthcare';
 
-const db = supabase as unknown as SupabaseClient;
+const db = supabase;
 
 const BED_STATUSES: readonly BedStatus[] = [
   'available',
@@ -309,10 +309,9 @@ export async function generateAdmissionNumber(
   now = new Date(),
 ): Promise<string> {
   const year = now.getFullYear();
-  const rpc = (db as unknown as { rpc?: SupabaseClient['rpc'] }).rpc;
-  if (typeof rpc === 'function') {
+  if (typeof db.rpc === 'function') {
     try {
-      const { data, error } = await rpc('next_admission_number', {
+      const { data, error } = await db.rpc('next_admission_number', {
         p_business_id: businessId,
       });
       if (!error && typeof data === 'string' && /^ADM-\d{4}-\d{4,}$/.test(data)) {
@@ -405,7 +404,7 @@ export async function createWard(
 ): Promise<HospitalWard> {
   const name = input.name.trim();
   if (!name) throw new Error('Ward name is required');
-  const payload: Record<string, unknown> = {
+  const payload: InsertDto<'hospital_wards'> = {
     business_id: businessId,
     name,
     ward_type: input.wardType,
@@ -439,7 +438,7 @@ export async function updateWard(
     isActive?: boolean;
   },
 ): Promise<HospitalWard> {
-  const payload: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  const payload: UpdateDto<'hospital_wards'> = { updated_at: new Date().toISOString() };
   if (patch.name !== undefined) payload.name = patch.name.trim();
   if (patch.wardType !== undefined) payload.ward_type = patch.wardType;
   if (patch.floorNumber !== undefined) payload.floor_number = nullableText(patch.floorNumber);

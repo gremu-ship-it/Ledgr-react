@@ -13,11 +13,20 @@
  * a business id from the browser without putting it in the WHERE clause.
  */
 
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import type { Database } from '@/dal/types/database';
+import { Constants } from '@/dal/types/database.generated';
 import type { MedicationBatch } from '@/types/healthcare';
 
-const db = supabase as unknown as SupabaseClient;
+type DbCurrencyCode = Database['public']['Enums']['currency_code'];
+
+function toProductCurrency(code: string | undefined): DbCurrencyCode {
+  const upper = (code || 'MWK').toUpperCase();
+  const valid = Constants.public.Enums.currency_code as readonly string[];
+  return valid.includes(upper) ? (upper as DbCurrencyCode) : 'MWK';
+}
+
+const db = supabase;
 
 export const CATALOGUE_KINDS = ['drug', 'supply', 'service', 'product'] as const;
 export type CatalogueItemKind = (typeof CATALOGUE_KINDS)[number];
@@ -158,7 +167,7 @@ export async function listHealthcareCatalogue(
 }
 
 /** Build the payload so both create and update write the same vocabulary. */
-export function cataloguePayload(input: CatalogueItemInput): Record<string, unknown> {
+export function cataloguePayload(input: CatalogueItemInput) {
   const name = input.name.trim();
   if (!name) throw new Error('A catalogue item name is required.');
   if (!isCatalogueKind(input.kind)) throw new Error('Choose a valid catalogue item type.');
@@ -205,7 +214,7 @@ export async function createHealthcareCatalogueItem(
     .from('products')
     .insert({
       business_id: input.businessId,
-      currency: input.currency || 'MWK',
+      currency: toProductCurrency(input.currency),
       ...cataloguePayload(input),
     })
     .select('*')

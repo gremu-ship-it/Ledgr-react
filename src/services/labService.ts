@@ -20,7 +20,6 @@
  * sequence per business and year.
  */
 
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { checkAndTriggerResultsReview } from '@/services/clinicalFlowService';
 import type {
@@ -34,7 +33,7 @@ import type {
   SpecimenType,
 } from '@/types/healthcare';
 
-const db = supabase as unknown as SupabaseClient;
+const db = supabase;
 
 export type ReferenceRange = LabReferenceRange;
 

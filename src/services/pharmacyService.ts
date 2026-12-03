@@ -16,7 +16,6 @@
  * inputs and translates the RPC result.
  */
 
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { nextEntryNumber, postKeyedEntry } from '@/services/journalService';
 import type {
@@ -31,7 +30,7 @@ import type {
   PrescriptionStatus,
 } from '@/types/healthcare';
 
-const db = supabase as unknown as SupabaseClient;
+const db = supabase;
 
 export type { DispenseResult } from '@/types/healthcare';
 
@@ -350,6 +349,7 @@ async function syncBatchReceiptToStockAndGl(
         product_id: productId,
         location_id: locationId,
         movement_type: 'purchase',
+        movement_date: new Date().toISOString().slice(0, 10),
         quantity,
         unit_cost: unitCost,
         reference: `BATCH-${batch.batch_number}`,

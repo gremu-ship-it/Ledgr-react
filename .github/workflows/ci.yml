@@ -86,6 +86,8 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Hydrate packaged PostgreSQL symlinks (Linux runner only)
         run: npm rebuild @embedded-postgres/linux-x64
+      - name: Verify generated Database types match migrations
+        run: node scripts/database/generate-db-types.mjs --check
       - name: Typecheck release harness
         run: npm run test:release:types
       - name: Run isolated release evidence

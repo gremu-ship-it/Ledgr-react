@@ -11,8 +11,8 @@
  * directly.
  */
 
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import type { UpdateDto } from '@/dal/types/database';
 import { calculateAccommodationCoverage } from '@/lib/healthcare/accommodation';
 import type {
   ClaimServiceCategory,
@@ -25,7 +25,7 @@ import type {
   SplitBillItem,
 } from '@/types/healthcare';
 
-const db = supabase as unknown as SupabaseClient;
+const db = supabase;
 
 const CLAIM_STATUSES: readonly ClaimStatus[] = [
   'draft',
@@ -337,7 +337,7 @@ export async function updateInsuranceProvider(
   providerId: string,
   patch: Partial<InsuranceProviderInput>,
 ): Promise<InsuranceProvider> {
-  const payload: Record<string, unknown> = {
+  const payload: UpdateDto<'insurance_providers'> = {
     ...patch,
     updated_at: new Date().toISOString(),
   };
@@ -543,7 +543,7 @@ export async function updateClaimStatus(
   status: ClaimStatus,
   rejectionReason?: string | null,
 ): Promise<InsuranceClaim> {
-  const payload: Record<string, unknown> = {
+  const payload: UpdateDto<'insurance_claims'> = {
     status,
     rejection_reason: status === 'rejected' ? rejectionReason ?? null : null,
     updated_at: new Date().toISOString(),
@@ -681,7 +681,12 @@ async function postClaimSettlementJournal(
     p_reference: remittanceReference,
     p_source_type: 'insurance_claim',
     p_source_id: claimId,
-    p_lines: lines,
+    p_lines: lines.map((line) => ({
+      account_id: line.account_id,
+      debit: line.debit,
+      credit: line.credit,
+      description: line.description,
+    })),
     p_posting_key: `insurance-claim-settlement:${claimId}`,
   });
 
@@ -760,7 +765,7 @@ export async function settleInsuranceClaim(
     );
   }
 
-  const update: Record<string, unknown> = {
+  const update: UpdateDto<'insurance_claims'> = {
     settled_amount: settledAmount,
     approved_amount: settledAmount,
     disallowance_amount: Math.max(0, disallowance),
