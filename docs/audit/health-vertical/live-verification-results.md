@@ -1,7 +1,7 @@
 # Health & Clinic Vertical — Live Verification Gate Results
 
 **Branch:** `arena/0bc31ffb-ledgr-react`  
-**Commit Evaluated:** `974726d` (WP-01 Green; branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`)  
+**Commit Evaluated:** `9131c31` (WP-01 + WP-02 Green; branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`)  
 **Execution Date:** `2026-12-03` (UTC)  
 **Target Safety:** Zero production (`Ledgr` / `hsuhuvuxfuufrlejsatw`) or real staging (`ledgr-staging` / `bkxzgkurcqvccsdjmqzg`) mutations; 100% synthetic patients/organisations on disposable local runtime engines.
 
@@ -23,7 +23,7 @@
 | :--- | :---: | :--- |
 | **1. Schema Drift** | **PASS (schema types) / FAIL (policy & multi-site gaps)** | `generate-db-types.mjs --check` **PASS** (`187` public tables, `456` policies, `623` functions); **0/24** healthcare tables have `FORCE ROW LEVEL SECURITY` or `branch_id`; **10** non-healthcare public tables have 0 policies. |
 | **2. Multi-Role / Multi-Site / Multi-Tenant RLS Matrix** | **FAIL** | **0 / 1,440** cross-tenant leaks (`PASS`), **but** **125** cross-site (`Site 1` → `Site 2`) `SELECT`s allowed across clinical roles, `accountant` has full clinical R/W (`24/24 SELECT`, `22/24 INSERT`, `24/24 UPDATE`), and `auditor` reads **24/24** PHI tables. |
-| **3. Healthcare RPC Runtime & `DEF-01`** | **FAIL** | `DEF-01` **REPRODUCED LIVE** (`22P02` on `hc-pay:<uuid>:50:<date>`); **4 additional live RPC failures** found: `dispense_prescription_item` crashes (`23502` on `stock_movements.movement_date`), `next_specimen_barcode` rejects `lab_tech` (`42501`), `next_claim_number` rejects `billing_clerk` (`42501`), and `next_admission_number` rejects `nurse` (`42501`). |
+| **3. Healthcare RPC Runtime & `DEF-01`** | **FAIL (`DEF-01` FIXED; 4 RPC bugs open)** | Legacy `hc-pay:<uuid>:50:<date>` payload **REPRODUCED** (`22P02`); **WP-02 `finalizeAndPayVisitInvoice` fix VERIFIED LIVE** against PG 17.10 (`65 + 65` split paid with 2 distinct UUIDs + idempotent retry `rowCount: 1`); **4 other live RPC failures remain**: `dispense_prescription_item` (`23502` on `stock_movements.movement_date`), `next_specimen_barcode` (`lab_tech` `42501`), `next_claim_number` (`billing_clerk` `42501`), and `next_admission_number` (`nurse` `42501`). |
 | **4. E2E Financial & Stock Reconciliation** | **FAIL** | Invoice `130` → pay `50 + 80` → idempotent retry → `AR=0`, `Rev=130`, `0` unbalanced journals **PASS**; **however**, `dispense_prescription_item` crashes (`23502`), submitted claim `80` has `0` linked `invoice_id` (`tied: false`), and **0** healthcare dispense-return/refund RPCs exist. |
 | **5. Concurrency Races (2 independent PG clients)** | **FAIL (4 / 4)** | Slot double-booking (`bothSucceeded: true`), batch dispense (`23502` crash for both callers), visit duplicate invoice (`bothSucceeded: true`), and bed admit race (`2` different patients concurrently admitted to the same bed, `activeAdmsOnBed: 2`). |
 | **6. PWA Cache Storage & IndexedDB PHI Audit** | **FAIL** | Workbox `ledgr-api-cache` stored real synthetic PHI (`patient_visits` + `patients` + `contacts`: `SYNTH-MRN-9001`, `Chisomo`, `Penicillin`, `Synthetic fever 38.5C`); `ledgr-rq-cache` stored `SYNTH-MRN-9001`/`Chisomo`; `switchBusiness` wiped `ledgr-rq-cache` **but left Clinic A PHI in `ledgr-api-cache`**; `logout` wiped `ledgr-api-cache` and `ledgr-rq-cache` (`0` PHI). |
@@ -78,12 +78,13 @@ Total cross-site `SELECT`s allowed to Site 1 clinical staff against Site 2 rows:
 
 ## 3. Healthcare RPC Runtime & `DEF-01` Verification
 
-**Outcome:** **FAIL** (`DEF-01` reproduced live; 4 additional RPC runtime failures exposed)
+**Outcome:** **FAIL** (`DEF-01` reproduced on legacy key & **verified fixed live** via `finalizeAndPayVisitInvoice` at `9131c31`; 4 additional RPC runtime failures remain open)
 
 | RPC / Probe | Caller | Observed Result | Verdict |
 | :--- | :--- | :--- | :---: |
-| `record_invoice_payment(jsonb, 'hc-pay:<uuid>:50:<date>')` (`DEF-01` repro) | `A_owner` | **CRASHED**: `SQLSTATE 22P02: invalid input syntax for type uuid: "hc-pay:8b49476f-340a-4eea-ade5-3a504999eebd:50:2026-12-03"` | **FAIL (DEF-01 Open)** |
-| `record_invoice_payment(jsonb, <valid-uuid>)` | `A_owner` | Returned `{ invoice: { status: "partially_paid", amount_paid: 50, amount_due: 80 }, payment: { amount: 50 }, idempotent: false, journal_entry_id: "6a27b309-..." }` | **PASS (with UUID)** |
+| `record_invoice_payment(jsonb, 'hc-pay:<uuid>:50:<date>')` (`DEF-01` repro) | `A_owner` | **CRASHED**: `SQLSTATE 22P02: invalid input syntax for type uuid: "hc-pay:ece8cee6-a445-4ab0-a63d-c1e264b21a06:50:2026-12-03"` | **Reproduced** |
+| `finalizeAndPayVisitInvoice` (WP-02 fix @ `9131c31`, unmocked TS → `InvoiceRepository.recordPayment` → PG 17.10 `record_invoice_payment`) | `A_owner` | **Split `65 + 65` on `130` invoice:** sent 2 distinct UUIDs (`017c47b4-...`, `489b6b64-...`), settled `partially_paid -> paid` (`amountDue: 0`, `visitCompleted: true`, `2` rows). **Retry with explicit UUID (`5a0ccd02-...`):** both calls returned `paid`, `amountPaid: 50`, `retryRowCount: 1` (idempotent). | **PASS (DEF-01 Fixed)** |
+| `record_invoice_payment(jsonb, <valid-uuid>)` (direct SQL) | `A_owner` | Returned `{ invoice: { status: "partially_paid", amount_paid: 50, amount_due: 80 }, payment: { amount: 50 }, idempotent: false, journal_entry_id: "496a1977-..." }` | **PASS (with UUID)** |
 | `dispense_prescription_item(bizA, rxItem, batch, 1, ...)` | `A_pharmacist` & `A_owner` | **BOTH CRASHED**: `SQLSTATE 23502: null value in column "movement_date" of relation "stock_movements" violates not-null constraint` (line 174 of `dispense_prescription_item`) whenever `inventory_locations` exists | **FAIL (New P0 Bug)** |
 | `next_specimen_barcode(bizA)` | `A_lab_tech` (`viewer`/`lab_tech`) | **REJECTED**: `SQLSTATE 42501: You do not have access to this business.` (checks `can_read_financial_data`; succeeds for `A_owner` → `'SMP-2026-0001'`) | **FAIL (Role Bug)** |
 | `next_claim_number(bizA)` | `A_billing_clerk` (`cashier`/`billing_clerk`) | **REJECTED**: `SQLSTATE 42501: Not authorised to create claims for this business.` (succeeds for `A_owner` → `'CLM-2026-0001'`) | **FAIL (Role Bug)** |

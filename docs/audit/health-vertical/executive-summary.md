@@ -1,9 +1,9 @@
 # Health & Clinic Vertical — Executive QA Summary
 
 **Repository:** `gremu-ship-it/Ledgr-react`  
-**Branch / Commit:** `arena/0bc31ffb-ledgr-react` @ `974726d` (WP-01 complete; branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`)  
-**Audit Posture:** Static baseline audit (`9f03f9b`) + WP-01 typed schema regeneration (`974726d`) + Live Verification Gate executed on disposable `embedded-postgres` v17.10 and real headless Chromium + Workbox PWA (`docs/audit/health-vertical/live-verification-results.md`; zero mutations to production `Ledgr` / `hsuhuvuxfuufrlejsatw` or real staging `ledgr-staging` / `bkxzgkurcqvccsdjmqzg`).  
-**Release Verdict:** **NOT READY — DO NOT SHIP** (Live Verification Gate: **FAIL** on Items 2, 3, 4, 5, 6; **PASS** on Item 1 schema types & Item 7 cross-vertical regression; Edge Functions / Realtime / GoTrue **NOT VERIFIED**)
+**Branch / Commit:** `arena/0bc31ffb-ledgr-react` @ `9131c31` (WP-01 + WP-02 complete; branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`)  
+**Audit Posture:** Static baseline audit (`9f03f9b`) + WP-01 typed schema regeneration (`974726d`) + WP-02 `DEF-01` UUID idempotency fix (`9131c31`) + Live Verification Gate executed on disposable `embedded-postgres` v17.10 and real headless Chromium + Workbox PWA (`docs/audit/health-vertical/live-verification-results.md`; zero mutations to production `Ledgr` / `hsuhuvuxfuufrlejsatw` or real staging `ledgr-staging` / `bkxzgkurcqvccsdjmqzg`).  
+**Release Verdict:** **NOT READY — DO NOT SHIP** (Live Verification Gate: **FAIL** on Items 2, 3, 4, 5, 6; **PASS** on Item 1 schema types, `DEF-01` WP-02 live fix verification, & Item 7 cross-vertical regression; Edge Functions / Realtime / GoTrue **NOT VERIFIED**)
 
 ---
 
@@ -57,7 +57,7 @@ Passing `npm run typecheck` (`exit 0`) and `npx vitest run` (`365/365` test file
 
 ## 4. Top Release Blockers (P0)
 
-1. **`DEF-01` [P0]:** `finalizeAndPayVisitInvoice` crashes on Postgres `record_invoice_payment` `uuid` parameter (`hc-pay:...`).
+1. **`DEF-01` [P0 — FIXED in WP-02 (`9131c31`), verified live]:** `finalizeAndPayVisitInvoice` previously passed non-UUID `hc-pay:...` into Postgres `record_invoice_payment` `uuid` parameter (`22P02` crash); now passes valid UUIDs (`newSaveClientKey` / `deriveClientKey`) and preserves retry keys via `BillingPage` ref.
 2. **`DEF-02` [P0]:** `usePermissions.ts` escalates `viewer`/`auditor` to `canWrite: true`; RLS ignores `triage_write` and exposes clinical notes via `clinical_role IS NULL`.
 3. **`DEF-03` [P0]:** Zero `branch_id` multi-site isolation in healthcare schema, queues, wards, batches, and visit invoices (patient safety + branch P&L integrity).
 4. **`DEF-04a..e` [P0]:** Swallowed AR GL/period-lock failures (`DEF-04a`), non-atomic duplicate-prone `createInvoiceForVisit` (`DEF-04b`), draft insurer invoices & unlinked claim settlement (`DEF-04c`), non-atomic inpatient ADT (`DEF-04d`), and swallowed batch receipt stock-GL sync (`DEF-04e`).
@@ -66,14 +66,14 @@ Passing `npm run typecheck` (`exit 0`) and `npx vitest run` (`365/365` test file
 
 ---
 
-## 5. Live Verification Gate Findings (Observed at `974726d`)
+## 5. Live Verification Gate Findings (Re-verified at `9131c31`)
 
 See `docs/audit/health-vertical/live-verification-results.md` for full raw evidence across Items 1–7:
 
-- **WP-01 Verified Live:** `generate-db-types.mjs --check` **PASS** against all `148` replayed migrations (`187` public tables, `456` policies, `623` functions); `DEF-07`, `DEF-08`, `DEF-11`, and `DEF-06a` schema drift resolved.
+- **WP-01 & WP-02 Verified Live:** `generate-db-types.mjs --check` **PASS** against all `148` replayed migrations (`187` public tables, `456` policies, `623` functions). Legacy `hc-pay:<uuid>:50:<date>` crashed live with `SQLSTATE 22P02`, while the **WP-02 `finalizeAndPayVisitInvoice` fix (`9131c31`) executed unmocked against PG 17.10** succeeded on equal-amount split payments (`65 + 65 -> paid`, distinct UUIDs) and idempotent retries (`retryRowCount: 1`).
 - **Cross-Vertical Smoke (Item 7) — PASS:** Construction (`create_project`), Manufacturing (`save_bom_version`), and Retail/POS (`post_pos_sale_plan_gated`) passed before and after healthcare migrations with `0` patient rows visible to the Construction tenant.
 - **Tenant vs. Site & Role Isolation (Item 2) — FAIL:** `0 / 1,440` cross-tenant leaks, **but** `125` cross-site `SELECT`s succeeded from Site 1 clinical staff to Site 2 rows (`0/24` tables have `branch_id`), `accountant` held full clinical read/write (`22/24 INSERT`, `24/24 UPDATE`), and `auditor` read `24/24` PHI tables.
-- **`DEF-01` & Newly Exposed Live RPC Failures (Items 3 & 4) — FAIL:** `record_invoice_payment` crashed live with `SQLSTATE 22P02` on `hc-pay:<uuid>:50:<date>` (passes when given a real UUID, balancing GL with `0` unbalanced entries). Additionally, `dispense_prescription_item` crashed live with `SQLSTATE 23502` (`stock_movements.movement_date` NOT NULL) whenever `inventory_locations` exists, and `next_specimen_barcode` (`lab_tech`), `next_claim_number` (`billing_clerk`), and `next_admission_number` (`nurse`) all rejected assigned clinical roles with `42501`.
+- **Remaining Live RPC & Reconciliation Failures (Items 3 & 4) — FAIL:** `dispense_prescription_item` crashed live with `SQLSTATE 23502` (`stock_movements.movement_date` NOT NULL) whenever `inventory_locations` exists; `next_specimen_barcode` (`lab_tech`), `next_claim_number` (`billing_clerk`), and `next_admission_number` (`nurse`) rejected assigned clinical roles with `42501`; submitted insurance claims (`80`) had `0` linked `invoice_id`s; and `0` healthcare dispense-return/refund RPCs exist.
 - **Concurrency (Item 5) — FAIL (4/4):** Parallel slot booking, duplicate visit invoicing, and concurrent bed admissions (`2` patients admitted to `1` bed) all double-succeeded; parallel batch dispense hit the `23502` `movement_date` crash.
 - **Real Chromium PWA PHI Audit (Item 6) — FAIL:** Workbox `ledgr-api-cache` stored `patient_visits` + `patients` + `contacts` PHI (`SYNTH-MRN-9001`, `Chisomo`, `Penicillin`), and `switchBusiness` evicted `ledgr-rq-cache` **without** clearing Clinic A PHI from `ledgr-api-cache`. Explicit `logout` cleared both `ledgr-api-cache` and `ledgr-rq-cache` (`0` PHI).
 - **Not Verified in Sandbox:** Docker/Podman Supabase Edge Functions, GoTrue email delivery, and live Realtime WebSocket events remain **NOT VERIFIED**.
