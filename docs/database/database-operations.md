@@ -145,25 +145,59 @@ pg_restore --clean --if-exists -d fresh_db ledgr-$(date +%F).dump
 
 ## 6. Cron jobs and secrets (environment configuration)
 
-Three `pg_cron` jobs are declared in migrations with placeholders:
+Five `pg_cron` jobs are declared in migrations. Four call an Edge Function
+over HTTP and ship with `<PROJECT_REF>` / `<CRON_SECRET>` placeholders; the
+expiry sweep has run as plain SQL since 20261017000000:
 
-| Job | Schedule | Migration | Target edge function |
+| Job | Schedule | Declared in | Runs |
 |---|---|---|---|
-| `expire-subscriptions-daily` | `0 1 * * *` | 20260726000003 | `expire-subscriptions` |
-| `send-renewal-reminders-daily` | `0 8 * * *` | 20260726000005 | `send-renewal-reminders` |
-| `generate-partner-invoices-monthly` | monthly | 20260727000006 | `generate-partner-invoices` |
+| `expire-subscriptions-daily` | `5 0 * * *` | 20260726000003, replaced by 20261017000000 §5 | in-database SQL (no placeholder) |
+| `send-renewal-reminders-daily` | `0 8 * * *` | 20260726000005 | `send-renewal-reminders` (HTTP) |
+| `generate-partner-invoices-monthly` | `0 2 1 * *` | 20260727000006 | `generate-partner-invoices` (HTTP) |
+| `retry-failed-webhooks-daily` | `0 6 * * *` | 20260820000000 | `retry-failed-webhooks` (HTTP) |
+| `finalize-account-deletions-daily` | `0 3 * * *` | 20261019000000 (the job had existed on production, undeclared, since before that) | `finalize-account-deletions` (HTTP) |
 
-The migrations contain `<PROJECT_REF>` and `<CRON_SECRET>` placeholders.
-Deployment substitutes them per environment:
+`supabase db push` applies the placeholders verbatim, and 20261017000000 §3
+deactivates any job still holding one (20261019000000 §2 repeats the guard for
+jobs a later migration schedules). Every deploy then runs
+`scripts/ci/apply-cron-jobs.sh` (deploy.yml, after the edge functions): it
+applies `scripts/cron-jobs.sql` with the environment's project ref and
+`CRON_SECRET` substituted, and fails the run unless no job anywhere still holds
+a placeholder **and** every job `cron-jobs.sql` schedules is active. (Since
+2026-10-14 a failure there no longer holds back the frontend deploy; the
+release manifest reports it as `cronJobs`.)
 
-1. Set the edge-function secret: `supabase secrets set CRON_SECRET=<random> SB_ENV=staging`
-2. Apply the migration with the project ref substituted (the CI `deploy.yml`
-   flow does this via `supabase db push`; the cron job commands reference
-   `https://<PROJECT_REF>.supabase.co/functions/v1/...`).
+Three rules follow from the 2026-10-14 staging and 2026-10-16 production incidents:
+
+- **A migration that schedules an HTTP job with a placeholder needs a matching
+  `cron.schedule()` in `scripts/cron-jobs.sql`**, plus the job name in its
+  re-enable list. `retry-failed-webhooks-daily` was missing, so the check failed
+  on every staging deploy from 2026-10-09 to 2026-10-14, and the frontend deploy
+  behind it was skipped (MIXED-VERSION).
+- **A job that exists only in the database is not declared anywhere, and
+  nothing substitutes it.** `finalize-account-deletions-daily` was created
+  out-of-band on production (the function header pointed at a
+  `schedule_finalize_deletions.sql` that no branch ever contained), so it held
+  unsubstituted placeholders and failed the production placeholder check on
+  every deploy from 2026-10-16 while looking active in `cron.job`. 20261019000000
+  adopts it under the same name and schedule; declare jobs in migrations, never
+  by hand in the SQL editor.
+- **`cron.schedule()` never re-enables a job.** It upserts on
+  `(jobname, username)` and rewrites only schedule/command/database, so a job §3
+  deactivated stays inactive after its URL is fixed — the placeholder check
+  passes and the job never fires. `cron-jobs.sql` re-enables its jobs with
+  `cron.alter_job(jobid, null, null, null, null, true)` and is the source of
+  truth for their active flag: a job paused from the dashboard is re-enabled by
+  the next deploy, so pause one durably in `cron-jobs.sql`.
+
+`tests/database/cron_jobs_apply.test.js` replays every migration and runs the
+real `apply-cron-jobs.sh` against a local stand-in for the Management API, so
+both rules are proven on Postgres; `src/lib/__tests__/deployCronContracts.test.ts`
+checks them statically in CI.
 
 **No real secrets are embedded in migrations.** Recreating a fresh environment
-requires: run migrations → set function secrets → ensure `cron.job` rows point
-at the environment's function URLs (verify with the capture script's
+requires: run migrations → set function secrets (`CRON_SECRET` included) → run
+`scripts/ci/apply-cron-jobs.sh` (verify with the capture script's
 `cron_jobs.txt`).
 
 ## 7. Storage buckets (environment configuration)
@@ -192,6 +226,7 @@ Standalone database harnesses (embedded Postgres, not part of `npm test`):
 node tests/database/posting_integrity_migrations.test.js     # posting integrity + quota guard
 node tests/database/public_api_table_convergence.test.js     # legacy public-API tables + repair (§9.8)
 node tests/database/cron_placeholder_sweep.test.js           # pg_cron privilege contract (§9.9)
+node tests/database/cron_jobs_apply.test.js                  # deploy pg_cron step, end to end (§6)
 ```
 
 `npm run db:validate` / `npm run db:validate:strict` are referenced by the Phase
@@ -357,7 +392,11 @@ inventory) is the substitute.
    without the extension installed. Keep the stub faithful to the real
    extension — when `20261017000000` first called `cron.unschedule`, the stub
    did not provide it and the entire release replay aborted (SQLSTATE 42883),
-   blocking 621 database-backed records in `npm run test:release`.
+   blocking 621 database-backed records in `npm run test:release`. Likewise,
+   the stub in `tests/database/cron_placeholder_sweep.test.js` re-activated an
+   existing job on `cron.schedule`, which pg_cron never does; that is how the
+   jobs §3 deactivated could stay inactive on staging with every test green
+   (2026-10-14, §6). It now leaves `active` alone, like the extension.
 
    Note on process: this migration was **edited after it was merged**, which the
    §2 rule otherwise forbids. It is safe here because the change is confined to
@@ -385,3 +424,290 @@ inventory) is the substitute.
    the schema-qualified name or resolve the schema at apply time.** Note the
    SQL editor is not a faithful proxy for `db push`: anything that only works
    there, works nowhere else.
+
+11. **`relation "projects" already exists` (SQLSTATE 42P07).** This is a
+    schema-name collision, not a project-health or connection problem. The
+    former Phase A migration used the generic `public.projects` name, and the
+    failing `CREATE TABLE` found that relation name occupied. The error alone
+    does not establish whether it is an unrelated legacy relation or a
+    Phase A table left by migration-history drift. Retries cannot resolve it.
+    The construction feature now uses the dedicated
+    `public.construction_projects` table; its repositories and later BOQ,
+    valuation and reporting migrations all target that relation.
+
+    `20261028000000_construction_projects.sql` adopts `public.projects` only if
+    its core column types and nullability, primary/foreign keys (matched by
+    definition) and lifecycle status check match the Phase A construction
+    table. Otherwise it leaves the existing relation untouched and creates
+    `construction_projects`. The forward migration
+    `20261028000001_construction_projects_namespace.sql` handles environments
+    that already recorded the old Phase A version (notably staging): it
+    renames only the recognized construction table, rewrites the feature's
+    known RPC bodies, and creates a restricted security-invoker compatibility
+    view only when the old name is free. An unrecognized existing relation is
+    never dropped, renamed or modified.
+
+    Because the reported attempt failed at table creation, do **not** mark
+    `20261028000000` as applied with `supabase migration repair`; that could
+    skip its remaining RLS, grants, FKs, triggers and RPCs. First inspect the
+    remote migration history and relation definition read-only
+    (`scripts/database/diagnose-projects-namespace.sql`). If the version is
+    still pending, apply the corrected chain; if it is already recorded, the
+    edited source will be skipped. After rollout, verify the remote history
+    and confirm `public.construction_projects` has the expected table,
+    policies, indexes and RPC dependencies. The CI push wrapper fails
+    immediately with the migration name and recovery warning on SQLSTATE
+    42P07 instead of spending three attempts retrying deterministic DDL.
+
+    Process exception: the source of `20261028000000` was corrected because the
+    reported failure occurs at its original `CREATE TABLE public.projects`.
+    Remote schema and migration history were not queried, so confirm both
+    before rollout. If production has not recorded that migration, the corrected
+    source can run; if it has recorded the original migration, the source edit is
+    skipped and the forward migration handles the Phase A schema, stopping for
+    manual reconciliation only if the table is missing entirely afterwards.
+    The release suite covers a clean replay, a pre-existing unrelated
+    `public.projects` table, and a simulated staging upgrade from the original
+    Phase A schema.
+
+12. **`Cannot namespace construction projects … (SQLSTATE 55000)`.** The
+    namespace guard described in §11 originally required an *exact* Phase A
+    signature — exactly 13 columns, exactly 9 constraints and the original
+    `projects_*` constraint names — and aborted the push when staging's
+    `public.projects` did not match. That fingerprint rejected genuine but
+    evolved Phase A tables (for example `boq_locked_at` already applied out
+    of order under the old name, an extra guard check, or constraints
+    created while the table was called `construction_projects`), and it
+    also aborted when the name belonged to an unrelated legacy relation
+    whose Phase A history entry was already recorded. Because
+    `20261028000001` sits mid-chain, the one deterministic failure — retried
+    three times by the wrapper before reporting — blocked every later
+    migration on staging (`project status: ACTIVE_HEALTHY` confirmed the
+    project itself was fine).
+
+    Confirmed staging state (remote `schema_migrations`, 2026-10-18):
+    `20261028000000`, `20261030000000` (BOQ), `20261031000001` (valuations)
+    and `20261101000000` (reporting) are recorded, and `20261028000001` is
+    the missing one. The later construction migrations were therefore
+    applied against the old `public.projects` name before the namespace
+    migration existed, so staging's table is an *evolved* Phase A table
+    (it already carries `boq_locked_at` and the BOQ/valuation/reporting
+    tables, policies and RPC bodies built on the old name) — exactly the
+    state the exact-signature fingerprint rejected. On the next push,
+    `supabase db push` skips the recorded versions, applies
+    `20261028000001`, and then applies whatever else is still pending
+    (expected: `20261102000000` and `20261103000000`; confirm with
+    `supabase migration list`, which shows local vs remote per version).
+    The already-recorded BOQ/valuation/reporting migrations are not
+    re-run, so their objects must survive the rename in place: foreign
+    keys and policies follow the table OID automatically, and the
+    namespace migration rewrites the known RPC bodies from
+    `public.projects` to `public.construction_projects`.
+
+    The guard now matches Phase A identity *by definition*: all 13 core
+    columns with their types and nullability (extra columns allowed), a
+    primary key on `id`, foreign keys `business_id → businesses` and
+    `created_by → auth.users` (all matched by column/target, not by
+    constraint name), and the lifecycle status vocabulary in a check
+    constraint (definition, not name). A table matching that identity is
+    renamed with its data, indexes and dependencies intact; the BOQ
+    migration's `boq_locked_at` addition is `IF NOT EXISTS` so an adopted
+    table that already carries the column no longer fails next with
+    SQLSTATE 42701. A `public.projects` that does not match is preserved
+    untouched — never renamed, dropped or modified — and the namespace
+    migration creates `public.construction_projects` and
+    `public.project_status_log` alongside it (logging a WARNING), exactly
+    as the Phase A migration already behaved for the same collision. If
+    the preserved table did hold construction rows, they stay in it for
+    manual reconciliation after the push; nothing is deleted either way.
+    The CI wrapper now also fails fast (no retries) if it ever sees the
+    old 55000 guard from an older checkout, and points at the diagnosis
+    script. `20261028000001` was edited in place for this: it had never
+    applied successfully on the affected environment (it *is* the failing
+    migration, so it is pending there), and environments that did record
+    it skip the edited source as usual. Before retrying a failed staging
+    push, run `scripts/database/diagnose-projects-namespace.sql` read-only
+    to confirm which of the two states the project is in; afterwards,
+    confirm the WARNING/rename outcome in the push log and that the
+    migration target in `supabase migration list` was reached. The
+    release suite covers both states: an evolved original Phase A schema
+    upgrading in place (`construction-project-namespace`), and a legacy
+    `public.projects` preserved while the feature tables are created
+    alongside it (`construction-project-namespace-legacy`).
+
+13. **`project_status_log` collision annotation: preserve evidence before repair.**
+    Production runs `39128722410` and `39131240114` reported a wrapper annotation
+    claiming SQLSTATE `42P07` while applying `20261028000000`. The raw job logs
+    were not accessible from this workspace; **the actual server error remains
+    unconfirmed**. Do not infer an out-of-band application, an unrelated legacy
+    table, or an applied migration from that annotation alone.
+
+    Subsequent **owner-supplied catalog output** (not an independent live query
+    from this workspace) establishes a more specific shape:
+
+    - Remote head `20261027000000`, 133 recorded versions: Phase A and later
+      construction versions are not recorded on that database.
+    - `public.construction_projects` is absent. `public.projects` is a
+      postgres-owned, RLS-enabled ordinary table with the construction core,
+      `boq_locked_at`, and **`lifecycle_state` instead of `status`**, including
+      the five-state lifecycle check. That is not identical to the expected core.
+    - `project_status_log` is postgres-owned and RLS-enabled; its seven core
+      columns/defaults, validated non-deferrable FKs and valid indexes match
+      the construction audit design. Its project FK targets **the existing
+      `public.projects(id)`**, with `ON DELETE CASCADE`.
+    - Both tables grant authenticated users SELECT, not direct writes. No
+      application rows or reliable row counts were inspected.
+
+    The subsequent dependency report ties that table to the construction
+    feature, rather than merely sharing a generic name: procurement/location,
+    audit, BOQ, valuation and retention FKs all target it; `create_project`,
+    `update_project` and `transition_project_status` return its **same composite
+    row-type OID**. Their owner is `postgres`, their actor checks/search paths
+    match the feature, and the project/audit policies match the construction
+    boundary. The reported project/audit tables have no custom triggers or
+    column ACLs. Their related PL/pgSQL bodies still read **`status`**, not
+    `lifecycle_state`; several reports and valuation commands are therefore
+    incompatible with the supplied column shape even before another deploy.
+    This establishes the coupled feature footprint, not how it reached this
+    state. Production row contents/counts remain unknown.
+
+    The original adoption predicate required `status`, so it missed the variant
+    and attempted to create a separate table. That cannot move existing FKs,
+    rows or function return types. Replacing a function's existing composite
+    return type with a new table's type raises `42P13` in a disposable replica;
+    **this reproduces a concrete failure path, not the unavailable original
+    PostgreSQL ERROR line**. The initial audit guard safely refused the split
+    with `55000`; the later catalog evidence permits a narrower, checked
+    in-place convergence instead of treating the safety guard as the repair.
+
+    **Prepared migration correction (not executed on production):**
+
+    1. Both pending Phase A entry points recognize only the reviewed
+       postgres-owned, permanent-table lifecycle variant. Before any rename,
+       catalog checks verify the 13 core columns/defaults/collations, PK/FKs and
+       complete core constraint semantics; reject ambiguous lifecycle columns,
+       an incompatible optional BOQ lock, unreviewed policies/ACLs/triggers, and
+       missing or mismatched typed project RPCs. The existing audit must have
+       the expected seven-column contract, owner, validated/non-deferrable FKs,
+       policy and privilege boundary. A related function that still requires
+       `lifecycle_state` stops conversion for review; no arbitrary text rewrite
+       of unrelated functions is attempted.
+    2. Once those checks pass, normalize `lifecycle_state` to `status`, then
+       let the existing recognized-table adoption rename `projects` to
+       `construction_projects`. PostgreSQL preserves the table/row-type OIDs,
+       column identity, existing rows, FK bindings and composite function return
+       types. The audit table and FKs are **not** dropped, copied or re-pointed.
+    3. Phase A now also runs the namespace migration's existing allowlisted
+       `CREATE OR REPLACE` body rewrite for the known project/BOQ/valuation/
+       reporting RPCs. This preserves function OIDs/owners/grants and avoids a
+       broken interval if only Phase A commits before a later file fails.
+       Namespace replay retains the restricted security-invoker compatibility
+       view; frontend code continues using the physical construction table.
+    4. The supplied graph also has BOQ and valuation objects whose versions
+       are not recorded. Their pending source files originally used unconditional
+       table/index/policy creation (and BOQ function creation), so fixing Phase A
+       alone would merely reach the next collision. Both files now perform
+       catalog-only owner/kind/column/default/constraint/policy/ACL/trigger and
+       index checks **before DDL**, then use guarded `IF NOT EXISTS`, recreate
+       only the declared policy, and use `CREATE OR REPLACE` for BOQ RPCs.
+       Constraint names and extra nullable columns may differ; unreviewed
+       constraint/unique-index semantics, wrong reserved-name indexes, unknown
+       column grants or broader policies stop with `55000`. No missing FK is
+       silently added to an existing table and no unknown object is moved aside.
+
+    These are source corrections for **pending versions**, not a migration-history
+    repair. The nine complete files after `20261027000000` replay successfully
+    in a disposable PostgreSQL fixture with synthetic project/audit/BOQ/
+    valuation/retention rows and the supplied dependency shape. Tests preserve
+    all those rows, table/row-type/RPC/index/FK identities and the synthetic
+    133-version history; authenticated transitions/reports work afterward and
+    direct browser writes remain denied. Refusal tests cover ambiguous/default/
+    owner/constraint/RPC/audit/policy/index mismatches without mutation. **These
+    local results do not establish a successful hosted production deployment.**
+    Review the expanded live catalog evidence, validate staging and approve a
+    single controlled deployment of the corrected revision; do not rerun the
+    unchanged failing revision or mark any version applied to bypass checks.
+    Production deployment explicitly sets `SUPABASE_MIGRATION_AUTO_REPAIR=0`:
+    even a genuine remote-only history hint stops for owner review instead of
+    rewriting the ledger. A maximum version and count do not prove every older
+    remote version matches the checkout.
+
+    There is a reproducible reporting bug: the wrapper previously matched
+    `relation "…" already exists` anywhere in push output. Both construction
+    migrations already use `CREATE TABLE IF NOT EXISTS public.project_status_log`,
+    which emits the benign `NOTICE: relation "project_status_log" already exists,
+    skipping` when the name is occupied. If a later statement or the connection
+    failed, that notice caused a **hardcoded 42P07 annotation**, suppressing the
+    real error. The notice proves neither equivalence nor the cause of failure.
+    The corrected wrapper classifies actual `ERROR:` severity lines, preserves
+    their SQLSTATE/message/statement context, and keeps retries for transport and
+    explicitly transient PostgreSQL conditions (including serialization failures
+    and deadlocks). Schema failures still stop after one attempt; neither those
+    failures nor notices authorize history repair.
+
+    **Inspect without deploying:**
+
+    - Run **Migration forensics (read-only)** → `production` once the workflow is
+      available on GitHub. It uses the existing Management API token and the
+      explicitly selected project's ref, sends catalog SELECTs with
+      `read_only=true`, and requires no database password. A failed/incomplete
+      inspection is **UNKNOWN**, not evidence that an object/version is absent.
+    - Alternatively, run each `@query` section of
+      `scripts/database/diagnose-project-status-log.sql` **separately** in the
+      affected project's SQL editor. Some editors show only the last statement's
+      result; `remote_head`/`recorded_versions` is only the history summary, not
+      the relation inspection. For the remaining RPC/dependency review, open a
+      **new empty query tab** and run only
+      `scripts/database/diagnose-project-status-log-dependencies.sql`: its single
+      statement returns one row labelled `LEDGR_DEPENDENCY_CHECK_V1`, containing
+      full coupled function definitions/return types, direct table and row-type
+      dependents, policies, triggers and incoming FKs. It changes no schema or
+      history and fetches no application rows. Review definitions for embedded
+      credentials before sharing externally.
+    - Or run `bash scripts/ci/remote-schema-forensics.sh --label production` with
+      credentials supplied through your existing secure environment. Do not put
+      credentials into SQL, a command saved in the repo, an issue, or chat.
+    - The report includes relation **owner/OID/kind**, standalone type collisions,
+      column defaults/nullability/identity/generated attributes, PK/FK target
+      columns and delete/update actions, validation/deferral, full index
+      definitions/validity, RLS/policies/roles, grants (including column ACLs),
+      triggers, dependencies, coupled RPC signatures/return types/security, and
+      the construction migration history. Row figures are **estimates**, not
+      proof of an empty table; no application rows are fetched. Local migration
+      SHA-256 hashes identify the exact source being compared.
+
+    **Review the entire failing migration**, not only its audit-table declaration.
+    Phase A can adopt a recognized `public.projects` table, creates the project
+    and audit indexes, enables RLS, replaces policies, revokes direct browser
+    writes, adds procurement/location `project_id` columns and FKs, replaces the
+    lifecycle/procurement/location RPCs and triggers, and verifies authorization
+    and the state machine. The forward namespace migration also rewrites known
+    RPC bodies and may create a restricted compatibility view. Matching seven
+    audit columns alone cannot establish equivalence of all those effects.
+    Compare the deployed revision, remote history, relation ownership and every
+    dependent object before choosing a repair. A function return-type conflict,
+    for example, is not fixed by skipping table creation.
+
+    The pending Phase A and namespace sources now add a **read-only, fail-closed
+    audit guard** before attaching audit indexes/policies/grants: permanent table
+    kind, core column types/nullability/defaults, PK and both validated,
+    non-deferrable FKs (including referenced columns and actions) must match.
+    Unknown shapes raise `55000` with the live owner/columns and inspection path;
+    missing FKs/defaults are **not silently added**. The guard does not constitute
+    an ownership approval or a full-feature equivalence verdict. No audit table
+    is dropped, renamed, re-pointed or rewritten, and no migration is marked
+    applied. Full-file transactional replays verify refusal preserves rows,
+    grants, policies, indexes and function definitions.
+
+    Source-edit exception: production's reported attempt is still failing in
+    `20261028000000`, so a later migration cannot protect that pending replay.
+    Original/namespace sources carry the same reviewed lifecycle normalization
+    and audit checks; BOQ/valuation sources have their own pre-replay checks.
+    Environments that already recorded a version **skip its edited source**;
+    this is not a claim that their live schemas changed, nor a substitute for a
+    separate approved forward migration if a recorded environment needs repair.
+    Confirm remote versions first. Do not `migration repair --status applied`
+    merely to bypass this guard: that skips the remainder of the file. If any
+    object is unrelated or ownership is uncertain, stop for an owner-approved,
+    data-preserving reconciliation plan rather than automatically moving it
+    aside and retrying the deploy.

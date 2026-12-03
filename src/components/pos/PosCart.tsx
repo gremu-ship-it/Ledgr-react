@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Trash2,
   Plus,
@@ -12,7 +13,7 @@ import {
   Check,
   ShieldAlert,
 } from 'lucide-react';
-import type { PosCartItem, PosCustomer, PosDiscount, PosCartTotals } from '@/types/pos';
+import type { PosCartItem, PosCustomer, PosDiscount, PosCartTotals, ManagerOverrideRequest } from '@/types/pos';
 import { formatMwkDetailed } from '@/lib/formatters';
 
 interface PosCartProps {
@@ -33,7 +34,8 @@ interface PosCartProps {
   onUpdateQuantity: (productId: string, quantity: number) => void;
   onRemoveItem: (productId: string) => void;
   onClearCart: () => void;
-  onParkOrder: (notes?: string) => void;
+  onHoldOrder: () => void;
+  canHoldOrder?: boolean;
   onUpdateLineDiscount?: (productId: string, discount?: PosDiscount) => void;
   onUpdateItemDiscount?: (productId: string, discountPercent: number) => void;
   onUpdateOrderDiscount?: (discount?: PosDiscount) => void;
@@ -60,9 +62,7 @@ interface PosCartProps {
   onOverrideLinePrice?: (productId: string, unitPrice: number, token?: string | null) => void;
 }
 
-export type PosOverrideServerRequest =
-  | { kind: 'discount'; percent: number }
-  | { kind: 'price'; productId: string; unitPrice: number };
+export type PosOverrideServerRequest = ManagerOverrideRequest;
 
 export function PosCart({
   items,
@@ -80,7 +80,8 @@ export function PosCart({
   onUpdateQuantity,
   onRemoveItem,
   onClearCart,
-  onParkOrder,
+  onHoldOrder,
+  canHoldOrder = true,
   onUpdateLineDiscount,
   onUpdateItemDiscount,
   onUpdateOrderDiscount,
@@ -94,8 +95,12 @@ export function PosCart({
   canOverridePriceDirectly = false,
   onOverrideLinePrice,
 }: PosCartProps) {
+  const { t } = useTranslation();
   const [editingPriceItem, setEditingPriceItem] = useState<PosCartItem | null>(null);
   const [linePriceValue, setLinePriceValue] = useState<number>(0);
+  // Keep the raw keystrokes while a cashier types a quantity: clearing the
+  // field to type "12" must not snap it back to 1 after the first backspace.
+  const [quantityDrafts, setQuantityDrafts] = useState<Record<string, string>>({});
   // Modal / Dropdown states
   const [isCustomerSelectorOpen, setIsCustomerSelectorOpen] = useState(false);
   const [isNewCustomerModalOpen, setIsNewCustomerModalOpen] = useState(false);
@@ -236,6 +241,26 @@ export function PosCart({
     else if (onCheckout) onCheckout();
   };
 
+  const commitQuantity = (productId: string, rawValue: string) => {
+    const quantity = Math.max(1, parseInt(rawValue, 10) || 1);
+    onUpdateQuantity(productId, quantity);
+    return quantity;
+  };
+
+  const handleQuantityChange = (productId: string, rawValue: string) => {
+    setQuantityDrafts((previous) => ({ ...previous, [productId]: rawValue }));
+    commitQuantity(productId, rawValue);
+  };
+
+  const handleQuantityBlur = (productId: string, rawValue: string) => {
+    commitQuantity(productId, rawValue);
+    setQuantityDrafts((previous) => {
+      const next = { ...previous };
+      delete next[productId];
+      return next;
+    });
+  };
+
   return (
     <div className="flex flex-col h-full bg-white">
       {/* ── Top Header: Customer selector & Park ── */}
@@ -327,12 +352,12 @@ export function PosCart({
         {/* Park & Clear Buttons */}
         <button
           type="button"
-          disabled={items.length === 0}
-          onClick={() => onParkOrder()}
-          title="Park / Hold Order (F8)"
+          disabled={items.length === 0 || !canHoldOrder}
+          onClick={onHoldOrder}
+          title={t('pos.hold.holdCartShortcut')}
           className="flex items-center gap-1.5 px-3 py-2 rounded-2xl border border-gray-200 bg-white hover:bg-amber-50 text-amber-700 text-xs font-bold transition-colors disabled:opacity-40"
         >
-          <PauseCircle className="h-4 w-4" /> Park
+          <PauseCircle className="h-4 w-4" /> {t('pos.hold.holdCart')}
         </button>
 
         <button
@@ -383,17 +408,42 @@ export function PosCart({
                 <div className="flex items-center gap-1.5 bg-white rounded-xl border border-gray-200 p-0.5 shadow-2xs">
                   <button
                     type="button"
-                    onClick={() => onUpdateQuantity(pId, item.quantity - 1)}
+                    aria-label={t('pos.decreaseQuantity')}
+                    onClick={() => {
+                      setQuantityDrafts((previous) => {
+                        const next = { ...previous };
+                        delete next[pId];
+                        return next;
+                      });
+                      if (item.quantity <= 1) onRemoveItem(pId);
+                      else onUpdateQuantity(pId, item.quantity - 1);
+                    }}
                     className="flex h-7 w-7 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 active:scale-90 transition-transform"
                   >
                     <Minus className="h-3 w-3" />
                   </button>
-                  <span className="w-7 text-center text-xs font-black text-gray-900">
-                    {item.quantity}
-                  </span>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    aria-label={`${t('pos.quantity')}: ${item.name}`}
+                    value={quantityDrafts[pId] ?? item.quantity}
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => handleQuantityChange(pId, e.target.value)}
+                    onBlur={(e) => handleQuantityBlur(pId, e.target.value)}
+                    className="w-10 rounded-md border border-gray-200 bg-white px-0.5 py-0.5 text-center text-xs font-black text-gray-900 focus:border-brand-500 focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  />
                   <button
                     type="button"
-                    onClick={() => onUpdateQuantity(pId, item.quantity + 1)}
+                    aria-label={t('pos.increaseQuantity')}
+                    onClick={() => {
+                      setQuantityDrafts((previous) => {
+                        const next = { ...previous };
+                        delete next[pId];
+                        return next;
+                      });
+                      onUpdateQuantity(pId, item.quantity + 1);
+                    }}
                     className="flex h-7 w-7 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 active:scale-90 transition-transform"
                   >
                     <Plus className="h-3 w-3" />
@@ -548,7 +598,7 @@ export function PosCart({
                 />
                 {lineDiscountValue > maxCashierDiscountPercent && (
                   <p className="text-[11px] font-bold text-amber-600 mt-1 flex items-center gap-1">
-                    <ShieldAlert className="h-3.5 w-3.5" /> Requires Manager PIN override (&gt;{maxCashierDiscountPercent}%)
+                    <ShieldAlert className="h-3.5 w-3.5" /> {t('pos.override.requiresManagerApproval', { percent: maxCashierDiscountPercent })}
                   </p>
                 )}
               </div>
@@ -593,7 +643,7 @@ export function PosCart({
                 />
                 {orderDiscountInput > maxCashierDiscountPercent && (
                   <p className="text-[11px] font-bold text-amber-600 mt-1 flex items-center gap-1">
-                    <ShieldAlert className="h-3.5 w-3.5" /> Requires Manager PIN override (&gt;{maxCashierDiscountPercent}%)
+                    <ShieldAlert className="h-3.5 w-3.5" /> {t('pos.override.requiresManagerApproval', { percent: maxCashierDiscountPercent })}
                   </p>
                 )}
               </div>

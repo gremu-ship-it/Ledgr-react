@@ -55,6 +55,45 @@ function normalizeRole(input: string): string | null {
   return null;
 }
 
+const ALLOWED_CLINICAL_ROLES = new Set([
+  'reception',
+  'nurse',
+  'clinician',
+  'lab_tech',
+  'radiologist',
+  'pharmacist',
+  'billing_clerk',
+  'medical_director',
+]);
+
+const CLINICAL_ROLE_ALIASES: Record<string, string> = {
+  doctor: 'clinician',
+  physician: 'clinician',
+  md: 'clinician',
+  triage_nurse: 'nurse',
+  triage: 'nurse',
+  receptionist: 'reception',
+  front_desk: 'reception',
+  lab_technician: 'lab_tech',
+  laboratory: 'lab_tech',
+  radiology_tech: 'radiologist',
+  pharmacy: 'pharmacist',
+  hmo_clerk: 'billing_clerk',
+  insurance_clerk: 'billing_clerk',
+};
+
+function normalizeClinicalRole(input: unknown): { ok: boolean; value: string | null } {
+  if (input === undefined || input === null || String(input).trim() === '') {
+    return { ok: true, value: null };
+  }
+  const normalized = String(input).trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const mapped = CLINICAL_ROLE_ALIASES[normalized] ?? normalized;
+  if (ALLOWED_CLINICAL_ROLES.has(mapped)) {
+    return { ok: true, value: mapped };
+  }
+  return { ok: false, value: null };
+}
+
 serve(async (req) => {
   _req = req;
   if (req.method === 'OPTIONS') {
@@ -95,6 +134,7 @@ serve(async (req) => {
     let body: {
       business_id?: string;
       role?: string;
+      clinical_role?: string | null;
       email?: string;
       phone?: string;
       origin?: string;
@@ -110,10 +150,24 @@ serve(async (req) => {
 
     const businessId = (body.business_id || '').trim();
     const rawRole = (body.role || '').trim();
+    const clinicalRoleParsed = normalizeClinicalRole(body.clinical_role);
     const rawPhone = body.phone ? body.phone.trim() : '';
     const phone = rawPhone ? normalizePhone(rawPhone) : null;
     const email = body.email && !phone ? body.email.trim().toLowerCase() : null;
     const origin = body.origin || '';
+
+    if (!clinicalRoleParsed.ok) {
+      return new Response(
+        JSON.stringify({
+          error: `Invalid clinical_role '${body.clinical_role}'. Allowed: ${Array.from(ALLOWED_CLINICAL_ROLES).join(', ')}`,
+        }),
+        {
+          status: 400,
+          headers: { ...corsHeadersForRequest(_req), 'Content-Type': 'application/json' },
+        },
+      );
+    }
+    const clinicalRole = clinicalRoleParsed.value;
 
     if (!businessId) {
       return new Response(JSON.stringify({ error: 'business_id is required' }), {
@@ -229,6 +283,7 @@ serve(async (req) => {
         email: email || null,
         phone: phone || null,
         role,
+        clinical_role: clinicalRole,
         token,
         invited_by: callerId,
         invited_at: now.toISOString(),
@@ -252,6 +307,7 @@ serve(async (req) => {
         invite_url: inviteUrl,
         business_name: business?.name ?? null,
         role,
+        clinical_role: clinicalRole,
         email,
         phone,
         expires_at: expiresAt,

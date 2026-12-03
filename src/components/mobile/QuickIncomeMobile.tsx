@@ -4,6 +4,7 @@ import { CheckCircle, ChevronRight, ArrowLeft, Search, Package, Tag, Building2, 
 import { MwkNumberPad } from './MwkNumberPad';
 import { BottomSheet } from './BottomSheet';
 import { createLogger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/errorHandler';
 import { repos } from '@/lib/repositories';
 import { createInvoiceJournalEntry } from '@/services/journalService';
 import { deductStockAndPostCogs } from '@/services/inventoryJournalService';
@@ -11,6 +12,7 @@ import type { InsertDto, Row } from '@/dal/types/database';
 import { enqueue, generateOfflineNumber, isOfflineError } from '@/offline/queueApi';
 import { invalidateAfterIncome } from '@/lib/queryInvalidation';
 import { useAutoSaveDraft } from '@/hooks/useAutoSaveDraft';
+import { useCapability } from '@/hooks/useCapability';
 
 const log = createLogger('QuickIncomeMobile');
 
@@ -76,6 +78,10 @@ export function QuickIncomeMobile({ businessId, open, onClose }: QuickIncomeMobi
     enabled: Boolean(businessId),
     staleTime: 1000 * 60 * 5,
   });
+  const servicesEnabled = useCapability('services');
+  const selectableProducts = servicesEnabled
+    ? products
+    : products.filter((product) => product.product_type !== 'service');
 
   const { data: branches = [] } = useQuery({
     queryKey: ['branches', businessId],
@@ -156,11 +162,11 @@ export function QuickIncomeMobile({ businessId, open, onClose }: QuickIncomeMobi
 
   const filteredProducts = useMemo(() => {
     const q = productSearchQuery.toLowerCase();
-    if (!q) return products.slice(0, 30);
-    return products
+    if (!q) return selectableProducts.slice(0, 30);
+    return selectableProducts
       .filter((p) => p.name.toLowerCase().includes(q) || (p.sku && p.sku.toLowerCase().includes(q)) || (p.description && p.description.toLowerCase().includes(q)))
       .slice(0, 30);
-  }, [products, productSearchQuery]);
+  }, [selectableProducts, productSearchQuery]);
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -232,7 +238,7 @@ export function QuickIncomeMobile({ businessId, open, onClose }: QuickIncomeMobi
             // HARDENING 2026-09-26: never report success when the ledger or
             // stock posting failed. The invoice itself is saved; say so.
             log.error('Journal / stock posting failed', { error: err });
-            throw new Error(`Invoice ${created.invoice_number} was saved, but its accounting or stock posting failed: ${(err as Error).message}. Please contact support before retrying.`, { cause: err });
+            throw new Error(`Invoice ${created.invoice_number} was saved, but its accounting or stock posting failed: ${getErrorMessage(err)}. Please contact support before retrying.`, { cause: err });
           }
         }
         return { offline: false };
@@ -479,7 +485,7 @@ export function QuickIncomeMobile({ businessId, open, onClose }: QuickIncomeMobi
           >
             {mutation.isPending ? 'Saving…' : 'Record Income ✓'}
           </button>
-          {mutation.isError && <p className="text-center text-sm text-red-600">{(mutation.error as Error).message}</p>}
+          {mutation.isError && <p className="text-center text-sm text-red-600">{getErrorMessage(mutation.error)}</p>}
         </div>
       )}
     </BottomSheet>

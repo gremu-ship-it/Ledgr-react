@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Receipt, Zap, Trash2, AlertCircle, CheckCircle, RefreshCw, Eye } from 'lucide-react';
+import { Plus, Receipt, Zap, Trash2, AlertCircle, CheckCircle, RefreshCw, Eye, CreditCard } from 'lucide-react';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useDensity } from '@/hooks/useDensity';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
@@ -14,6 +14,8 @@ import { VAT_STANDARD_RATE, VAT_STANDARD_RATE_PERCENT } from '@/lib/vat';
 import { useAppStore } from '@/store/useAppStore';
 import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { repos } from '@/lib/repositories';
+import { ImportTemplateMenu } from '@/components/data/ImportTemplateMenu';
+import { RecordBillPaymentModal } from '@/components/expenses/RecordBillPaymentModal';
 import type { InsertDto, Row } from '@/dal/types/database';
 import { createExpenseJournalEntry, type ExpenseAccountAllocation } from '@/services/journalService';
 import { resolveExpenseLineAccountId } from '@/services/inventoryJournalService';
@@ -22,6 +24,7 @@ import { resolveTransactionRate } from '@/lib/currency';
 import { enqueue, generateOfflineNumber, isOfflineError } from '@/offline/queueApi';
 import { invalidateAfterExpense } from '@/lib/queryInvalidation';
 import { createLogger } from '@/lib/logger';
+import { deriveClientKey } from '@/lib/clientKeys';
 import { webhookService } from '@/services/webhook/WebhookService';
 import { isAbortError } from '@/lib/supabase';
 import {
@@ -149,6 +152,16 @@ async function addStockForBranchPurchase(
   const movements = [];
   for (const line of linesWithProducts) {
     if (trackedProductIds.has(line.productId)) {
+      // One bill can bring in the same product at two different costs (two
+      // batches, two sizes). Stock movements are unique per
+      // business/source/product/location, so without a per-line key the
+      // second line is silently dropped as a duplicate and the subledger ends
+      // up short. The key also makes an offline replay a no-op.
+      const stockKey = deriveClientKey(
+        `expense-stock:${sourceId}:${line.productId}:${line.quantity}:${line.unitCost}`,
+        0,
+      );
+
       movements.push({
         business_id: businessId,
         product_id: line.productId,
@@ -162,6 +175,7 @@ async function addStockForBranchPurchase(
         source_id: sourceId,
         reference,
         created_by: createdBy,
+        client_key: stockKey,
       });
     }
   }
@@ -363,6 +377,10 @@ interface ExpenseLine {
 interface ExpenseForm {
   contact_id:     string;
   expense_number: string;
+  /** The supplier's OWN invoice reference (expenses.reference). Ledgr's internal
+   *  expense_number stays separate; construction procurement duplicate prevention
+   *  registers this value against the existing supplier bill. */
+  reference:      string;
   expense_date:   string;
   due_date:       string;
   notes:          string;
@@ -370,6 +388,18 @@ interface ExpenseForm {
   department_id:  string;   // NEW
   currency:       string;
   exchange_rate:  string;
+  /** Explicit, default-off: this bill's stock is posted by an approved construction
+   *  goods-receipt command, so the legacy per-line purchase hook must not run and
+   *  create a second receipt for the same bill. */
+  construction_bill: boolean;
+  /** How much of the bill is being paid at the point it is recorded.
+   *
+   *  Previously a bill was ALWAYS saved unpaid and the credit-purchase case had
+   *  no way to express "we paid 1.2M of the 4M today". Leaving it at 0 saves the
+   *  bill as an approved payable; anything above 0 records the supplier payment
+   *  through record_expense_payment, which posts DR Trade Creditors / CR Cash and
+   *  leaves the balance outstanding. */
+  amount_paid_now: string;
   lines:          ExpenseLine[];
 }
 
@@ -856,8 +886,10 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
 
   const [alert, setAlert] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [form, setForm]   = useState<ExpenseForm>({
-    contact_id: '', expense_number: '', expense_date: today(), due_date: '', notes: '',
+    contact_id: '', expense_number: '', reference: '', expense_date: today(), due_date: '', notes: '',
     branch_id: '', department_id: '', currency: currentBusiness?.business?.base_currency || 'MWK', exchange_rate: '',
+    construction_bill: false,
+    amount_paid_now: '0',
     lines: [{ description: '', quantity: '1', unit_price: '', discount_percent: '0', tax_code: 'vat_standard', account_id: '', product_id: '' }],
   });
 
@@ -874,6 +906,10 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
   });
 
   function setField(field: keyof Omit<ExpenseForm, 'lines'>, value: string) {
+    setForm((f) => ({ ...f, [field]: value }));
+  }
+
+  function setFlag(field: 'construction_bill', value: boolean) {
     setForm((f) => ({ ...f, [field]: value }));
   }
 
@@ -937,6 +973,36 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
       if (validLines.length === 0) throw new Error('Add at least one line item');
       if (validLines.some((l) => !l.account_id)) throw new Error('Every line needs an expense category');
 
+      // DUPLICATE GUARD. A bill that repeats an earlier one — same supplier,
+      // same money, same document date, same goods — is how a reversed
+      // purchase silently comes back as a second expense (EXP-0478 reversed,
+      // then EXP-0490 re-entered identically and back-dated to its date).
+      // Warn rather than block: two identical loads in a day is a real
+      // purchase, so the user decides, but it can no longer happen silently.
+      const duplicates = await repos.expense.findPossibleDuplicates(businessId, {
+        contactId: form.contact_id || null,
+        totalAmount: total,
+        expenseDate: form.expense_date,
+        lines: validLines.map((l) => ({
+          productId: l.product_id || null,
+          quantity: parseFloat(l.quantity) || 0,
+          unitPrice: parseFloat(l.unit_price) || 0,
+        })),
+      });
+      if (duplicates.length > 0) {
+        const described = duplicates
+          .map((d) => `${d.expense_number} (${d.status}, ${formatMwkDetailed(Number(d.total_amount))})`)
+          .join(', ');
+        const proceed = window.confirm(
+          `This looks like a bill you already recorded: ${described}.\n\n` +
+          'Same supplier, same total, same date and the same stock lines. ' +
+          'If it is the same purchase, cancel and use the existing bill — or enter the ' +
+          "supplier's invoice number so the two can be told apart.\n\n" +
+          'Record it as a separate purchase anyway?',
+        );
+        if (!proceed) return;
+      }
+
       const functionalCurrency = currentBusiness?.business?.base_currency || 'MWK';
       const originalCurrency = form.currency || functionalCurrency;
       const manualRate = form.exchange_rate ? parseFloat(form.exchange_rate) : null;
@@ -967,7 +1033,11 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
           business_id:    businessId,
           expense_number: form.expense_number,
           expense_type:   'bill',
-          status:         'draft',
+          // A bill is a liability from the moment it is recorded: the journal
+          // entry (DR Inventory/expense, CR Trade Creditors) posts immediately.
+          // Saving it as `draft` hid it from the payables summary, so a
+          // MK 4,000,000 supplier bill moved the ledger and showed nowhere.
+          status:         'approved',
           contact_id:     form.contact_id || null,
           expense_date:   form.expense_date,
           due_date:       form.due_date || null,
@@ -986,6 +1056,9 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
           wht_amount:     0,
           total_amount:   total,
           amount_paid:    0,
+          // The supplier's own invoice reference, stored on the existing
+          // expenses.reference column that construction procurement registers.
+          reference:      form.reference.trim() || null,
           notes:          form.notes || null,
           branch_id:      form.branch_id || null,  // NEW: cost centre
           department_id:  form.department_id || null,  // NEW: cost centre
@@ -1048,21 +1121,27 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
           form.department_id || null,
         );
 
-        // NEW: add stock for every line that has a product selected.
-        await addStockForBranchPurchase(
-          businessId,
-          form.branch_id || null,
-          validLines
-            .filter((l) => l.product_id)
-            .map((l) => ({
-              productId: l.product_id,
-              quantity: parseFloat(l.quantity) || 0,
-              unitCost: parseFloat(l.unit_price) || 0,
-            })),
-          created.id,
-          form.expense_number,
-          null,
-        );
+        // Add stock for every line that has a product selected — UNLESS this bill
+        // is declared a construction procurement bill, in which case the approved
+        // goods-receipt command is the only receipt. Posting here as well would
+        // create a second receipt for the same bill, and the construction matcher
+        // refuses a bill that has already moved stock (bill-already-inventoried).
+        if (!form.construction_bill) {
+          await addStockForBranchPurchase(
+            businessId,
+            form.branch_id || null,
+            validLines
+              .filter((l) => l.product_id)
+              .map((l) => ({
+                productId: l.product_id,
+                quantity: parseFloat(l.quantity) || 0,
+                unitCost: parseFloat(l.unit_price) || 0,
+              })),
+            created.id,
+            form.expense_number,
+            null,
+          );
+        }
       } catch (err) {
         log.error('Journal entry failed', err as Error, { expenseNumber: form.expense_number });
         throw new Error(
@@ -1071,9 +1150,58 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
           { cause: err },
         );
       }
+
+      // Part payment at the point of recording. Nothing is written when the
+      // bill is unpaid in full — that is the common credit-purchase case, and
+      // the bill simply stays an outstanding payable.
+      const paidNow = parseFloat(form.amount_paid_now) || 0;
+      if (paidNow > 0) {
+        if (paidNow > total + 0.01) {
+          throw new Error(
+            `The amount paid now (${formatMwkDetailed(paidNow)}) cannot exceed the bill total ` +
+            `(${formatMwkDetailed(total)}). The bill is saved; correct the payment from the expense list.`,
+          );
+        }
+        try {
+          await repos.expense.recordPaymentForBill(
+            {
+              business_id:      businessId,
+              expense_id:       created.id,
+              payment_date:     form.expense_date,
+              amount:           paidNow,
+              currency:         originalCurrency,
+              exchange_rate:    rate.rate,
+              original_currency: originalCurrency,
+              original_amount:  paidNow,
+              functional_currency: functionalCurrency,
+              functional_amount: paidNow * rate.rate,
+              rate_date:        rate.rateDate,
+              rate_is_stale:    rate.isStale,
+              payment_method:   'bank_transfer',
+              reference:        form.reference.trim() || null,
+              bank_account_id:  null,
+              notes:            `Paid at bill entry — ${form.expense_number}`,
+              created_by:       null,
+            } as InsertDto<'expense_payments'>,
+          );
+        } catch (err) {
+          log.error('Bill part payment failed', err as Error, { expenseNumber: form.expense_number });
+          throw new Error(
+            `Bill ${form.expense_number} was saved, but recording the payment against it failed: ` +
+            `${(err as Error).message}. Use the Balance column in the expense list to record it.`,
+            { cause: err },
+          );
+        }
+      }
     },
     onSuccess: () => {
-      setAlert({ type: 'success', message: 'Expense created and posted successfully.' });
+      const paidNow = parseFloat(form.amount_paid_now) || 0;
+      setAlert({
+        type: 'success',
+        message: paidNow > 0
+          ? `Bill created. ${formatMwkDetailed(paidNow)} paid, ${formatMwkDetailed(Math.max(0, total - paidNow))} left outstanding.`
+          : `Bill created with ${formatMwkDetailed(total)} outstanding. Record payments from the expense list.`,
+      });
       queryClient.invalidateQueries({ queryKey: ['expenses'] });
       setTimeout(() => { setAlert(null); onSuccess(); }, 1500);
     },
@@ -1109,6 +1237,29 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
               <label className="mb-1 block text-sm font-medium text-gray-700">Expense Number</label>
               <input type="text" value={form.expense_number} onChange={(e) => setField('expense_number', e.target.value)}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-gray-700">Supplier invoice reference</label>
+              <input type="text" value={form.reference} onChange={(e) => setField('reference', e.target.value)}
+                placeholder="The reference printed on the supplier's own invoice"
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
+              <p className="mt-1 text-xs text-gray-500">
+                Recorded as the supplier's reference for this bill (Ledgr's Expense Number stays internal). A duplicate
+                reference for the same supplier is refused by construction procurement; it needs an evidenced exception.
+              </p>
+            </div>
+            <div className="flex items-start gap-2 rounded-lg bg-gray-50 p-3">
+              <input type="checkbox" id="construction_bill" checked={form.construction_bill}
+                onChange={(e) => setFlag('construction_bill', e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500" />
+              <label htmlFor="construction_bill" className="text-xs text-gray-700">
+                <span className="block text-sm font-medium text-gray-700">Construction procurement bill</span>
+                Do not post stock from this bill. Stock is posted only by an approved construction goods-receipt
+                command, so the bill can be matched to its receipts without a second receipt.
+              </label>
             </div>
           </div>
 
@@ -1268,6 +1419,31 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
             </div>
           </div>
 
+          <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
+            <label className="mb-1 block text-sm font-medium text-gray-700">
+              Paid to supplier now (optional)
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              max={total}
+              value={form.amount_paid_now}
+              onChange={(e) => setField('amount_paid_now', e.target.value)}
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:w-48"
+            />
+            <p className="mt-1 text-xs text-gray-500">
+              Leave at 0 for a bill on credit — the full amount stays outstanding and shows as a
+              payable. Enter a smaller figure to record a part payment now; DR Trade Creditors /
+              CR Cash is posted for exactly that amount.
+            </p>
+            {(parseFloat(form.amount_paid_now) || 0) > 0 && (
+              <p className="mt-1 text-xs font-medium text-gray-700">
+                {formatMwkDetailed(Math.max(0, total - (parseFloat(form.amount_paid_now) || 0)))} will remain outstanding.
+              </p>
+            )}
+          </div>
+
           <div>
             <label className="mb-1 block text-sm font-medium text-gray-700">Notes (optional)</label>
             <textarea rows={2} value={form.notes} onChange={(e) => setField('notes', e.target.value)}
@@ -1328,6 +1504,18 @@ function useRetryPosting(businessId: string) {
 
 // ── Expense List ──────────────────────────────────────────────────────────────
 
+/**
+ * A bill that still owes money and can therefore take a payment.
+ *
+ * `amount_paid` is the source of truth, not the status: the server command
+ * updates the amount first, so a bill is only offered as payable while a
+ * balance genuinely remains. `void` is excluded because the payment command
+ * refuses it.
+ */
+function outstandingOnBill(expense: Row<'expenses'>): number {
+  if (expense.status === 'void') return 0;
+  return Math.max(0, Number(expense.total_amount) - Number(expense.amount_paid ?? 0));
+}
 
 function ExpenseList({ businessId }: { businessId: string }) {
   const queryClient = useQueryClient();
@@ -1351,6 +1539,9 @@ function ExpenseList({ businessId }: { businessId: string }) {
 
   const retry = useRetryPosting(businessId);
   const [retryingId, setRetryingId] = useState<string | null>(null);
+  // The bill currently being paid. recordPayment has always existed
+  // server-side; this is the screen that finally calls it.
+  const [payingBill, setPayingBill] = useState<Row<'expenses'> | null>(null);
 
   // Pull-to-refresh resets the infinite query back to page 1 and re-fetches.
   const onRefresh = useCallback(async () => {
@@ -1387,6 +1578,9 @@ function ExpenseList({ businessId }: { businessId: string }) {
                 key={exp.id}
                 actions={[
                   { label: 'View', icon: Eye, color: 'bg-gray-700', action: () => {} },
+                  ...(outstandingOnBill(exp) > 0.01
+                    ? [{ label: 'Pay', icon: CreditCard, color: 'bg-brand-500', action: () => setPayingBill(exp) }]
+                    : []),
                   { label: needsPosting ? 'Retry' : 'Posted', icon: needsPosting ? RefreshCw : CheckCircle, color: needsPosting ? 'bg-amber-500' : 'bg-brand-500', action: () => { if (needsPosting) { setRetryingId(exp.id); retry.mutate(exp, { onSettled: () => setRetryingId(null) }); } } },
                 ]}
               >
@@ -1400,11 +1594,16 @@ function ExpenseList({ businessId }: { businessId: string }) {
                     <p className="text-xs text-gray-500">{exp.expense_date}</p>
                     <p className="text-sm font-bold text-gray-900">{formatMwkDetailed(exp.total_amount)}</p>
                   </div>
-                  <div className="mt-1">
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
                     {needsPosting ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">Needs Posting</span>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-brand-600">Posted</span>
+                    )}
+                    {outstandingOnBill(exp) > 0.01 && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">
+                        {formatMwkDetailed(outstandingOnBill(exp))} due
+                      </span>
                     )}
                   </div>
                 </div>
@@ -1424,6 +1623,7 @@ function ExpenseList({ businessId }: { businessId: string }) {
                   <th scope="col" className={`${thClass} text-right`}>Amount</th>
                   <th scope="col" className={`hidden sm:table-cell ${thClass} text-right`}>Paid</th>
                   <th scope="col" className={`hidden sm:table-cell ${thClass} text-center`}>Status</th>
+                  <th scope="col" className={`hidden md:table-cell ${thClass} text-right`}>Balance</th>
                   <th scope="col" className={`${thClass} text-center`}>Posting</th>
                 </tr>
               </thead>
@@ -1438,6 +1638,20 @@ function ExpenseList({ businessId }: { businessId: string }) {
                       <td className={`${tdClass} text-right font-medium`}>{formatMwkDetailed(exp.total_amount)}</td>
                       <td className={`hidden sm:table-cell ${tdClass} text-right text-gray-500`}>{formatMwkDetailed(exp.amount_paid)}</td>
                       <td className={`hidden sm:table-cell ${tdClass} text-center`}><StatusBadge status={exp.status} /></td>
+                      <td className={`hidden md:table-cell ${tdClass} text-right`}>
+                        {outstandingOnBill(exp) > 0.01 ? (
+                          <button
+                            onClick={() => setPayingBill(exp)}
+                            className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 hover:bg-brand-100"
+                            title={`Record a payment against ${exp.expense_number}`}
+                          >
+                            <CreditCard className="h-3 w-3" />
+                            {formatMwkDetailed(outstandingOnBill(exp))}
+                          </button>
+                        ) : (
+                          <span className="text-xs text-gray-400">—</span>
+                        )}
+                      </td>
                       <td className={`${tdClass} text-center`}>
                         {needsPosting ? (
                           <button
@@ -1464,6 +1678,15 @@ function ExpenseList({ businessId }: { businessId: string }) {
             <div className="border-t border-red-100 bg-red-50 px-4 py-2.5 text-xs text-red-700">Retry failed: {(retry.error as Error).message}</div>
           )}
         </div>
+      )}
+
+      {payingBill && (
+        <RecordBillPaymentModal
+          bill={payingBill}
+          businessId={businessId}
+          onClose={() => setPayingBill(null)}
+          onSuccess={() => setPayingBill(null)}
+        />
       )}
 
       {/* ── Infinite scroll sentinel & status ─────────────────────── */}
@@ -1519,6 +1742,7 @@ export function ExpensesPage() {
           <p className="mt-1 text-sm text-gray-500">Track and manage expenses for {currentBusiness.business.name}</p>
         </div>
         <div className="flex gap-2 flex-wrap">
+          <ImportTemplateMenu entityTypes={['bills']} />
           <button onClick={() => setTab('quick')}
             className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
             <Zap className="h-4 w-4 text-brand-500" />Quick Entry

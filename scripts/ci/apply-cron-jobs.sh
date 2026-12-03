@@ -1,20 +1,33 @@
 #!/usr/bin/env bash
 # ============================================================================
 # Point the HTTP-dispatched pg_cron jobs at the real Edge Function URLs, and
-# prove afterwards that no ACTIVE scheduled job is still holding a placeholder
-# (inactive, parked ones are reported as warnings — see the verify section).
+# prove afterwards that no scheduled job is still holding a placeholder and
+# that every job scheduled by scripts/cron-jobs.sql is active.
 #
 # Why this exists
 # ---------------
-# The schedule migrations (20260726000003 / 20260726000005 / 20260727000006)
-# are applied verbatim by `supabase db push`, placeholders and all, so every
-# environment ended up with cron jobs posting to
+# The schedule migrations (20260726000003 / 20260726000005 / 20260727000006 /
+# 20260820000000 / 20261019000000) are applied verbatim by `supabase db push`,
+# placeholders and all, so every environment ended up with cron jobs posting to
 # 'https://<PROJECT_REF>.supabase.co/functions/v1/...'. pg_net swallows the
 # DNS failure, so the jobs looked healthy in cron.job while doing nothing:
 # subscriptions were never expired and renewal reminders were never sent
 # (verified against artifacts/database/capture/cron_jobs.json, 2026-09-29).
 # scripts/cron-jobs.sql was written to repair that but was never wired into
 # any workflow. This script is that missing wiring.
+#
+# Why "active" is verified too (2026-10-14)
+# -----------------------------------------
+# 20261017000000 deactivates every job still holding a placeholder, on the
+# understanding that this script re-creates it active. But cron.schedule()
+# never touches `active` on an existing job, so a rescheduled job kept the
+# right URL and stayed inactive: it never fired, and the placeholder check
+# alone still passed. scripts/cron-jobs.sql now re-enables its jobs
+# explicitly, and the second check below fails the deploy if any of them is
+# missing or inactive.
+#
+# A failure here no longer blocks the frontend deploy (deploy.yml gates the
+# frontend on build/migrate/verify/edge only), but it still fails the run.
 #
 # SQL is executed through the Supabase Management API query endpoint rather
 # than psql: the runner already holds SUPABASE_ACCESS_TOKEN, and it avoids
@@ -25,29 +38,52 @@
 #   SUPABASE_PROJECT_REF    target project ref
 #   CRON_SECRET             shared secret the cron-invoked functions check
 # Optional env:
-#   SUPABASE_ENV_LABEL      human label for log messages (default: supabase)
+#   SUPABASE_ENV_LABEL           human label for log messages (default: supabase)
+#   SUPABASE_MANAGEMENT_API_URL  Management API base URL (default
+#                                https://api.supabase.com; only the test
+#                                harness tests/database/cron_jobs_apply.test.js
+#                                points it elsewhere)
 # ============================================================================
 set -euo pipefail
 
 : "${SUPABASE_ACCESS_TOKEN:?SUPABASE_ACCESS_TOKEN is not set}"
 : "${SUPABASE_PROJECT_REF:?SUPABASE_PROJECT_REF is not set}"
 label="${SUPABASE_ENV_LABEL:-supabase}"
+api_base="${SUPABASE_MANAGEMENT_API_URL:-https://api.supabase.com}"
+api_base="${api_base%/}"
 
 if [[ -z "${CRON_SECRET:-}" ]]; then
-  echo "::error::CRON_SECRET is not configured for ${label}. The cron-invoked Edge Functions (renewal reminders, partner invoices) reject every unauthenticated call, so scheduling them without it would recreate the silent-no-op failure this step exists to prevent."
+  echo "::error::CRON_SECRET is not configured for ${label}. The cron-invoked Edge Functions (renewal reminders, partner invoices, webhook retry) reject every unauthenticated call, so scheduling them without it would recreate the silent-no-op failure this step exists to prevent."
   exit 1
 fi
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-sql_file="$(mktemp)"
-trap 'rm -f "${sql_file}"' EXIT
+cron_sql="${repo_root}/scripts/cron-jobs.sql"
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "${tmp_dir}"' EXIT
+sql_file="${tmp_dir}/cron-jobs.sql"
 
 sed -e "s|<PROJECT_REF>|${SUPABASE_PROJECT_REF}|g" \
     -e "s|<CRON_SECRET>|${CRON_SECRET}|g" \
-    "${repo_root}/scripts/cron-jobs.sql" > "${sql_file}"
+    "${cron_sql}" > "${sql_file}"
 
 if grep -q '<PROJECT_REF>\|<CRON_SECRET>' "${sql_file}"; then
   echo "::error::Placeholder substitution failed for ${label}; refusing to schedule cron jobs."
+  exit 1
+fi
+
+# The jobs this deploy owns: every cron.schedule('<name>', ...) call in
+# scripts/cron-jobs.sql (full-line comments ignored). The active check below
+# is derived from the file itself, so it cannot drift from what was applied.
+managed_jobs="$(python3 - "${cron_sql}" <<'PY'
+import re, sys
+lines = open(sys.argv[1]).read().splitlines()
+text = "\n".join(l for l in lines if not l.lstrip().startswith("--"))
+print("\n".join(dict.fromkeys(re.findall(r"cron\.schedule\(\s*'([^']+)'", text))))
+PY
+)"
+if [[ -z "${managed_jobs}" ]]; then
+  echo "::error::Found no cron.schedule('<job name>', ...) call in scripts/cron-jobs.sql; refusing to report the ${label} cron jobs as verified."
   exit 1
 fi
 
@@ -58,7 +94,7 @@ run_sql() {
   local payload
   payload="$(python3 -c 'import json,sys; print(json.dumps({"query": open(sys.argv[1]).read()}))' "${file}")"
   curl -sS --max-time 60 -w '\n%{http_code}' \
-    -X POST "https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_REF}/database/query" \
+    -X POST "${api_base}/v1/projects/${SUPABASE_PROJECT_REF}/database/query" \
     -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
     -H "Content-Type: application/json" \
     -d "${payload}"
@@ -88,95 +124,89 @@ while :; do
   attempt=$((attempt + 1))
 done
 
-# --- Verify: no ACTIVE job may still contain a placeholder ------------------
-# This is the check whose absence let the breakage live in production for
-# months: an active job posting to 'https://<PROJECT_REF>.supabase.co/...'
-# looks healthy in cron.job while doing nothing. It is read-only and cheap.
-#
-# Only ACTIVE placeholder jobs fail the deploy. An inactive one cannot fire,
-# so it is not silently broken, just visibly parked. Migration 20261017000000
-# §3 deliberately deactivates every placeholder job so that "active" means
-# "working". The jobs cron-jobs.sql owns are re-created above with real values
-# and come back active. A job it does NOT own stays parked: today that is
-# 'retry-failed-webhooks-daily' (20260820000000), whose redispatch cannot yet
-# authenticate to webhook-dispatcher. Parked jobs are reported as a warning
-# on every deploy instead.
-#
-# Failing on parked jobs too stopped the deploy AFTER the database had
-# migrated and skipped the frontend, leaving staging mixed-version
-# (2026-10-09, 2026-10-14).
-verify_file="$(mktemp)"
-trap 'rm -f "${sql_file}" "${verify_file}"' EXIT
-cat > "${verify_file}" <<'SQL'
-select jobname, schedule, active
+# --- Verification (read-only, cheap) -----------------------------------------
+# Runs one query; sets verify_status / verify_body. Returns non-zero when the
+# endpoint did not answer 2xx (the apply itself already succeeded by then, so
+# an unanswerable check is reported as a warning, not a failure).
+verify_status=""
+verify_body=""
+verify_query() {
+  local response
+  response="$(run_sql "$1" || true)"
+  verify_status="$(printf '%s' "${response}" | tail -n 1)"
+  verify_body="$(printf '%s' "${response}" | sed '$d')"
+  [[ "${verify_status}" == 2* ]]
+}
+
+report_rows() {
+  printf '%s\n' "${verify_body}" | head -n 5 | while IFS= read -r line; do
+    line="${line//::/: :}"
+    [[ -z "${line}" ]] && continue
+    echo "::error::  ${line:0:400}"
+  done
+}
+
+failed=0
+
+# 1. No scheduled job may still contain a placeholder. This is the check whose
+#    absence let the breakage live in production for months. It deliberately
+#    includes INACTIVE jobs: a deactivated placeholder job is a job a migration
+#    declares and scripts/cron-jobs.sql fails to schedule (2026-10-14:
+#    retry-failed-webhooks-daily) — the fix is to add it there, not to look
+#    away from it.
+placeholder_file="${tmp_dir}/verify-placeholders.sql"
+cat > "${placeholder_file}" <<'SQL'
+select jobname, schedule, active, username
   from cron.job
  where command like '%<PROJECT_REF>%'
     or command like '%<CRON_SECRET>%'
  order by jobname;
 SQL
 
-verify_response="$(run_sql "${verify_file}" || true)"
-verify_status="$(printf '%s' "${verify_response}" | tail -n 1)"
-verify_body="$(printf '%s' "${verify_response}" | sed '$d')"
-
-if [[ "${verify_status}" != 2* ]]; then
-  echo "::warning::Could not verify cron job commands on ${label} (HTTP ${verify_status:-none}); the apply step itself succeeded."
-  exit 0
-fi
-
-# The endpoint returns the result set as a JSON array of row objects. Print
-# one "<state>\t<jobname>\t<schedule>" line per row, where state is "parked"
-# only for an explicit active = false. Anything else counts as active: a
-# missing or unexpected value must never let a live placeholder job through.
-# Exit 3 if the body is not the expected shape.
-classify_rows='
-import json, sys
-try:
-    rows = json.load(sys.stdin)
-except ValueError:
-    sys.exit(3)
-if not isinstance(rows, list) or not all(isinstance(r, dict) and "jobname" in r for r in rows):
-    sys.exit(3)
-for r in rows:
-    parked = r.get("active") in (False, "f", "false")
-    fields = ("parked" if parked else "active", r.get("jobname"), r.get("schedule"))
-    # Never emit an empty field: tab is IFS whitespace, so the reader below
-    # would collapse it and shift the columns.
-    print("\t".join(" ".join(str(f).split()) or "-" for f in fields))
-'
-
-if ! classified="$(printf '%s' "${verify_body}" | python3 -c "${classify_rows}")"; then
-  # Unexpected response shape: fall back to the original, conservative rule
-  # (any listed job fails the deploy), since active and parked can't be told apart.
+if verify_query "${placeholder_file}"; then
+  # Empty result set = no placeholders left.
   if printf '%s' "${verify_body}" | grep -q 'jobname'; then
-    echo "::error::Cron jobs on ${label} still contain unsubstituted placeholders (could not tell active from parked jobs in the response):"
-    printf '%s\n' "${verify_body}" | head -n 5 | while IFS= read -r line; do
-      echo "::error::  ${line:0:400}"
-    done
-    exit 1
-  fi
-  echo "::warning::Could not parse the cron job verification result for ${label}; the apply step itself succeeded."
-  exit 0
-fi
-
-active_jobs=0
-while IFS=$'\t' read -r state jobname schedule; do
-  [[ -z "${state}" ]] && continue
-  jobname="${jobname//::/: :}"
-  schedule="${schedule//::/: :}"
-  if [[ "${state}" == "parked" ]]; then
-    echo "::warning::pg_cron job '${jobname:0:200}' (${schedule:0:100}) on ${label} still holds a deploy-time placeholder but is INACTIVE, so it never runs. scripts/cron-jobs.sql does not manage it. Add it there with real values once it should run."
+    echo "::error::Cron jobs on ${label} still contain unsubstituted placeholders — they will never fire. Each job a migration schedules with a placeholder needs a matching cron.schedule() in scripts/cron-jobs.sql:"
+    report_rows
+    failed=1
   else
-    if ((active_jobs == 0)); then
-      echo "::error::Active cron jobs on ${label} still contain unsubstituted placeholders — they will never fire:"
-    fi
-    echo "::error::  ${jobname:0:200} (${schedule:0:100})"
-    active_jobs=$((active_jobs + 1))
+    echo "Verified: no pg_cron job on ${label} contains an unsubstituted placeholder."
   fi
-done <<< "${classified}"
-
-if ((active_jobs > 0)); then
-  exit 1
+else
+  echo "::warning::Could not verify cron job commands on ${label} (HTTP ${verify_status:-none}); the apply step itself succeeded."
 fi
 
-echo "Verified: no active pg_cron job on ${label} contains an unsubstituted placeholder."
+# 2. Every job scheduled by scripts/cron-jobs.sql must exist for this role and
+#    be active. An inactive job has the right URL and still never fires.
+names_sql=""
+managed_count=0
+while IFS= read -r name; do
+  [[ -z "${name}" ]] && continue
+  names_sql+="${names_sql:+, }'${name//\'/\'\'}'"
+  managed_count=$((managed_count + 1))
+done <<< "${managed_jobs}"
+
+active_file="${tmp_dir}/verify-active.sql"
+cat > "${active_file}" <<SQL
+select m.jobname, j.active, j.username
+  from unnest(array[${names_sql}]::text[]) as m(jobname)
+  left join cron.job j
+    on j.jobname = m.jobname
+   and j.username = current_user
+ where j.jobid is null
+    or j.active is not true;
+SQL
+
+if verify_query "${active_file}"; then
+  if printf '%s' "${verify_body}" | grep -q 'jobname'; then
+    echo "::error::Cron jobs scheduled by scripts/cron-jobs.sql are missing or INACTIVE on ${label} — they will never fire (cron.schedule() does not re-enable a deactivated job; cron-jobs.sql must do it with cron.alter_job):"
+    report_rows
+    failed=1
+  else
+    echo "Verified: all ${managed_count} job(s) scheduled by scripts/cron-jobs.sql are active on ${label}."
+  fi
+else
+  echo "::warning::Could not verify that the ${label} cron jobs are active (HTTP ${verify_status:-none}); the apply step itself succeeded."
+fi
+
+exit "${failed}"

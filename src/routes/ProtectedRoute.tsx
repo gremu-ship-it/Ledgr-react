@@ -2,7 +2,9 @@ import { Navigate, Outlet, useLocation } from 'react-router';
 import { useAppStore } from '@/store/useAppStore';
 import { LoadingSpinner } from '@/components/LoadingSpinner';
 import { useIsPlatformAdmin } from '@/hooks/useIsPlatformAdmin';
+import { useDefaultRoute } from '@/hooks/useDefaultRoute';
 import { NoBusinessAccess } from '@/routes/NoBusinessAccess';
+import { readPartnerClientContext } from '@/partner/partnerClientContext';
 
 export function ProtectedRoute() {
   const currentUser        = useAppStore((s) => s.currentUser);
@@ -10,6 +12,7 @@ export function ProtectedRoute() {
   const businesses         = useAppStore((s) => s.businesses);
   const isBusinessesLoading = useAppStore((s) => s.isBusinessesLoading);
   const location           = useLocation();
+  const hasPartnerContextRequest = Boolean(readPartnerClientContext());
 
   // Wait for both auth and businesses to finish loading
   if (isAuthLoading || isBusinessesLoading) {
@@ -26,6 +29,7 @@ export function ProtectedRoute() {
   // "ask your admin" paths. See NoBusinessAccess for the full rationale.
   if (
     businesses.length === 0 &&
+    !hasPartnerContextRequest &&
     location.pathname !== '/create-business'
   ) {
     return <NoBusinessAccess />;
@@ -35,15 +39,18 @@ export function ProtectedRoute() {
 }
 
 export function PublicOnlyRoute() {
-  const currentUser   = useAppStore((s) => s.currentUser);
-  const isAuthLoading = useAppStore((s) => s.isAuthLoading);
+  const currentUser         = useAppStore((s) => s.currentUser);
+  const isAuthLoading       = useAppStore((s) => s.isAuthLoading);
+  const isBusinessesLoading = useAppStore((s) => s.isBusinessesLoading);
+  const currentBusiness     = useAppStore((s) => s.currentBusiness);
+  const defaultRoute        = useDefaultRoute();
 
-  if (isAuthLoading) {
+  if (isAuthLoading || (currentUser && isBusinessesLoading && !currentBusiness)) {
     return <LoadingSpinner fullScreen label="Loading…" />;
   }
 
   if (currentUser) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={defaultRoute} replace />;
   }
 
   return <Outlet />;

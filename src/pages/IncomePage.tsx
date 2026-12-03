@@ -5,7 +5,9 @@ import { Plus, FileText, Zap, Trash2, AlertCircle, CheckCircle, Eye, CreditCard,
 import { formatMwkDetailed } from '@/lib/formatters';
 import { VAT_STANDARD_RATE, VAT_STANDARD_RATE_PERCENT } from '@/lib/vat';
 import { useAppStore } from '@/store/useAppStore';
+import { getErrorMessage } from '@/lib/errorHandler';
 import { repos } from '@/lib/repositories';
+import { ImportTemplateMenu } from '@/components/data/ImportTemplateMenu';
 import type { InsertDto, Row } from '@/dal/types/database';
 import { AddContactModal } from '@/components/AddContactModal';
 import { createInvoiceJournalEntry, createInvoiceReceivableEntry } from '@/services/journalService';
@@ -25,6 +27,7 @@ import { createLogger } from '@/lib/logger';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useDensity } from '@/hooks/useDensity';
 import { useBrandTheme } from '@/hooks/useBrandTheme';
+import { useCapability } from '@/hooks/useCapability';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useInfiniteKeysetList } from '@/hooks/useInfiniteKeysetList';
 import { PullToRefreshIndicator } from '@/components/mobile/PullToRefreshIndicator';
@@ -299,6 +302,10 @@ function QuickEntryTab({ businessId, onSuccess }: { businessId: string; onSucces
   const { data: branches = [] } = useBranches(businessId);
   const { data: departments = [] } = useDepartments(businessId);
   const { data: products = [] } = useAllProducts(businessId);
+  const servicesEnabled = useCapability('services');
+  const selectableProducts = servicesEnabled
+    ? products
+    : products.filter((product) => product.product_type !== 'service');
 
   const [form, setForm] = useState<QuickEntryForm>({
     issue_date: today(), description: '', amount: '', currency: currentBusiness?.business?.base_currency || 'MWK', exchange_rate: '', payment_method: 'cash',
@@ -456,7 +463,7 @@ function QuickEntryTab({ businessId, onSuccess }: { businessId: string; onSucces
           }
           log.error('Quick-sale RPC failed (nothing was saved)', { error: rpcErr });
           throw new Error(
-            `${(rpcErr as Error)?.message ?? 'The income could not be saved.'} ` +
+            `${getErrorMessage(rpcErr) || 'The income could not be saved.'} ` +
             `Nothing was saved — it is safe to try again.`,
             { cause: rpcErr },
           );
@@ -487,7 +494,7 @@ function QuickEntryTab({ businessId, onSuccess }: { businessId: string; onSucces
             );
           } catch (err) {
             log.error('Journal entry failed', { error: err });
-            throw new Error(`Accounting journal entry failed: ${(err as Error).message}`, { cause: err });
+            throw new Error(`Accounting journal entry failed: ${getErrorMessage(err)}`, { cause: err });
           }
 
           // Releases stock and posts DR Cost of Sales / CR Inventory in the
@@ -526,7 +533,7 @@ function QuickEntryTab({ businessId, onSuccess }: { businessId: string; onSucces
       invalidateAfterIncome(queryClient, { touchedInventory: result.touchedInventory });
       setTimeout(() => { setAlert(null); onSuccess(); }, 1500);
     },
-    onError: (err: Error) => setAlert({ type: 'error', message: err.message }),
+    onError: (err: Error) => setAlert({ type: 'error', message: getErrorMessage(err) }),
   });
 
   function set(field: keyof QuickEntryForm, value: string) {
@@ -595,7 +602,7 @@ function QuickEntryTab({ businessId, onSuccess }: { businessId: string; onSucces
             <ProductSelect
               value={form.product_id}
               onChange={(v) => set('product_id', v)}
-              products={products}
+              products={selectableProducts}
             />
           </div>
 
@@ -687,9 +694,25 @@ function InvoiceBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
   const { data: branches = [] } = useBranches(businessId);
   const { data: departments = [] } = useDepartments(businessId);
   const { data: products = [] } = useAllProducts(businessId);
+  const servicesEnabled = useCapability('services');
+  const selectableProducts = servicesEnabled
+    ? products
+    : products.filter((product) => product.product_type !== 'service');
+  // Construction projects are an optional, additive link on an invoice. The list
+  // is branch-scoped by RLS, so a site the signed-in user may not work in is never
+  // offered — which is what makes "the selection is in the list" a real
+  // authorisation check rather than a UI convenience. No construction module is
+  // required to raise an ordinary invoice.
+  const { data: constructionSites = [] } = useQuery({
+    queryKey: ['construction-sites', businessId],
+    queryFn: () => repos.construction.findSites(businessId),
+    enabled: Boolean(businessId),
+  });
+  const activeConstructionSites = constructionSites.filter((site) => site.is_active !== false);
 
   const [alert, setAlert] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [showAddCustomer, setShowAddCustomer] = useState(false);
+  const [constructionSiteId, setConstructionSiteId] = useState('');
   const [form, setForm] = useState<InvoiceForm>({
     contact_id: '', invoice_number: '', issue_date: today(), due_date: '',
     notes: '', terms: 'Payment due within 30 days.', template: 'professional', project_code: '', lpo_number: '', payment_provider: '', payment_reference: '', branch_id: '', department_id: '', currency: currentBusiness?.business?.base_currency || 'MWK', exchange_rate: '',
@@ -772,6 +795,26 @@ function InvoiceBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
       const validLines = form.lines.filter((l) => l.description.trim() && parseFloat(l.unit_price) > 0);
       if (validLines.length === 0) throw new Error('Add at least one line item');
 
+      // Construction project link. `invoices.project_code` is TEXT, not a foreign
+      // key: it records the site's project reference and nothing enforces it later.
+      // The three checks below are the whole guard rail — same business, still in
+      // the user's branch-scoped list, and consistent with the invoice's branch.
+      const site = constructionSiteId
+        ? constructionSites.find((candidate) => candidate.id === constructionSiteId)
+        : undefined;
+      if (constructionSiteId && !site) {
+        throw new Error('That construction project is no longer available for this business. Choose it again.');
+      }
+      if (constructionSiteId && site && site.business_id !== businessId) {
+        throw new Error('That construction project belongs to another business.');
+      }
+      if (site && site.is_active === false) {
+        throw new Error('That construction project is closed. Choose an active project.');
+      }
+      if (site && form.branch_id && site.branch_id !== form.branch_id) {
+        throw new Error('The invoice branch and the construction project\u2019s branch differ. Choose a project in the invoice\u2019s branch, or clear the branch.');
+      }
+
       const functionalCurrency = currentBusiness?.business?.base_currency || 'MWK';
       const originalCurrency = form.currency || functionalCurrency;
       const manualRate = form.exchange_rate ? parseFloat(form.exchange_rate) : null;
@@ -812,7 +855,7 @@ function InvoiceBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
           notes:            form.notes || null,
           terms:            form.terms || null,
           template:         form.template,
-          project_code:     form.project_code || null,
+          project_code:     site ? site.project_ref : (form.project_code || null),
           lpo_number:       form.lpo_number || null,
           payment_provider: form.payment_provider || null,
           payment_reference: form.payment_reference || null,
@@ -858,7 +901,7 @@ function InvoiceBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
           // HARDENING 2026-09-26: a missing revenue journal is not
           // "non-critical" — the invoice would be off the ledger silently.
           log.error('Journal entry failed', { error: err });
-          throw new Error(`Invoice ${created.invoice_number} was saved, but its journal entry failed: ${(err as Error).message}. Please contact support before retrying.`, { cause: err });
+          throw new Error(`Invoice ${created.invoice_number} was saved, but its journal entry failed: ${getErrorMessage(err)}. Please contact support before retrying.`, { cause: err });
         }
 
         // Reduce stock for every line that has a product selected, and post
@@ -883,7 +926,7 @@ function InvoiceBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
       setTimeout(() => { setAlert(null); onSuccess(); }, 1500);
     },
-    onError: (err: Error) => setAlert({ type: 'error', message: err.message }),
+    onError: (err: Error) => setAlert({ type: 'error', message: getErrorMessage(err) }),
   });
 
   return (
@@ -974,6 +1017,36 @@ function InvoiceBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
             )}
           </div>
 
+          {/* Optional construction project: sets the invoice's project reference. */}
+          {activeConstructionSites.length > 0 && (
+            <div>
+              <label className="mb-1 block text-sm font-medium text-gray-700">
+                Construction project <span className="font-normal text-gray-400">(optional)</span>
+              </label>
+              <select
+                value={constructionSiteId}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setConstructionSiteId(next);
+                  const chosen = activeConstructionSites.find((candidate) => candidate.id === next);
+                  setField('project_code', chosen ? chosen.project_ref : '');
+                }}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+              >
+                <option value="">None</option>
+                {activeConstructionSites.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.site_code} · {candidate.site_name} ({candidate.project_ref})
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-gray-500">
+                Sets this invoice&rsquo;s project code to the site&rsquo;s project reference. Materials issued to the
+                site are recorded in the construction workspace; they are never added to this invoice automatically.
+              </p>
+            </div>
+          )}
+
           {/* NEW: Branch selector at invoice level */}
           {branches.length > 0 && (
             <div>
@@ -1031,7 +1104,7 @@ function InvoiceBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
                         <ProductSelect
                           value={line.product_id}
                           onChange={(v) => setLine(idx, 'product_id', v)}
-                          products={products}
+                          products={selectableProducts}
                           placeholder="Select…"
                           className="w-full rounded bg-transparent px-1 py-0.5 text-sm focus:outline-none focus:ring-1 focus:ring-brand-500"
                         />
@@ -1309,6 +1382,7 @@ export function IncomePage() {
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
+          <ImportTemplateMenu entityTypes={['invoices']} />
           <button onClick={() => setTab('quick')}
             className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
             <Zap className="h-4 w-4 text-brand-500" />Quick Entry

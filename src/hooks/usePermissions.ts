@@ -1,4 +1,6 @@
 import { useAppStore } from '@/store/useAppStore';
+import type { OrganisationCapability } from '@/lib/capabilities/profile';
+import { getClinicalRoleConfig, normalizeClinicalRole } from '@/lib/healthcare/roles';
 
 /**
  * All permission booleans derived from the current user's role
@@ -43,6 +45,15 @@ export interface Permissions {
 
   /** True when no business is selected or user has no membership */
   isGuest: boolean;
+
+  /** Granular clinical sub-role when configured on business_users.clinical_role */
+  clinicalRole?: string | null;
+
+  /** True when the user can view clinical SOAP notes / diagnoses */
+  canReadClinicalNotes?: boolean;
+
+  /** True when the user can author clinical SOAP notes / diagnoses / orders */
+  canWriteClinicalNotes?: boolean;
 }
 
 const GUEST: Permissions = {
@@ -59,6 +70,9 @@ const GUEST: Permissions = {
   canViewFinance: false,
   role: null,
   isGuest: true,
+  clinicalRole: null,
+  canReadClinicalNotes: false,
+  canWriteClinicalNotes: false,
 };
 
 export function usePermissions(): Permissions {
@@ -67,8 +81,10 @@ export function usePermissions(): Permissions {
   if (!currentBusiness) return GUEST;
 
   const role = currentBusiness.role;
+  const clinicalRole = currentBusiness.clinical_role ?? null;
 
-  switch (role) {
+  const base = ((): Permissions => {
+    switch (role) {
     case 'owner':
       return {
         canRead: true,
@@ -445,14 +461,106 @@ export function usePermissions(): Permissions {
 
     default:
       return GUEST;
+    }
+  })();
+
+  if (base.isGuest) return GUEST;
+
+  const clinicalProfile = getClinicalRoleConfig(clinicalRole);
+  const normalizedClinicalRole = clinicalProfile?.value ?? clinicalRole;
+  const isClinicPrivileged = role === 'owner' || role === 'admin';
+
+  const canReadClinicalNotes = clinicalProfile
+    ? clinicalProfile.canReadClinicalNotes
+    : ['owner', 'admin', 'accountant', 'auditor', 'manager', 'board_member'].includes(role);
+
+  const canWriteClinicalNotes = clinicalProfile
+    ? clinicalProfile.canWriteClinicalNotes
+    : ['owner', 'admin', 'accountant'].includes(role);
+
+  if (clinicalProfile && !isClinicPrivileged) {
+    return {
+      ...base,
+      // Clinical practitioners/clerks must be able to save records in their
+      // assigned clinical stations even when paired with a conservative base role.
+      canWrite: true,
+      canViewFinance: clinicalProfile.canViewFinance,
+      canViewInventory: clinicalProfile.canViewInventory,
+      canViewReports: clinicalProfile.canViewReports,
+      canViewPayroll: false,
+      canWritePayroll: false,
+      canDelete: false,
+      canManageUsers: false,
+      canManageBilling: false,
+      clinicalRole: normalizedClinicalRole,
+      canReadClinicalNotes,
+      canWriteClinicalNotes,
+    };
   }
+
+  return {
+    ...base,
+    clinicalRole: normalizedClinicalRole,
+    canReadClinicalNotes,
+    canWriteClinicalNotes,
+  };
 }
 
-export function isPathAllowedForRole(role: string | null, path: string): boolean {
+export function isHealthcarePathAllowedForRole(
+  role: string | null,
+  path: string,
+  clinicalRole?: string | null,
+): boolean {
+  if (!role) return false;
+  const normalized = normalizeClinicalRole(clinicalRole);
+  if (role === 'owner' || role === 'admin' || normalized === 'medical_director') return true;
+  const profile = getClinicalRoleConfig(normalized);
+  if (profile) {
+    return profile.allowedStations.includes(path);
+  }
+  return false;
+}
+
+export function isPathAllowedForRole(
+  role: string | null,
+  path: string,
+  clinicalRole?: string | null,
+): boolean {
   if (!role) return false;
 
   // The Support assistant is available to every authenticated role.
   if (path === '/support') return true;
+  const isPayrollRoute = path === '/payroll' || path.startsWith('/payroll/');
+  const isHealthcareRoute = path === '/healthcare' || path.startsWith('/healthcare/');
+  const isCashDepositsPath = path === '/cash-deposits' || path.startsWith('/cash-deposits/');
+  const isBankReconciliationPath = path === '/bank-reconciliation/accounts'
+    || path === '/bank-reconciliation/reconcile'
+    || path === '/bank-reconciliation/statements'
+    || path.startsWith('/bank-reconciliation/statements/')
+    || path.startsWith('/bank-reconciliation/reconcile/');
+
+  // When a granular clinical_role is assigned to non-owner/non-admin staff,
+  // isolate access to their assigned healthcare stations + workspace home + support.
+  const clinicalProfile = getClinicalRoleConfig(clinicalRole);
+  if (clinicalProfile && role !== 'owner' && role !== 'admin') {
+    if (isHealthcareRoute) {
+      return isHealthcarePathAllowedForRole(role, path, clinicalProfile.value);
+    }
+    if (path === '/dashboard') return true;
+    if (clinicalProfile.value === 'billing_clerk') {
+      return ['/invoices', '/contacts'].includes(path);
+    }
+    if (clinicalProfile.value === 'medical_director') {
+      return (
+        path === '/reports' ||
+        path.startsWith('/reports/') ||
+        ['/invoices', '/contacts', '/cash-forecast'].includes(path)
+      );
+    }
+    // Doctors, nurses, reception, lab techs, radiologists, and pharmacists stay
+    // focused inside the clinic workspace — no payroll, GL, tax, or settings.
+    return false;
+  }
 
   switch (role) {
     case 'owner':
@@ -467,56 +575,62 @@ export function isPathAllowedForRole(role: string | null, path: string): boolean
       return ['/income', '/expenses', '/invoices', '/pos', '/pos/shifts'].includes(path);
 
     case 'manager':
-      return ['/pos', '/pos/shifts', '/pos/reports', '/dashboard', '/income', '/expenses', '/invoices', '/contacts', '/products', '/warehouse', '/transfers', '/inventory', '/reports'].includes(path);
+      // `/manufacturing` is manager-and-above: production planning is a
+      // supervisory surface, so stock clerks and cashiers do not get it even
+      // though they keep the Supply Chain children they already had.
+      // BOM routes (/manufacturing/bom, /manufacturing/production, etc.) share
+      // the same authority as the workspace itself.
+      if (path.startsWith('/manufacturing') || path.startsWith('/construction') || path.startsWith('/healthcare')) return true;
+      return ['/pos', '/pos/shifts', '/pos/reports', '/dashboard', '/income', '/expenses', '/invoices', '/contacts', '/products', '/warehouse', '/transfers', '/reports', '/reports/trial-balance', '/reports/profit-loss', '/reports/balance-sheet', '/reports/cash-flow', '/cash-forecast', '/reports/changes-in-equity', '/reports/revenue-breakdown', '/reports/branch-performance', '/manufacturing'].includes(path);
 
     case 'stock_clerk':
-      return ['/products', '/warehouse', '/transfers', '/inventory'].includes(path);
+      return path.startsWith('/construction') || ['/products', '/warehouse', '/transfers', '/healthcare/inventory'].includes(path);
 
     case 'purchasing_officer':
-      return ['/expenses', '/contacts', '/products', '/warehouse', '/transfers', '/inventory', '/dashboard'].includes(path);
+      return path.startsWith('/construction') || ['/expenses', '/contacts', '/products', '/warehouse', '/transfers', '/dashboard', '/healthcare/inventory'].includes(path);
 
     case 'warehouse_worker':
-      return ['/dashboard', '/products', '/warehouse', '/transfers', '/inventory'].includes(path);
+      return path.startsWith('/construction') || ['/dashboard', '/products', '/warehouse', '/transfers', '/healthcare/inventory'].includes(path);
 
     case 'sales_manager':
-      return ['/dashboard', '/income', '/expenses', '/invoices', '/contacts', '/products', '/warehouse', '/transfers', '/inventory', '/reports', '/pos', '/pos/shifts', '/pos/reports'].includes(path);
+      return ['/dashboard', '/income', '/expenses', '/invoices', '/contacts', '/products', '/warehouse', '/transfers', '/reports', '/reports/trial-balance', '/reports/profit-loss', '/reports/balance-sheet', '/reports/cash-flow', '/cash-forecast', '/reports/changes-in-equity', '/reports/revenue-breakdown', '/reports/branch-performance', '/pos', '/pos/shifts', '/pos/reports'].includes(path);
 
     case 'customer_service_rep':
       return ['/dashboard', '/income', '/expenses', '/invoices', '/contacts', '/products', '/pos'].includes(path);
 
     case 'tax_compliance_officer':
-      return ['/dashboard', '/tax', '/reports', '/journals', '/accounts', '/income', '/expenses', '/invoices', '/contacts'].includes(path);
+      return ['/dashboard', '/tax', '/reports', '/reports/trial-balance', '/reports/profit-loss', '/reports/balance-sheet', '/reports/cash-flow', '/cash-forecast', '/reports/changes-in-equity', '/reports/revenue-breakdown', '/reports/branch-performance', '/journals', '/accounts', '/income', '/expenses', '/invoices', '/contacts'].includes(path);
 
     case 'treasury_manager':
-      return ['/dashboard', '/bank-reconcile', '/accounts', '/capital', '/assets', '/income', '/expenses', '/invoices', '/contacts', '/reports'].includes(path);
+      return isCashDepositsPath || isBankReconciliationPath || ['/dashboard', '/accounts', '/capital', '/assets', '/income', '/expenses', '/invoices', '/contacts', '/reports', '/reports/trial-balance', '/reports/profit-loss', '/reports/balance-sheet', '/reports/cash-flow', '/cash-forecast', '/reports/changes-in-equity', '/reports/revenue-breakdown', '/reports/branch-performance'].includes(path);
 
     case 'asset_manager':
-      return ['/dashboard', '/assets', '/capital', '/accounts', '/reports'].includes(path);
+      return ['/dashboard', '/assets', '/capital', '/accounts', '/reports', '/reports/trial-balance', '/reports/profit-loss', '/reports/balance-sheet', '/reports/cash-flow', '/cash-forecast', '/reports/changes-in-equity', '/reports/revenue-breakdown', '/reports/branch-performance'].includes(path);
 
     case 'board_member':
-      if (path === '/payroll' || path === '/settings') return false;
+      if (isPayrollRoute || path === '/settings') return false;
       return true;
 
     case 'inventory_manager':
-      return ['/products', '/warehouse', '/transfers', '/inventory'].includes(path);
+      return path.startsWith('/construction') || ['/products', '/warehouse', '/transfers'].includes(path);
 
     case 'supervisor':
-      if (path === '/payroll' || path === '/reports') return false;
+      if (path === '/payroll' || path === '/cash-forecast' || path === '/reports' || path.startsWith('/reports/')) return false;
       return true;
 
     case 'auditor':
     case 'viewer':
-      if (path === '/payroll') return false;
+      if (isPayrollRoute) return false;
       return true;
 
     case 'payroll_manager':
-      if (['/reports', '/products', '/warehouse', '/transfers', '/accounts', '/tax', '/assets', '/capital', '/journals', '/bank-reconcile', '/periods', '/audit', '/branches', '/departments'].includes(path)) {
+      if (isHealthcareRoute || isCashDepositsPath || isBankReconciliationPath || ['/products', '/warehouse', '/transfers', '/accounts', '/tax', '/assets', '/capital', '/journals', '/periods', '/audit', '/branches', '/locations', '/departments', '/reports', '/reports/trial-balance', '/reports/profit-loss', '/reports/balance-sheet', '/reports/cash-flow', '/cash-forecast', '/reports/changes-in-equity', '/reports/revenue-breakdown', '/reports/branch-performance'].includes(path)) {
         return false;
       }
       return true;
 
     case 'branch_manager':
-      if (path === '/payroll') return false;
+      if (isPayrollRoute) return false;
       return true;
 
     default:
@@ -524,7 +638,59 @@ export function isPathAllowedForRole(role: string | null, path: string): boolean
   }
 }
 
-export function getHomePathForRole(role: string | null): string {
+/**
+ * Home path for a role, optionally narrowed by the business's organisation
+ * capabilities.
+ *
+ * The till roles (`cashier`, `manager`) default to `/pos` — but POS is a
+ * retail workflow: a construction or service-only business has
+ * `pos: false`, so its cashier/manager was being sent home to a page the
+ * capability gate immediately rejected. When the caller supplies the
+ * organisation-capability predicate (the same one navigation uses,
+ * `useOrganisationCapabilityVisibility`), a `/pos` home is downgraded for a
+ * business without the `pos` capability. Callers that pass no predicate
+ * keep the legacy role-only mapping, byte for byte.
+ *
+ * The downgrade lands on `/dashboard` only when the role may actually open
+ * it. A `manager` can; a `cashier` cannot (`isPathAllowedForRole` confines
+ * cashiers to the till, sales documents and support), so sending a cashier
+ * "home" to `/dashboard` would make `RoleRoute` bounce them straight back
+ * to their home path — `/dashboard` — forever. Cashiers therefore fall
+ * back to `/income`, the first surface their role is allowed to use. Role
+ * definitions are untouched: cashier and manager stay valid roles for a
+ * construction business; only where they land changes.
+ *
+ * Because the predicate runs through `resolveCapability`, and POS is in
+ * ALWAYS_PROFILE_GATED, the downgrade activates on exactly the same terms
+ * as the POS nav item and the `/pos` route gate on both kill-switch
+ * states: a business whose profile gives it POS keeps `/pos` as a working
+ * home page, and one without it never lands there.
+ */
+export function getHomePathForRole(
+  role: string | null,
+  isOrgCapabilityEnabled?: (capability: OrganisationCapability) => boolean,
+  clinicalRole?: string | null,
+): string {
+  const clinicalProfile = getClinicalRoleConfig(clinicalRole);
+  if (clinicalProfile && role && role !== 'owner' && role !== 'admin') {
+    return clinicalProfile.homePath;
+  }
+
+  const roleHome = roleHomePath(role);
+
+  if (
+    roleHome === '/pos'
+    && isOrgCapabilityEnabled
+    && !isOrgCapabilityEnabled('pos')
+  ) {
+    return isPathAllowedForRole(role, '/dashboard') ? '/dashboard' : '/income';
+  }
+
+  return roleHome;
+}
+
+/** The legacy role-only home mapping, unchanged. */
+function roleHomePath(role: string | null): string {
   if (role === 'cashier') return '/pos';
   if (role === 'manager') return '/pos';
   if (role === 'stock_clerk') return '/products';
@@ -533,8 +699,8 @@ export function getHomePathForRole(role: string | null): string {
   if (role === 'purchasing_officer') return '/expenses';
   if (role === 'sales_manager' || role === 'customer_service_rep') return '/invoices';
   if (role === 'tax_compliance_officer') return '/tax';
-  if (role === 'treasury_manager') return '/bank-reconcile';
+  if (role === 'treasury_manager') return '/bank-reconciliation/accounts';
   if (role === 'asset_manager') return '/assets';
-  if (role === 'board_member') return '/reports';
+  if (role === 'board_member') return '/reports/trial-balance';
   return '/dashboard';
 }

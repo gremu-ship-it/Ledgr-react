@@ -1,4 +1,6 @@
 import { currentFiscalYear } from '@/lib/fiscalYear';
+import { useUsage } from '@/hooks/useUsage';
+import { hasCapability } from '@/lib/billing/plans';
 import { calculatePAYE, type PayeBand } from '@/lib/paye';
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -9,6 +11,7 @@ import {
 import { formatMwkDetailed } from '@/lib/formatters';
 import { useAppStore } from '@/store/useAppStore';
 import { repos } from '@/lib/repositories';
+import { ImportTemplateMenu } from '@/components/data/ImportTemplateMenu';
 import type { Row, InsertDto } from '@/dal/types/database';
 import { nextEntryNumber } from '@/services/journalService';
 import { csvCell } from '@/services/dataBackupService';
@@ -20,6 +23,10 @@ import { ImportEmployeesModal } from '@/components/payroll/ImportEmployeesModal'
 
 function today(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+function safeArray<T>(value: T[] | null | undefined): T[] {
+  return Array.isArray(value) ? value : [];
 }
 
 /**
@@ -89,18 +96,18 @@ function AddEmployeeModal({ businessId, onClose, onSuccess }: { businessId: stri
 
   const { data: postingAccounts = [] } = useQuery({
     queryKey: ['posting_accounts', businessId],
-    queryFn: () => repos.account.findPostingAccounts(businessId),
+    queryFn: async () => safeArray(await repos.account.findPostingAccounts(businessId)),
   });
 
   const { data: branches = [] } = useQuery({
     queryKey: ['branches', businessId],
-    queryFn: () => repos.branch.findActive(businessId),
+    queryFn: async () => safeArray(await repos.branch.findActive(businessId)),
     enabled: Boolean(businessId),
   });
 
   const { data: departments = [] } = useQuery({
     queryKey: ['departments', businessId],
-    queryFn: () => repos.department.findActive(businessId),
+    queryFn: async () => safeArray(await repos.department.findActive(businessId)),
     enabled: Boolean(businessId),
   });
 
@@ -331,13 +338,13 @@ function RunPayrollModal({ businessId, onClose, onSuccess }: { businessId: strin
 
   const { data: employees = [] } = useQuery({
     queryKey: ['employees', businessId],
-    queryFn: () => repos.payroll.findEmployees(businessId),
+    queryFn: async () => safeArray(await repos.payroll.findEmployees(businessId)),
     enabled: Boolean(businessId),
   });
 
   const { data: payeBands = [] } = useQuery({
     queryKey: ['paye_bands', businessId],
-    queryFn: () => repos.payroll.findPayeBands(businessId, currentFiscalYear()),
+    queryFn: async () => safeArray(await repos.payroll.findPayeBands(businessId, currentFiscalYear())),
     enabled: Boolean(businessId),
   });
 
@@ -567,7 +574,7 @@ function ApprovePayrollModal({
 
   const { data: bankAccounts = [] } = useQuery({
     queryKey: ['payroll_payment_accounts', businessId],
-    queryFn: () => repos.account.findPayrollPaymentAccounts(businessId),
+    queryFn: async () => safeArray(await repos.account.findPayrollPaymentAccounts(businessId)),
     enabled: Boolean(businessId),
   });
 
@@ -579,7 +586,7 @@ function ApprovePayrollModal({
 
   const { data: postingAccounts = [] } = useQuery({
     queryKey: ['posting_accounts', businessId],
-    queryFn: () => repos.account.findPostingAccounts(businessId),
+    queryFn: async () => safeArray(await repos.account.findPostingAccounts(businessId)),
     enabled: Boolean(businessId),
   });
 
@@ -722,7 +729,7 @@ function PayrollRunsTab({ businessId, onRunPayroll, canApprove }: { businessId: 
 
   const { data: runs = [], isLoading, isError } = useQuery({
     queryKey: ['payroll_runs', businessId],
-    queryFn: () => repos.payroll.findByBusiness(businessId),
+    queryFn: async () => safeArray(await repos.payroll.findByBusiness(businessId)),
     enabled: Boolean(businessId),
   });
 
@@ -734,19 +741,19 @@ function PayrollRunsTab({ businessId, onRunPayroll, canApprove }: { businessId: 
 
   const { data: employees = [] } = useQuery({
     queryKey: ['employees', businessId],
-    queryFn: () => repos.payroll.findEmployees(businessId),
+    queryFn: async () => safeArray(await repos.payroll.findEmployees(businessId)),
     enabled: Boolean(businessId),
   });
 
   const { data: branches = [] } = useQuery({
     queryKey: ['branches', businessId],
-    queryFn: () => repos.branch.findActive(businessId),
+    queryFn: async () => safeArray(await repos.branch.findActive(businessId)),
     enabled: Boolean(businessId),
   });
 
   const { data: departments = [] } = useQuery({
     queryKey: ['departments', businessId],
-    queryFn: () => repos.department.findActive(businessId),
+    queryFn: async () => safeArray(await repos.department.findActive(businessId)),
     enabled: Boolean(businessId),
   });
 
@@ -1360,25 +1367,25 @@ function EmployeesTab({
 
   const { data: employees = [], isLoading, isError } = useQuery({
     queryKey: ['employees', businessId],
-    queryFn: () => repos.payroll.findEmployees(businessId),
+    queryFn: async () => safeArray(await repos.payroll.findEmployees(businessId)),
     enabled: Boolean(businessId),
   });
 
   const { data: branches = [] } = useQuery({
     queryKey: ['branches', businessId],
-    queryFn: () => repos.branch.findActive(businessId),
+    queryFn: async () => safeArray(await repos.branch.findActive(businessId)),
     enabled: Boolean(businessId),
   });
 
   const { data: departments = [] } = useQuery({
     queryKey: ['departments', businessId],
-    queryFn: () => repos.department.findActive(businessId),
+    queryFn: async () => safeArray(await repos.department.findActive(businessId)),
     enabled: Boolean(businessId),
   });
 
   const { data: payeBands = [] } = useQuery({
     queryKey: ['paye_bands', businessId, currentFiscalYear()],
-    queryFn: () => repos.payroll.findPayeBands(businessId, currentFiscalYear()),
+    queryFn: async () => safeArray(await repos.payroll.findPayeBands(businessId, currentFiscalYear())),
     enabled: Boolean(businessId),
   });
 
@@ -1657,31 +1664,31 @@ function CostCentersTab({ businessId }: { businessId: string }) {
 
   const { data: runs = [], isLoading: runsLoading } = useQuery({
     queryKey: ['payroll_runs', businessId],
-    queryFn: () => repos.payroll.findByBusiness(businessId),
+    queryFn: async () => safeArray(await repos.payroll.findByBusiness(businessId)),
     enabled: Boolean(businessId),
   });
 
   const { data: employees = [], isLoading: empLoading } = useQuery({
     queryKey: ['employees', businessId],
-    queryFn: () => repos.payroll.findEmployees(businessId),
+    queryFn: async () => safeArray(await repos.payroll.findEmployees(businessId)),
     enabled: Boolean(businessId),
   });
 
   const { data: branches = [] } = useQuery({
     queryKey: ['branches', businessId],
-    queryFn: () => repos.branch.findActive(businessId),
+    queryFn: async () => safeArray(await repos.branch.findActive(businessId)),
     enabled: Boolean(businessId),
   });
 
   const { data: departments = [] } = useQuery({
     queryKey: ['departments', businessId],
-    queryFn: () => repos.department.findActive(businessId),
+    queryFn: async () => safeArray(await repos.department.findActive(businessId)),
     enabled: Boolean(businessId),
   });
 
   const { data: payeBands = [] } = useQuery({
     queryKey: ['paye_bands', businessId, currentFiscalYear()],
-    queryFn: () => repos.payroll.findPayeBands(businessId, currentFiscalYear()),
+    queryFn: async () => safeArray(await repos.payroll.findPayeBands(businessId, currentFiscalYear())),
     enabled: Boolean(businessId),
   });
 
@@ -2194,7 +2201,10 @@ export function PayrollPage() {
   // approvals in practice). Adjust if your role model intends something
   // narrower or wider for this action.
   const canApprovePayroll = role === 'owner' || role === 'admin' || role === 'accountant';
-  const [tab, setTab] = useState<MainTab>('runs');
+  const { planTier } = useUsage();
+  const canRunPayRuns = hasCapability(planTier, 'accounting_organisation');
+  const [tab, setTab] = useState<MainTab>('employees');
+  const activeTab: MainTab = canRunPayRuns ? tab : 'employees';
   const [showRunModal, setShowRunModal] = useState(false);
   const [showAddEmployeeModal, setShowAddEmployeeModal] = useState(false);
   const [showImportEmployeeModal, setShowImportEmployeeModal] = useState(false);
@@ -2211,8 +2221,9 @@ export function PayrollPage() {
           <h1 className="text-2xl font-semibold text-gray-900">Payroll</h1>
           <p className="mt-1 text-sm text-gray-500">Manage payroll, cost center allocation, and employees for {currentBusiness.business.name}</p>
         </div>
-        <div className="flex gap-2">
-          {tab === 'employees' && canEditEmployees && (
+        <div className="flex flex-wrap gap-2">
+          <ImportTemplateMenu entityTypes={['employees']} />
+          {activeTab === 'employees' && canEditEmployees && (
             <>
               <button
                 onClick={() => setShowImportEmployeeModal(true)}
@@ -2228,28 +2239,28 @@ export function PayrollPage() {
               </button>
             </>
           )}
-          <button
+          {canRunPayRuns && <button
             onClick={() => setShowRunModal(true)}
             className="flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600 transition-colors"
           >
             <Briefcase className="h-4 w-4" />Run Payroll
-          </button>
+          </button>}
         </div>
       </div>
 
       <div className="mb-6 flex gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1 w-fit">
-        <button
+        {canRunPayRuns && <button
           onClick={() => setTab('runs')}
           className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-            tab === 'runs' ? 'bg-white text-brand-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+            activeTab === 'runs' ? 'bg-white text-brand-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'
           }`}
         >
           <Briefcase className="h-4 w-4" />Payroll Runs
-        </button>
+        </button>}
         <button
           onClick={() => setTab('employees')}
           className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-            tab === 'employees' ? 'bg-white text-brand-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+            activeTab === 'employees' ? 'bg-white text-brand-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'
           }`}
         >
           <Users className="h-4 w-4" />Employees
@@ -2257,15 +2268,15 @@ export function PayrollPage() {
         <button
           onClick={() => setTab('cost_centers')}
           className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-            tab === 'cost_centers' ? 'bg-white text-brand-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+            activeTab === 'cost_centers' ? 'bg-white text-brand-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'
           }`}
         >
           <Building2 className="h-4 w-4" />Cost Centers
         </button>
       </div>
 
-      {tab === 'runs' && <PayrollRunsTab businessId={businessId} onRunPayroll={() => setShowRunModal(true)} canApprove={canApprovePayroll} />}
-      {tab === 'employees' && (
+      {activeTab === 'runs' && canRunPayRuns && <PayrollRunsTab businessId={businessId} onRunPayroll={() => setShowRunModal(true)} canApprove={canApprovePayroll} />}
+      {activeTab === 'employees' && (
         <EmployeesTab
           businessId={businessId}
           onAddEmployee={() => setShowAddEmployeeModal(true)}
@@ -2273,9 +2284,9 @@ export function PayrollPage() {
           canEdit={canEditEmployees}
         />
       )}
-      {tab === 'cost_centers' && <CostCentersTab businessId={businessId} />}
+      {activeTab === 'cost_centers' && <CostCentersTab businessId={businessId} />}
 
-      {showRunModal && (
+      {showRunModal && canRunPayRuns && (
         <RunPayrollModal
           businessId={businessId}
           onClose={() => setShowRunModal(false)}

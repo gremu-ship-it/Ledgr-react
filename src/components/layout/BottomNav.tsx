@@ -4,27 +4,33 @@ import {
   DollarSign,
   Package,
   BarChart2,
+  Scale,
+  TrendingUp,
   MoreHorizontal,
   Plus,
   Wallet,
   Receipt,
   FileText,
   Users,
+  CalendarDays,
   BookOpen,
   Percent,
   Landmark,
   BookUser,
   Sparkles,
-  Settings,
   Lock,
   LogOut,
-  ShoppingBag,
   Warehouse,
   ArrowLeftRight,
+  MapPin,
+  CircleDollarSign,
+  Coins,
+  Target,
+  Calculator,
   type LucideIcon,
 } from 'lucide-react';
 import { clsx } from 'clsx';
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/store/useAppStore';
 import { supabase } from '@/lib/supabase';
@@ -33,29 +39,29 @@ import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { QuickExpenseMobile } from '@/components/mobile/QuickExpenseMobile';
 import { QuickIncomeMobile } from '@/components/mobile/QuickIncomeMobile';
 import { useUsage } from '@/hooks/useUsage';
-import { isItemLocked, navItemForPath, planRequiredForItem } from '@/components/layout/navConfig';
+import { isItemLocked, isOperatingModelEligible, navItemForPath, navLabelResolver, planRequiredForItem } from '@/components/layout/navConfig';
+import { buildNavigation } from '@/config/navigation';
+import { navIcon } from '@/config/navigationIcons';
 import { getHomePathForRole, isPathAllowedForRole, usePermissions } from '@/hooks/usePermissions';
 import { usePartner } from '@/partner/PartnerContext';
 import type { PartnerFeatureKey } from '@/types/partners';
+import { useOrganisationCapabilityVisibility } from '@/hooks/useCapability';
 import { pushUpgradeRequired } from '@/lib/notifications';
 
 const BOTTOM_NAV_ITEMS = [
   { labelKey: 'navigation.items.dashboard', path: '/dashboard', icon: LayoutDashboard },
   { labelKey: 'navigation.sections.finance', path: '/income', icon: DollarSign },
   { labelKey: 'navigation.sections.inventory', path: '/products', icon: Package },
-  { labelKey: 'navigation.items.reports', path: '/reports', icon: BarChart2 },
+  { labelKey: 'navigation.items.reports', path: '/reports/trial-balance', icon: BarChart2 },
 ];
 
-/**
- * Prepended for roles whose home is the till (cashier, POS manager) so the
- * primary workspace is one tap away — previously the mobile bar had no POS
- * entry at all and till staff had to open the drawer to get back to /pos.
- */
-const POS_NAV_ITEM = {
-  labelKey: 'navigation.items.pos',
-  path: '/pos',
-  icon: ShoppingBag,
-};
+/** Four clinical tabs replace the generic trading tabs for a clinic tenant. */
+const CLINICAL_BOTTOM_NAV_ITEMS = [
+  { labelKey: 'nav.clinicHub', path: '/healthcare', icon: navIcon('Activity') },
+  { labelKey: 'nav.patientBilling', path: '/healthcare/billing', icon: navIcon('Receipt') },
+  { labelKey: 'nav.pharmacyDispensary', path: '/healthcare/pharmacy', icon: navIcon('Pill') },
+  { labelKey: 'nav.insuranceClaims', path: '/healthcare/insurance', icon: navIcon('ShieldCheck') },
+];
 
 /**
  * Four primary tabs plus the FAB and the More button is what fits the
@@ -71,17 +77,28 @@ const ALL_MORE_MENU_ITEMS: {
   tone: IconTone;
   partnerFeature?: PartnerFeatureKey;
 }[] = [
+  { labelKey: 'nav.reports.trialBalance', path: '/reports/trial-balance', icon: Scale, tone: 'brand' },
+  { labelKey: 'nav.reports.profitLoss', path: '/reports/profit-loss', icon: TrendingUp, tone: 'info' },
+  { labelKey: 'nav.reports.balanceSheet', path: '/reports/balance-sheet', icon: Landmark, tone: 'brand' },
+  { labelKey: 'nav.reports.cashFlow', path: '/reports/cash-flow', icon: Wallet, tone: 'info' },
+  { labelKey: 'navigation.items.fxRevaluation', path: '/reports/fx-revaluation', icon: CircleDollarSign, tone: 'brand' },
+  { labelKey: 'navigation.items.budgets', path: '/reports/budgets', icon: Target, tone: 'brand' },
+  { labelKey: 'navigation.items.depreciation', path: '/reports/depreciation', icon: Calculator, tone: 'brand' },
   { labelKey: 'navigation.items.expenses', path: '/expenses', icon: Receipt, tone: 'negative' },
   { labelKey: 'navigation.items.invoices', path: '/invoices', icon: FileText, tone: 'info' },
-  { labelKey: 'navigation.items.payroll', path: '/payroll', icon: Users, tone: 'neutral', partnerFeature: 'payroll' },
+  { labelKey: 'payroll.employees', path: '/payroll/employees', icon: Users, tone: 'neutral', partnerFeature: 'payroll' },
+  { labelKey: 'payroll.payRuns', path: '/payroll/pay-runs', icon: FileText, tone: 'info', partnerFeature: 'payroll' },
+  { labelKey: 'payroll.leave', path: '/payroll/leave', icon: CalendarDays, tone: 'info', partnerFeature: 'payroll' },
+  { labelKey: 'payroll.taxConfig', path: '/payroll/tax-config', icon: Percent, tone: 'brand', partnerFeature: 'payroll' },
   { labelKey: 'navigation.items.accounts', path: '/accounts', icon: BookOpen, tone: 'brand' },
   { labelKey: 'navigation.items.tax', path: '/tax', icon: Percent, tone: 'warning' },
   { labelKey: 'navigation.items.assets', path: '/assets', icon: Landmark, tone: 'info' },
   { labelKey: 'navigation.items.contacts', path: '/contacts', icon: BookUser, tone: 'neutral' },
+  { labelKey: 'navigation.items.locations', path: '/locations', icon: MapPin, tone: 'brand' },
   { labelKey: 'navigation.items.warehouse', path: '/warehouse', icon: Warehouse, tone: 'brand', partnerFeature: 'inventory' },
   { labelKey: 'navigation.items.transfers', path: '/transfers', icon: ArrowLeftRight, tone: 'brand', partnerFeature: 'inventory' },
   { labelKey: 'navigation.sections.ai', path: '/ai', icon: Sparkles, tone: 'brand', partnerFeature: 'ai_advisor' },
-  { labelKey: 'navigation.items.settings', path: '/settings', icon: Settings, tone: 'neutral' },
+  { labelKey: 'navigation.items.exchangeRates', path: '/settings/exchange-rates', icon: Coins, tone: 'brand' },
   { labelKey: 'navigation.items.tools', path: '/tools', icon: BarChart2, tone: 'brand' },
 ];
 
@@ -101,30 +118,110 @@ export function BottomNav() {
   const [showExpense, setShowExpense] = useState(false);
   const [showIncome, setShowIncome] = useState(false);
   const currentBusiness = useAppStore((s) => s.currentBusiness);
+  const operatingModels = currentBusiness?.business?.operating_models ?? null;
   const businessId = currentBusiness?.business?.id;
   const { planTier } = useUsage();
+  const clinicalNavigation = useMemo(
+    () => buildNavigation({ subscriptionPlan: planTier, operatingModels }),
+    [operatingModels, planTier],
+  );
+  const isClinicalWorkspace = clinicalNavigation.some(
+    (section) => section.key === 'clinical_operations',
+  );
 
   const { isFeatureEnabled } = usePartner();
+  const isOrgCapabilityEnabled = useOrganisationCapabilityVisibility();
   const { canWrite } = usePermissions();
   const role = currentBusiness?.role || null;
+  const clinicalRole = currentBusiness?.clinical_role ?? null;
 
   // Role filtering mirrors the desktop sidebar (navConfig.visibleSectionsFor):
   // hide what the role cannot open, instead of rendering a tab that RoleRoute
   // would immediately bounce back to the role's home page. When the role is
-  // not yet known we keep the (plan-filtered) default list.
-  const allowedForRole = (path: string) => !role || isPathAllowedForRole(role, path);
+  // not yet known we keep the (plan-filtered) default list. Memoized because
+  // the item lists below derive from it.
+  const allowedForRole = useCallback(
+    (path: string) => !role || isPathAllowedForRole(role, path.split('?')[0], clinicalRole),
+    [clinicalRole, role],
+  );
 
-  // Till-centric roles get the POS tab first — it is their home route.
-  const homeIsPos = Boolean(role) && getHomePathForRole(role) === '/pos';
-  const primaryItems = homeIsPos ? [POS_NAV_ITEM, ...BOTTOM_NAV_ITEMS] : BOTTOM_NAV_ITEMS;
+  // Till-centric roles get the POS tab first — it is their home route, but
+  // only in a business that actually has POS. Without the capability
+  // predicate a construction cashier's "home" would still point at the
+  // gated till even though the POS tab itself is filtered out below.
+  const posNavItem = navItemForPath('/pos');
+  const homeIsPos = Boolean(role)
+    && getHomePathForRole(role, isOrgCapabilityEnabled) === '/pos'
+    && Boolean(posNavItem && isOperatingModelEligible(posNavItem, operatingModels));
 
-  const bottomItems = primaryItems
-    .filter((i) => i.path !== '/products' || isFeatureEnabled('inventory'))
-    .filter((i) => allowedForRole(i.path))
-    .slice(0, MAX_PRIMARY_TABS);
-  const moreItems = ALL_MORE_MENU_ITEMS.filter(
-    (i) => !i.partnerFeature || isFeatureEnabled(i.partnerFeature),
-  ).filter((i) => allowedForRole(i.path));
+  // Both lists are derived in a memo so their identity stays stable: the
+  // left/right FAB split below memoizes on `bottomItems`. The bar keeps its own
+  // item lists rather than reading NAV_SECTIONS, so it resolves labels through
+  // the shared construction table — a construction business reads Site Stores /
+  // Material Transfers here exactly as it does in the sidebar.
+  const { bottomItems, moreItems } = useMemo(() => {
+    const navLabelFor = navLabelResolver(isOrgCapabilityEnabled, operatingModels);
+    const sourcePrimaryItems = isClinicalWorkspace
+      ? CLINICAL_BOTTOM_NAV_ITEMS
+      : homeIsPos && posNavItem
+        ? [posNavItem, ...BOTTOM_NAV_ITEMS]
+        : BOTTOM_NAV_ITEMS;
+    const primaryItems = sourcePrimaryItems
+      .filter((item) => Boolean(item.path))
+      .map((item) => ({
+        ...item,
+        path: item.path!,
+        labelKey: navLabelFor(item.labelKey),
+      }));
+    const sourceMoreItems: Array<{
+      labelKey: string;
+      path: string;
+      icon: LucideIcon;
+      tone: IconTone;
+      partnerFeature?: PartnerFeatureKey;
+    }> = isClinicalWorkspace
+      ? clinicalNavigation
+          .flatMap((section) => section.items)
+          .flatMap((item) => item.children?.length
+            ? item.children.map((child) => ({
+                labelKey: child.labelKey,
+                path: child.path,
+                icon: navIcon(child.icon ?? item.icon),
+                tone: 'brand' as IconTone,
+              }))
+            : item.path
+              ? [{
+                  labelKey: item.labelKey,
+                  path: item.path,
+                  icon: navIcon(item.icon),
+                  tone: 'brand' as IconTone,
+                }]
+              : [])
+          .filter((item) => !CLINICAL_BOTTOM_NAV_ITEMS.some((tab) => tab.path === item.path))
+      : ALL_MORE_MENU_ITEMS;
+
+    return {
+      bottomItems: primaryItems
+        .filter((i) => {
+          const navItem = navItemForPath(i.path);
+          if (navItem?.partnerFeature && !isFeatureEnabled(navItem.partnerFeature)) return false;
+          if (navItem && !isOperatingModelEligible(navItem, operatingModels)) return false;
+          return !navItem?.requiresOrgCapability
+            || isOrgCapabilityEnabled(navItem.requiresOrgCapability);
+        })
+        .filter((i) => allowedForRole(i.path))
+        .slice(0, MAX_PRIMARY_TABS),
+      moreItems: sourceMoreItems
+        .filter((i) => !i.partnerFeature || isFeatureEnabled(i.partnerFeature))
+        .filter((i) => {
+          const navItem = navItemForPath(i.path);
+          if (navItem && !isOperatingModelEligible(navItem, operatingModels)) return false;
+          return !navItem?.requiresOrgCapability || isOrgCapabilityEnabled(navItem.requiresOrgCapability);
+        })
+        .filter((i) => allowedForRole(i.path))
+        .map((i) => ({ ...i, labelKey: navLabelFor(i.labelKey) })),
+    };
+  }, [homeIsPos, posNavItem, isFeatureEnabled, isOrgCapabilityEnabled, operatingModels, allowedForRole, isClinicalWorkspace, clinicalNavigation]);
 
   // The FAB writes, so an action needs both gates:
   //   canWrite             — a viewer or auditor may open /income and /expenses
@@ -137,10 +234,18 @@ export function BottomNav() {
   //                          20260922000000_pos_role_write_scope.sql. A role
   //                          with no action left gets no FAB at all.
   const canQuickAdd = (path: string) => canWrite && allowedForRole(path);
-  const canCreateInvoice = canQuickAdd('/income');
-  const canRecordIncome = canQuickAdd('/income');
+  const canCreateInvoice = !isClinicalWorkspace && canQuickAdd('/income');
+  const canRecordIncome = !isClinicalWorkspace && canQuickAdd('/income');
   const canRecordExpense = canQuickAdd('/expenses');
-  const canRecordStock = canQuickAdd('/warehouse');
+  const canRecordStock = !isClinicalWorkspace
+    && canQuickAdd('/warehouse')
+    && isOrgCapabilityEnabled('inventory');
+  // Same construction-vocabulary pattern as the nav label overrides: site
+  // staff move materials, not stock. Construction resolves from the
+  // organisation profile, so this matches the sidebar in every plan/role.
+  const stockMovementLabelKey = isOrgCapabilityEnabled('construction')
+    ? 'navigation.fab.materialMovement'
+    : 'navigation.fab.stockMovement';
   const hasFabActions = canCreateInvoice || canRecordIncome || canRecordExpense || canRecordStock;
 
   // Dynamic balanced split for FAB centering
@@ -266,7 +371,7 @@ export function BottomNav() {
               className="group flex min-h-[48px] items-center gap-3 rounded-2xl border border-gray-100 bg-white px-5 py-3 shadow-lg active:scale-95"
             >
               <IconBadge icon={Package} tone="brand" size="sm" interactive />
-              <span className="text-sm font-semibold text-gray-900">Stock movement</span>
+              <span className="text-sm font-semibold text-gray-900">{t(stockMovementLabelKey)}</span>
             </button>
             )}
             {canRecordIncome && (

@@ -97,6 +97,38 @@ describe('answerLocally — AI mode (live data)', () => {
     expect(out).toContain('MK 7,000,000');
   });
 
+  it('conducts a comprehensive financial analysis when asked naturally', () => {
+    const out = answerLocally('can you conduct financial analysis of my business', ctx);
+    expect(out).toContain('Financial Analysis — Kwacha Traders');
+    expect(out).toContain('MK 10,000,000');
+    expect(out).toContain('MK 3,000,000');
+    expect(out).toContain('Lilongwe Foods');
+    expect(out).toContain('Fuel & Transport');
+    expect(out).toContain('Blantyre Traders Ltd');
+    expect(out).toContain('EXP-0091');
+    expect(out).toContain('Recommended Action Plan');
+  });
+
+  it('answers upcoming payables and tax compliance questions from live data', () => {
+    const withObligations: DataContext = {
+      ...ctx,
+      data: {
+        ...data,
+        upcomingPayables: [
+          { source: 'tax', label: 'VAT Return Aug 2026', counterparty: 'MRA', amount: 850_000, due_date: '2026-09-25' },
+          { source: 'bill', label: 'BILL-019', counterparty: 'Apex Supplies', amount: 420_000, due_date: '2026-09-10' },
+        ],
+      },
+    };
+    const payablesOut = answerLocally('what upcoming bills and payables do we owe?', withObligations);
+    expect(payablesOut).toContain('Apex Supplies');
+    expect(payablesOut).toContain('MK 1,270,000');
+
+    const taxOut = answerLocally('what VAT or MRA tax is due?', withObligations);
+    expect(taxOut).toContain('VAT Return Aug 2026');
+    expect(taxOut).toContain('MK 850,000');
+  });
+
   it('lists overdue invoices with the customer and invoice number', () => {
     const out = answerLocally('which invoices are overdue?', ctx);
     expect(out).toContain('Lilongwe Foods');
@@ -151,11 +183,20 @@ describe('answerLocally — AI mode (live data)', () => {
 describe('answerLocally — empty company', () => {
   it('degrades gracefully with no data at all', () => {
     const empty: DataContext = { companyName: 'New Co', knowledgeBase: KNOWLEDGE_BASE };
-    for (const q of ['how is my business doing', 'cash flow forecast', 'overdue invoices', 'what should I improve']) {
+    for (const q of [
+      'how is my business doing',
+      'can you conduct financial analysis of my business',
+      'cash flow forecast',
+      'overdue invoices',
+      'what should I improve',
+    ]) {
       const out = answerLocally(q, empty);
       expect(out.length).toBeGreaterThan(20);
       expect(out).not.toMatch(/NaN|undefined/);
     }
+    const analysis = answerLocally('can you conduct financial analysis of my business', empty);
+    expect(analysis).toContain('Financial Analysis — New Co');
+    expect(analysis).toContain('/accounts');
   });
 });
 

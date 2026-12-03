@@ -1004,6 +1004,20 @@ export async function postInventoryReconciliationAdjustment(
         functionalLine(2, inventoryAccount.id, description, false, amount, currency),
       ];
 
+  // Idempotency: pressing "Post adjustment" twice used to post twice.
+  //
+  // Nothing identified this entry — `source_id` is null and the number is
+  // timestamped — so a double click, a retry after a slow response, or two
+  // browser tabs all posted a second full-size correction against a variance
+  // the first one had already cleared. That is not a small error: it doubles
+  // the amount moved into or out of inventory.
+  //
+  // The key captures exactly what was reconciled (date and amount), so
+  // repeating that same reconciliation is refused while a genuine later one
+  // — different variance, or a different date — still posts.
+  const postingKey =
+    `inventory_reconciliation:${businessId}:${asOfDate}:${amount.toFixed(2)}`;
+
   const { entry } = await repos.journal.createBalancedEntry(
     {
       business_id: businessId,
@@ -1015,6 +1029,7 @@ export async function postInventoryReconciliationAdjustment(
       currency,
       exchange_rate: 1,
       status: 'draft',
+      posting_key: postingKey,
     },
     lines,
   );

@@ -76,7 +76,7 @@ from `supabase/migrations/`; `deploy.yml` runs `supabase db push` against each.
 | `APP_URL_STAGING` / `APP_URL_PROD` | `https://staging.ledgr.app` | Edge Function secrets |
 | `SENTRY_ORG` | `ledgr` | both |
 | `SENTRY_PROJECT_STAGING` / `SENTRY_PROJECT_PROD` | `ledgr-web-staging` / `ledgr-web-prod` | Sentry upload |
-| `STAGING_URL` / `PRODUCTION_URL` | `https://staging.ledgr.app` | environment URLs |
+| `STAGING_URL` / `PRODUCTION_URL` | `https://staging.ledgr.app` | environment URLs — if unset, `deploy.yml` falls back to `APP_URL_*` then to the default Vercel aliases (`https://ledgr-react-prod.vercel.app` for staging, `https://ledgr-react.vercel.app` for production) so the pre-flight migration guard does not block on a missing variable; set the variable explicitly to silence the fallback notice |
 | `RAILWAY_PROJECT_ID_STAGING` / `_PROD` | `proj_xxx` | optional gateway |
 
 ### Repository Secrets (`Settings → Secrets and variables → Actions → Secrets`)
@@ -137,6 +137,25 @@ change**. That points to the GitHub secrets — or the Supabase database
 passwords they wrap — having been rotated, removed, or rescoped since then.
 Re-entering the current database passwords in step 1 is the fix.
 
+#### `PRODUCTION_URL is not configured; refusing to migrate without a verifiable live frontend URL.`
+
+`deploy.yml`'s pre-flight step checks `FRONTEND_LIVE_URL` (derived from `vars.PRODUCTION_URL` for production, `vars.STAGING_URL` for staging) before running the irreversible `supabase db push`. If the variable is empty the job failed with this error and the database was never migrated — the release is safely blocked but no frontend ships.
+
+**Fix (2026-10-18 resilient fallback):** `deploy.yml` now falls back automatically:
+
+```
+PRODUCTION_URL → APP_URL_PROD → https://ledgr-react.vercel.app
+STAGING_URL    → APP_URL_STAGING → https://ledgr-react-prod.vercel.app
+```
+
+so a missing `PRODUCTION_URL` no longer blocks the deploy — the fallback Vercel alias is used and the job logs a `::notice::` naming the URL. The same applies to staging. To silence the notice and lock the canonical URL, set the repository variable explicitly:
+
+* GitHub → **Settings → Secrets and variables → Actions → Variables → New variable**
+* `PRODUCTION_URL = https://ledgr-react.vercel.app` (or your custom `https://app.ledgr.app`)
+* `STAGING_URL = https://ledgr-react-prod.vercel.app` (or your custom `https://staging.ledgr.app`)
+
+If you use a custom domain, also set `APP_URL_PROD` / `APP_URL_STAGING` to the same origin (they are consumed as Edge Function secrets and for CORS). Re-run the failed workflow via **Actions → Deploy → Run workflow** choosing `production` (or push a `v*` tag). The pre-flight now prints `Frontend live URL for production: …` so you can confirm which URL was resolved without opening the deploy log's environment URL field.
+
 #### `Unexpected error retrieving remote project status: {"message":"Unauthorized"}`
 
 If the password guards pass but `supabase link` fails with this message
@@ -170,6 +189,26 @@ account that can no longer see the projects. Fix:
    surfaces as an unexplained "Process completed with exit code 1" on
    `deploy.yml`'s *Link & migrate …* step, so refresh it whenever Supabase
    credentials have been rotated.
+
+#### Edge Function bundling: `toomanyrequests: Data limit exceeded`
+
+If *Deploy Edge Functions* fails while pulling
+`public.ecr.aws/supabase/edge-runtime` with Docker exit 125, the failure is an
+image-registry quota/rate limit, not an error in `accept-invite-link` or a
+migration failure. Both deployment jobs use `supabase functions deploy --use-api`
+to bundle server-side, avoiding the runner's Docker image pull. Keep
+`--no-verify-jwt` and the explicit project ref: this changes bundling only, not
+function authentication or the deployment target.
+
+If migrations already succeeded and the release manifest reports
+**MIXED-VERSION — FRONTEND NOT UPDATED**, do **not** roll back or repair migration
+history. Merge the workflow fix, then run **Deploy → Run workflow** from the
+updated `main`, choosing `staging` (or the affected environment). Re-running an
+old failed run uses its old workflow and will not pick up this fix. Already
+recorded migrations are skipped; functions are redeployed before the frontend.
+Confirm the new release manifest reports `RELEASED` and the frontend version
+check succeeds. Do not bypass the Edge Function failure gate to force a frontend
+deploy.
 
 #### Paused ("INACTIVE") Supabase projects block deploys and backups
 
@@ -222,9 +261,9 @@ likelihood:
    section. `deploy.yml` now checks the project status before linking and
    fails fast with a "project is PAUSED" error in this case.
 3. **A transient pooler/network blip** between the GitHub runner and Supabase.
-   `deploy.yml` now retries `link` and `db push` (3 attempts with backoff;
-   the final `db push` attempt runs with `--debug`), so one-off blips go
-   green on their own. Both steps are idempotent, so retrying is safe.
+   `deploy.yml` retries `link` and transient `db push` failures (3 attempts
+   with backoff), so one-off blips can go green on their own. Deterministic
+   schema failures stop immediately and preserve the server's error context. Both steps are idempotent, so retrying is safe.
 4. **Database network restrictions or a disabled pooler.** In the Supabase
    dashboard → Database → Network restrictions / Pooler, confirm the pooler
    is enabled and GitHub Actions runner traffic is allowed.
@@ -305,38 +344,52 @@ files sharing a version prefix, and reports the colliding files by name instead
 of retrying; `src/lib/__tests__/migrationInvariants.test.ts` fails the fast CI
 suite for the same reason.
 
-#### `MIXED-VERSION STATE` in the release manifest
+#### `project_status_log already exists` / SQLSTATE 42P07 annotations
 
-The database migrated (and/or the Edge Functions shipped), but the live
-frontend was not updated to, or not confirmed at, the same commit. **Do not
-roll back migrations.** They are additive, so the previous client keeps
-working. Fix the stage the error names under `Failed stage(s)` and re-run the
-workflow (`workflow_dispatch` → the same environment). A re-run is safe:
-`db push` is a no-op once the target is reached, and the function deploy and
-cron rescheduling are idempotent.
+Do not drop, rename or mark the migration applied from this annotation alone.
+Inspect the raw PostgreSQL `ERROR:` line and the complete failing migration.
+`20261028000000_construction_projects.sql` already uses `CREATE TABLE IF NOT
+EXISTS` for the audit table. Its harmless `NOTICE: relation
+"project_status_log" already exists, skipping` used to trigger the wrapper's
+hardcoded 42P07 annotation when a **different** statement or connection failed.
+That reporting defect is reproducible; the production annotation alone does
+not establish the underlying server error or ownership of the live relation.
 
-`frontend: skipped` means an earlier step failed, not that Vercel did. The
-frontend deploy is gated only on what the new client depends on: build,
-migration, migration-target check, Edge Functions. The pg_cron reschedule
-and the optional Railway gateway still fail the job, but no longer skip the
-frontend. They used to, which is how staging was left mixed-version on
-2026-10-09 and 2026-10-14: the reschedule check failed on
-`retry-failed-webhooks-daily`, a job migration `20261017000000` had
-deliberately deactivated because it still holds a `<PROJECT_REF>`
-placeholder.
+The wrapper now ignores notices when classifying errors, reports the actual
+SQLSTATE/message/statement, and keeps retries for known transient conditions.
+On a schema failure it optionally adds a read-only catalog report to the job
+summary; diagnostic failure remains UNKNOWN and cannot mask the push failure.
 
-That check (`scripts/ci/apply-cron-jobs.sh`) now fails only on **active**
-jobs that still hold a placeholder, since those look healthy while doing
-nothing. Inactive (parked) jobs are reported as a `::warning::` on every
-deploy.
+Before another production push, run **Migration forensics (read-only)** against
+`production` once the workflow is available, or run
+`scripts/database/diagnose-project-status-log.sql` in the affected project's SQL
+editor. These inspect owner, object kind, defaults, constraints and FK actions,
+indexes, RLS/policies, grants, triggers, dependencies, RPC types and migration
+history without changing anything. The pending migration sources fail closed
+on an incompatible audit core instead of silently attaching construction
+policies/writes to an unrelated object. Missing constraints are not repaired
+automatically. Matching names or columns is not an ownership approval, and
+recorded migrations skip edited source.
 
-`frontendVersionCheck` (`scripts/ci/verify-frontend-version.sh`) reads
-`/version.json` from the environment URL (`STAGING_URL` / `PRODUCTION_URL`;
-without one, the alias printed by the Vercel CLI) and re-reads for up to
-about five minutes. Vercel can keep serving the previous deployment for a
-short while after `vercel deploy --prod` returns. If it fails, the new
-deployment never reached the URL users visit: check the Vercel project's
-production domains.
+Owner-supplied catalogs subsequently identified the specific construction
+variant: `public.projects.lifecycle_state`, the construction audit/procurement/
+BOQ/valuation/retention FKs, and project RPCs returning the existing table's row
+type. The prepared pending-source correction checks this footprint before an
+in-place lifecycle-column/table rename and preserves the existing row/FK/type
+identities. BOQ/valuation replays also verify pre-existing schemas before reusing
+them; mismatches fail closed rather than repairing or moving unknown objects.
+A populated disposable replica passes all nine pending files after the reported
+head `20261027000000` (133 recorded versions). This is **not** a production apply
+or proof of the unavailable original PostgreSQL error. Production sets
+`SUPABASE_MIGRATION_AUTO_REPAIR=0`, so an unexpected history mismatch stops for
+owner review too. No migration is marked applied: recorded versions still skip
+edited text. Review/staging validation and
+an approved controlled production deployment remain required.
+
+See **docs/database/database-operations.md §13** for the full review checklist,
+source hashes, pending-versus-recorded behavior, and recovery boundaries. Live
+production ownership/equivalence and a successful deployment still require
+verification; local fixtures cannot establish them.
 
 ## 5. Vercel setup
 
@@ -388,6 +441,42 @@ The public API rate-limit table is `public.api_usage` (`supabase/migrations/2025
 The Edge Function fixes a prior bug (it now uses the correct `api_key` text
 column) and enforces **100 req/min per API key** and **10 req/min per client IP**
 unauthenticated.
+
+### Auth email (signup confirmation) — required for every project
+
+A new business owner registers at `/register`; Supabase Auth must email them a
+confirmation link that lands on `/create-business`. **`supabase/config.toml`
+does not configure the hosted projects** — the settings below live in the
+dashboard and must be verified on **both** staging and production, or owners
+report "no confirmation link" while signup appears to succeed. Triage order
+for that report:
+
+1. **Confirm email is ON** — Authentication → Sign In / Providers → Email →
+   *Confirm email*. Off means no email is ever sent (the local mirror of this
+   is `[auth.email] enable_confirmations` in `supabase/config.toml`).
+2. **Custom SMTP is configured** — Authentication → Emails → SMTP Settings.
+   Without it, mail goes through Supabase's built-in mailer, which is
+   rate-limited to a few emails/hour for testing: the first business gets its
+   link, later ones are silently throttled (`over_email_send_rate_limit` in
+   Authentication → Logs). Configure SendGrid (`smtp.sendgrid.net:587`, user
+   `apikey`, password = the existing `SENDGRID_API_KEY`), sender
+   `support@ledgr.app` / "Ledgr", and **verify that sender/domain in SendGrid**
+   or the mail bounces. Then raise Authentication → Rate Limits → email
+   sending rate now that SMTP is on.
+3. **Site URL + Redirect URLs allow the app origin** — Authentication → URL
+   Configuration. Site URL = the environment's app origin
+   (`https://ledgr-react.vercel.app` prod, staging equivalent). Redirect URLs
+   must include `<origin>/**` for every deployed origin — the app passes
+   `emailRedirectTo=<origin>/create-business` (and invite/password-reset
+   equivalents); a non-allow-listed URL is silently replaced with the Site
+   URL, so the link lands somewhere useless. The canonical list is
+   `additional_redirect_urls` in `supabase/config.toml` — copy it into the
+   dashboard.
+4. **Verify end-to-end**: register with a fresh inbox, confirm the email
+   arrives from the Ledgr sender, and that the link lands signed-in on
+   `/create-business`. Already-registered addresses intentionally receive no
+   new email — the app now detects that case (`identities: []`) and directs
+   the owner to sign in / reset their password instead.
 
 ## 7. Sentry (anonymised)
 

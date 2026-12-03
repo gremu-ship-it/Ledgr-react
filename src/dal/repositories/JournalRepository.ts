@@ -5,6 +5,7 @@ import { BaseRepository } from './BaseRepository';
 import { ValidationError, toRepositoryError } from '../errors/RepositoryError';
 import { createLogger } from '@/lib/logger';
 import { paymentStatusFromAmounts } from '@/lib/paymentStatus';
+import { reverseStockBroughtInByDocument, type StockReversalResult } from '@/services/voidStockReversal';
 
 const log = createLogger('JournalRepository');
 
@@ -12,6 +13,25 @@ export interface JournalEntryWithLines {
   entry: Row<'journal_entries'>;
   lines: Row<'journal_lines'>[];
 }
+
+/**
+ * What a reversal did beyond the ledger.
+ *
+ * `stockReversal` is reported rather than thrown because unwinding stock is a
+ * best-effort companion to the reversal: the entry and its source document are
+ * already void by the time it runs, so a failure must surface as a warning on
+ * a successful reversal, not as an error that suggests nothing happened.
+ */
+export interface JournalReversalResult extends JournalEntryWithLines {
+  stockReversal: StockReversalResult;
+}
+
+const EMPTY_STOCK_REVERSAL: StockReversalResult = {
+  movementsReversed: 0,
+  quantityReversed: 0,
+  valueReversed: 0,
+  recorded: false,
+};
 
 export class JournalRepository extends BaseRepository<'journal_entries'> {
   constructor(client: SupabaseClient<Database>) {
@@ -130,25 +150,49 @@ export class JournalRepository extends BaseRepository<'journal_entries'> {
       );
     }
 
-    const createdEntry = await this.create(entry);
+    // The ledger is command-only for every application role
+    // (`journal_entries_command_insert` is `WITH CHECK (false)`), so a client
+    // insert is refused no matter who is signed in — the "new row violates
+    // row-level security policy for table \"journal_entries\"" error. The
+    // SECURITY DEFINER command re-checks authority, balance, accounts and the
+    // period lock, and is the only client-reachable write path.
+    const { data: entryId, error } = await this.client.rpc('post_financial_journal', {
+      p_business_id: entry.business_id,
+      p_entry_date: entry.entry_date,
+      p_description: entry.description,
+      p_reference: entry.reference ?? null,
+      p_source_type: entry.source_type ?? 'manual',
+      p_source_id: entry.source_id ?? null,
+      p_lines: lines.map((line) => ({
+        account_id: line.account_id,
+        is_debit: line.is_debit,
+        amount: Number(line.amount),
+        amount_base: Number(line.amount_base),
+        description: line.description ?? null,
+        tax_code: line.tax_code ?? 'none',
+        tax_amount: Number(line.tax_amount ?? 0),
+        // Payroll (and any other dimensioned journal) supplies a line-level
+        // branch/department. The command validates both against the tenant
+        // before inserting, so a dimension cannot leak across businesses.
+        branch_id: line.branch_id ?? null,
+        department_id: line.department_id ?? null,
+      })) as unknown as Json,
+      p_currency: entry.currency ?? null,
+      p_exchange_rate: entry.exchange_rate ?? null,
+      p_branch_id: entry.branch_id ?? null,
+      p_department_id: entry.department_id ?? null,
+      // Header drafts stay drafts: posting is an explicit, auditable transition.
+      p_status: 'draft',
+      p_entry_number: entry.entry_number ?? null,
+      p_posting_key: entry.posting_key ?? null,
+    });
 
-    const lineRows: InsertDto<'journal_lines'>[] = lines.map((line) => ({
-      ...line,
-      journal_entry_id: createdEntry.id,
-      business_id: createdEntry.business_id,
-    }));
-
-    const { data, error } = await this.client
-      .from('journal_lines')
-      .insert(lineRows as never)
-      .select('*');
-
-    if (error) {
-      await this.client.from('journal_entries').delete().eq('id', createdEntry.id);
-      throw toRepositoryError('journal_entries', error);
+    if (error) throw toRepositoryError('journal_entries', error);
+    if (!entryId) {
+      throw new ValidationError('journal_entries', 'The posting command returned no journal entry.');
     }
 
-    return { entry: createdEntry, lines: data ?? [] };
+    return this.findByIdWithLines(entryId as string);
   }
 
   /**
@@ -169,46 +213,18 @@ export class JournalRepository extends BaseRepository<'journal_entries'> {
    * @throws {NotFoundError} If no entry with the given id exists.
    */
   async post(id: string, postedBy: string | null): Promise<Row<'journal_entries'>> {
-    // PERF fast path: a single conditional UPDATE enforces the draft→posted
-    // transition atomically. The previous implementation read the row first
-    // and then updated it — two sequential round trips on every transaction
-    // save (invoice, expense, payroll, COGS posting).
-    const { data, error } = await this.client
-      .from('journal_entries')
-      .update({
-        status: 'posted',
-        posted_by: postedBy,
-        posted_at: new Date().toISOString(),
-      })
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- known columns on journal_entries
-      .eq('id' as any, id)
-      .eq('status', 'draft')
-      .select('*')
-      .maybeSingle();
+    // The draft→posted transition is a command too: the command-only UPDATE
+    // policy refuses a direct `update journal_entries set status='posted'`, and
+    // the server is where the "only a draft may be posted" rule belongs because
+    // it holds the row lock. Period locks (trg_aa_period_lock) fire here.
+    const { error } = await this.client.rpc('post_draft_financial_journal', {
+      p_entry_id: id,
+      p_posted_by: postedBy,
+    });
 
     if (error) throw toRepositoryError('journal_entries', error);
-    if (data) return data as Row<'journal_entries'>;
 
-    // Nothing matched: the entry is missing/unreadable, not in draft, or was
-    // concurrently posted. Fall back to the read-based path for a precise
-    // error (rare — one extra round trip only on the failure path).
-    const current = await this.findById(id);
-
-    // FIX: guard against posting a non-draft entry
-    if (current.status !== 'draft') {
-      throw new ValidationError(
-        'journal_entries',
-        `Cannot post journal entry ${id}: current status is '${current.status}'. ` +
-        `Only 'draft' entries may be posted. To correct a posted entry, create a reversal.`,
-      );
-    }
-
-    // Readable and still 'draft' here means a concurrent writer posted it
-    // between our conditional update and this read (or the write was denied).
-    throw new ValidationError(
-      'journal_entries',
-      `Cannot post journal entry ${id}: it was just posted by another session. Refresh to see its current status.`,
-    );
+    return this.findById(id);
   }
 
   /**
@@ -248,7 +264,7 @@ export class JournalRepository extends BaseRepository<'journal_entries'> {
     reversalDate: string,
     postedBy: string,
     reason: string,
-  ): Promise<JournalEntryWithLines> {
+  ): Promise<JournalReversalResult> {
     if (!reason || !reason.trim()) {
       throw new ValidationError(
         'journal_entries',
@@ -256,7 +272,7 @@ export class JournalRepository extends BaseRepository<'journal_entries'> {
       );
     }
 
-    const { entry: original, lines: originalLines } = await this.findByIdWithLines(originalId);
+    const original = await this.findById(originalId);
 
     if (original.status !== 'posted') {
       throw new ValidationError(
@@ -282,56 +298,26 @@ export class JournalRepository extends BaseRepository<'journal_entries'> {
       );
     }
 
-    // FIX: derive the reversal's period from reversalDate, not the
-    // original entry's period_id. Copying the original's period_id would
-    // try to post the reversal into the same (possibly locked) period as
-    // the mistake it's correcting — exactly the case a reversal exists
-    // to handle. If no period covers reversalDate, period_id is left null.
-    const reversalPeriodId = await this.findPeriodIdForDate(original.business_id, reversalDate);
+    // Journal DML is command-only under RLS. Perform creation, line copying,
+    // posting, and marking the original as reversed in one authorized RPC.
+    const rpc = this.client.rpc as unknown as (
+      fn: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
+    const { data: reversalResult, error: reversalError } = await rpc('reverse_journal_entry', {
+      p_original_id: originalId,
+      p_entry_number: entryNumber,
+      p_reversal_date: reversalDate,
+      p_reason: reason.trim(),
+    });
+    if (reversalError) throw toRepositoryError('journal_entries', reversalError);
 
-    const reversalLines = originalLines.map((line, i) => ({
-      line_number: i + 1,
-      account_id: line.account_id,
-      description: `Reversal of: ${line.description ?? original.description}`,
-      is_debit: !line.is_debit,
-      amount: line.amount,
-      amount_base: line.amount_base,
-      currency: line.currency,
-      exchange_rate: line.exchange_rate,
-      original_currency: line.original_currency,
-      original_amount: line.original_amount,
-      rate_date: line.rate_date,
-      rate_is_stale: line.rate_is_stale,
-      tax_code: line.tax_code,
-      tax_amount: line.tax_amount,
-      branch_id: line.branch_id,
-      department_id: line.department_id,
-      reconciled: false as const,
-    }));
-
-    const reversal = await this.createBalancedEntry(
-      {
-        business_id: original.business_id,
-        entry_number: entryNumber,
-        entry_date: reversalDate,
-        description: `Reversal of ${original.entry_number}: ${original.description}`,
-        source_type: 'reversal',
-        source_id: original.source_id,
-        currency: original.currency,
-        exchange_rate: original.exchange_rate,
-        status: 'draft',
-        reversal_of: originalId,
-        branch_id: original.branch_id,
-        department_id: original.department_id,
-        period_id: reversalPeriodId,
-        created_by: postedBy,
-      },
-      reversalLines,
-    );
-
-    const postedReversal = await this.post(reversal.entry.id, postedBy);
-
-    await this.update(originalId, { reversed_by: reversal.entry.id, status: 'reversed' });
+    const result = reversalResult as { reversalJournalEntryId?: string } | null;
+    const reversalEntryId = result?.reversalJournalEntryId;
+    if (!reversalEntryId) {
+      throw new ValidationError('journal_entries', 'Reversal command returned no journal entry id.');
+    }
+    const { entry: postedReversal, lines: reversalLines } = await this.findByIdWithLines(reversalEntryId);
 
     // Check if reversing an invoice payment
     const { data: invPayment } = await this.client
@@ -374,8 +360,21 @@ export class JournalRepository extends BaseRepository<'journal_entries'> {
     // invoice/expense/payroll run must be voided too, otherwise it keeps
     // counting in dashboard/report totals even though its ledger effect
     // has been fully reversed.
+    let stockReversal: StockReversalResult = EMPTY_STOCK_REVERSAL;
     if (!invPayment && !expPayment && original.source_id && original.source_type && original.source_type !== 'reversal') {
       await this.voidSourceRecord(original.source_type, original.source_id, postedBy, reason);
+      // Voiding the ledger side alone leaves any stock the document brought in
+      // sitting in inventory_balances (production: EXP-0478, 1,100 bags). Give
+      // it back so the subledger matches the entry we just reversed.
+      stockReversal = await this.reverseStockForVoidedSource({
+        businessId: original.business_id,
+        sourceType: original.source_type,
+        sourceId: original.source_id,
+        reference: original.entry_number,
+        reason,
+        createdBy: postedBy,
+        reversalDate,
+      });
     }
 
     await this.writeAuditLog({
@@ -386,11 +385,11 @@ export class JournalRepository extends BaseRepository<'journal_entries'> {
       resource_id: originalId,
       resource_ref: original.entry_number,
       old_values: { status: original.status },
-      new_values: { reversed_by: reversal.entry.id, reversal_entry_number: entryNumber },
+      new_values: { reversed_by: reversalEntryId, reversal_entry_number: entryNumber },
       notes: reason,
     });
 
-    return { entry: postedReversal, lines: reversal.lines };
+    return { entry: postedReversal, lines: reversalLines, stockReversal };
   }
 
   /**
@@ -452,18 +451,6 @@ export class JournalRepository extends BaseRepository<'journal_entries'> {
     if (deleteError) throw toRepositoryError(paymentsTable, deleteError);
   }
 
-  private async findPeriodIdForDate(businessId: string, date: string): Promise<string | null> {
-    const { data, error } = await this.client
-      .from('accounting_periods')
-      .select('*')
-      .eq('business_id', businessId)
-      .lte('period_start', date)
-      .gte('period_end', date)
-      .maybeSingle();
-    if (error) throw toRepositoryError('journal_entries', error);
-    return (data as Row<'accounting_periods'> | null)?.id ?? null;
-  }
-
   /**
    * Auto-void the source invoice/expense/payroll run linked to a journal
    * entry that has just been reversed. No-op for unrecognised source
@@ -488,40 +475,49 @@ export class JournalRepository extends BaseRepository<'journal_entries'> {
     branchId: string | null,
     departmentId: string | null,
   ): Promise<void> {
-    const entry = await this.findById(entryId);
-    const assignment = { branch_id: branchId, department_id: departmentId };
+    // Same command-only rule as posting: the browser cannot UPDATE a journal, so
+    // the server applies the change to the entry, every line and the document
+    // that produced it — tenant-scoped, authority-checked, period-locked.
+    const { error } = await this.client.rpc('assign_financial_journal_cost_centre', {
+      p_entry_id: entryId,
+      p_branch_id: branchId,
+      p_department_id: departmentId,
+    });
 
-    const { error: entryError } = await this.client
-      .from('journal_entries')
-      .update(assignment as never)
-      .eq('id', entryId)
-      .eq('business_id', entry.business_id);
-    if (entryError) throw toRepositoryError('journal_entries', entryError);
+    if (error) throw toRepositoryError('journal_entries', error);
+  }
 
-    // Single statement for every line, rather than a request per line.
-    const { error: linesError } = await this.client
-      .from('journal_lines')
-      .update(assignment as never)
-      .eq('journal_entry_id', entryId)
-      .eq('business_id', entry.business_id);
-    if (linesError) throw toRepositoryError('journal_lines', linesError);
+  /**
+   * Gives back any stock the voided source document brought in.
+   *
+   * Scoped to expenses on purpose: an expense bill is what creates `purchase`
+   * movements (via `addStockForBranchPurchase`), and that receipt surviving the
+   * void is the bug this closes. Every other source type is a no-op.
+   *
+   * Kept here rather than inline in `reverse()` so the reason for the call sits
+   * next to the code that voids the document itself.
+   */
+  private async reverseStockForVoidedSource(params: {
+    businessId: string;
+    sourceType: string;
+    sourceId: string;
+    reference: string | null;
+    reason: string;
+    createdBy: string | null;
+    reversalDate: string;
+  }): Promise<StockReversalResult> {
+    const STOCK_BEARING_SOURCES = new Set(['expense']);
+    if (!STOCK_BEARING_SOURCES.has(params.sourceType)) return EMPTY_STOCK_REVERSAL;
 
-    if (!entry.source_id || !entry.source_type) return;
-
-    const tableMap: Record<string, 'invoices' | 'expenses' | 'payroll_runs'> = {
-      invoice: 'invoices',
-      expense: 'expenses',
-      payroll: 'payroll_runs',
-    };
-    const table = tableMap[entry.source_type];
-    if (!table) return; // unrecognised source_type — nothing to propagate to
-
-    const { error: sourceError } = await this.client
-      .from(table)
-      .update(assignment as never)
-      .eq('id', entry.source_id)
-      .eq('business_id', entry.business_id);
-    if (sourceError) throw toRepositoryError(table, sourceError);
+    return reverseStockBroughtInByDocument({
+      businessId: params.businessId,
+      sourceId: params.sourceId,
+      sourceType: params.sourceType,
+      reversalDate: params.reversalDate,
+      reference: params.reference,
+      reason: `voided with ${params.reference ?? 'journal reversal'} — ${params.reason}`,
+      createdBy: params.createdBy,
+    });
   }
 
   private async voidSourceRecord(

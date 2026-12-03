@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { classifyError, getErrorMessage, withRetry } from '../errorHandler';
 import { NotFoundError, ValidationError, UnauthorizedError, DatabaseError } from '@/dal/errors/RepositoryError';
+import { i18n } from '@/i18n';
 
 // Mock pushError and pushWarning from notifications
 vi.mock('@/lib/notifications', () => ({
@@ -34,6 +35,24 @@ describe('classifyError', () => {
     expect(classification.category).toBe('not_found');
     expect(classification.shouldNotify).toBe(true);
     expect(classification.shouldReport).toBe(false);
+  });
+
+  it('localizes invalid construction task progress', () => {
+    const error = new ValidationError(
+      'construction_schedule_tasks',
+      'construction-scheduling-invalid-progress',
+      undefined,
+      { includeResource: false },
+    );
+    const classification = classifyError(error);
+    expect(classification.category).toBe('validation');
+    expect(classification.userMessage).toBe(i18n.t('constructionSchedule.errors.invalidProgress'));
+  });
+
+  it('classifies inventory integrity errors with a localized message', () => {
+    const classification = classifyError(new ValidationError('stock_movements', 'inventory-adjustment-reason-required'));
+    expect(classification.category).toBe('validation');
+    expect(classification.userMessage).toBe(i18n.t('inventory.errors.adjustmentReasonRequired'));
   });
 
   it('should classify ValidationError as low severity', () => {
@@ -88,10 +107,52 @@ describe('getErrorMessage', () => {
     expect(message).toContain('not found');
   });
 
+  it('should hide the inventory constraint from raw stock RPC errors', () => {
+    const err = {
+      code: '23514',
+      message:
+        'new row for relation "inventory_balances" violates check constraint "chk_inventory_balances_on_hand_nonneg"',
+      details: 'Failing row contains (…, -90.0000, 0.0000, …)',
+    };
+    const message = getErrorMessage(err);
+    expect(message).toBe(i18n.t('inventory.errors.insufficientStock'));
+    expect(message).not.toContain('inventory_balances');
+  });
+
+  it('localizes an adjustment that is missing its audit reason', () => {
+    expect(getErrorMessage(new Error('inventory-adjustment-reason-required')))
+      .toBe(i18n.t('inventory.errors.adjustmentReasonRequired'));
+  });
+
+  it('localizes transfer quantity mismatches', () => {
+    expect(getErrorMessage(new Error('inventory-transfer-quantity-mismatch')))
+      .toBe(i18n.t('inventory.errors.transferQuantityMismatch'));
+  });
+
+  it('should hide the inventory constraint through an Error cause chain', () => {
+    const cause = {
+      code: '23514',
+      message: 'violates check constraint "chk_inventory_balances_on_hand_nonneg"',
+    };
+    const err = new Error(`Stock and cost of sale failed: ${cause.message}`, { cause });
+    expect(getErrorMessage(err)).toBe(i18n.t('inventory.errors.insufficientStock'));
+  });
+
   it('should handle network errors gracefully', () => {
     const err = new Error('Failed to fetch');
     const message = getErrorMessage(err);
     expect(message).toContain('Network error');
+  });
+
+  it('extracts the message from plain PostgREST errors instead of stringifying them', () => {
+    const message = getErrorMessage({
+      code: '23502',
+      message: 'null value in column "code" violates not-null constraint',
+      details: 'Failing row contains ...',
+    });
+
+    expect(message).toBe('null value in column "code" violates not-null constraint');
+    expect(message).not.toBe('[object Object]');
   });
 
   it('should handle string errors', () => {

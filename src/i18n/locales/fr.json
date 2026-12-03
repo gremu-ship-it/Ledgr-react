@@ -177,6 +177,8 @@
     "resendConfirmationIn": "Renvoyer dans {{seconds}} s",
     "resendConfirmationSent": "Un nouveau lien de confirmation a été envoyé à {{email}}.",
     "resendRateLimited": "Trop d’e-mails ont été demandés. Veuillez patienter quelques minutes avant de réessayer.",
+    "accountAlreadyExists": "Un compte avec {{email}} existe déjà, aucun nouvel e-mail de confirmation n’a donc été envoyé. Connectez-vous plutôt — ou réinitialisez votre mot de passe si vous l’avez oublié.",
+    "signUpRateLimited": "Votre compte a été créé, mais les e-mails de confirmation sont temporairement limités, celui-ci n’est donc peut-être pas encore arrivé. Patientez quelques minutes, vérifiez vos courriers indésirables, puis renvoyez-le ci-dessous.",
     "checkSpamFolder": "Vous ne le voyez pas ? Vérifiez vos courriers indésirables.",
     "fullName": "Nom complet",
     "passwordPlaceholder": "Au moins 8 caractères",
@@ -294,7 +296,23 @@
     "stock": "Stock",
     "quantity": "Quantité",
     "reorderLevel": "Seuil de réapprovisionnement",
-    "location": "Emplacement"
+    "location": "Emplacement",
+    "errors": {
+      "insufficientStock": "Stock insuffisant à cet emplacement. Réapprovisionnez ou transférez du stock avant d’enregistrer ce mouvement.",
+      "adjustmentReasonRequired": "Saisissez une référence ou une note pour expliquer cet ajustement de stock.",
+      "transferQuantityMismatch": "Les quantités reçues doivent correspondre aux quantités expédiées. Enregistrez tout manque ou perte dans un ajustement de stock séparé.",
+      "transferNotApproved": "Seul un transfert approuvé peut être expédié.",
+      "transferNotDispatched": "Seul un transfert expédié peut être réceptionné.",
+      "transferLinesRequired": "Ajoutez au moins une ligne avant d’expédier ou de réceptionner le transfert.",
+      "transferLinesMismatch": "Les lignes du transfert ont changé. Actualisez le transfert et réessayez.",
+      "transferInvalidQuantity": "Chaque ligne doit être nulle ou positive sans dépasser la quantité demandée, et au moins une ligne doit être positive.",
+      "transferDuplicateLine": "Une ligne de transfert a été incluse plusieurs fois. Actualisez le transfert et réessayez.",
+      "transferAlreadyHasMovements": "Ce transfert comporte déjà des mouvements de stock mais n’est pas marqué comme expédié. Il n’a pas été modifié ; vérifiez-le avant de réessayer.",
+      "transferNotFound": "Transfert introuvable ou vous n’avez pas l’autorisation de l’utiliser.",
+      "transferAuthRequired": "Connectez-vous avec l’autorisation d’expédier ou de réceptionner ce transfert.",
+      "transferEmptyResult": "Le transfert n’a pas été confirmé. Actualisez la page avant de réessayer."
+    },
+    "transferPairNotice": "Le stock des deux emplacements a été mis à jour ensemble lors de l’expédition. Confirmez la réception pour terminer le transfert ; enregistrez tout manque ou perte dans un ajustement séparé."
   },
   "accounting": {
     "accounts": "Comptes",
@@ -482,5 +500,28 @@
     "joinedAs": "Vous avez rejoint en tant que {{role}}. Redirection vers votre tableau de bord…",
     "theBusiness": "l’entreprise",
     "member": "membre"
+  },
+  "constructionSchedule": {
+    "errors": {
+      "invalidProgress": "La progression doit être un entier compris entre 0 et 100."
+    }
+  },
+  "payroll": {
+    "legacyHistoryTitle": "Historique des paies précédentes",
+    "legacyHistoryDescription": "Les paies créées avant la mise à jour sont conservées ci-dessous. Elles sont en lecture seule ici.",
+    "legacyHistoryLoadFailed": "Impossible de charger l’historique des paies précédentes.",
+    "legacyHistoryRunNumber": "N° de paie",
+    "legacyHistoryPeriod": "Période de paie",
+    "legacyHistoryPayDate": "Date de paiement",
+    "legacyHistoryGross": "Total brut",
+    "legacyHistoryNet": "Total net",
+    "legacyHistoryStatus": "Statut",
+    "legacyHistoryReadOnly": "Les paies historiques sont conservées en lecture seule dans cette liste.",
+    "noNewRunsLegacyAvailable": "Aucune paie du nouveau cycle pour le moment. Les paies précédentes sont listées ci-dessous.",
+    "employeeSaveFailed": "Impossible d’enregistrer l’employé. Veuillez réessayer.",
+    "employeeSaveFailedWithCode": "Impossible d’enregistrer l’employé. Code de référence : {{code}}.",
+    "employeeSavePermissionDenied": "Votre compte ne peut pas ajouter d’employés à la paie. Demandez à un administrateur de vérifier votre rôle. Code : {{code}}.",
+    "employeeSaveDuplicate": "Un employé portant ce numéro existe déjà. Réessayez ; si le problème persiste, contactez l’assistance. Code : {{code}}.",
+    "employeeSaveInvalidData": "Une valeur de paie n’est pas acceptée. Vérifiez la fréquence, les dates et le salaire, puis réessayez. Code : {{code}}."
   }
 }

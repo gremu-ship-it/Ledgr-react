@@ -303,6 +303,7 @@ serve(async (req) => {
         success: true,
         business_id: invitation.business_id,
         role: invitation.role,
+        clinical_role: invitation.clinical_role ?? null,
         business_name: business?.name ?? null,
       }),
       {
