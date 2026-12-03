@@ -594,8 +594,9 @@ export async function dispensePrescriptionItem(
   const productId = (result.productId ?? result.product_id ?? null) as string | null;
   const unitCost = toNumber(result.unitCost ?? result.unit_cost, 0);
   const cogsAmount = toNumber(result.cogsAmount ?? result.cogs_amount, 0);
+  const journalEntryId = (result.journalEntryId ?? result.journal_entry_id ?? null) as string | null;
 
-  if (dispensationId && cogsAmount > 0) {
+  if (dispensationId && cogsAmount > 0 && !journalEntryId) {
     void postPharmacyDispenseCogs(
       input.businessId,
       dispensationId,
