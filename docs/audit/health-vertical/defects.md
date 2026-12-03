@@ -26,7 +26,7 @@
 
 | ID | Sev | Status | Notes / Verification Evidence |
 | :--- | :-: | :--- | :--- |
-| **DEF-01** | **P0** | **FIXED & VERIFIED** | `finalizeAndPayVisitInvoice` uses UUID `p_client_key` and preserves retry keys; verified in live PG 17.10 and `DEF-01.record-invoice-payment-uuid.test.ts`. |
+| **DEF-01** | **P0** | **VERIFIED-FIXED** | `finalizeAndPayVisitInvoice` uses UUID `p_client_key` and preserves retry keys; verified in live PG 17.10 (`def01LiveServiceFixCheck`) and `DEF-01.record-invoice-payment-uuid.test.ts`. |
 | **DEF-02** | **P0** | **FIXED & VERIFIED** | `usePermissions.ts` blocks `viewer`/`auditor` writes even when `clinical_role` is set; `20270116000000` removes `v_clinical_role IS NULL` clinical fallback and blocks `auditor` clinical writes (`accountant` = `0` clinical writes, `auditor` = `0` PHI reads across 24 tables in live PG). Note: static regex test `DEF-02.rbac-escalation-and-rls.test.ts` looks at `20270113000000` specifically rather than `20270116000000` / live PG (`healthcare-rbac-rls.test.ts` is the authoritative live PG probe). |
 | **DEF-03** | **P0** | **OPEN** | Multi-site `branch_id` isolation across healthcare tables, queues, wards, batches, and `createInvoiceForVisit` (`DEF-03.multi-site-branch-isolation.test.ts`). |
 | **DEF-04a** | **P0** | **OPEN** | `finalizeVisitInvoice` / `finalizeAndPayVisitInvoice` still catches `createInvoiceReceivableEntry` errors with `console.warn` instead of failing closed (`DEF-04a`). |
@@ -37,14 +37,14 @@
 | **DEF-05** | **P0** | **FIXED & VERIFIED** | Workbox `NetworkOnly` applied to PHI `/rest/v1/*` GETs; `switchBusiness` & logout wipe `ledgr-api-cache` and `ledgr-rq-cache` (`healthcare-pwa-phi-cache.test.ts` 3/3 in live Chromium). |
 | **DEF-06a** | **P1** | **PARTIAL (Drift & Slot Race Fixed; Cancel/Reschedule UI Open)** | `chief_complaint` drift fixed (WP-01); GiST slot exclusion `uq_healthcare_appointments_provider_slot` prevents concurrent double-booking (WP-09); Cancel/Reschedule UI controls remain open (`DEF-06a`). |
 | **DEF-06b** | **P1** | **OPEN** | Outbound WhatsApp/SMS reminder URLs still include patient name/visit details (`DEF-06b`). |
-| **DEF-07** | **P1** | **FIXED & VERIFIED** | `healthcareDashboardService.ts` aligned to `earned_commission` and `'paid'` status (`DEF-07`). |
-| **DEF-08** | **P1** | **FIXED & VERIFIED** | `src/lib/ai/context.ts` aligned to `hospital_beds`, `approved_amount`, and valid claim statuses (`DEF-08`). |
+| **DEF-07** | **P1** | **CLOSED (confirmed by WP-01)** | `healthcareDashboardService.ts` aligned to `earned_commission` and `'paid'` status under typed `Database` client (`DEF-07`). |
+| **DEF-08** | **P1** | **CLOSED (confirmed by WP-01)** | `src/lib/ai/context.ts` aligned to `hospital_beds`, `approved_amount`, and valid claim statuses under typed `Database` client (`DEF-08`). |
 | **DEF-09** | **P1** | **OPEN** | `buildBillItems` bills prescribed quantity rather than `quantity_dispensed` (`DEF-09`). |
 | **DEF-10a** | **P0** | **OPEN** | Allergy / drug-interaction confirmation override missing in `ConsultationRoomPage.tsx` (`DEF-10a`). |
 | **DEF-10b** | **P1** | **OPEN** | Signed consultation lock & immutable addendum workflow (`DEF-10b`). |
 | **DEF-10c** | **P0** | **OPEN** | `recordLabResult` verified-result overwrite guard (`DEF-10c`). |
 | **DEF-10d** | **P1** | **OPEN** | Clinical `trg_audit_*` audit triggers (`DEF-10d`). |
-| **DEF-11** | **P1** | **FIXED & VERIFIED** | `MedicalInventoryStation.tsx` subscribes to real tables `['medication_batches', 'stock_movements', 'products']` (`DEF-11`). |
+| **DEF-11** | **P1** | **PENDING REALTIME VERIFICATION** | `MedicalInventoryStation.tsx` updated in WP-01 to subscribe to `['medication_batches', 'stock_movements', 'products']` (`DEF-11` passes); live Supabase Realtime WebSocket delivery remains unverified in the local sandbox. |
 | **DEF-12** | **P1** | **OPEN** | `dataBackupService.ts` healthcare table export coverage (`DEF-12`). |
 | **DEF-13** | **P1** | **OPEN** | Patient Edit modal (`updatePatient`) and reception check-in redirect (`DEF-13`). |
 | **DEF-14** | **P2** | **OPEN (Audit Confirmed Below)** | `FORCE ROW LEVEL SECURITY` baseline on core PHI tables (`DEF-14`). |

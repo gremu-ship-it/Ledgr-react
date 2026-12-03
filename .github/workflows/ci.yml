@@ -15,6 +15,10 @@ on:
     branches: ["main"]
   push:
     branches: ["main"]
+  schedule:
+    # Nightly full healthcare matrix, race probes, and Chromium PWA PHI cache probe
+    - cron: "0 2 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -106,7 +110,41 @@ jobs:
           else
             exit $rc
           fi
-      - name: Run healthcare release gates (live PG default + UUID shape + PWA PHI cache)
+      - name: Run per-PR healthcare gate (types + RPC smoke + fast RLS subset via tests/release/database.mjs)
+        run: |
+          node scripts/database/generate-db-types.mjs --check
+          npx vitest run --config tests/release/vitest.config.ts \
+            tests/release/healthcare-sequence-rpcs.test.ts \
+            tests/release/healthcare-dispense-stock.test.ts \
+            tests/release/healthcare-rbac-rls.test.ts \
+            tests/release/healthcare-insurance-claims.test.ts
+      - name: Retain sanitized evidence, including failures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: r13-local-evidence
+          path: .cache/r13/ledgr-r13-*/evidence.json
+          if-no-files-found: error
+          retention-days: 7
+
+  healthcare-nightly:
+    name: Nightly healthcare live-gate (full RLS matrix, concurrency races & Chromium PWA)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: npm
+      - name: Install locked test tooling without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Hydrate packaged PostgreSQL symlinks (Linux runner only)
+        run: npm rebuild @embedded-postgres/linux-x64
+      - name: Verify generated Database types match migrations
+        run: node scripts/database/generate-db-types.mjs --check
+      - name: Run full healthcare matrix, concurrency races (5a-5d), and live Chromium PWA PHI probe
         run: |
           npx vitest run --config tests/release/vitest.config.ts tests/release/healthcare-*.test.ts
           LEDGR_R13_LIVE_UUID_SHAPE=1 npx vitest run --config tests/release/vitest.config.ts \
@@ -116,7 +154,6 @@ jobs:
             tests/release/healthcare-races-appointments-invoices.test.ts \
             tests/release/healthcare-inpatient-adt.test.ts \
             tests/release/healthcare-insurance-claims.test.ts
-      - name: Retain sanitized evidence, including failures
         if: always()
         uses: actions/upload-artifact@v7
         with:
