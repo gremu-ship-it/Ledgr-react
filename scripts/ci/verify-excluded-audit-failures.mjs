@@ -25,24 +25,6 @@ const EXPECTED_EXCLUDED_FAILURES = [
     ],
   },
   {
-    file: 'DEF-04a.swallowed-gl-and-period-lock.test.ts',
-    expectedFailures: [
-      {
-        titleIncludes: 'rejects finalization instead of swallowing',
-        errorMatches: /AssertionError: expected true to be false/,
-      },
-    ],
-  },
-  {
-    file: 'DEF-04b.create-invoice-bypass-and-duplicate-guard.test.ts',
-    expectedFailures: [
-      {
-        titleIncludes: 'routes visit invoice creation through repos.invoice.createWithLines',
-        errorMatches: /AssertionError:.*repos\\?\.invoice\\?\.createWithLines/,
-      },
-    ],
-  },
-  {
     file: 'DEF-04e.batch-receipt-swallowed-error.test.ts',
     expectedFailures: [
       {

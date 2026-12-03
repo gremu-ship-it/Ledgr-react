@@ -85,8 +85,26 @@ vi.mock('@/lib/supabase', () => {
   return { supabase: { from: makeBuilder } };
 });
 
-const { reserveInvoiceNumber, recordInvoicePayment } = vi.hoisted(() => ({
+const { reserveInvoiceNumber, createInvoiceWithLines, recordInvoicePayment } = vi.hoisted(() => ({
   reserveInvoiceNumber: vi.fn(async () => 'INV-0042'),
+  createInvoiceWithLines: vi.fn<
+    (
+      invoice: Record<string, unknown>,
+      lines: Array<Record<string, unknown>>,
+      clientKey?: string,
+    ) => Promise<{
+      invoice: Record<string, unknown>;
+      lines: Array<Record<string, unknown>>;
+    }>
+  >(async (invoice, lines) => ({
+    invoice: {
+      id: 'invoice-1',
+      invoice_number: invoice.invoice_number ?? 'INV-0042',
+      total_amount: invoice.total_amount ?? 0,
+      ...invoice,
+    },
+    lines,
+  })),
   recordInvoicePayment: vi.fn<
     (payment: unknown, clientKey?: string) => Promise<{
       payment: { id: string; invoice_id: string; amount: number };
@@ -108,6 +126,7 @@ vi.mock('@/lib/repositories', () => ({
       reserveNextInvoiceNumber: reserveInvoiceNumber,
     },
     invoice: {
+      createWithLines: createInvoiceWithLines,
       recordPayment: recordInvoicePayment,
     },
   },
@@ -438,17 +457,17 @@ describe('patient bill calculation', () => {
   });
 
   it('posts the bill to Ledgr Invoicing as a VAT-exempt draft and links the visit', async () => {
+    createInvoiceWithLines.mockClear();
     hc.handlers.set('patient_visits', (operation) => {
       if (operation === 'select') return { data: visitRow(), error: null };
       return { data: null, error: null };
     });
     hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
     hc.handlers.set('prescriptions', () => ({ data: [], error: null }));
-    hc.handlers.set('invoices', () => ({
-      data: { id: 'invoice-1', invoice_number: 'INV-0042', total_amount: 15_000 },
-      error: null,
-    }));
-    hc.handlers.set('invoice_lines', () => ({ data: null, error: null }));
+    createInvoiceWithLines.mockResolvedValueOnce({
+      invoice: { id: 'invoice-1', invoice_number: 'INV-0042', total_amount: 15_000 },
+      lines: [],
+    });
 
     const created = await createInvoiceForVisit({
       businessId: BUSINESS_ID,
@@ -460,12 +479,11 @@ describe('patient bill calculation', () => {
 
     expect(reserveInvoiceNumber).toHaveBeenCalledWith(BUSINESS_ID);
     expect(created).toEqual({ invoiceId: 'invoice-1', invoiceNumber: 'INV-0042', total: 15_000 });
+    expect(createInvoiceWithLines).toHaveBeenCalledTimes(1);
 
-    const invoiceLine = hc.calls.find((call) => call.table === 'invoice_lines');
-    expect(invoiceLine?.values).toEqual([
+    const [, invoiceLinesArg] = createInvoiceWithLines.mock.calls[0];
+    expect(invoiceLinesArg).toEqual([
       expect.objectContaining({
-        invoice_id: 'invoice-1',
-        business_id: BUSINESS_ID,
         tax_code: 'vat_exempt',
         tax_amount: 0,
         line_total: 15_000,
@@ -479,17 +497,17 @@ describe('patient bill calculation', () => {
   });
 
   it('propagates cost-centre department_id from invoiceLines onto invoice_lines and omits header department when split across units', async () => {
+    createInvoiceWithLines.mockClear();
     hc.handlers.set('patient_visits', (operation) => {
       if (operation === 'select') return { data: visitRow(), error: null };
       return { data: null, error: null };
     });
     hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
     hc.handlers.set('prescriptions', () => ({ data: [], error: null }));
-    hc.handlers.set('invoices', () => ({
-      data: { id: 'invoice-2', invoice_number: 'INV-0043', total_amount: 65_000 },
-      error: null,
-    }));
-    hc.handlers.set('invoice_lines', () => ({ data: null, error: null }));
+    createInvoiceWithLines.mockResolvedValueOnce({
+      invoice: { id: 'invoice-2', invoice_number: 'INV-0043', total_amount: 65_000 },
+      lines: [],
+    });
 
     await createInvoiceForVisit({
       businessId: BUSINESS_ID,
@@ -516,18 +534,43 @@ describe('patient bill calculation', () => {
       ],
     });
 
-    const invoiceInsert = hc.calls.find(
-      (call) => call.table === 'invoices' && call.operation === 'insert',
-    );
-    expect(invoiceInsert?.values).toMatchObject({ department_id: null });
-
-    const invoiceLineInsert = hc.calls.find(
-      (call) => call.table === 'invoice_lines' && call.operation === 'insert',
-    );
-    expect(invoiceLineInsert?.values).toEqual([
+    expect(createInvoiceWithLines).toHaveBeenCalledTimes(1);
+    const [invoiceHeaderArg, invoiceLinesArg] = createInvoiceWithLines.mock.calls[0];
+    expect(invoiceHeaderArg).toMatchObject({ department_id: null });
+    expect(invoiceLinesArg).toEqual([
       expect.objectContaining({ description: 'Medical Consultation & Clinical Assessment', department_id: 'dept-opd' }),
       expect.objectContaining({ description: 'Bed stay: Labour Ward - Bed 1 (1 night)', department_id: 'dept-labour-ward' }),
     ]);
+  });
+
+  it('rejects duplicate primary and co-pay invoices on the same visit (DEF-04b)', async () => {
+    createInvoiceWithLines.mockClear();
+    hc.handlers.set('patient_visits', () => ({
+      data: visitRow({ invoice_id: 'existing-inv-1', copay_invoice_id: 'existing-copay-1' }),
+      error: null,
+    }));
+    hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
+    hc.handlers.set('prescriptions', () => ({ data: [], error: null }));
+
+    await expect(
+      createInvoiceForVisit({
+        businessId: BUSINESS_ID,
+        visitId: VISIT_ID,
+        contactId: 'contact-1',
+        currency: 'MWK',
+      }),
+    ).rejects.toThrow(/already been generated/i);
+
+    await expect(
+      createInvoiceForVisit({
+        businessId: BUSINESS_ID,
+        visitId: VISIT_ID,
+        contactId: 'contact-1',
+        currency: 'MWK',
+        isCopay: true,
+      }),
+    ).rejects.toThrow(/co-pay invoice has already been generated/i);
+    expect(createInvoiceWithLines).not.toHaveBeenCalled();
   });
 
   it('stamps the treating clinician on the visit so billing can accrue commission', async () => {

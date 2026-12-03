@@ -22,9 +22,9 @@ describe('DEF-03: Healthcare schema and visit invoicing must enforce multi-site 
 
   it('populates branch_id when creating an invoice from a clinic visit', () => {
     const src = readRepoFile('src/services/healthcareService.ts');
-    const createFn = /export async function createInvoiceForVisit[\s\S]*?\.from\('invoices'\)[\s\S]*?\.insert\(\{([\s\S]*?)\}\)/m.exec(src);
+    const createFn = /export async function createInvoiceForVisit[\s\S]*?repos\.invoice\.createWithLines\(\s*\{([\s\S]*?)\}/m.exec(src);
     expect(createFn).not.toBeNull();
-    // FAILS against current code: invoices.insert omits branch_id
+    // FAILS against current code: invoice header omits branch_id
     expect(createFn?.[1]).toMatch(/\bbranch_id\s*:/);
   });
 });

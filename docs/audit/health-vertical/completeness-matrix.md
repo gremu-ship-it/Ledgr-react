@@ -18,13 +18,13 @@
 | **F** | Lab & Radiology Orders & Results | `2` | **4** | Barcode RPC auth (`DEF-16`) & verified lab lock (`DEF-10c`, **FIXED `WP-07`**) closed; radiology/lab addendum polish |
 | **G** | Pharmacy Dispensing & Medical Inventory | `3` | **3** | `dispense_prescription_item` (`DEF-15`) & client sub (`DEF-11`) fixed; `DEF-04e` (**P0**, `WP-06`), `DEF-09` (`WP-12`), `DEF-18a` (`WP-19a`), `DEF-18b` (`WP-19b`) open |
 | **H** | Inpatient ADT & Ward Operations | `2` | **4** | `DEF-04d` & Race 5d fixed (`WP-11`; legacy client fallback removal → `WP-20`); multi-site ward isolation (`DEF-03`) open |
-| **I** | Patient Billing, Payments & Tax | `1` | **2** | `DEF-01` (`WP-02`) & duplicate visit invoice guard (`DEF-17`) fixed; `DEF-04a` + `DEF-04a-RPC` (**P0**, `WP-05`), `DEF-04b` routing (**P0**, `WP-05`), `DEF-09` (`WP-12`), `DEF-19` (`WP-19a`) open |
+| **I** | Patient Billing, Payments & Tax | `1` | **4** | `DEF-01` (`WP-02`), `DEF-17` (`WP-09`), & `DEF-04a`/`DEF-04a-RPC`/`DEF-04b` (`WP-05`) **VERIFIED-LIVE**; `DEF-09` (`WP-12`) & `DEF-19` (`WP-19a`) open |
 | **J** | Insurance / HMO Split Billing & Claims | `2` | **4** | `DEF-04c` (`WP-10`) fixed & verified live; `MON-01` minor-unit allocation (`WP-13`) open |
 | **K** | Doctor Commissions, Executive Dashboard & AI | `1` | **4** | `DEF-07` & `DEF-08` (`WP-01`) fixed & verified live; `MON-01` commission precision (`WP-13`) open |
 | **L** | RBAC, Multi-Tenancy, Audit & PHI Privacy | `1` | **3** | `DEF-02a` (`WP-04`), `DEF-02b` + `DEF-10d` + `DEF-14` (`WP-08a`), & `DEF-05` (`WP-03`) **VERIFIED-LIVE**; `DEF-12` (**P0**, `WP-14`) & `ENV-SMTP-01` (`WP-19b`) open |
 | **M** | Cross-Vertical Isolation & ERP Coexistence | `4` | **4** | Cross-vertical isolation (`111/111` tests + PG 17.10 smoke) **PASS**; `branch_id` (`DEF-03`) & `patients`↔`contacts` policy open |
 
-**Current Total A–M Score:** **43 / 65 (66%) — NOT READY FOR PRODUCTION** *(Release Path: Gated Release Train; `WP-07` & `WP-08a` closed locally)*
+**Current Total A–M Score:** **45 / 65 (69%) — NOT READY FOR PRODUCTION** *(Release Path: Gated Release Train; `WP-07`, `WP-08a`, & `WP-05` closed locally)*
 
 ---
 
@@ -45,8 +45,8 @@
 | Medical inventory realtime alerts | `MedicalInventoryStation.tsx:95`, `ledgr-staging` | Pharmacist | Required | **FAIL (Cloud `P1`)** | `DEF-11` client PASS; `DEF-18a` (`WP-19a` `DO`-block pub migration; prod already publishes 3 tables) & `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`) OPEN |
 | Inpatient ADT (admit, transfer, discharge) | `20270118000000`, `inpatientService.ts` | Nurse / Clinician | Required | **VERIFIED-LIVE** | `DEF-04d` & Race 5d (`2/2`; rollback fallback = abort/retry atomic RPC only; shim removal → `WP-20`) |
 | Visit bill (`quantity_dispensed`), consultation-fee gating & tax | `healthcareService.ts:45,682-769,1466-1583` | Billing Clerk | Required | **FAIL (`P1`)** | `DEF-09` (`WP-12`: dispensed qty + consultation-fee gating) & `DEF-19` (`WP-19a`: `MEDICAL_TAX_RATE=0` jurisdiction review) OPEN |
-| Visit invoice creation & duplicate guard | `20270117000000:75-85`, `healthcareService.ts:1724-1840` | Billing Clerk | Required | **PARTIAL (`P0`)** | `DEF-17` Race 5c PASS; `DEF-04b` repo routing (`repos.invoice.createWithLines`, `WP-05`) OPEN |
-| Visit payment RPC, AR GL fail-closed & atomic RPC | `healthcareService.ts:1918-2002`, `BillingPage.tsx:480` | Billing Clerk | Required | **PARTIAL (`P0`)** | `DEF-01` VERIFIED-LIVE; `DEF-04a` + **`DEF-04a-RPC`** (**P0**, `WP-05`) OPEN |
+| Visit invoice creation & duplicate guard | `20270117000000:75-85`, `healthcareService.ts` | Billing Clerk | Required | **VERIFIED-LIVE (`WP-05`/`09`)** | `DEF-17` Race 5c & `DEF-04b` (`repos.invoice.createWithLines` + primary/co-pay duplicate guard) PASS both shapes |
+| Visit payment RPC, AR GL fail-closed & atomic RPC | `20270121000000`, `healthcareService.ts`, `BillingPage.tsx:480` | Billing Clerk | Required | **VERIFIED-LIVE (`WP-02`/`05`)** | `DEF-01`, `DEF-04a`, & **`DEF-04a-RPC`** (`finalize_visit_invoice` + `finalize_and_pay_visit_invoice`) PASS both shapes |
 | Insurance split billing, claim tie-out & settlement | `20270119000000`, `insuranceService.ts` | Billing Clerk | Required | **VERIFIED-LIVE** | `DEF-04c` (`1/1`); `MON-01` minor-unit allocation (`WP-13`) OPEN |
 | Executive dashboard & AI metrics | `healthcareDashboardService.ts:225`, `src/lib/ai/context.ts:116` | Director / Admin | Optional | **VERIFIED-LIVE** | `DEF-07`, `DEF-08` (`tests/audit/healthcare/` + Live Gate v2 Delta 6) |
 | Clinical RBAC & least privilege | `usePermissions.ts:471-505`, `20270116000000`, `20270112000000:644` | All Roles | Required | **PARTIAL (`P0`)** | `DEF-02a` VERIFIED-LIVE (`3/3` across 24 tables); **`DEF-02b` (P0)** vitals/stage trigger OPEN (`WP-08a`) |
@@ -62,7 +62,7 @@
 1. **Duplicate-patient detection / merge:** `FAIL (Missing)` — `uq_patients_business_mrn` only.
 2. **MRN sequencing:** `PARTIAL` — `generateNextMrn` client increment without `23505` retry.
 3. **Concurrency (slots, invoices, beds, stock):** **PASS (`WP-09`, `WP-11`, `WP-16`)** — `23P01` slot guard, `23505` active visit invoice guard, `23505` active bed guard, and `FOR UPDATE` dispense lock all verified live in Gate v2.
-4. **Accounting period lock:** `PARTIAL` — `dispense` & `settle_insurance_claim` fail closed; `finalizeVisitInvoice` still swallows AR GL errors (`DEF-04a` / `WP-05`).
+4. **Accounting period lock:** **PASS (`WP-05`/`10`/`16`)** — `dispense`, `settle_insurance_claim`, `finalize_visit_invoice`, and `finalize_and_pay_visit_invoice` all fail closed via `trg_aa_period_lock` and roll back atomically.
 5. **Tax treatment:** `FAIL` — `MEDICAL_TAX_RATE = 0` (`vat_exempt`) hardcoded (`DEF-19` / `WP-19` → jurisdiction review).
 6. **Deposits / advances:** `NOT IMPLEMENTED`.
 7. **Month-end tie-outs:** **PASS in Gate v2 (`4/4` tie-outs)** for fixed paths (`TB 540=540`, `Inv vs GL 1141`, `AR vs GL 1131`, `Claims ↔ Invoices`), while `DEF-04a` & `DEF-04e` remain open risks.

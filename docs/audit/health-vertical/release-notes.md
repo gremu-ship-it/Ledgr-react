@@ -2,19 +2,21 @@
 
 **Release Status:** **BLOCKED — DO NOT DEPLOY TO PRODUCTION (RELEASE PATH: GATED RELEASE TRAIN)**  
 **Target Branch / Date:** `arena/0bc31ffb-ledgr-react` @ `2026-12-03` UTC (branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`)  
-**Blocking Gates:** `5` remaining open `P0` blockers in `docs/audit/health-vertical/defects.md` (v1.1 + `WP-07` & `WP-08a` closed), incomplete Prompt D cloud verification (`docs/audit/health-vertical/cloud-verification-results.md`), unconfigured/untested SMTP on staging & prod (`ENV-SMTP-01`), and missing human sign-off (`docs/audit/health-vertical/sign-off.md`).
+**Blocking Gates:** `3` remaining open `P0` blockers in `docs/audit/health-vertical/defects.md` (v1.1 + `WP-07`, `WP-08a`, & `WP-05` closed), incomplete Prompt D cloud verification (`docs/audit/health-vertical/cloud-verification-results.md`), unconfigured/untested SMTP on staging & prod (`ENV-SMTP-01`), and missing human sign-off (`docs/audit/health-vertical/sign-off.md`).
 
 ---
 
 ## 1. Changelog (from `docs/audit/health-vertical/defects.md` v1.1 Transitions)
 
-### Remediated & Verified Locally (`WP-01`..`WP-04`, `WP-07`, `WP-08a`, `WP-09`..`WP-11`, `WP-16`, `WP-17`)
+### Remediated & Verified Locally (`WP-01`..`WP-05`, `WP-07`, `WP-08a`, `WP-09`..`WP-11`, `WP-16`, `WP-17`)
 
 | Defect | Sev | WP | Change Summary |
 | :--- | :-: | :---: | :--- |
 | **DEF-01** | **P0** | WP-02 | `finalizeAndPayVisitInvoice` generates and preserves valid UUID `p_client_key` values across retries (`src/services/healthcareService.ts`, `BillingPage.tsx`). |
 | **DEF-02a** | **P0** | WP-04 | `usePermissions.ts` blocks `viewer`/`auditor` writes even when `clinical_role` is set; `20270116000000` blocks `accountant` writes and `auditor` PHI reads across 24 tables. |
 | **DEF-02b** | **P0** | WP-08a | `20270120000000` attaches `trg_enforce_patient_visits_triage_write` (`BEFORE UPDATE` on `patient_visits`) enforcing `triage_write` on vitals, triage metadata, and restricted clinical stage transitions. |
+| **DEF-04a / DEF-04a-RPC** | **P0** | WP-05 | `20270121000000` ships atomic `finalize_visit_invoice` & `finalize_and_pay_visit_invoice` RPCs (posting balanced AR GL `invoice:<id>:sale` with per-line `department_id`, enforcing `trg_aa_period_lock`, recording `record_invoice_payment`, and setting `patient_visits.stage = 'completed'`); `finalizeVisitInvoice` fails closed and reverts draft status if AR GL fails. |
+| **DEF-04b** | **P0** | WP-05/09 | `20270117000000` enforces `uq_invoices_visit_id_active` against concurrent duplicate primary visit invoices; `createInvoiceForVisit` routes atomically through `repos.invoice.createWithLines` and guards duplicate primary + co-pay invoices (`bill.copayInvoiceId`). |
 | **DEF-04c** | **P0** | WP-10 | `submitInsuranceBilling` finalizes insurer invoices; `20270119000000` auto-links `insurance_claims.invoice_id` via trigger and adds atomic `settle_insurance_claim` RPC syncing GL + claim + invoice. |
 | **DEF-04d** | **P0** | WP-11 | `20270118000000` enforces `uq_active_bed_allocation` on `(business_id, bed_id)` and ships atomic `admit_patient_to_bed`, `transfer_patient_bed`, and `discharge_patient` RPCs wired into `inpatientService.ts` (**rollback fallback = abort/retry atomic DB RPC only; never legacy client-side writes** — legacy `isRpcMissingError` shim scheduled for removal in post-promotion cleanup **`WP-20`**). |
 | **DEF-05** | **P0** | WP-03 | Workbox `NetworkOnly` enforced on all PHI `/rest/v1/*` paths (`src/lib/swApiCachePolicy.ts`, `vite.config.ts`); `switchBusiness` and `logout` wipe `ledgr-api-cache` and `ledgr-rq-cache`. |
@@ -30,8 +32,8 @@
 
 ### Partially Remediated / Still Open (Release Blockers — SSOT v1.1)
 
-- **Open `P0` (`5` Remaining Items):** `DEF-03` (multi-site `branch_id` isolation `WP-15`; interim 2nd-branch guard `WP-18` not yet shipped), `DEF-04a` + **`DEF-04a-RPC`** (fail-closed AR posting + atomic `finalize_and_pay_visit_invoice` RPC `WP-05`), `DEF-04b` (`repos.invoice.createWithLines` routing `WP-05`), `DEF-04e` (batch receipt GL fail-closed `WP-06`), `DEF-12` (healthcare backup export + restore drill `WP-14`).
-- **Open / Blocked `P1`/`P2`:** `DEF-11` / `DEF-18a` (`WP-19a` idempotent `DO`-block `supabase_realtime` migration) / `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `ENV-SMTP-01` (`WP-19b` SMTP configured & tested on **staging AND prod**, canonical `site_url`), `DEF-19` (`WP-19a` `MEDICAL_TAX_RATE=0` jurisdiction review), `MON-01` (`WP-13` minor-unit allocation hardening), `DEF-06a` (cancel/reschedule UI `WP-14`), `DEF-06b` (outbound WhatsApp/SMS reminder PHI `WP-14`), `DEF-09` (`WP-12` dispensed qty billing & consultation-fee gating), `DEF-10b` (signed consultation lock `WP-08b`), `DEF-10d` (clinical audit triggers `WP-08a`), `DEF-13` (patient edit & check-in redirect `WP-14`), `DEF-14` (`FORCE ROW LEVEL SECURITY` `WP-08a`).
+- **Open `P0` (`3` Remaining Items):** `DEF-03` (multi-site `branch_id` isolation `WP-15`; interim 2nd-branch guard `WP-18` not yet shipped), `DEF-04e` (batch receipt GL fail-closed `WP-06`), `DEF-12` (healthcare backup export + restore drill `WP-14`).
+- **Open / Blocked `P1`/`P2`:** `DEF-11` / `DEF-18a` (`WP-19a` idempotent `DO`-block `supabase_realtime` migration) / `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `ENV-SMTP-01` (`WP-19b` SMTP configured & tested on **staging AND prod**, canonical `site_url`), `DEF-19` (`WP-19a` `MEDICAL_TAX_RATE=0` jurisdiction review), `MON-01` (`WP-13` minor-unit allocation hardening), `DEF-06a` (cancel/reschedule UI `WP-14`), `DEF-06b` (outbound WhatsApp/SMS reminder PHI `WP-14`), `DEF-09` (`WP-12` dispensed qty billing & consultation-fee gating), `DEF-10b` (signed consultation lock `WP-08b`), `DEF-13` (patient edit & check-in redirect `WP-14`).
 
 ---
 

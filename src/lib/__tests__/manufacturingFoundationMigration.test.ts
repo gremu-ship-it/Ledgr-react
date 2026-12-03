@@ -119,6 +119,7 @@ describe('manufacturing foundation migration contract', () => {
       '20270118000000',
       '20270119000000',
       '20270120000000',
+      '20270121000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

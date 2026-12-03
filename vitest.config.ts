@@ -29,6 +29,8 @@ export default defineConfig({
       'src/**/*.test.tsx',
       'tests/audit/healthcare/DEF-01.record-invoice-payment-uuid.test.ts',
       'tests/audit/healthcare/DEF-02.rbac-escalation-and-rls.test.ts',
+      'tests/audit/healthcare/DEF-04a.swallowed-gl-and-period-lock.test.ts',
+      'tests/audit/healthcare/DEF-04b.create-invoice-bypass-and-duplicate-guard.test.ts',
       'tests/audit/healthcare/DEF-04c.insurance-draft-and-settlement-sync.test.ts',
       'tests/audit/healthcare/DEF-04d.non-atomic-inpatient-adt.test.ts',
       'tests/audit/healthcare/DEF-05.sw-phi-cache-policy.test.ts',

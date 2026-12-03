@@ -263,6 +263,7 @@ export interface BillItem {
 export interface PatientBillSummary {
   visitId: string;
   invoiceId?: string | null;
+  copayInvoiceId?: string | null;
   patientId?: string | null;
   patientName: string;
   mrn: string;
@@ -1657,6 +1658,7 @@ export async function getPatientVisitBill(
   return {
     visitId,
     invoiceId: typedVisit.invoice_id ?? null,
+    copayInvoiceId: typedVisit.copay_invoice_id ?? null,
     patientId: patient?.id ?? null,
     patientName: `${patient?.first_name ?? ''} ${patient?.last_name ?? ''}`.trim(),
     mrn: patient?.mrn ?? '',
@@ -1814,6 +1816,8 @@ export async function createInvoiceForVisit(input: {
   isCopay?: boolean;
   consultationFee?: number;
   consultationLabel?: string;
+  /** Optional UUID idempotency key forwarded to `create_invoice_with_lines`. */
+  clientKey?: string;
 }): Promise<CreatedInvoice> {
   if (!input.contactId) throw new Error('Select the invoice customer or payer first');
 
@@ -1823,6 +1827,9 @@ export async function createInvoiceForVisit(input: {
   });
   if (!input.isCopay && bill.invoiceId) {
     throw new Error('An invoice has already been generated for this visit.');
+  }
+  if (input.isCopay && bill.copayInvoiceId) {
+    throw new Error('A co-pay invoice has already been generated for this visit.');
   }
   if (bill.items.length === 0) throw new Error('This visit has no billable items');
 
@@ -1852,9 +1859,8 @@ export async function createInvoiceForVisit(input: {
       ? distinctDepartments[0]
       : null;
 
-  const { data: invoice, error: invoiceError } = await db
-    .from('invoices')
-    .insert({
+  const { invoice } = await repos.invoice.createWithLines(
+    {
       business_id: input.businessId,
       contact_id: input.contactId,
       visit_id: input.visitId,
@@ -1882,17 +1888,8 @@ export async function createInvoiceForVisit(input: {
         ? `Patient co-pay · visit ${input.visitId} · MRN ${bill.mrn}`
         : `Patient visit ${input.visitId} · MRN ${bill.mrn}`,
       created_by: input.createdBy ?? null,
-    })
-    .select('id, invoice_number, total_amount')
-    .single();
-
-  if (invoiceError) throw invoiceError;
-
-  const invoiceId = invoice.id as string;
-  const { error: linesError } = await db.from('invoice_lines').insert(
+    },
     invoiceItems.map((item, index) => ({
-      invoice_id: invoiceId,
-      business_id: input.businessId,
       line_number: index + 1,
       description: item.description,
       quantity: item.quantity,
@@ -1906,8 +1903,10 @@ export async function createInvoiceForVisit(input: {
       tax_code: 'vat_exempt',
       department_id: item.departmentId ?? null,
     })),
+    input.clientKey,
   );
-  if (linesError) throw linesError;
+
+  const invoiceId = invoice.id;
 
   const visitPatch = input.isCopay
     ? { copay_invoice_id: invoiceId, updated_at: new Date().toISOString() }
@@ -1983,6 +1982,16 @@ export interface FinalizeAndPayVisitInvoiceInput {
   clientKey?: string;
 }
 
+function isVisitInvoiceRpcMissingError(error: unknown, rpcName: string): boolean {
+  const code = (error as { code?: string } | null)?.code ?? '';
+  const message = (error as { message?: string } | null)?.message ?? '';
+  return (
+    code === '42883' ||
+    code === 'PGRST202' ||
+    message.includes(`Could not find the function public.${rpcName}`)
+  );
+}
+
 /**
  * Finalize a draft healthcare invoice out of `draft` into `sent` and post
  * its AR journal entry (`Dr Accounts Receivable / Cr Revenue`).
@@ -1991,6 +2000,34 @@ export async function finalizeVisitInvoice(
   businessId: string,
   invoiceId: string,
 ): Promise<Record<string, unknown>> {
+  const rpcClient = db as unknown as {
+    rpc?: (
+      fn: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
+  };
+
+  if (typeof rpcClient.rpc === 'function') {
+    const { data: rpcData, error: rpcError } = await rpcClient.rpc('finalize_visit_invoice', {
+      p_business_id: businessId,
+      p_invoice_id: invoiceId,
+    });
+    if (rpcError && !isVisitInvoiceRpcMissingError(rpcError, 'finalize_visit_invoice')) {
+      throw rpcError;
+    }
+    if (
+      !rpcError &&
+      rpcData &&
+      typeof rpcData === 'object' &&
+      !Array.isArray(rpcData) &&
+      'invoice' in rpcData &&
+      (rpcData as { invoice?: unknown }).invoice &&
+      typeof (rpcData as { invoice?: unknown }).invoice === 'object'
+    ) {
+      return (rpcData as { invoice: Record<string, unknown> }).invoice;
+    }
+  }
+
   const { data: invoiceRow, error: fetchError } = await db
     .from('invoices')
     .select('*')
@@ -2020,7 +2057,14 @@ export async function finalizeVisitInvoice(
         (activeInvoice.department_id as string | null) ?? null,
       );
     } catch (glErr) {
-      console.warn('Invoice AR posting deferred:', glErr);
+      // Fail closed: never leave a finalized invoice or proceed to payment when AR GL / period lock fails.
+      await db
+        .from('invoices')
+        .update({ status: 'draft', updated_at: new Date().toISOString() })
+        .eq('id', invoiceId)
+        .eq('business_id', businessId)
+        .eq('status', 'sent');
+      throw glErr;
     }
   }
 
@@ -2029,8 +2073,9 @@ export async function finalizeVisitInvoice(
 
 /**
  * Finalize a draft healthcare invoice (posting Dr AR / Cr Revenue), record
- * payment atomically via `record_invoice_payment`, and advance the patient
- * visit to `completed` when settled.
+ * payment atomically via `finalize_and_pay_visit_invoice` (or `record_invoice_payment`
+ * when the composite RPC is not yet deployed), and advance the patient visit to
+ * `completed` when settled.
  */
 export async function finalizeAndPayVisitInvoice(
   input: FinalizeAndPayVisitInvoiceInput,
@@ -2044,8 +2089,6 @@ export async function finalizeAndPayVisitInvoice(
   const amount = roundMoney(toNumber(input.amount));
   if (amount <= 0) throw new Error('Payment amount must be greater than zero.');
 
-  await finalizeVisitInvoice(input.businessId, input.invoiceId);
-
   const paymentDate = input.paymentDate ?? new Date().toISOString().slice(0, 10);
   const resolvedMethod: 'cash' | 'bank_transfer' | 'cheque' | 'airtel_money' | 'tnm_mpamba' | 'card' | 'other' =
     input.paymentMethod === 'mobile_money' ? 'airtel_money' : input.paymentMethod;
@@ -2053,27 +2096,78 @@ export async function finalizeAndPayVisitInvoice(
   const clientKey = rawKey
     ? (isUuid(rawKey) ? rawKey : deriveClientKey(rawKey, 0))
     : newSaveClientKey();
-  const paymentResult = await repos.invoice.recordPayment(
-    {
-      business_id: input.businessId,
-      invoice_id: input.invoiceId,
-      payment_date: paymentDate,
-      amount,
-      currency: input.currency,
-      exchange_rate: 1,
-      original_currency: input.currency,
-      original_amount: amount,
-      functional_currency: input.currency,
-      functional_amount: amount,
-      rate_date: paymentDate,
-      rate_is_stale: false,
-      payment_method: resolvedMethod,
-      reference: input.reference ?? null,
-      bank_account_id: input.bankAccountId ?? null,
-      created_by: input.createdBy ?? null,
-    },
-    clientKey,
-  );
+
+  const paymentPayload = {
+    business_id: input.businessId,
+    invoice_id: input.invoiceId,
+    payment_date: paymentDate,
+    amount,
+    currency: input.currency,
+    exchange_rate: 1,
+    original_currency: input.currency,
+    original_amount: amount,
+    functional_currency: input.currency,
+    functional_amount: amount,
+    rate_date: paymentDate,
+    rate_is_stale: false,
+    payment_method: resolvedMethod,
+    reference: input.reference ?? null,
+    bank_account_id: input.bankAccountId ?? null,
+    created_by: input.createdBy ?? null,
+  };
+
+  const rpcClient = db as unknown as {
+    rpc?: (
+      fn: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
+  };
+
+  if (typeof rpcClient.rpc === 'function') {
+    const { data: rpcData, error: rpcError } = await rpcClient.rpc(
+      'finalize_and_pay_visit_invoice',
+      {
+        p_business_id: input.businessId,
+        p_visit_id: input.visitId,
+        p_invoice_id: input.invoiceId,
+        p_payment: paymentPayload,
+        p_client_key: clientKey,
+        p_mark_visit_completed: input.markVisitCompleted !== false,
+      },
+    );
+    if (
+      rpcError &&
+      !isVisitInvoiceRpcMissingError(rpcError, 'finalize_and_pay_visit_invoice')
+    ) {
+      throw rpcError;
+    }
+    if (
+      !rpcError &&
+      rpcData &&
+      typeof rpcData === 'object' &&
+      !Array.isArray(rpcData) &&
+      'invoice_id' in rpcData
+    ) {
+      const result = rpcData as {
+        invoice_id?: unknown;
+        status?: unknown;
+        amount_paid?: unknown;
+        amount_due?: unknown;
+        visit_completed?: unknown;
+      };
+      return {
+        invoiceId: String(result.invoice_id ?? input.invoiceId),
+        status: String(result.status ?? 'paid'),
+        amountPaid: roundMoney(toNumber(result.amount_paid, amount)),
+        amountDue: roundMoney(toNumber(result.amount_due, 0)),
+        visitCompleted: Boolean(result.visit_completed),
+      };
+    }
+  }
+
+  await finalizeVisitInvoice(input.businessId, input.invoiceId);
+
+  const paymentResult = await repos.invoice.recordPayment(paymentPayload, clientKey);
 
   const updatedStatus = String(paymentResult.invoice.status ?? 'paid');
   const amountDue = roundMoney(toNumber(paymentResult.invoice.amount_due, 0));

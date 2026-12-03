@@ -44,7 +44,7 @@
 | :--- | :--- | :--- | :---: |
 | **G1. Authorization File** | `docs/audit/health-vertical/authorization.md` populated (`who / scope / date` + maintenance-window announcement) | **MISSING** (`hold_writes_until_details`) | **YES** |
 | **G2. Staging `migration repair`** | `20261203121602`–`20261203121740` repaired to `20270114`–`20270119` on `ledgr-staging` | **HELD** | **YES** |
-| **G3. Open `P0` Defect Closure** | Close `DEF-03` (`WP-15` + `WP-18`), `DEF-04a` + `DEF-04a-RPC` & `DEF-04b` routing (`WP-05`), `DEF-04e` (`WP-06`), `DEF-12` (`WP-14` export + restore drill) | **`5` `P0` OPEN** (`defects.md` v1.1 + `WP-07`/`08a` closed) | **YES** |
+| **G3. Open `P0` Defect Closure** | Close `DEF-03` (`WP-15` + `WP-18`), `DEF-04e` (`WP-06`), `DEF-12` (`WP-14` export + restore drill) | **`3` `P0` OPEN** (`defects.md` v1.1 + `WP-07`/`08a`/`05` closed) | **YES** |
 | **G4. Hard SMTP Gate (`ENV-SMTP-01` / `WP-19b`)** | Custom SMTP configured **AND live invite/OTP/reset email tested** on **BOTH staging AND production**, with canonical `site_url` / `uri_allow_list` verified | **FAIL (`smtp_host: null` on BOTH)** | **YES** |
 | **G5. Realtime Publication & Health (`WP-19a/19b`)** | Commit idempotent `DO`-block `supabase_realtime` migration (`DEF-18a`) + restore staging `realtime` `ACTIVE_HEALTHY` (`DEF-18b`) + re-check prod | **Staging `UNHEALTHY` / `0` pub rows** | **YES** |
 | **G6. Prompt D Cloud Checks** | Execute live HTTPS/WSS/browser checks for 8 Edge Functions, GoTrue, Realtime (`DEF-11`), & staging PWA smoke | **`NOT VERIFIED`** | **YES** |
@@ -77,6 +77,8 @@
 | `20270117000000_healthcare_appointment_and_visit_invoice_guards.sql` | Mixed | Pre-check prod for overlapping slots or duplicate active primary visit invoices | **Mostly compatible** (`23505`/`23P01` reject races). |
 | `20270118000000_fix_bed_allocation_uniqueness_and_atomic_adt_rpcs.sql` | Mixed | Pre-check prod for duplicate active `bed_allocations` | **Compatible** (ADT shim only temporary until `WP-20`). |
 | `20270119000000_insurance_claim_invoice_sync.sql` | Yes | Verify orphan `insurance_claims` have valid `business_id`/`invoice_id` | **Compatible**. |
+| `20270120000000_healthcare_triage_trigger_audit_and_force_rls.sql` | Yes | None (`FORCE RLS` + triage trigger + clinical audit triggers) | **Tightening:** non-`triage_write` vitals/stage updates blocked (`42501`). |
+| `20270121000000_healthcare_atomic_invoice_finalize_and_pay.sql` | Yes | None (adds `finalize_visit_invoice` & `finalize_and_pay_visit_invoice` RPCs) | **Compatible** (client retains fail-closed `isVisitInvoiceRpcMissingError` fallback until verified in prod). |
 
 ---
 
