@@ -10,21 +10,21 @@ describe('DEF-03: Healthcare schema and visit invoicing must enforce multi-site 
       'supabase/migrations/20270111000000_healthcare_departments_wards_cost_centres.sql',
       'supabase/migrations/20270112000000_healthcare_module_revisions.sql',
       'supabase/migrations/20270113000000_healthcare_clinical_rbac_and_invitations.sql',
+      'supabase/migrations/20270124000000_healthcare_multi_site_branch_isolation.sql',
     ]
       .map(readRepoFile)
       .join('\n');
 
-    // FAILS against current code: zero branch_id columns exist on healthcare tables
     expect(migrations).toMatch(/patient_visits[\s\S]*branch_id\s+uuid/i);
     expect(migrations).toMatch(/hospital_wards[\s\S]*branch_id\s+uuid/i);
     expect(migrations).toMatch(/medication_batches[\s\S]*branch_id\s+uuid/i);
+    expect(migrations).toMatch(/can_access_healthcare_branch/i);
   });
 
   it('populates branch_id when creating an invoice from a clinic visit', () => {
     const src = readRepoFile('src/services/healthcareService.ts');
     const createFn = /export async function createInvoiceForVisit[\s\S]*?repos\.invoice\.createWithLines\(\s*\{([\s\S]*?)\}/m.exec(src);
     expect(createFn).not.toBeNull();
-    // FAILS against current code: invoice header omits branch_id
     expect(createFn?.[1]).toMatch(/\bbranch_id\s*:/);
   });
 });

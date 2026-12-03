@@ -1133,6 +1133,35 @@ describe('WP-12 (DEF-09): dispensed-quantity pharmacy billing & consultation-fee
     expect(zeroFeeGated.items.some((i) => i.category === 'consultation')).toBe(false);
     expect(zeroFeeGated.total).toBe(400);
   });
+
+  it('WP-15 (DEF-03): propagates visit branch_id into createInvoiceForVisit', async () => {
+    const BRANCH_ID = '99999999-9999-4999-8999-999999999999';
+    createInvoiceWithLines.mockClear();
+    hc.handlers.set('patient_visits', () => ({
+      data: visitRow({ branch_id: BRANCH_ID, visit_type: 'outpatient' }),
+      error: null,
+    }));
+    hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
+    hc.handlers.set('prescriptions', () => ({ data: [], error: null }));
+    hc.handlers.set('products', () => ({ data: [], error: null }));
+    hc.handlers.set('departments', () => ({ data: [], error: null }));
+    createInvoiceWithLines.mockResolvedValueOnce({
+      invoice: { id: 'invoice-branch-1', invoice_number: 'INV-0099', total_amount: 15_000 },
+      lines: [],
+    });
+
+    const created = await createInvoiceForVisit({
+      businessId: BUSINESS_ID,
+      visitId: VISIT_ID,
+      contactId: 'contact-1',
+      currency: 'MWK',
+    });
+
+    expect(created.invoiceId).toBe('invoice-branch-1');
+    expect(createInvoiceWithLines).toHaveBeenCalledTimes(1);
+    const [headerArg] = createInvoiceWithLines.mock.calls[0];
+    expect(headerArg.branch_id).toBe(BRANCH_ID);
+  });
 });
 
 

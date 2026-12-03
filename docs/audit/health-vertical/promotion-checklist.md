@@ -5,7 +5,7 @@
 **Target Production Project:** `Ledgr` (`hsuhuvuxfuufrlejsatw`) — **UNTOUCHED (`20270113000000`)**
 
 > **Hard Entry Gates (ALL 4 MUST BE GREEN BEFORE STEP 0 EXECUTION RUNS):**
-> 1. **Every §3 / `P0` blocker closed (or formally waived):** **FAIL (`1` `P0` OPEN):** `DEF-03` (`WP-15` + `WP-18`). *(Closed locally in `WP-07`/`08a`/`05`/`06`/`14`: `DEF-10a`, `DEF-10c`, `DEF-02b`, `DEF-04a`, `DEF-04a-RPC`, `DEF-04b`, `DEF-04e`, `DEF-12`; Step 0b cloud PITR metadata still pending.)*
+> 1. **Every §3 / `P0` blocker closed (or formally waived):** **PARTIAL (`0` Local `P0` Open; Cloud Step 0b PITR Pending):** `DEF-03` (`WP-15`) closed locally & verified live in PG 17.10 (`WP-18` interim 2nd-branch guard lifted). *(Closed locally in `WP-07`/`08a`/`05`/`06`/`14`/`15`: `DEF-10a`, `DEF-10c`, `DEF-02b`, `DEF-04a`, `DEF-04a-RPC`, `DEF-04b`, `DEF-04e`, `DEF-12`, `DEF-03`; Step 0b cloud PITR metadata & `WP-08b`/`DEF-10b` P1 still pending.)*
 > 2. **Prompt D (`docs/audit/health-vertical/cloud-verification-results.md`) green:** **FAIL / NOT VERIFIED** (staging `migration repair` held pending `authorization.md`, Edge Functions / Realtime (`DEF-18a`/`DEF-18b`) / staging fast gate `NOT VERIFIED`).
 > 3. **Custom SMTP configured AND live-tested on BOTH staging AND production (`ENV-SMTP-01` / `WP-19b`):** **FAIL** (`smtp_host: null` on both `ledgr-staging` and `Ledgr` prod; staging `site_url` points to prod origin).
 > 4. **Human sign-off recorded in `docs/audit/health-vertical/sign-off.md`:** **MISSING**.
@@ -44,7 +44,7 @@
 | :--- | :--- | :--- | :---: |
 | **G1. Authorization File** | `docs/audit/health-vertical/authorization.md` populated (`who / scope / date` + maintenance-window announcement) | **MISSING** (`hold_writes_until_details`) | **YES** |
 | **G2. Staging `migration repair`** | `20261203121602`–`20261203121740` repaired to `20270114`–`20270119` on `ledgr-staging` | **HELD** | **YES** |
-| **G3. Open `P0` Defect Closure** | Close `DEF-03` (`WP-15` + `WP-18`) + verify prod PITR/backup retention (Step 0b) | **`1` `P0` OPEN** (`defects.md` v1.1 + `WP-07`/`08a`/`05`/`06`/`14` closed locally) | **YES** |
+| **G3. Open `P0` Defect Closure** | Close `DEF-03` (`WP-15`) + verify prod PITR/backup retention (Step 0b) | **PARTIAL (`0` local `P0` open; `DEF-03` closed locally & PG 17.10; Step 0b cloud PITR metadata pending)** | **YES** |
 | **G4. Hard SMTP Gate (`ENV-SMTP-01` / `WP-19b`)** | Custom SMTP configured **AND live invite/OTP/reset email tested** on **BOTH staging AND production**, with canonical `site_url` / `uri_allow_list` verified | **FAIL (`smtp_host: null` on BOTH)** | **YES** |
 | **G5. Realtime Publication & Health (`WP-19a/19b`)** | Commit idempotent `DO`-block `supabase_realtime` migration (`DEF-18a`) + restore staging `realtime` `ACTIVE_HEALTHY` (`DEF-18b`) + re-check prod | **Staging `UNHEALTHY` / `0` pub rows** | **YES** |
 | **G6. Prompt D Cloud Checks** | Execute live HTTPS/WSS/browser checks for 8 Edge Functions, GoTrue, Realtime (`DEF-11`), & staging PWA smoke | **`NOT VERIFIED`** | **YES** |
@@ -67,7 +67,7 @@
 
 ## Step 2 — Migration Compatibility & Push Plan (`20270114000000` onward)
 
-**Rules:** Run `supabase db push --dry-run` first, then push in exact order (`20270114000000` onward + upcoming `WP-08a`, `WP-05`, `WP-18`, `WP-19a` migrations). **NEVER run `migration repair` on production.** Forward-only policy: rollback = roll-forward patch + redeploy previous app tag.
+**Rules:** Run `supabase db push --dry-run` first, then push in exact order (`20270114000000` onward + `WP-08a`, `WP-05`, `WP-06`, `WP-18`, `WP-15`, and upcoming `WP-08b`/`WP-19a` migrations). **NEVER run `migration repair` on production.** Forward-only policy: rollback = roll-forward patch + redeploy previous app tag.
 
 | Migration | Additive-Only? | Existing-Data Risk | Old-App Compatibility if App Rolls Back |
 | :--- | :---: | :--- | :--- |
@@ -81,12 +81,13 @@
 | `20270121000000_healthcare_atomic_invoice_finalize_and_pay.sql` | Yes | None (adds `finalize_visit_invoice` & `finalize_and_pay_visit_invoice` RPCs) | **Compatible** (client retains fail-closed `isVisitInvoiceRpcMissingError` fallback until verified in prod). |
 | `20270122000000_healthcare_atomic_receive_medication_batch.sql` | Yes | None (adds `receive_medication_batch` RPC) | **Compatible** (client retains fail-closed `isReceiveBatchRpcMissingError` fallback until verified in prod). |
 | `20270123000000_drop_legacy_9arg_create_construction_rfi.sql` | Yes (`DROP IF EXISTS`) | Drops superseded 9-arg `create_construction_rfi` overload (`WP-18`) | **Compatible** (app calls 13-arg overload with defaults). |
+| `20270124000000_healthcare_multi_site_branch_isolation.sql` | Yes (nullable `branch_id` + triggers + RLS + RPCs) | Adds `branch_id` columns/indexes across operational healthcare tables, `_hc_sync_branch_id` parent-inheritance triggers, `can_access_healthcare_branch` RLS policies, and branch-aware `receive_medication_batch` (12-arg) / `dispense_prescription_item` / ADT RPCs (`WP-15`) | **Tightening + Compatible** (existing `branch_id IS NULL` rows remain org-readable until assigned; 11-arg `receive_medication_batch` replaced by 12-arg with default `NULL`). |
 
 ---
 
 ## Step 3 & Step 4 — Flags, SMTP Verification & Operational Prerequisites
 
-- [ ] `release-notes.md` reviewed (`LEDGR_R13_LIVE_UUID_SHAPE`, Workbox policy, `WP-19a` idempotent publication, `DEC-03` `billing_clerk` branch binding, `DEF-03` single-site constraint).
+- [ ] `release-notes.md` reviewed (`LEDGR_R13_LIVE_UUID_SHAPE`, Workbox policy, `WP-19a` idempotent publication, `DEC-03` `billing_clerk` branch binding, `WP-15` multi-site `branch_id` isolation).
 - [ ] **SMTP Verified (`ENV-SMTP-01`):** Send & confirm live invite + password-reset + OTP emails on both `ledgr-staging` and `Ledgr` production.
 
 ---

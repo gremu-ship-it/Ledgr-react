@@ -12,19 +12,6 @@ import path from 'node:path';
 
 const EXPECTED_EXCLUDED_FAILURES = [
   {
-    file: 'DEF-03.multi-site-branch-isolation.test.ts',
-    expectedFailures: [
-      {
-        titleIncludes: 'defines branch_id on healthcare operational tables',
-        errorMatches: /AssertionError:.*branch_id/,
-      },
-      {
-        titleIncludes: 'populates branch_id when creating an invoice',
-        errorMatches: /AssertionError:.*branch_id/,
-      },
-    ],
-  },
-  {
     file: 'DEF-10b.consultation-signed-note-immutability.test.ts',
     expectedFailures: [
       {

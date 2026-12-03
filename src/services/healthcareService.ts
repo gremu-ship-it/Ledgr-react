@@ -105,6 +105,7 @@ export type BillingCategory =
 export interface PatientRecord {
   id?: string;
   business_id: string;
+  branch_id?: string | null;
   mrn: string;
   first_name: string;
   last_name: string;
@@ -131,6 +132,7 @@ export interface PatientRecord {
 export interface PatientVisit {
   id?: string;
   business_id: string;
+  branch_id?: string | null;
   patient_id: string;
   visit_number: string;
   visit_date: string;
@@ -262,6 +264,7 @@ export interface BillItem {
 
 export interface PatientBillSummary {
   visitId: string;
+  branchId?: string | null;
   invoiceId?: string | null;
   copayInvoiceId?: string | null;
   patientId?: string | null;
@@ -1018,6 +1021,7 @@ export async function checkInPatientVisit(
   patientId: string,
   visitType: VisitType = 'outpatient',
   now = new Date(),
+  branchId?: string | null,
 ): Promise<PatientVisit> {
   let lastError: unknown = null;
 
@@ -1040,6 +1044,7 @@ export async function checkInPatientVisit(
       .from('patient_visits')
       .insert({
         business_id: businessId,
+        ...(branchId !== undefined ? { branch_id: branchId } : {}),
         patient_id: patientId,
         visit_number: visitNumber,
         visit_date: visitDate,
@@ -1751,6 +1756,7 @@ export async function getPatientVisitBill(
 
   return {
     visitId,
+    branchId: typedVisit.branch_id ?? null,
     invoiceId: typedVisit.invoice_id ?? null,
     copayInvoiceId: typedVisit.copay_invoice_id ?? null,
     patientId: patient?.id ?? null,
@@ -1894,6 +1900,7 @@ export async function createInvoiceForVisit(input: {
   visitId: string;
   contactId: string;
   currency: string;
+  branchId?: string | null;
   createdBy?: string | null;
   dueInDays?: number;
   /**
@@ -1956,6 +1963,7 @@ export async function createInvoiceForVisit(input: {
   const { invoice } = await repos.invoice.createWithLines(
     {
       business_id: input.businessId,
+      branch_id: input.branchId ?? bill.branchId ?? null,
       contact_id: input.contactId,
       visit_id: input.visitId,
       is_copay: Boolean(input.isCopay),
@@ -2446,6 +2454,7 @@ export async function listHealthcareAppointments(
 
 export async function createHealthcareAppointment(input: {
   businessId: string;
+  branchId?: string | null;
   patientId: string;
   doctorId?: string | null;
   departmentId?: string | null;
@@ -2462,6 +2471,7 @@ export async function createHealthcareAppointment(input: {
     .from('healthcare_appointments')
     .insert({
       business_id: input.businessId,
+      ...(input.branchId !== undefined ? { branch_id: input.branchId } : {}),
       patient_id: input.patientId,
       doctor_id: input.doctorId ?? null,
       department_id: input.departmentId ?? null,
@@ -2563,6 +2573,8 @@ export async function checkInAppointment(
     appointment.business_id,
     appointment.patient_id,
     visitType,
+    new Date(),
+    appointment.branch_id ?? undefined,
   );
   if (visit.id && (appointment.doctor_id || appointment.reason)) {
     await db

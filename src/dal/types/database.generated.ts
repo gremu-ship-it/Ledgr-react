@@ -1081,6 +1081,7 @@ export type Database = {
           assigned_at: string
           bed_id: string
           billing_mode: string
+          branch_id: string | null
           business_id: string
           created_at: string
           daily_rate_applied: number
@@ -1093,6 +1094,7 @@ export type Database = {
           assigned_at?: string
           bed_id: string
           billing_mode?: string
+          branch_id?: string | null
           business_id: string
           created_at?: string
           daily_rate_applied: number
@@ -1105,6 +1107,7 @@ export type Database = {
           assigned_at?: string
           bed_id?: string
           billing_mode?: string
+          branch_id?: string | null
           business_id?: string
           created_at?: string
           daily_rate_applied?: number
@@ -1125,6 +1128,13 @@ export type Database = {
             columns: ["bed_id"]
             isOneToOne: false
             referencedRelation: "hospital_beds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bed_allocations_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
             referencedColumns: ["id"]
           },
           {
@@ -2020,6 +2030,7 @@ export type Database = {
       }
       clinical_consultations: {
         Row: {
+          branch_id: string | null
           business_id: string
           chief_complaint: string
           created_at: string
@@ -2037,6 +2048,7 @@ export type Database = {
           visit_id: string
         }
         Insert: {
+          branch_id?: string | null
           business_id: string
           chief_complaint: string
           created_at?: string
@@ -2054,6 +2066,7 @@ export type Database = {
           visit_id: string
         }
         Update: {
+          branch_id?: string | null
           business_id?: string
           chief_complaint?: string
           created_at?: string
@@ -2071,6 +2084,13 @@ export type Database = {
           visit_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "clinical_consultations_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "clinical_consultations_business_id_fkey"
             columns: ["business_id"]
@@ -2096,6 +2116,7 @@ export type Database = {
       }
       clinical_procedure_orders: {
         Row: {
+          branch_id: string | null
           business_id: string
           category: string
           created_at: string
@@ -2113,6 +2134,7 @@ export type Database = {
           visit_id: string
         }
         Insert: {
+          branch_id?: string | null
           business_id: string
           category?: string
           created_at?: string
@@ -2130,6 +2152,7 @@ export type Database = {
           visit_id: string
         }
         Update: {
+          branch_id?: string | null
           business_id?: string
           category?: string
           created_at?: string
@@ -2147,6 +2170,13 @@ export type Database = {
           visit_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "clinical_procedure_orders_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "clinical_procedure_orders_business_id_fkey"
             columns: ["business_id"]
@@ -4890,6 +4920,7 @@ export type Database = {
       dispensation_records: {
         Row: {
           batch_id: string
+          branch_id: string | null
           business_id: string
           dispensed_at: string
           dispensed_by: string
@@ -4902,6 +4933,7 @@ export type Database = {
         }
         Insert: {
           batch_id: string
+          branch_id?: string | null
           business_id: string
           dispensed_at?: string
           dispensed_by?: string
@@ -4914,6 +4946,7 @@ export type Database = {
         }
         Update: {
           batch_id?: string
+          branch_id?: string | null
           business_id?: string
           dispensed_at?: string
           dispensed_by?: string
@@ -4930,6 +4963,13 @@ export type Database = {
             columns: ["batch_id"]
             isOneToOne: false
             referencedRelation: "medication_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dispensation_records_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
             referencedColumns: ["id"]
           },
           {
@@ -5028,6 +5068,7 @@ export type Database = {
       doctor_fee_earnings: {
         Row: {
           accommodation_amount: number
+          branch_id: string | null
           business_id: string
           consultation_amount: number
           created_at: string
@@ -5048,6 +5089,7 @@ export type Database = {
         }
         Insert: {
           accommodation_amount?: number
+          branch_id?: string | null
           business_id: string
           consultation_amount?: number
           created_at?: string
@@ -5068,6 +5110,7 @@ export type Database = {
         }
         Update: {
           accommodation_amount?: number
+          branch_id?: string | null
           business_id?: string
           consultation_amount?: number
           created_at?: string
@@ -5087,6 +5130,13 @@ export type Database = {
           visit_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "doctor_fee_earnings_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "doctor_fee_earnings_business_id_fkey"
             columns: ["business_id"]
@@ -6293,6 +6343,7 @@ export type Database = {
       healthcare_appointments: {
         Row: {
           appointment_date: string
+          branch_id: string | null
           business_id: string
           created_at: string
           created_by: string | null
@@ -6313,6 +6364,7 @@ export type Database = {
         }
         Insert: {
           appointment_date: string
+          branch_id?: string | null
           business_id: string
           created_at?: string
           created_by?: string | null
@@ -6333,6 +6385,7 @@ export type Database = {
         }
         Update: {
           appointment_date?: string
+          branch_id?: string | null
           business_id?: string
           created_at?: string
           created_by?: string | null
@@ -6352,6 +6405,13 @@ export type Database = {
           visit_type?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "healthcare_appointments_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "healthcare_appointments_business_id_fkey"
             columns: ["business_id"]
@@ -6386,6 +6446,7 @@ export type Database = {
         Row: {
           amenities: string[] | null
           bed_number: string
+          branch_id: string | null
           business_id: string
           created_at: string
           current_admission_id: string | null
@@ -6399,6 +6460,7 @@ export type Database = {
         Insert: {
           amenities?: string[] | null
           bed_number: string
+          branch_id?: string | null
           business_id: string
           created_at?: string
           current_admission_id?: string | null
@@ -6412,6 +6474,7 @@ export type Database = {
         Update: {
           amenities?: string[] | null
           bed_number?: string
+          branch_id?: string | null
           business_id?: string
           created_at?: string
           current_admission_id?: string | null
@@ -6428,6 +6491,13 @@ export type Database = {
             columns: ["current_admission_id"]
             isOneToOne: false
             referencedRelation: "patient_admissions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hospital_beds_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
             referencedColumns: ["id"]
           },
           {
@@ -6448,6 +6518,7 @@ export type Database = {
       }
       hospital_wards: {
         Row: {
+          branch_id: string | null
           business_id: string
           created_at: string
           department_id: string | null
@@ -6461,6 +6532,7 @@ export type Database = {
           ward_type: string
         }
         Insert: {
+          branch_id?: string | null
           business_id: string
           created_at?: string
           department_id?: string | null
@@ -6474,6 +6546,7 @@ export type Database = {
           ward_type: string
         }
         Update: {
+          branch_id?: string | null
           business_id?: string
           created_at?: string
           department_id?: string | null
@@ -6487,6 +6560,13 @@ export type Database = {
           ward_type?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "hospital_wards_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "hospital_wards_business_id_fkey"
             columns: ["business_id"]
@@ -6507,6 +6587,7 @@ export type Database = {
         Row: {
           administered_at: string | null
           admission_id: string
+          branch_id: string | null
           business_id: string
           dose_given: string | null
           id: string
@@ -6521,6 +6602,7 @@ export type Database = {
         Insert: {
           administered_at?: string | null
           admission_id: string
+          branch_id?: string | null
           business_id: string
           dose_given?: string | null
           id?: string
@@ -6535,6 +6617,7 @@ export type Database = {
         Update: {
           administered_at?: string | null
           admission_id?: string
+          branch_id?: string | null
           business_id?: string
           dose_given?: string | null
           id?: string
@@ -6552,6 +6635,13 @@ export type Database = {
             columns: ["admission_id"]
             isOneToOne: false
             referencedRelation: "patient_admissions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inpatient_care_logs_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
             referencedColumns: ["id"]
           },
           {
@@ -6620,6 +6710,7 @@ export type Database = {
       insurance_claims: {
         Row: {
           approved_amount: number
+          branch_id: string | null
           business_id: string
           claim_number: string
           copay_invoice_id: string | null
@@ -6647,6 +6738,7 @@ export type Database = {
         }
         Insert: {
           approved_amount?: number
+          branch_id?: string | null
           business_id: string
           claim_number: string
           copay_invoice_id?: string | null
@@ -6674,6 +6766,7 @@ export type Database = {
         }
         Update: {
           approved_amount?: number
+          branch_id?: string | null
           business_id?: string
           claim_number?: string
           copay_invoice_id?: string | null
@@ -6700,6 +6793,13 @@ export type Database = {
           visit_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "insurance_claims_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "insurance_claims_business_id_fkey"
             columns: ["business_id"]
@@ -7930,6 +8030,7 @@ export type Database = {
       }
       lab_orders: {
         Row: {
+          branch_id: string | null
           business_id: string
           clinical_indication: string | null
           created_at: string
@@ -7944,6 +8045,7 @@ export type Database = {
           visit_id: string
         }
         Insert: {
+          branch_id?: string | null
           business_id: string
           clinical_indication?: string | null
           created_at?: string
@@ -7958,6 +8060,7 @@ export type Database = {
           visit_id: string
         }
         Update: {
+          branch_id?: string | null
           business_id?: string
           clinical_indication?: string | null
           created_at?: string
@@ -7972,6 +8075,13 @@ export type Database = {
           visit_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "lab_orders_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "lab_orders_business_id_fkey"
             columns: ["business_id"]
@@ -7997,6 +8107,7 @@ export type Database = {
       }
       lab_specimens: {
         Row: {
+          branch_id: string | null
           business_id: string
           collected_at: string | null
           collected_by: string | null
@@ -8011,6 +8122,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          branch_id?: string | null
           business_id: string
           collected_at?: string | null
           collected_by?: string | null
@@ -8025,6 +8137,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          branch_id?: string | null
           business_id?: string
           collected_at?: string | null
           collected_by?: string | null
@@ -8039,6 +8152,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "lab_specimens_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "lab_specimens_business_id_fkey"
             columns: ["business_id"]
@@ -9150,6 +9270,7 @@ export type Database = {
       medication_batches: {
         Row: {
           batch_number: string
+          branch_id: string | null
           business_id: string
           created_at: string
           created_by: string | null
@@ -9169,6 +9290,7 @@ export type Database = {
         }
         Insert: {
           batch_number: string
+          branch_id?: string | null
           business_id: string
           created_at?: string
           created_by?: string | null
@@ -9188,6 +9310,7 @@ export type Database = {
         }
         Update: {
           batch_number?: string
+          branch_id?: string | null
           business_id?: string
           created_at?: string
           created_by?: string | null
@@ -9206,6 +9329,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "medication_batches_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "medication_batches_business_id_fkey"
             columns: ["business_id"]
@@ -9575,6 +9705,7 @@ export type Database = {
           admitted_at: string
           admitting_doctor_id: string
           attending_doctor_id: string
+          branch_id: string | null
           business_id: string
           created_at: string
           discharge_condition: string | null
@@ -9593,6 +9724,7 @@ export type Database = {
           admitted_at?: string
           admitting_doctor_id: string
           attending_doctor_id: string
+          branch_id?: string | null
           business_id: string
           created_at?: string
           discharge_condition?: string | null
@@ -9611,6 +9743,7 @@ export type Database = {
           admitted_at?: string
           admitting_doctor_id?: string
           attending_doctor_id?: string
+          branch_id?: string | null
           business_id?: string
           created_at?: string
           discharge_condition?: string | null
@@ -9624,6 +9757,13 @@ export type Database = {
           visit_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "patient_admissions_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "patient_admissions_business_id_fkey"
             columns: ["business_id"]
@@ -9652,6 +9792,7 @@ export type Database = {
           acuity_level: string | null
           attending_doctor_id: string | null
           blood_sugar_mg_dl: number | null
+          branch_id: string | null
           business_id: string
           completed_at: string | null
           copay_invoice_id: string | null
@@ -9691,6 +9832,7 @@ export type Database = {
           acuity_level?: string | null
           attending_doctor_id?: string | null
           blood_sugar_mg_dl?: number | null
+          branch_id?: string | null
           business_id: string
           completed_at?: string | null
           copay_invoice_id?: string | null
@@ -9730,6 +9872,7 @@ export type Database = {
           acuity_level?: string | null
           attending_doctor_id?: string | null
           blood_sugar_mg_dl?: number | null
+          branch_id?: string | null
           business_id?: string
           completed_at?: string | null
           copay_invoice_id?: string | null
@@ -9767,6 +9910,13 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "patient_visits_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "patient_visits_business_id_fkey"
             columns: ["business_id"]
             isOneToOne: false
@@ -9802,6 +9952,7 @@ export type Database = {
           allergies: string[] | null
           billing_type: string
           blood_group: string | null
+          branch_id: string | null
           business_id: string
           chronic_conditions: string[] | null
           created_at: string
@@ -9827,6 +9978,7 @@ export type Database = {
           allergies?: string[] | null
           billing_type?: string
           blood_group?: string | null
+          branch_id?: string | null
           business_id: string
           chronic_conditions?: string[] | null
           created_at?: string
@@ -9852,6 +10004,7 @@ export type Database = {
           allergies?: string[] | null
           billing_type?: string
           blood_group?: string | null
+          branch_id?: string | null
           business_id?: string
           chronic_conditions?: string[] | null
           created_at?: string
@@ -9873,6 +10026,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "patients_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "patients_business_id_fkey"
             columns: ["business_id"]
@@ -11506,6 +11666,7 @@ export type Database = {
       }
       prescriptions: {
         Row: {
+          branch_id: string | null
           business_id: string
           created_at: string
           dispensed_at: string | null
@@ -11519,6 +11680,7 @@ export type Database = {
           visit_id: string
         }
         Insert: {
+          branch_id?: string | null
           business_id: string
           created_at?: string
           dispensed_at?: string | null
@@ -11532,6 +11694,7 @@ export type Database = {
           visit_id: string
         }
         Update: {
+          branch_id?: string | null
           business_id?: string
           created_at?: string
           dispensed_at?: string | null
@@ -11545,6 +11708,13 @@ export type Database = {
           visit_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "prescriptions_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "prescriptions_business_id_fkey"
             columns: ["business_id"]
@@ -12185,6 +12355,7 @@ export type Database = {
       }
       radiology_orders: {
         Row: {
+          branch_id: string | null
           business_id: string
           clinical_indication: string | null
           completed_at: string | null
@@ -12200,6 +12371,7 @@ export type Database = {
           visit_id: string
         }
         Insert: {
+          branch_id?: string | null
           business_id: string
           clinical_indication?: string | null
           completed_at?: string | null
@@ -12215,6 +12387,7 @@ export type Database = {
           visit_id: string
         }
         Update: {
+          branch_id?: string | null
           business_id?: string
           clinical_indication?: string | null
           completed_at?: string | null
@@ -12230,6 +12403,13 @@ export type Database = {
           visit_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "radiology_orders_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "radiology_orders_business_id_fkey"
             columns: ["business_id"]
@@ -14382,7 +14562,7 @@ export type Database = {
         Returns: undefined
       }
       admit_patient_to_bed: {
-        Args: { p_business_id: string; p_visit_id: string; p_patient_id: string; p_bed_id: string; p_admitting_doctor_id: string | null; p_attending_doctor_id: string | null; p_admission_reason: string | null; p_expected_discharge_date?: string | null; p_admitted_at?: string | null }
+        Args: { p_business_id: string; p_visit_id: string | null; p_patient_id: string; p_bed_id: string; p_admitting_doctor_id: string | null; p_attending_doctor_id: string | null; p_admission_reason: string | null; p_expected_discharge_date?: string | null; p_admitted_at?: string | null }
         Returns: Json
       }
       ai_context:
@@ -14464,6 +14644,10 @@ export type Database = {
       }
       can_access_branch: {
         Args: { p_business_id: string; p_branch_id: string }
+        Returns: boolean
+      }
+      can_access_healthcare_branch: {
+        Args: { p_business_id: string | null; p_branch_id: string | null }
         Returns: boolean
       }
       can_access_healthcare_station: {
@@ -15108,7 +15292,7 @@ export type Database = {
         Returns: number
       }
       receive_medication_batch: {
-        Args: { p_business_id: string | null; p_medication_name: string | null; p_batch_number: string | null; p_quantity_received: number | null; p_expiry_date: string | null; p_product_id?: string | null; p_unit_cost?: number | null; p_received_date?: string | null; p_supplier_name?: string | null; p_storage_location?: string | null; p_notes?: string | null }
+        Args: { p_business_id: string | null; p_medication_name: string | null; p_batch_number: string | null; p_quantity_received: number | null; p_expiry_date: string | null; p_product_id?: string | null; p_unit_cost?: number | null; p_received_date?: string | null; p_supplier_name?: string | null; p_storage_location?: string | null; p_notes?: string | null; p_branch_id?: string | null }
         Returns: Json
       }
       reclassify_construction_receipt_line: {

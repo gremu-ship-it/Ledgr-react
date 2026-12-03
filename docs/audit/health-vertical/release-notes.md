@@ -2,19 +2,20 @@
 
 **Release Status:** **BLOCKED — DO NOT DEPLOY TO PRODUCTION (RELEASE PATH: GATED RELEASE TRAIN)**  
 **Target Branch / Date:** `arena/0bc31ffb-ledgr-react` @ `2026-12-03` UTC (branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`)  
-**Blocking Gates:** `1` remaining open `P0` blocker (`DEF-03`) in `docs/audit/health-vertical/defects.md` (v1.1 + `WP-07`, `WP-08a`, `WP-05`, `WP-06`, & `WP-14` closed locally), incomplete Prompt D cloud verification (`docs/audit/health-vertical/cloud-verification-results.md`), unconfigured/untested SMTP on staging & prod (`ENV-SMTP-01`), and missing human sign-off (`docs/audit/health-vertical/sign-off.md`).
+**Blocking Gates:** `0` remaining local `P0` code blockers in `docs/audit/health-vertical/defects.md` (all `P0` defects closed locally through `WP-15`), `1` remaining open `P1` clinical lock (`DEF-10b` / `WP-08b`), incomplete Prompt D cloud verification (`docs/audit/health-vertical/cloud-verification-results.md`), unconfigured/untested SMTP on staging & prod (`ENV-SMTP-01`), and missing human sign-off (`docs/audit/health-vertical/sign-off.md`).
 
 ---
 
 ## 1. Changelog (from `docs/audit/health-vertical/defects.md` v1.1 Transitions)
 
-### Remediated & Verified Locally (`WP-01`..`WP-06`, `WP-07`, `WP-08a`, `WP-09`..`WP-12`, `WP-14`, `WP-16`..`WP-18`)
+### Remediated & Verified Locally (`WP-01`..`WP-06`, `WP-07`, `WP-08a`, `WP-09`..`WP-18`)
 
 | Defect | Sev | WP | Change Summary |
 | :--- | :-: | :---: | :--- |
 | **DEF-01** | **P0** | WP-02 | `finalizeAndPayVisitInvoice` generates and preserves valid UUID `p_client_key` values across retries (`src/services/healthcareService.ts`, `BillingPage.tsx`). |
 | **DEF-02a** | **P0** | WP-04 | `usePermissions.ts` blocks `viewer`/`auditor` writes even when `clinical_role` is set; `20270116000000` blocks `accountant` writes and `auditor` PHI reads across 24 tables. |
 | **DEF-02b** | **P0** | WP-08a | `20270120000000` attaches `trg_enforce_patient_visits_triage_write` (`BEFORE UPDATE` on `patient_visits`) enforcing `triage_write` on vitals, triage metadata, and restricted clinical stage transitions. |
+| **DEF-03** | **P0** | WP-15 | `20270124000000` adds `branch_id` columns/indexes across operational healthcare tables, `_hc_sync_branch_id` parent-inheritance triggers, `can_access_healthcare_branch` RLS policies, and branch-aware `receive_medication_batch` (12-arg) / `dispense_prescription_item` / ADT RPCs; TypeScript services propagate `branch_id` into check-ins, appointments, pharmacy batches, wards, and `createInvoiceForVisit`, and the `WP-18` interim 2nd-branch guard is lifted in `BranchRepository.ts` & `BranchesPage.tsx`. |
 | **DEF-04a / DEF-04a-RPC** | **P0** | WP-05 | `20270121000000` ships atomic `finalize_visit_invoice` & `finalize_and_pay_visit_invoice` RPCs (posting balanced AR GL `invoice:<id>:sale` with per-line `department_id`, enforcing `trg_aa_period_lock`, recording `record_invoice_payment`, and setting `patient_visits.stage = 'completed'`); `finalizeVisitInvoice` fails closed and reverts draft status if AR GL fails. |
 | **DEF-04b** | **P0** | WP-05/09 | `20270117000000` enforces `uq_invoices_visit_id_active` against concurrent duplicate primary visit invoices; `createInvoiceForVisit` routes atomically through `repos.invoice.createWithLines` and guards duplicate primary + co-pay invoices (`bill.copayInvoiceId`). |
 | **DEF-04c** | **P0** | WP-10 | `submitInsuranceBilling` finalizes insurer invoices; `20270119000000` auto-links `insurance_claims.invoice_id` via trigger and adds atomic `settle_insurance_claim` RPC syncing GL + claim + invoice. |
@@ -38,8 +39,8 @@
 
 ### Partially Remediated / Still Open (Release Blockers — SSOT v1.1)
 
-- **Open `P0` (`1` Remaining Item):** `DEF-03` (multi-site `branch_id` isolation `WP-15`; interim 2nd-branch guard + 9-arg `create_construction_rfi` drop `WP-18` shipped locally).
-- **Open / Blocked `P1`/`P2`:** `DEF-11` / `DEF-18a` (`WP-19a` idempotent `DO`-block `supabase_realtime` migration) / `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `ENV-SMTP-01` (`WP-19b` SMTP configured & tested on **staging AND prod**, canonical `site_url`), `DEF-19` (`WP-19a` `MEDICAL_TAX_RATE=0` jurisdiction review), `DEF-10b` (signed consultation lock `WP-08b`).
+- **Open Local `P0` Items:** `0` (`DEF-03` closed locally via `WP-15`, including lifting the `WP-18` interim 2nd-branch guard).
+- **Open / Blocked `P1`/`P2`:** `DEF-10b` (signed consultation lock `WP-08b`), `DEF-11` / `DEF-18a` (`WP-19a` idempotent `DO`-block `supabase_realtime` migration) / `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `ENV-SMTP-01` (`WP-19b` SMTP configured & tested on **staging AND prod**, canonical `site_url`), `DEF-19` (`WP-19a` `MEDICAL_TAX_RATE=0` jurisdiction review).
 
 ---
 
@@ -66,7 +67,7 @@
 
 1. **DEC-03 Branch Binding for `billing_clerk` / `cashier`:**
    - Provisioned clinic `billing_clerk` users must carry a sales/finance base role (`cashier` with a non-null `branch_id`, or `accountant`/`admin`) alongside `clinical_role = 'billing_clerk'`. Assigning `role = 'cashier'` with `branch_id IS NULL` or `role = 'viewer'` is rejected (`42501`) by `public.invoices` RLS and `record_invoice_payment`.
-2. **Single-Site Operating Guidance (`DEF-03`):**
-   - Until `DEF-03` (WP-15 multi-site `branch_id` isolation across healthcare tables, queues, wards, and batches) is shipped, onboarded healthcare tenants must operate as **single-site clinics** (`1` active branch) or enforce site separation procedurally.
+2. **Multi-Site Campus Isolation (`DEF-03` / `WP-15`):**
+   - `20270124000000_healthcare_multi_site_branch_isolation.sql` enforces `can_access_healthcare_branch` across branch-scoped healthcare records; orgs using multiple campuses should assign clinical staff to their authorized branch(es) in `branch_users` (`branch_id IS NULL` rows remain org-readable for legacy continuity).
 3. **Outbound Reminder Links (`DEF-06b`):**
    - Closed in `WP-14`: WhatsApp/SMS appointment reminder URLs and telemedicine invite helpers omit patient name, MRN, and clinical appointment slot details.

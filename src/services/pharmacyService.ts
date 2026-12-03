@@ -268,6 +268,7 @@ export async function createMedicationBatch(
       p_supplier_name: input.supplierName?.trim() || null,
       p_storage_location: input.storageLocation?.trim() || null,
       p_notes: input.notes?.trim() || null,
+      p_branch_id: input.branchId ?? null,
     });
 
     if (rpcError && !isReceiveBatchRpcMissingError(rpcError)) {
@@ -288,6 +289,7 @@ export async function createMedicationBatch(
     .from('medication_batches')
     .insert({
       business_id: input.businessId,
+      ...(input.branchId !== undefined ? { branch_id: input.branchId } : {}),
       product_id: input.productId ?? null,
       medication_name: input.medicationName.trim(),
       batch_number: input.batchNumber.trim(),

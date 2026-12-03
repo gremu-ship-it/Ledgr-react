@@ -200,6 +200,7 @@ export type SpecimenType =
 export interface MedicationBatch {
   id: string;
   business_id: string;
+  branch_id?: string | null;
   product_id?: string | null;
   medication_name: string;
   batch_number: string;
@@ -220,6 +221,7 @@ export interface MedicationBatch {
 
 export interface MedicationBatchInput {
   businessId: string;
+  branchId?: string | null;
   medicationName: string;
   batchNumber: string;
   quantityReceived: number;
@@ -810,6 +812,7 @@ export interface WardCostCentreRef {
 export interface HospitalWard {
   id: string;
   business_id: string;
+  branch_id?: string | null;
   name: string;
   ward_type: WardType;
   floor_number?: string | null;
@@ -826,6 +829,7 @@ export interface HospitalWard {
 export interface HospitalBed {
   id: string;
   business_id: string;
+  branch_id?: string | null;
   ward_id: string;
   bed_number: string;
   daily_rate: number;
@@ -936,6 +940,7 @@ export type AppointmentStatus =
 export interface HealthcareAppointment {
   id: string;
   business_id: string;
+  branch_id?: string | null;
   patient_id: string;
   doctor_id?: string | null;
   department_id?: string | null;

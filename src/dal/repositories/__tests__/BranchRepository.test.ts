@@ -142,86 +142,35 @@ describe('BranchRepository.updateBranch — paired location name and code sync',
   });
 });
 
-describe('WP-18 interim HEALTHCARE single-site branch guard', () => {
-  it('allows creating the first branch for a HEALTHCARE org with zero existing branches', async () => {
+describe('WP-15 multi-site HEALTHCARE branch creation', () => {
+  it('allows creating additional branches for HEALTHCARE orgs once WP-15 branch isolation is active', async () => {
     const mock = createClientMock((call) => {
-      if (call.table === 'businesses') {
-        return { data: { operating_models: ['HEALTHCARE'] }, error: null };
-      }
-      if (call.table === 'branches' && call.op === 'select') {
-        return { data: [], error: null };
-      }
       if (call.table === 'branches' && call.op === 'insert') {
-        return { data: { id: 'br-1', business_id: 'biz-hc', name: 'Main Clinic', code: 'MAIN' }, error: null };
+        return { data: { id: 'br-2', business_id: 'biz-hc', name: 'Second Clinic', code: 'SEC' }, error: null };
       }
       if (call.table === 'inventory_locations' && call.op === 'insert') {
-        return { data: { id: 'loc-1', business_id: 'biz-hc', branch_id: 'br-1', name: 'Main Clinic' }, error: null };
+        return { data: { id: 'loc-2', business_id: 'biz-hc', branch_id: 'br-2', name: 'Second Clinic' }, error: null };
       }
       return { data: null, error: null };
     });
 
     const repository = new BranchRepository(mock.client);
-    const result = await repository.createWithLocation({
+    const created = await repository.createWithLocation({
       business_id: 'biz-hc',
-      name: 'Main Clinic',
-      code: 'MAIN',
+      name: 'Second Clinic',
+      code: 'SEC',
       is_active: true,
     });
-    expect(result.branch.id).toBe('br-1');
-  });
+    expect(created.branch.id).toBe('br-2');
+    expect(created.location.branch_id).toBe('br-2');
 
-  it('rejects creating a 2nd branch for a HEALTHCARE org (and preserves existing multi-branch orgs without allowing new ones)', async () => {
-    const mock = createClientMock((call) => {
-      if (call.table === 'businesses') {
-        return { data: { operating_models: ['PRODUCT_SALES', 'HEALTHCARE'] }, error: null };
-      }
-      if (call.table === 'branches' && call.op === 'select') {
-        return { data: [{ id: 'br-existing-1' }], error: null };
-      }
-      return { data: null, error: null };
-    });
-
-    const repository = new BranchRepository(mock.client);
-    await expect(
-      repository.createWithLocation({
-        business_id: 'biz-hc',
-        name: 'Second Clinic',
-        code: 'SEC',
-        is_active: true,
-      }),
-    ).rejects.toThrow(/Multi-site clinics are not yet supported/i);
-
-    await expect(
-      repository.createBranch({
-        business_id: 'biz-hc',
-        name: 'Second Clinic',
-        code: 'SEC',
-        is_active: true,
-      }),
-    ).rejects.toThrow(/Multi-site clinics are not yet supported/i);
-
-    expect(mock.calls.some((c) => c.table === 'branches' && c.op === 'insert')).toBe(false);
-  });
-
-  it('allows creating additional branches for non-HEALTHCARE businesses', async () => {
-    const mock = createClientMock((call) => {
-      if (call.table === 'businesses') {
-        return { data: { operating_models: ['PRODUCT_SALES'] }, error: null };
-      }
-      if (call.table === 'branches' && call.op === 'insert') {
-        return { data: { id: 'br-2', business_id: 'biz-retail', name: 'Lilongwe Branch', code: 'LLW' }, error: null };
-      }
-      return { data: null, error: null };
-    });
-
-    const repository = new BranchRepository(mock.client);
-    const branch = await repository.createBranch({
-      business_id: 'biz-retail',
-      name: 'Lilongwe Branch',
-      code: 'LLW',
+    const direct = await repository.createBranch({
+      business_id: 'biz-hc',
+      name: 'Third Clinic',
+      code: 'THD',
       is_active: true,
     });
-    expect(branch.id).toBe('br-2');
+    expect(direct.id).toBe('br-2');
   });
 });
 

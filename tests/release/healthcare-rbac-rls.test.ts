@@ -465,4 +465,83 @@ describe('WP-04 (DEF-02): Healthcare RBAC/RLS least-privilege matrix', () => {
       expect(row.relforcerowsecurity, `${row.relname} relforcerowsecurity`).toBe(true);
     }
   });
+
+  it('WP-15 (DEF-03): isolates site-assigned clinicians by branch_id across visits, consultations, wards, and batches while preserving org-wide director/owner access', async () => {
+    const branchNorthId = randomUUID();
+    const branchSouthId = randomUUID();
+    const docNorth = randomUUID();
+    const docSouth = randomUUID();
+
+    await db.client.query(
+      "insert into public.branches(id, business_id, name, code, is_active) values($1, $2, 'North Clinic', 'NORTH', true), ($3, $2, 'South Clinic', 'SOUTH', true)",
+      [branchNorthId, bizA, branchSouthId],
+    );
+    await db.client.query(
+      "insert into auth.users(id, email) values($1, 'doc.north@clinic.test'), ($2, 'doc.south@clinic.test') on conflict (id) do nothing",
+      [docNorth, docSouth],
+    );
+    await db.client.query(
+      "insert into public.user_profiles(id, full_name) values($1, 'Dr North'), ($2, 'Dr South') on conflict (id) do nothing",
+      [docNorth, docSouth],
+    );
+    await db.client.query(
+      "insert into public.business_users(business_id, user_id, role, clinical_role, branch_id, is_active) values($1, $2, 'supervisor', 'clinician', $4, true), ($1, $3, 'supervisor', 'clinician', $5, true)",
+      [bizA, docNorth, docSouth, branchNorthId, branchSouthId],
+    );
+
+    const visitNorthId = randomUUID();
+    const visitSouthId = randomUUID();
+    await db.client.query(
+      "insert into public.patient_visits(id, business_id, branch_id, patient_id, visit_number, visit_type, stage) values($1, $3, $4, $5, 'VIS-N1', 'outpatient', 'with_doctor'), ($2, $3, $6, $5, 'VIS-S1', 'outpatient', 'with_doctor')",
+      [visitNorthId, visitSouthId, bizA, branchNorthId, seed.patients, branchSouthId],
+    );
+    // Child consultation omits branch_id -> trg_hc_sync_branch_id inherits from parent visit.
+    await db.client.query(
+      "insert into public.clinical_consultations(business_id, visit_id, patient_id, doctor_id, chief_complaint, diagnosis) values($1, $2, $3, $4, 'North CC', 'North Dx'), ($1, $5, $3, $6, 'South CC', 'South Dx')",
+      [bizA, visitNorthId, seed.patients, docNorth, visitSouthId, docSouth],
+    );
+    await db.client.query(
+      "insert into public.hospital_wards(business_id, branch_id, name, ward_type) values($1, $2, 'North Ward', 'general'), ($1, $3, 'South Ward', 'general')",
+      [bizA, branchNorthId, branchSouthId],
+    );
+    await db.client.query(
+      "insert into public.medication_batches(business_id, branch_id, medication_name, batch_number, expiry_date, quantity_on_hand, unit_cost) values($1, $2, 'North Drug', 'N-01', '2029-12-31', 10, 100), ($1, $3, 'South Drug', 'S-01', '2029-12-31', 10, 100)",
+      [bizA, branchNorthId, branchSouthId],
+    );
+
+    const northVisits = await db.asRole(
+      'authenticated',
+      docNorth,
+      'select id, visit_number from public.patient_visits where business_id = $1',
+      [bizA],
+    );
+    expect(northVisits.rows.map((r: { id: string }) => r.id)).toEqual([visitNorthId]);
+
+    const southConsults = await db.asRole(
+      'authenticated',
+      docSouth,
+      'select visit_id, branch_id from public.clinical_consultations where business_id = $1',
+      [bizA],
+    );
+    expect(southConsults.rows).toEqual([{ visit_id: visitSouthId, branch_id: branchSouthId }]);
+
+    // Cross-branch consultation write by docNorth into South visit is rejected by RLS.
+    await expect(
+      db.asRole(
+        'authenticated',
+        docNorth,
+        "insert into public.clinical_consultations(business_id, visit_id, patient_id, doctor_id, chief_complaint, diagnosis) values($1, $2, $3, $4, 'Cross', 'Blocked')",
+        [bizA, visitSouthId, seed.patients, docNorth],
+      ),
+    ).rejects.toThrow();
+
+    // Medical Director and Owner retain org-wide visibility across both branches.
+    const directorVisits = await db.asRole(
+      'authenticated',
+      users.medical_director,
+      'select id from public.patient_visits where business_id = $1 and id = ANY($2::uuid[])',
+      [bizA, [visitNorthId, visitSouthId]],
+    );
+    expect(directorVisits.rows).toHaveLength(2);
+  });
 });

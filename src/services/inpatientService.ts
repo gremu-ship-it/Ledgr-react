@@ -162,6 +162,7 @@ export function normalizeWard(
   return {
     id: text(raw.id),
     business_id: text(raw.business_id),
+    branch_id: raw.branch_id ?? null,
     name: text(raw.name),
     ward_type: (raw.ward_type ?? 'general') as WardType,
     floor_number: raw.floor_number ?? null,
@@ -400,6 +401,7 @@ export async function createWard(
     genderRestriction?: GenderRestriction;
     totalCapacity?: number;
     departmentId?: string | null;
+    branchId?: string | null;
   },
 ): Promise<HospitalWard> {
   const name = input.name.trim();
@@ -413,6 +415,9 @@ export async function createWard(
     total_capacity: Math.max(1, Math.trunc(input.totalCapacity ?? 1)),
     is_active: true,
   };
+  if (input.branchId !== undefined) {
+    payload.branch_id = nullableText(input.branchId);
+  }
   if (input.departmentId !== undefined) {
     payload.department_id = nullableText(input.departmentId);
   }
