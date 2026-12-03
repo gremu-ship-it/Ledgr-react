@@ -25,15 +25,6 @@ const EXPECTED_EXCLUDED_FAILURES = [
     ],
   },
   {
-    file: 'DEF-04e.batch-receipt-swallowed-error.test.ts',
-    expectedFailures: [
-      {
-        titleIncludes: 'awaits syncBatchReceiptToStockAndGl',
-        errorMatches: /AssertionError:.*syncBatchReceiptToStockAndGl/,
-      },
-    ],
-  },
-  {
     file: 'DEF-06a.appointment-checkin-schema-and-flow.test.ts',
     expectedFailures: [
       {

@@ -285,4 +285,108 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
       await c3.close();
     }
   });
+
+  it('WP-06 (DEF-04e): receive_medication_batch atomically posts stock + Dr 1141/Cr 2114 GL on open period and rolls back completely on closed period', async () => {
+    const periodId = (
+      await db.client.query(
+        "insert into public.accounting_periods(business_id, name, period_start, period_end, is_closed) values($1, 'Jan 2025', '2025-01-01', '2025-01-31', false) returning id",
+        [bizId],
+      )
+    ).rows[0].id as string;
+
+    const c2 = await db.createSecondClient();
+    try {
+      await c2.commitAsRole('authenticated', ownerId, (c: any) =>
+        c.query("select public.close_accounting_period($1, 'Month end close')", [periodId]),
+      );
+
+      // 1. Closed period must fail closed and leave zero batch, movement, or GL rows.
+      await expect(
+        c2.commitAsRole('authenticated', pharmacistId, (c: any) =>
+          c.query(
+            'select public.receive_medication_batch($1, $2, $3, $4, $5, $6, $7, $8)',
+            [
+              bizId,
+              'Amoxicillin 500mg',
+              'AMOX-CLOSED-WP06',
+              12,
+              '2028-12-31',
+              productId,
+              40,
+              '2025-01-15',
+            ],
+          ),
+        ),
+      ).rejects.toThrow(/closed/i);
+
+      expect(
+        (
+          await db.client.query(
+            "select count(*)::int as cnt from public.medication_batches where business_id = $1 and batch_number = 'AMOX-CLOSED-WP06'",
+            [bizId],
+          )
+        ).rows[0].cnt,
+      ).toBe(0);
+      expect(
+        (
+          await db.client.query(
+            "select count(*)::int as cnt from public.stock_movements where business_id = $1 and reference = 'BATCH-AMOX-CLOSED-WP06'",
+            [bizId],
+          )
+        ).rows[0].cnt,
+      ).toBe(0);
+
+      // 2. Open period succeeds atomically for pharmacist (viewer + pharmacy_write), updating batch, subledger, and GL.
+      const beforeQty = Number(
+        (
+          await db.client.query(
+            'select quantity_on_hand from public.inventory_balances where business_id = $1 and product_id = $2 and location_id = $3',
+            [bizId, productId, locationId],
+          )
+        ).rows[0].quantity_on_hand,
+      );
+      const today = new Date().toISOString().slice(0, 10);
+      const received = (
+        await c2.commitAsRole('authenticated', pharmacistId, (c: any) =>
+          c.query(
+            'select public.receive_medication_batch($1, $2, $3, $4, $5, $6, $7, $8) as res',
+            [
+              bizId,
+              'Amoxicillin 500mg',
+              'AMOX-OPEN-WP06',
+              5,
+              '2028-12-31',
+              productId,
+              40,
+              today,
+            ],
+          ),
+        )
+      ).rows[0].res;
+
+      expect(received.batch_number).toBe('AMOX-OPEN-WP06');
+      expect(received.journal_entry_id).toBeTruthy();
+
+      const afterQty = Number(
+        (
+          await db.client.query(
+            'select quantity_on_hand from public.inventory_balances where business_id = $1 and product_id = $2 and location_id = $3',
+            [bizId, productId, locationId],
+          )
+        ).rows[0].quantity_on_hand,
+      );
+      expect(afterQty).toBe(beforeQty + 5);
+
+      const glLines = (
+        await db.client.query(
+          'select jl.is_debit, jl.amount_base, a.code from public.journal_lines jl join public.accounts a on a.id = jl.account_id where jl.journal_entry_id = $1',
+          [received.journal_entry_id],
+        )
+      ).rows;
+      expect(glLines.some((l: any) => l.code === '1141' && l.is_debit && Number(l.amount_base) === 200)).toBe(true);
+      expect(glLines.some((l: any) => l.code === '2114' && !l.is_debit && Number(l.amount_base) === 200)).toBe(true);
+    } finally {
+      await c2.close();
+    }
+  });
 });

@@ -16,7 +16,7 @@
 | **D** | Nurse Triage & Queue Management | `3` | **4** | Sequence RPCs (`DEF-16`), `DEF-02a`, & `DEF-02b` vitals/stage trigger (`WP-08a`) **VERIFIED-LIVE**; `branch_id` scoping (`DEF-03`) open |
 | **E** | Encounter Documentation & Clinical Safety | `1` | **3** | `DEF-10a` (`WP-07`) & `DEF-10d` clinical audit triggers (`WP-08a`) closed; `DEF-10b` (P1 lock/addendum, `WP-08b`) open |
 | **F** | Lab & Radiology Orders & Results | `2` | **4** | Barcode RPC auth (`DEF-16`) & verified lab lock (`DEF-10c`, **FIXED `WP-07`**) closed; radiology/lab addendum polish |
-| **G** | Pharmacy Dispensing & Medical Inventory | `3` | **3** | `dispense_prescription_item` (`DEF-15`) & client sub (`DEF-11`) fixed; `DEF-04e` (**P0**, `WP-06`), `DEF-09` (`WP-12`), `DEF-18a` (`WP-19a`), `DEF-18b` (`WP-19b`) open |
+| **G** | Pharmacy Dispensing & Medical Inventory | `3` | **4** | `dispense_prescription_item` (`DEF-15`), `receive_medication_batch` + fail-closed `createMedicationBatch` (`DEF-04e`, `WP-06`), & client sub (`DEF-11`) fixed; `DEF-09` (`WP-12`), `DEF-18a` (`WP-19a`), `DEF-18b` (`WP-19b`) open |
 | **H** | Inpatient ADT & Ward Operations | `2` | **4** | `DEF-04d` & Race 5d fixed (`WP-11`; legacy client fallback removal → `WP-20`); multi-site ward isolation (`DEF-03`) open |
 | **I** | Patient Billing, Payments & Tax | `1` | **4** | `DEF-01` (`WP-02`), `DEF-17` (`WP-09`), & `DEF-04a`/`DEF-04a-RPC`/`DEF-04b` (`WP-05`) **VERIFIED-LIVE**; `DEF-09` (`WP-12`) & `DEF-19` (`WP-19a`) open |
 | **J** | Insurance / HMO Split Billing & Claims | `2` | **4** | `DEF-04c` (`WP-10`) fixed & verified live; `MON-01` minor-unit allocation (`WP-13`) open |
@@ -24,7 +24,7 @@
 | **L** | RBAC, Multi-Tenancy, Audit & PHI Privacy | `1` | **3** | `DEF-02a` (`WP-04`), `DEF-02b` + `DEF-10d` + `DEF-14` (`WP-08a`), & `DEF-05` (`WP-03`) **VERIFIED-LIVE**; `DEF-12` (**P0**, `WP-14`) & `ENV-SMTP-01` (`WP-19b`) open |
 | **M** | Cross-Vertical Isolation & ERP Coexistence | `4` | **4** | Cross-vertical isolation (`111/111` tests + PG 17.10 smoke) **PASS**; `branch_id` (`DEF-03`) & `patients`↔`contacts` policy open |
 
-**Current Total A–M Score:** **45 / 65 (69%) — NOT READY FOR PRODUCTION** *(Release Path: Gated Release Train; `WP-07`, `WP-08a`, & `WP-05` closed locally)*
+**Current Total A–M Score:** **46 / 65 (71%) — NOT READY FOR PRODUCTION** *(Release Path: Gated Release Train; `WP-07`, `WP-08a`, `WP-05`, & `WP-06` closed locally)*
 
 ---
 
@@ -41,7 +41,7 @@
 | Nurse triage & clinical sequence RPCs | `20270115000000`, `20270112000000:644` | Nurse / Lab / Billing | Required | **FAIL (`P0`)** | `DEF-16` VERIFIED-LIVE (`3/3`); **`DEF-02b`** vitals/stage trigger OPEN (`WP-08a`) |
 | Consultation prescribing safety & note locking | `ConsultationRoomPage.tsx`, `healthcareService.ts` | Clinician | Required | **PASS (`DEF-10a`) / FAIL (`P1`)** | `DEF-10a` (**FIXED `WP-07`**); `DEF-10b` (`P1`, `WP-08b`) OPEN |
 | Lab order, specimen barcode & verified result lock | `LabStation.tsx`, `labService.ts:401-495` | Lab Tech | Required | **PASS (`WP-07`/`17`)** | `DEF-10c` (**FIXED `WP-07`**) & `next_specimen_barcode` (`DEF-16`) PASS |
-| Pharmacy FEFO dispense & stock/COGS sync | `20270114000000`, `pharmacyService.ts:261` | Pharmacist | Required | **PASS (Dispense)** / **FAIL (Batch Receipt `P0`)** | `DEF-15` VERIFIED-LIVE (`3/3`); `DEF-04e` (**P0**, `WP-06`) OPEN |
+| Pharmacy FEFO dispense & stock/COGS/batch receipt sync | `20270114000000`, `20270122000000`, `pharmacyService.ts` | Pharmacist | Required | **VERIFIED-LIVE (`WP-06`/`16`)** | `DEF-15` (`3/3`) & `DEF-04e` (`receive_medication_batch` + client rollback, `4/4` PASS both shapes) |
 | Medical inventory realtime alerts | `MedicalInventoryStation.tsx:95`, `ledgr-staging` | Pharmacist | Required | **FAIL (Cloud `P1`)** | `DEF-11` client PASS; `DEF-18a` (`WP-19a` `DO`-block pub migration; prod already publishes 3 tables) & `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`) OPEN |
 | Inpatient ADT (admit, transfer, discharge) | `20270118000000`, `inpatientService.ts` | Nurse / Clinician | Required | **VERIFIED-LIVE** | `DEF-04d` & Race 5d (`2/2`; rollback fallback = abort/retry atomic RPC only; shim removal → `WP-20`) |
 | Visit bill (`quantity_dispensed`), consultation-fee gating & tax | `healthcareService.ts:45,682-769,1466-1583` | Billing Clerk | Required | **FAIL (`P1`)** | `DEF-09` (`WP-12`: dispensed qty + consultation-fee gating) & `DEF-19` (`WP-19a`: `MEDICAL_TAX_RATE=0` jurisdiction review) OPEN |
@@ -65,7 +65,7 @@
 4. **Accounting period lock:** **PASS (`WP-05`/`10`/`16`)** — `dispense`, `settle_insurance_claim`, `finalize_visit_invoice`, and `finalize_and_pay_visit_invoice` all fail closed via `trg_aa_period_lock` and roll back atomically.
 5. **Tax treatment:** `FAIL` — `MEDICAL_TAX_RATE = 0` (`vat_exempt`) hardcoded (`DEF-19` / `WP-19` → jurisdiction review).
 6. **Deposits / advances:** `NOT IMPLEMENTED`.
-7. **Month-end tie-outs:** **PASS in Gate v2 (`4/4` tie-outs)** for fixed paths (`TB 540=540`, `Inv vs GL 1141`, `AR vs GL 1131`, `Claims ↔ Invoices`), while `DEF-04a` & `DEF-04e` remain open risks.
+7. **Month-end tie-outs:** **PASS in Gate v2 (`4/4` tie-outs)** for fixed paths (`TB 540=540`, `Inv vs GL 1141`, `AR vs GL 1131`, `Claims ↔ Invoices`), plus `WP-05`/`WP-06` atomic receipt/invoice GL tie-outs.
 8. **Reporting:** `PARTIAL` — `DEF-07`/`DEF-08` fixed; `invoices.branch_id` null (`DEF-03`) and missing clinical audit triggers (`DEF-10d`) remain open.
 9. **HL7 / FHIR:** `NOT IMPLEMENTED (Out of Scope)`.
 10. **Patient portal:** `NOT IMPLEMENTED (Out of Scope)`.

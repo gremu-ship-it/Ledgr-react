@@ -33,6 +33,7 @@ export default defineConfig({
       'tests/audit/healthcare/DEF-04b.create-invoice-bypass-and-duplicate-guard.test.ts',
       'tests/audit/healthcare/DEF-04c.insurance-draft-and-settlement-sync.test.ts',
       'tests/audit/healthcare/DEF-04d.non-atomic-inpatient-adt.test.ts',
+      'tests/audit/healthcare/DEF-04e.batch-receipt-swallowed-error.test.ts',
       'tests/audit/healthcare/DEF-05.sw-phi-cache-policy.test.ts',
       'tests/audit/healthcare/DEF-07.dashboard-commission-schema-drift.test.ts',
       'tests/audit/healthcare/DEF-08.ai-context-schema-drift.test.ts',

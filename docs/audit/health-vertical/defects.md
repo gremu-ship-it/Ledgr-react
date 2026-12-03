@@ -21,7 +21,7 @@
 ## 1. Canonical Work-Package Manifest & Rubric Execution Order (Locked v1.1)
 
 **Local-Only Remediation Order (while `authorization.md` remains open; 1 WP per PR, red → green, live-gate acceptance):**  
-`WP-07` → `WP-08a` → `WP-05` → `WP-06` *(Next)* → `WP-14` (`DEF-12`, `DEF-06b` first) → `WP-18` → `WP-12` → `WP-13` → `WP-15` *(decision-gated)* → *(after promotion)* `WP-20`
+`WP-07` → `WP-08a` → `WP-05` → `WP-06` → `WP-14` *(Next: `DEF-12`, `DEF-06b` first)* → `WP-18` → `WP-12` → `WP-13` → `WP-15` *(decision-gated)* → *(after promotion)* `WP-20`
 
 | WP | Status | Defects / Scope | Primary Artifacts / Target |
 | :---: | :---: | :--- | :--- |
@@ -38,8 +38,8 @@
 | **WP-08a** | **COMPLETE** *(Fixed Locally & PG 17.10)* | Single SQL trigger/RLS migration: `DEF-02b` (`BEFORE UPDATE` `triage_write` trigger on `patient_visits`), `DEF-10d` (`trg_audit_*` clinical audit triggers), `DEF-14` (`FORCE ROW LEVEL SECURITY`) | `20270120000000_healthcare_triage_trigger_audit_and_force_rls.sql` + `healthcare-rbac-rls.test.ts` (`6/6` PASS both shapes) |
 | **WP-08b** | **OPEN** *(With Clinical Governance)* | `DEF-10b` (consultation `draft`/`signed` lock + immutable addenda) | `clinical_consultations` migration + `ConsultationRoomPage.tsx` / `healthcareService.ts` |
 | **WP-05** | **COMPLETE** *(Fixed Locally & PG 17.10)* | `DEF-04a` (fail-closed AR GL), **`DEF-04a-RPC`** (atomic `finalize_visit_invoice` & `finalize_and_pay_visit_invoice` RPCs), `DEF-04b` (`repos.invoice.createWithLines` + duplicate co-pay/primary guard) | `20270121000000_healthcare_atomic_invoice_finalize_and_pay.sql`, `healthcareService.ts`, `healthcare-races-appointments-invoices.test.ts` (`3/3` PASS both shapes) |
-| **WP-06** | **OPEN (#1 Next)** | `DEF-04e` (fail-closed `createMedicationBatch` stock/GL sync) | `pharmacyService.ts` |
-| **WP-14** | **OPEN (#5 Next)** | `DEF-12` (**P0** backup export + restore drill + DSR) & `DEF-06b` (outbound link PHI) **first**; `DEF-06a` (Cancel/Reschedule UI), `DEF-13` (Patient Edit & check-in route) | `dataBackupService.ts`, `HealthcareWorkspacePage.tsx`, `telemedicineService.ts`, `PatientsPage.tsx` |
+| **WP-06** | **COMPLETE** *(Fixed Locally & PG 17.10)* | `DEF-04e` (atomic `receive_medication_batch` RPC + fail-closed `createMedicationBatch` stock/GL sync) | `20270122000000_healthcare_atomic_receive_medication_batch.sql`, `pharmacyService.ts`, `healthcare-dispense-stock.test.ts` (`4/4` PASS both shapes) |
+| **WP-14** | **OPEN (#1 Next)** | `DEF-12` (**P0** backup export + restore drill + DSR) & `DEF-06b` (outbound link PHI) **first**; `DEF-06a` (Cancel/Reschedule UI), `DEF-13` (Patient Edit & check-in route) | `dataBackupService.ts`, `HealthcareWorkspacePage.tsx`, `telemedicineService.ts`, `PatientsPage.tsx` |
 | **WP-18** | **OPEN (#6 Next)** | Interim `HEALTHCARE` 2nd-branch guard + Construction-co-signed 9-arg `create_construction_rfi` drop | `BranchRepository.ts` (`createWithLocation`/`createBranch`), SQL drop migration |
 | **WP-12** | **OPEN (#7 Next)** | `DEF-09` ONLY (bill `quantity_dispensed` + restore consultation-fee gating) | `healthcareService.ts` (`buildBillItems`, `getPatientVisitBill`) |
 | **WP-13** | **OPEN (#8 Next)** | `MON-01` ONLY (`RECON-01` minor-unit / `numeric` largest-remainder allocation + randomized property tests) | `insuranceService.ts`, `doctorFeeService.ts` |
@@ -63,7 +63,7 @@
 | **DEF-04b** | **P0** | `VERIFIED-LIVE` | `WP-09` (DB) / `WP-05` (Repo) | `20270117000000:75-85`, `healthcareService.ts` | `uq_invoices_visit_id_active` blocks concurrent duplicate primary visit invoices (`23505`, Race 5c PASS); `createInvoiceForVisit` routes atomically through `repos.invoice.createWithLines` and guards duplicate primary + co-pay invoices (`bill.invoiceId`, `bill.copayInvoiceId`). |
 | **DEF-04c** | **P0** | `VERIFIED-LIVE` | `WP-10` | `20270119000000:44-326`, `insuranceService.ts:707-820` | `submitInsuranceBilling` finalizes insurer invoices; `trg_insurance_claims_link_invoice` + atomic `settle_insurance_claim` RPC verified live (`1/1`). |
 | **DEF-04d** | **P0** | `VERIFIED-LIVE` *(Shim cleanup → `WP-20`)* | `WP-11` / `WP-20` | `20270118000000:11-355`, `inpatientService.ts:638-975` | `uq_active_bed_allocation` + atomic `admit_patient_to_bed`, `transfer_patient_bed`, `discharge_patient` RPCs verified live (`2/2`). **Rollback Fallback Definition:** Error in an atomic ADT RPC must **abort / retry the atomic DB RPC only — NEVER fall back silently to the legacy non-atomic client-side multi-table path**. Removal of the `isRpcMissingError` legacy fallback (`inpatientService.ts:670-975`) is assigned to **`WP-20` (Post-Promotion Cleanup)**. |
-| **DEF-04e** | **P0** | `OPEN` | `WP-06` | `pharmacyService.ts:261` | `createMedicationBatch` invokes `syncBatchReceiptToStockAndGl(...).catch(() => undefined)`, silently dropping inventory subledger + GL failures. |
+| **DEF-04e** | **P0** | `VERIFIED-LIVE` | `WP-06` | `20270122000000`, `pharmacyService.ts`, `healthcare-dispense-stock.test.ts` | `receive_medication_batch` RPC atomically creates batch + `stock_movements` + `Dr 1141 / Cr 2114` GL (`trg_aa_period_lock` rolls back closed periods); client fallback `await`s `syncBatchReceiptToStockAndGl` and rolls back batch on failure (`4/4` PASS both shapes). |
 | **DEF-05** | **P0** | `VERIFIED-LIVE` | `WP-03` | `swApiCachePolicy.ts:27-79`, `vite.config.ts:126-165`, `cacheWipe.ts:29-32,248` | Workbox `NetworkOnly` on all PHI `/rest/v1/*` paths + `switchBusiness`/`logout` cache wipe (`3/3` Chromium PASS). |
 | **DEF-06a** | **P1** | `PARTIAL` | `WP-01`/`09`/`14` | `20261229000000:285`, `20270117000000:13-42`, `HealthcareWorkspacePage.tsx:570-650` | `triage_notes` schema drift (`WP-01`) & GiST slot exclusion (`WP-09` Race 5a `23P01`) verified live; Cancel & Reschedule UI controls remain open (`WP-14`). |
 | **DEF-06b** | **P1** | `OPEN` | `WP-14` | `HealthcareWorkspacePage.tsx:574,595,609`, `telemedicineService.ts:73,80` | `wa.me` and `sms:` links embed patient `first_name`, clinic name, and appointment time in URLs. |
@@ -91,9 +91,9 @@
 
 ## 3. Test ↔ Defect Matrix & CI Contract Enforcement
 
-- **Default Suite (`vitest.config.ts` / `npm test`):** `381/381` files (`src/**/*.test.ts(x)` + `15` green fixed-defect audit specs: `DEF-01`, `DEF-02`, `DEF-04a`, `DEF-04b`, `DEF-04c`, `DEF-04d`, `DEF-05`, `DEF-07`, `DEF-08`, `DEF-10a`, `DEF-10c`, `DEF-10d`, `DEF-11`, `DEF-14`, `RECON-01`).
-- **Excluded Audit Contract CI Step (`.github/workflows/ci.yml` → `node scripts/ci/verify-excluded-audit-failures.mjs`):** Asserts all `8` remaining excluded red-by-default specs (`DEF-03`, `DEF-04e`, `DEF-06a`, `DEF-06b`, `DEF-09`, `DEF-10b`, `DEF-12`, `DEF-13`) fail strictly on their expected defect assertion (`8/8 PASS`).
-- **Live Embedded PG 17.10 & Chromium Release Suite (`tests/release/healthcare-*.test.ts`):** `7/7` files (`21/21` tests) **PASS** on both default and `LEDGR_R13_LIVE_UUID_SHAPE=1` shapes.
+- **Default Suite (`vitest.config.ts` / `npm test`):** `382/382` files (`src/**/*.test.ts(x)` + `16` green fixed-defect audit specs: `DEF-01`, `DEF-02`, `DEF-04a`, `DEF-04b`, `DEF-04c`, `DEF-04d`, `DEF-04e`, `DEF-05`, `DEF-07`, `DEF-08`, `DEF-10a`, `DEF-10c`, `DEF-10d`, `DEF-11`, `DEF-14`, `RECON-01`).
+- **Excluded Audit Contract CI Step (`.github/workflows/ci.yml` → `node scripts/ci/verify-excluded-audit-failures.mjs`):** Asserts all `7` remaining excluded red-by-default specs (`DEF-03`, `DEF-06a`, `DEF-06b`, `DEF-09`, `DEF-10b`, `DEF-12`, `DEF-13`) fail strictly on their expected defect assertion (`7/7 PASS`).
+- **Live Embedded PG 17.10 & Chromium Release Suite (`tests/release/healthcare-*.test.ts`):** `7/7` files (`22/22` tests) **PASS** on both default and `LEDGR_R13_LIVE_UUID_SHAPE=1` shapes.
 
 *(Full per-file mapping preserved identically from `v1.0`: `DEF-02b` keeps `DEF-02.rbac-escalation-and-rls.test.ts` in the excluded fail-for-right-reason contract until `WP-08a` closes the `patient_visits` `triage_write` trigger.)*
 
