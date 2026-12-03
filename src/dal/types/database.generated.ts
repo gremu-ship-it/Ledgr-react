@@ -14357,6 +14357,10 @@ export type Database = {
         Args: { p_data: Json | null }
         Returns: Json
       }
+      _redact_healthcare_audit_phi: {
+        Args: { p_data: Json | null }
+        Returns: Json
+      }
       accept_invitation: {
         Args: { p_token: string }
         Returns: Json
@@ -14736,6 +14740,14 @@ export type Database = {
         Args: { p_plan_tier: string | null; p_plan_expires_at: string | null }
         Returns: string
       }
+      finalize_and_pay_visit_invoice: {
+        Args: { p_business_id: string; p_visit_id: string | null; p_invoice_id: string; p_payment: Json | null; p_client_key: string; p_mark_visit_completed?: boolean | null }
+        Returns: Json
+      }
+      finalize_visit_invoice: {
+        Args: { p_business_id: string | null; p_invoice_id: string | null }
+        Returns: Json
+      }
       generate_cash_forecast: {
         Args: { p_business_id: string | null; p_horizon_months?: number | null; p_receivable_delay_days?: number | null; p_payable_delay_days?: number | null; p_payroll_growth_percent?: number | null; p_include_construction?: boolean | null }
         Returns: Json
@@ -15094,6 +15106,10 @@ export type Database = {
       recalculate_boq_total: {
         Args: { p_boq_version_id: string }
         Returns: number
+      }
+      receive_medication_batch: {
+        Args: { p_business_id: string | null; p_medication_name: string | null; p_batch_number: string | null; p_quantity_received: number | null; p_expiry_date: string | null; p_product_id?: string | null; p_unit_cost?: number | null; p_received_date?: string | null; p_supplier_name?: string | null; p_storage_location?: string | null; p_notes?: string | null }
+        Returns: Json
       }
       reclassify_construction_receipt_line: {
         Args: { p_payload: Json | null; p_client_key: string | null }

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Row, InsertDto, UpdateDto } from '../types/database';
 import { BaseRepository } from './BaseRepository';
-import { toRepositoryError } from '../errors/RepositoryError';
+import { toRepositoryError, ValidationError } from '../errors/RepositoryError';
 
 export class BranchRepository extends BaseRepository<'branches'> {
   constructor(client: SupabaseClient<Database>) {
@@ -52,9 +52,40 @@ export class BranchRepository extends BaseRepository<'branches'> {
     return data ?? null;
   }
 
+  private async assertHealthcareSingleSiteLimit(businessId: string): Promise<void> {
+    const { data: biz, error: bizError } = await this.client
+      .from('businesses')
+      .select('operating_models')
+      .eq('id', businessId)
+      .maybeSingle();
+    if (bizError) throw toRepositoryError('businesses', bizError);
+
+    const operatingModels = (biz as { operating_models?: string[] | null } | null)?.operating_models;
+    if (!Array.isArray(operatingModels) || !operatingModels.includes('HEALTHCARE')) {
+      return;
+    }
+
+    const { data: existing, error: branchError } = await this.client
+      .from('branches')
+      .select('id')
+      .eq('business_id', businessId)
+      .is('deleted_at', null);
+    if (branchError) throw toRepositoryError('branches', branchError);
+
+    if ((existing ?? []).length >= 1) {
+      throw new ValidationError(
+        'branches',
+        'Multi-site clinics are not yet supported for Healthcare businesses (DEF-03). Creating an additional branch is disabled until multi-site clinical isolation is enabled.',
+        undefined,
+        { includeResource: false },
+      );
+    }
+  }
+
   async createWithLocation(
     branch: InsertDto<'branches'>,
   ): Promise<{ branch: Row<'branches'>; location: Row<'inventory_locations'> }> {
+    await this.assertHealthcareSingleSiteLimit(branch.business_id);
     const createdBranch = await this.create(branch as never);
 
     const { data: location, error: locError } = await this.client
@@ -79,6 +110,7 @@ export class BranchRepository extends BaseRepository<'branches'> {
   }
 
   async createBranch(dto: InsertDto<'branches'>): Promise<Row<'branches'>> {
+    await this.assertHealthcareSingleSiteLimit(dto.business_id);
     return this.create(dto as never);
   }
 

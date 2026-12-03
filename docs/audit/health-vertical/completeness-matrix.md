@@ -10,7 +10,7 @@
 
 | Area | Domain | Baseline (`9f03f9b`) | Current (`2026-12-03`) | Remaining Blocking Defects |
 | :---: | :--- | :---: | :---: | :--- |
-| **A** | Clinic Setup, Multi-Site & Catalogue | `2` | **2** | `DEF-03` (**P0**, no `branch_id` isolation `WP-15`; interim 2nd-branch guard `WP-18` open; prod `Ledgr` has `2` demo/eval `HEALTHCARE` orgs incl. `Demo company Ltd` w/ `6` branches) |
+| **A** | Clinic Setup, Multi-Site & Catalogue | `2` | **2** | `DEF-03` (**P0**, no `branch_id` isolation `WP-15`; `WP-18` interim 2nd-branch guard + 9-arg RFI drop committed locally; prod `Ledgr` has `2` demo/eval `HEALTHCARE` orgs incl. `Demo company Ltd` w/ `6` pre-existing branches) |
 | **B** | Patient Registry, Identifiers & Consent | `2` | **3** | `DEF-13` (Edit modal & check-in route, `WP-14`) & patient DSR export (`WP-14`) closed; missing duplicate detection/merge & consent capture |
 | **C** | Scheduling, Appointments & Check-In | `1` | **4** | `DEF-06a` (schema drift, `DEF-17` slot race, Cancel/Reschedule UI, active-status check-in guard) & `DEF-06b` (PHI-free reminder URLs) closed (`WP-14`); `branch_id` scoping (`DEF-03`) open |
 | **D** | Nurse Triage & Queue Management | `3` | **4** | Sequence RPCs (`DEF-16`), `DEF-02a`, & `DEF-02b` vitals/stage trigger (`WP-08a`) **VERIFIED-LIVE**; `branch_id` scoping (`DEF-03`) open |
@@ -33,7 +33,7 @@
 | Requirement / User Task | Source | Role | Classification | Current Verdict | Authoritative Defect / Evidence |
 | --- | --- | --- | --- | :---: | :--- |
 | Vertical gating (`HEALTHCARE` + Enterprise) | `access.ts`, `profile.ts`, `navConfig.ts` | Owner / All | Required | **PASS** | `access.test.ts`, `RECON-01` |
-| Multi-site clinic scoping (`branch_id`) & interim 2nd-branch guard | `BranchRepository.ts`, `20261229*`–`20270119*` | All Clinic Roles | Required | **FAIL (`P0`)** | `DEF-03` OPEN (`WP-15` + `WP-18`; `0` staging orgs, `2` prod demo/eval orgs) |
+| Multi-site clinic scoping (`branch_id`) & interim 2nd-branch guard | `BranchRepository.ts`, `BranchesPage.tsx`, `20261229*`–`20270119*` | All Clinic Roles | Required | **FAIL (`P0` Full)** / **PASS (`WP-18` Interim)** | `DEF-03` OPEN (`WP-15`; `WP-18` interim 2nd-branch guard committed locally; `0` staging orgs, `2` prod demo/eval orgs) |
 | Patient edit & reception check-in redirect | `PatientsPage.tsx`, `PatientRegistrationModal.tsx`, `healthcareService.ts` | Reception | Required | **PASS (`WP-14`)** | `DEF-13` FIXED (`WP-14`) |
 | Duplicate-patient detection / merge | `PatientRegistrationModal.tsx`, `healthcareService.ts` | Reception | Required | **FAIL (Missing)** | `uq_patients_business_mrn` only; no merge or `23505` retry |
 | Appointment check-in (`triage_notes`), Cancel/Reschedule & slot concurrency | `20261229000000:285`, `20270117000000:13-42`, `HealthcareWorkspacePage.tsx`, `healthcareService.ts` | Reception | Required | **VERIFIED-LIVE (`WP-01`/`09`/`14`)** | `DEF-06a` & `DEF-17` GiST guard PASS (Cancel/Reschedule UI + active-status check-in guard closed in `WP-14`) |

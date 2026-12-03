@@ -36,7 +36,7 @@
 
 ### Partially Remediated / Still Open (Release Blockers — SSOT v1.1)
 
-- **Open `P0` (`1` Remaining Item):** `DEF-03` (multi-site `branch_id` isolation `WP-15`; interim 2nd-branch guard `WP-18` not yet shipped).
+- **Open `P0` (`1` Remaining Item):** `DEF-03` (multi-site `branch_id` isolation `WP-15`; interim 2nd-branch guard + 9-arg `create_construction_rfi` drop `WP-18` shipped locally).
 - **Open / Blocked `P1`/`P2`:** `DEF-11` / `DEF-18a` (`WP-19a` idempotent `DO`-block `supabase_realtime` migration) / `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `ENV-SMTP-01` (`WP-19b` SMTP configured & tested on **staging AND prod**, canonical `site_url`), `DEF-19` (`WP-19a` `MEDICAL_TAX_RATE=0` jurisdiction review), `MON-01` (`WP-13` minor-unit allocation hardening), `DEF-09` (`WP-12` dispensed qty billing & consultation-fee gating), `DEF-10b` (signed consultation lock `WP-08b`).
 
 ---

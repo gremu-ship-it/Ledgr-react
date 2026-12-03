@@ -348,7 +348,9 @@
       "emptyDescription": "Create a branch to organise your locations and operations.",
       "moreActions": "More actions for {{name}}",
       "deactivate": "Deactivate",
-      "stockLocation": "Stock location: {{name}}"
+      "stockLocation": "Stock location: {{name}}",
+      "healthcareSingleSiteNotice": "Multi-site clinics are not yet supported for Healthcare organisations (DEF-03). Use Departments & Wards for clinical units; creating an additional branch is disabled until multi-site clinical isolation is enabled.",
+      "createError": "Could not create branch."
     },
     "departments": {
       "title": "Departments",

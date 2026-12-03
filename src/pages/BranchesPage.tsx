@@ -193,6 +193,9 @@ export function BranchesPage() {
 
   if (!businessId) return null;
 
+  const isHealthcareOrg = Boolean(profile?.operating_models?.includes('HEALTHCARE'));
+  const healthcareSingleSiteBlocked = isHealthcareOrg && (branches?.length ?? 0) >= 1;
+
   return (
     <div>
       {/* Header */}
@@ -205,12 +208,28 @@ export function BranchesPage() {
         </div>
         <button
           onClick={() => setModalOpen(true)}
-          className="flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600"
+          disabled={healthcareSingleSiteBlocked}
+          title={healthcareSingleSiteBlocked ? t('pages.branches.healthcareSingleSiteNotice') : undefined}
+          className="flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Plus size={16} />
           {t('pages.branches.create')}
         </button>
       </div>
+
+      {healthcareSingleSiteBlocked && (
+        <div className="mb-4 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          <AlertCircle size={18} className="mt-0.5 shrink-0 text-amber-600" />
+          <p>{t('pages.branches.healthcareSingleSiteNotice')}</p>
+        </div>
+      )}
+
+      {createMutation.isError && (
+        <div className="mb-4 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <AlertCircle size={18} className="mt-0.5 shrink-0 text-red-600" />
+          <p>{createMutation.error instanceof Error ? createMutation.error.message : t('pages.branches.createError')}</p>
+        </div>
+      )}
 
       {/* Warehouse banner */}
       <div className="mb-4 rounded-2xl border border-brand-100 bg-brand-50 p-5">

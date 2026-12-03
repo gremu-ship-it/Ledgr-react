@@ -135,4 +135,11 @@ describe('WP-17 (DEF-16): Healthcare sequence RPC clinical authority matrix', ()
       expect(await callSeqRpc('next_admission_number', denied), `expected DENY for ${denied}`).toBe('DENY');
     }
   });
+
+  it('retains only the 13-argument create_construction_rfi overload after 20270123000000 cleanup (WP-18)', async () => {
+    const r = await db.client.query(
+      "select pronargs from pg_proc where pronamespace = 'public'::regnamespace and proname = 'create_construction_rfi' order by pronargs",
+    );
+    expect(r.rows.map((row: { pronargs: number }) => Number(row.pronargs))).toEqual([13]);
+  });
 });

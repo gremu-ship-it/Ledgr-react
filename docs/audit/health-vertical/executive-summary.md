@@ -32,7 +32,7 @@ Executed strictly **read-only** queries against production `Ledgr` (`hsuhuvuxfuu
 
 | ID | WP | Summary of Remaining Risk |
 | :--- | :---: | :--- |
-| **`DEF-03`** | `WP-15` / `WP-18` | Zero `branch_id` isolation in healthcare tables/queries; interim 2nd-branch guard (`WP-18`) not shipped (`Demo company Ltd` already has `6` branches). |
+| **`DEF-03`** | `WP-15` / `WP-18` | Zero `branch_id` isolation in healthcare tables/queries (`WP-15` open; `WP-18` interim 2nd-branch guard shipped locally in `BranchRepository` + `BranchesPage`, handling `Demo company Ltd`'s `6` pre-existing branches). |
 
 *(Closed locally in `WP-07`, `WP-08a`, `WP-05`, `WP-06`, & `WP-14`: `DEF-10a`, `DEF-10c`, `DEF-02b`, `DEF-10d`, `DEF-14`, `DEF-04a`, `DEF-04a-RPC`, `DEF-04b`, `DEF-04e`, `DEF-12` + `DEF-06a`/`06b`/`13`.)*
 

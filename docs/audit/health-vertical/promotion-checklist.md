@@ -48,7 +48,7 @@
 | **G4. Hard SMTP Gate (`ENV-SMTP-01` / `WP-19b`)** | Custom SMTP configured **AND live invite/OTP/reset email tested** on **BOTH staging AND production**, with canonical `site_url` / `uri_allow_list` verified | **FAIL (`smtp_host: null` on BOTH)** | **YES** |
 | **G5. Realtime Publication & Health (`WP-19a/19b`)** | Commit idempotent `DO`-block `supabase_realtime` migration (`DEF-18a`) + restore staging `realtime` `ACTIVE_HEALTHY` (`DEF-18b`) + re-check prod | **Staging `UNHEALTHY` / `0` pub rows** | **YES** |
 | **G6. Prompt D Cloud Checks** | Execute live HTTPS/WSS/browser checks for 8 Edge Functions, GoTrue, Realtime (`DEF-11`), & staging PWA smoke | **`NOT VERIFIED`** | **YES** |
-| **G7. `WP-18` Overload + Prod Sweep** | Drop 9-arg `create_construction_rfi` via Construction-co-signed migration + Step 0b config-vs-repo sweep clean | **DOCUMENTED ONLY** | **YES** |
+| **G7. `WP-18` Overload + Prod Sweep** | Drop 9-arg `create_construction_rfi` via Construction-co-signed migration + Step 0b config-vs-repo sweep clean | **PARTIAL (`20270123000000` + 2nd-branch guard committed locally; Step 0b prod sweep pending)** | **YES** |
 | **G8. Full Verify + `WP-12`/`WP-13`/`DEF-19`** | `npm run verify` (`default` + `LEDGR_R13_LIVE_UUID_SHAPE=1`) + `verify-excluded-audit-failures.mjs`; `WP-12`, `WP-13`, `DEF-19` closed/signed off | **PARTIAL** | **YES** |
 | **G9. Human Sign-Off** | `docs/audit/health-vertical/sign-off.md` signed by engineering, clinical safety, finance, and release owner | **MISSING** | **YES** |
 
@@ -80,6 +80,7 @@
 | `20270120000000_healthcare_triage_trigger_audit_and_force_rls.sql` | Yes | None (`FORCE RLS` + triage trigger + clinical audit triggers) | **Tightening:** non-`triage_write` vitals/stage updates blocked (`42501`). |
 | `20270121000000_healthcare_atomic_invoice_finalize_and_pay.sql` | Yes | None (adds `finalize_visit_invoice` & `finalize_and_pay_visit_invoice` RPCs) | **Compatible** (client retains fail-closed `isVisitInvoiceRpcMissingError` fallback until verified in prod). |
 | `20270122000000_healthcare_atomic_receive_medication_batch.sql` | Yes | None (adds `receive_medication_batch` RPC) | **Compatible** (client retains fail-closed `isReceiveBatchRpcMissingError` fallback until verified in prod). |
+| `20270123000000_drop_legacy_9arg_create_construction_rfi.sql` | Yes (`DROP IF EXISTS`) | Drops superseded 9-arg `create_construction_rfi` overload (`WP-18`) | **Compatible** (app calls 13-arg overload with defaults). |
 
 ---
 
