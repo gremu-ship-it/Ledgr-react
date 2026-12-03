@@ -350,4 +350,119 @@ describe('WP-04 (DEF-02): Healthcare RBAC/RLS least-privilege matrix', () => {
     expect(await probeOp(users.owner, 'patients', 'SELECT')).toBe('ALLOW');
     expect(await probeOp(users.admin, 'patients', 'SELECT')).toBe('ALLOW');
   });
+
+  it('WP-08a (DEF-02b): blocks non-triage reception/billing_clerk from altering vitals or clinical stage while permitting billing/cancel transitions', async () => {
+    const triagedVisitId = (
+      await db.asRole(
+        'authenticated',
+        users.nurse,
+        async (c: any) =>
+          c.query(
+            "insert into public.patient_visits(business_id, patient_id, visit_number, visit_type, stage, triage_notes, triaged_at, triaged_by) values($1, $2, 'VIS-WP08A-1', 'outpatient', 'triaged', 'Fever', now(), $3) returning id",
+            [bizA, seed.patients, users.nurse],
+          ),
+        [],
+        true,
+      )
+    ).rows[0].id as string;
+
+    // Reception and billing_clerk cannot tamper with vitals, triage metadata, or clinical stages
+    for (const actor of [users.reception, users.billing_clerk]) {
+      await expect(
+        db.asRole('authenticated', actor, 'update public.patient_visits set systolic_bp = 120 where id = $1', [triagedVisitId]),
+      ).rejects.toThrow(/triage-authorized|42501/i);
+
+      await expect(
+        db.asRole('authenticated', actor, "update public.patient_visits set triage_notes = 'Tampered' where id = $1", [triagedVisitId]),
+      ).rejects.toThrow(/triage-authorized|42501/i);
+
+      await expect(
+        db.asRole('authenticated', actor, "update public.patient_visits set stage = 'with_doctor' where id = $1", [triagedVisitId]),
+      ).rejects.toThrow(/triage-authorized|42501/i);
+
+      await expect(
+        db.asRole('authenticated', actor, "update public.patient_visits set stage = 'at_pharmacy' where id = $1", [triagedVisitId]),
+      ).rejects.toThrow(/triage-authorized|42501/i);
+    }
+
+    // Reception cannot advance a registered visit into clinical stages
+    await expect(
+      db.asRole('authenticated', users.reception, "update public.patient_visits set stage = 'completed' where id = $1", [triagedVisitId]),
+    ).rejects.toThrow(/triage-authorized|42501/i);
+
+    // Billing clerk CAN advance to in_billing / completed
+    const billingRes = await db.asRole(
+      'authenticated',
+      users.billing_clerk,
+      "update public.patient_visits set stage = 'in_billing' where id = $1 returning stage",
+      [triagedVisitId],
+    );
+    expect(billingRes.rows[0]?.stage).toBe('in_billing');
+
+    const completedRes = await db.asRole(
+      'authenticated',
+      users.billing_clerk,
+      "update public.patient_visits set stage = 'completed' where id = $1 returning stage",
+      [triagedVisitId],
+    );
+    expect(completedRes.rows[0]?.stage).toBe('completed');
+
+    // Nurse (triage_write) CAN update vitals and clinical stages
+    const nurseRes = await db.asRole(
+      'authenticated',
+      users.nurse,
+      "update public.patient_visits set systolic_bp = 118, diastolic_bp = 76, temperature = 37.2, stage = 'with_doctor' where id = $1 returning systolic_bp, stage",
+      [triagedVisitId],
+    );
+    expect(nurseRes.rows[0]?.systolic_bp).toBe(118);
+    expect(nurseRes.rows[0]?.stage).toBe('with_doctor');
+  });
+
+  it('WP-08a (DEF-10d): records PHI-redacted hash-chained audit_log rows for clinical mutations', async () => {
+    await db.asRole(
+      'authenticated',
+      users.clinician,
+      async (c: any) =>
+        c.query(
+          "insert into public.clinical_consultations(business_id, visit_id, patient_id, doctor_id, chief_complaint, diagnosis) values($1, $2, $3, $4, 'Severe headache', 'Migraine')",
+          [bizA, seed.patient_visits, seed.patients, users.clinician],
+        ),
+      [],
+      true,
+    );
+
+    const logs = await db.client.query(
+      "select event_type, resource_type, new_values from public.audit_log where business_id = $1 and resource_type = 'clinical_consultations' order by id desc limit 1",
+      [bizA],
+    );
+    expect(logs.rows).toHaveLength(1);
+    expect(logs.rows[0].event_type).toBe('clinical_consultations_created');
+    expect(logs.rows[0].new_values.diagnosis).toBe('[REDACTED]');
+    expect(logs.rows[0].new_values.chief_complaint).toBe('[REDACTED]');
+
+    const chain = await db.asRole(
+      'authenticated',
+      users.auditor,
+      "select resource_type, event_type, chain_valid from public.verify_audit_chain($1, 'clinical_consultations')",
+      [bizA],
+    );
+    expect(chain.rows.length).toBeGreaterThanOrEqual(1);
+    expect(chain.rows.every((r: { chain_valid: boolean }) => r.chain_valid === true)).toBe(true);
+  });
+
+  it('WP-08a (DEF-14): enforces relrowsecurity and relforcerowsecurity across all 24 healthcare tables', async () => {
+    const res = await db.client.query(
+      `select relname, relrowsecurity, relforcerowsecurity
+         from pg_class
+        where relnamespace = 'public'::regnamespace
+          and relname = ANY($1::text[])
+        order by relname`,
+      [Array.from(HEALTHCARE_TABLES)],
+    );
+    expect(res.rows).toHaveLength(HEALTHCARE_TABLES.length);
+    for (const row of res.rows) {
+      expect(row.relrowsecurity, `${row.relname} relrowsecurity`).toBe(true);
+      expect(row.relforcerowsecurity, `${row.relname} relforcerowsecurity`).toBe(true);
+    }
+  });
 });

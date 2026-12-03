@@ -12,19 +12,6 @@ import path from 'node:path';
 
 const EXPECTED_EXCLUDED_FAILURES = [
   {
-    file: 'DEF-02.rbac-escalation-and-rls.test.ts',
-    expectedFailures: [
-      {
-        titleIncludes: 'triage_write on patient_visits_write',
-        errorMatches: /AssertionError:.*patient_visits_write/,
-      },
-      {
-        titleIncludes: 'non-clinical accountant',
-        errorMatches: /AssertionError:.*'accountant'/,
-      },
-    ],
-  },
-  {
     file: 'DEF-03.multi-site-branch-isolation.test.ts',
     expectedFailures: [
       {
@@ -105,15 +92,6 @@ const EXPECTED_EXCLUDED_FAILURES = [
     ],
   },
   {
-    file: 'DEF-10d.missing-clinical-audit-triggers.test.ts',
-    expectedFailures: [
-      {
-        titleIncludes: 'attaches trg_audit_* triggers',
-        errorMatches: /AssertionError:.*trg_audit_patients/,
-      },
-    ],
-  },
-  {
     file: 'DEF-12.backup-omits-healthcare-tables.test.ts',
     expectedFailures: [
       {
@@ -128,15 +106,6 @@ const EXPECTED_EXCLUDED_FAILURES = [
       {
         titleIncludes: 'exposes an updatePatient edit flow',
         errorMatches: /AssertionError:.*updatePatient/,
-      },
-    ],
-  },
-  {
-    file: 'DEF-14.db-rls-hardening-baseline.test.ts',
-    expectedFailures: [
-      {
-        titleIncludes: 'enables FORCE ROW LEVEL SECURITY',
-        errorMatches: /AssertionError:.*FORCE/,
       },
     ],
   },

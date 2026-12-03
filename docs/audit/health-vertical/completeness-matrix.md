@@ -13,18 +13,18 @@
 | **A** | Clinic Setup, Multi-Site & Catalogue | `2` | **2** | `DEF-03` (**P0**, no `branch_id` isolation `WP-15`; interim 2nd-branch guard `WP-18` open; prod `Ledgr` has `2` demo/eval `HEALTHCARE` orgs incl. `Demo company Ltd` w/ `6` branches) |
 | **B** | Patient Registry, Identifiers & Consent | `2` | **2** | `DEF-13` (P1, `WP-14`), missing duplicate detection/merge & patient DSR/consent |
 | **C** | Scheduling, Appointments & Check-In | `1` | **3** | Schema drift (`DEF-06a`) & slot race (`DEF-17`) fixed; Cancel/Reschedule UI (`DEF-06a`, `WP-14`) & reminder PHI (`DEF-06b`, `WP-14`) open |
-| **D** | Nurse Triage & Queue Management | `3` | **2** | Sequence RPCs (`DEF-16`) & `DEF-02a` fixed; **`DEF-02b` (P0 vitals/stage column tampering via `patients_write`, `WP-08a`)** & `branch_id` scoping (`DEF-03`) open |
-| **E** | Encounter Documentation & Clinical Safety | `1` | **2** | `DEF-10a` (**FIXED `WP-07`**); `DEF-10b` (P1 lock/addendum, `WP-08b`), `DEF-10d` (P1 audit triggers, `WP-08a`) |
+| **D** | Nurse Triage & Queue Management | `3` | **4** | Sequence RPCs (`DEF-16`), `DEF-02a`, & `DEF-02b` vitals/stage trigger (`WP-08a`) **VERIFIED-LIVE**; `branch_id` scoping (`DEF-03`) open |
+| **E** | Encounter Documentation & Clinical Safety | `1` | **3** | `DEF-10a` (`WP-07`) & `DEF-10d` clinical audit triggers (`WP-08a`) closed; `DEF-10b` (P1 lock/addendum, `WP-08b`) open |
 | **F** | Lab & Radiology Orders & Results | `2` | **4** | Barcode RPC auth (`DEF-16`) & verified lab lock (`DEF-10c`, **FIXED `WP-07`**) closed; radiology/lab addendum polish |
 | **G** | Pharmacy Dispensing & Medical Inventory | `3` | **3** | `dispense_prescription_item` (`DEF-15`) & client sub (`DEF-11`) fixed; `DEF-04e` (**P0**, `WP-06`), `DEF-09` (`WP-12`), `DEF-18a` (`WP-19a`), `DEF-18b` (`WP-19b`) open |
 | **H** | Inpatient ADT & Ward Operations | `2` | **4** | `DEF-04d` & Race 5d fixed (`WP-11`; legacy client fallback removal → `WP-20`); multi-site ward isolation (`DEF-03`) open |
 | **I** | Patient Billing, Payments & Tax | `1` | **2** | `DEF-01` (`WP-02`) & duplicate visit invoice guard (`DEF-17`) fixed; `DEF-04a` + `DEF-04a-RPC` (**P0**, `WP-05`), `DEF-04b` routing (**P0**, `WP-05`), `DEF-09` (`WP-12`), `DEF-19` (`WP-19a`) open |
 | **J** | Insurance / HMO Split Billing & Claims | `2` | **4** | `DEF-04c` (`WP-10`) fixed & verified live; `MON-01` minor-unit allocation (`WP-13`) open |
 | **K** | Doctor Commissions, Executive Dashboard & AI | `1` | **4** | `DEF-07` & `DEF-08` (`WP-01`) fixed & verified live; `MON-01` commission precision (`WP-13`) open |
-| **L** | RBAC, Multi-Tenancy, Audit & PHI Privacy | `1` | **2** | `DEF-02a` (`WP-04`) & `DEF-05` (`WP-03`) verified live; **`DEF-02b` (P0, `WP-08a`)**, `DEF-12` (**P0**, `WP-14`), `DEF-10d` (`WP-08a`), `DEF-14` (`WP-08a`), `ENV-SMTP-01` (`WP-19b`) open |
+| **L** | RBAC, Multi-Tenancy, Audit & PHI Privacy | `1` | **3** | `DEF-02a` (`WP-04`), `DEF-02b` + `DEF-10d` + `DEF-14` (`WP-08a`), & `DEF-05` (`WP-03`) **VERIFIED-LIVE**; `DEF-12` (**P0**, `WP-14`) & `ENV-SMTP-01` (`WP-19b`) open |
 | **M** | Cross-Vertical Isolation & ERP Coexistence | `4` | **4** | Cross-vertical isolation (`111/111` tests + PG 17.10 smoke) **PASS**; `branch_id` (`DEF-03`) & `patients`↔`contacts` policy open |
 
-**Current Total A–M Score:** **40 / 65 (62%) — NOT READY FOR PRODUCTION** *(Release Path: Gated Release Train; `WP-07` closed locally)*
+**Current Total A–M Score:** **43 / 65 (66%) — NOT READY FOR PRODUCTION** *(Release Path: Gated Release Train; `WP-07` & `WP-08a` closed locally)*
 
 ---
 
