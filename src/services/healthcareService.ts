@@ -520,6 +520,57 @@ export function findDrugInteractions(
   return warnings;
 }
 
+export interface PrescriptionSafetyOverrideInput {
+  patientAllergies?: readonly string[] | null;
+  allergyConfirmed?: boolean;
+  interactionConfirmed?: boolean;
+  overrideReason?: string | null;
+}
+
+export function assertPrescriptionSafetyConfirmed(
+  medications: readonly string[],
+  safety: PrescriptionSafetyOverrideInput,
+): {
+  allergyWarnings: AllergyWarning[];
+  interactionWarnings: DrugInteractionWarning[];
+  overrideSummary: string | null;
+} {
+  const allergyWarnings = findAllergyWarnings(safety.patientAllergies, medications);
+  const interactionWarnings = findDrugInteractions(medications);
+
+  if (allergyWarnings.length > 0 && !safety.allergyConfirmed) {
+    throw new Error(
+      `Allergy conflict detected (${describeAllergyWarnings(allergyWarnings)}). Explicit clinician acknowledgement and override reason are required before prescribing.`,
+    );
+  }
+  if (interactionWarnings.length > 0 && !safety.interactionConfirmed) {
+    throw new Error(
+      `Drug interaction conflict detected (${interactionWarnings.map((w) => `${w.pair[0]} + ${w.pair[1]}`).join('; ')}). Explicit clinician acknowledgement and override reason are required before prescribing.`,
+    );
+  }
+  const reason = safety.overrideReason?.trim() ?? '';
+  if ((allergyWarnings.length > 0 || interactionWarnings.length > 0) && reason.length < 3) {
+    throw new Error(
+      'A clinical override justification is required when prescribing despite an allergy or drug interaction alert.',
+    );
+  }
+
+  if (allergyWarnings.length === 0 && interactionWarnings.length === 0) {
+    return { allergyWarnings, interactionWarnings, overrideSummary: null };
+  }
+
+  const flags = [
+    ...allergyWarnings.map((w) => `Allergy: ${w.medication} vs ${w.allergen}`),
+    ...interactionWarnings.map((w) => `Interaction: ${w.pair[0]} + ${w.pair[1]}`),
+  ].join('; ');
+
+  return {
+    allergyWarnings,
+    interactionWarnings,
+    overrideSummary: `[Safety Override Confirmed] ${flags} — Reason: ${reason}`,
+  };
+}
+
 /** Evaluate triage vital signs for automated clinical red flags & acuity suggestions. */
 export function evaluateVitalRedFlags(vitals: {
   systolic_bp?: number | string | null;
@@ -1119,9 +1170,30 @@ export async function saveVisitPrescription(input: {
   patientId: string;
   doctorId: string;
   notes?: string | null;
+  patientAllergies?: readonly string[] | null;
+  allergyConfirmed?: boolean;
+  interactionConfirmed?: boolean;
+  overrideReason?: string | null;
   items: PrescriptionItemInput[];
 }): Promise<PrescriptionRecord | null> {
   const items = input.items.filter((item) => item.medication_name.trim() !== '');
+
+  const safetyCheck =
+    items.length > 0
+      ? assertPrescriptionSafetyConfirmed(
+          items.map((item) => item.medication_name),
+          {
+            patientAllergies: input.patientAllergies,
+            allergyConfirmed: input.allergyConfirmed,
+            interactionConfirmed: input.interactionConfirmed,
+            overrideReason: input.overrideReason,
+          },
+        )
+      : { overrideSummary: null };
+
+  const effectiveNotes = [input.notes?.trim() || null, safetyCheck.overrideSummary]
+    .filter(Boolean)
+    .join('\n') || null;
 
   const { data: existing, error: existingError } = await db
     .from('prescriptions')
@@ -1155,7 +1227,7 @@ export async function saveVisitPrescription(input: {
     prescriptionId = existing.id as string;
     const { error: updateError } = await db
       .from('prescriptions')
-      .update({ notes: input.notes || null, doctor_id: input.doctorId, updated_at: new Date().toISOString() })
+      .update({ notes: effectiveNotes, doctor_id: input.doctorId, updated_at: new Date().toISOString() })
       .eq('id', prescriptionId)
       .eq('business_id', input.businessId);
     if (updateError) throw updateError;
@@ -1174,7 +1246,7 @@ export async function saveVisitPrescription(input: {
         patient_id: input.patientId,
         doctor_id: input.doctorId,
         status: 'pending',
-        notes: input.notes || null,
+        notes: effectiveNotes,
       })
       .select('id')
       .single();

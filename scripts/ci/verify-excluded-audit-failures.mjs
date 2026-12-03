@@ -96,29 +96,11 @@ const EXPECTED_EXCLUDED_FAILURES = [
     ],
   },
   {
-    file: 'DEF-10a.consultation-allergy-non-blocking.test.ts',
-    expectedFailures: [
-      {
-        titleIncludes: 'blocks saving/prescribing when allergyWarnings',
-        errorMatches: /AssertionError:.*allergyConfirmed/,
-      },
-    ],
-  },
-  {
     file: 'DEF-10b.consultation-signed-note-immutability.test.ts',
     expectedFailures: [
       {
         titleIncludes: 'defines signed lock status columns',
         errorMatches: /AssertionError:.*signed\|addendum\|locked/,
-      },
-    ],
-  },
-  {
-    file: 'DEF-10c.verified-lab-overwrite.test.ts',
-    expectedFailures: [
-      {
-        titleIncludes: 'throws when attempting to overwrite a verified lab result',
-        errorMatches: /promise resolved .* instead of rejecting/,
       },
     ],
   },

@@ -6015,7 +6015,14 @@
       "noProcedureOrders": "No procedure orders for this visit yet.",
       "viewStudyImage": "Open study / image",
       "noPriorVisits": "No prior recorded visits for this patient.",
-      "noSoapNote": "No SOAP note recorded."
+      "noSoapNote": "No SOAP note recorded.",
+      "allergyOverrideConfirm": "I have reviewed this patient allergy conflict and confirm clinical justification to prescribe.",
+      "interactionOverrideConfirm": "I have reviewed this drug-drug interaction and confirm clinical justification to prescribe.",
+      "safetyOverrideReasonLabel": "Clinical override justification (required)",
+      "safetyOverrideReasonPlaceholder": "Document clinical rationale for overriding the allergy or drug interaction alert",
+      "allergyOverrideRequired": "Confirm the allergy conflict override and provide a clinical reason before saving.",
+      "interactionOverrideRequired": "Confirm the drug interaction override and provide a clinical reason before saving.",
+      "safetyOverrideReasonRequired": "Enter a clinical override justification before prescribing despite an active safety alert."
     },
     "billing": {
       "title": "Patient Billing",
@@ -6326,7 +6333,8 @@
         "notes": "Technician notes",
         "notesPlaceholder": "Optional comment for the clinician",
         "criticalHint": "Values at or beyond the critical bounds are flagged Critical; values outside the normal range are Abnormal.",
-        "unitPlaceholder": "e.g. mmol/L"
+        "unitPlaceholder": "e.g. mmol/L",
+        "verifiedLocked": "This laboratory result has been verified and locked; reopen the order before modifying it."
       },
       "specimenLabel": {
         "title": "Specimen Label",

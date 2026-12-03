@@ -33,6 +33,8 @@ export default defineConfig({
       'tests/audit/healthcare/DEF-05.sw-phi-cache-policy.test.ts',
       'tests/audit/healthcare/DEF-07.dashboard-commission-schema-drift.test.ts',
       'tests/audit/healthcare/DEF-08.ai-context-schema-drift.test.ts',
+      'tests/audit/healthcare/DEF-10a.consultation-allergy-non-blocking.test.ts',
+      'tests/audit/healthcare/DEF-10c.verified-lab-overwrite.test.ts',
       'tests/audit/healthcare/DEF-11.medical-inventory-realtime-table.test.ts',
       'tests/audit/healthcare/RECON-01.worked-reconciliation-and-vertical-isolation.test.ts',
     ],

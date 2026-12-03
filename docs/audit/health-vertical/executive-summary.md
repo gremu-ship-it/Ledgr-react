@@ -6,9 +6,9 @@
 
 ## Verdict: **NO-GO / BLOCKED FOR PRODUCTION — RELEASE PATH: GATED RELEASE TRAIN**
 
-After completing **9 remediation work packages** (`WP-01`..`WP-04`, `WP-09`..`WP-11`, `WP-16`, `WP-17`), **Live Gate v2** verified major improvements in embedded PostgreSQL 17.10 and headless Chromium (`7/7` release suites, `17/17` tests, `26/26` RPC/trigger sweeps, `4/4` GL tie-outs, `0` Clinic B leaks across `24` tables, and `0` SW PHI cache leaks).  
+After completing **10 remediation work packages** (`WP-01`..`WP-04`, `WP-07`, `WP-09`..`WP-11`, `WP-16`, `WP-17`), **Live Gate v2** + `WP-07` verified major improvements in embedded PostgreSQL 17.10 and headless Chromium (`7/7` release suites, `17/17` tests, `26/26` RPC/trigger sweeps, `4/4` GL tie-outs, `0` Clinic B leaks across `24` tables, and `0` SW PHI cache leaks).  
 
-However, the Healthcare & Clinic vertical remains **NO-GO (`37 / 65` — `57%` on the A–M Scorecard)** due to **`8` open `P0` blockers** (`DEF-02b`, `DEF-03`, `DEF-04a`, `DEF-04a-RPC`, `DEF-04b` routing, `DEF-04e`, `DEF-10a`, `DEF-10c`, `DEF-12`), unverified cloud runtime gates (`ledgr-staging` `migration repair` hold, `DEF-18a/18b`, `ENV-SMTP-01`), and pending product/compliance decisions.
+However, the Healthcare & Clinic vertical remains **NO-GO (`40 / 65` — `62%` on the A–M Scorecard)** due to **`6` remaining open `P0` blockers** (`DEF-02b`, `DEF-03`, `DEF-04a` + `DEF-04a-RPC`, `DEF-04b` routing, `DEF-04e`, `DEF-12`), unverified cloud runtime gates (`ledgr-staging` `migration repair` hold, `DEF-18a/18b`, `ENV-SMTP-01`), and pending product/compliance decisions.
 
 ---
 
@@ -28,7 +28,7 @@ Executed strictly **read-only** queries against production `Ledgr` (`hsuhuvuxfuu
 
 ---
 
-## 2. Open `P0` Production Blockers (`8` Items — Locked SSOT v1.1)
+## 2. Open `P0` Production Blockers (`6` Remaining Items — Locked SSOT v1.1 + `WP-07` Closed)
 
 | ID | WP | Summary of Remaining Risk |
 | :--- | :---: | :--- |
@@ -37,9 +37,9 @@ Executed strictly **read-only** queries against production `Ledgr` (`hsuhuvuxfuu
 | **`DEF-04a` + `DEF-04a-RPC`** | `WP-05` | `finalizeVisitInvoice` swallows AR GL / period-lock errors; atomic `finalize_and_pay_visit_invoice` RPC (`DEF-04a-RPC`) tracked so `sent` + AR GL + payment cannot split. |
 | **`DEF-04b`** *(routing)* | `WP-05` | DB guard (`20270117000000`) live, **but** `createInvoiceForVisit` still writes directly instead of `repos.invoice.createWithLines`. |
 | **`DEF-04e`** | `WP-06` | `createMedicationBatch` (`pharmacyService.ts:261`) swallows `syncBatchReceiptToStockAndGl` errors. |
-| **`DEF-10a`** | `WP-07` | Passive allergy/drug-interaction warnings only (`ConsultationRoomPage.tsx:669,928-980`); no mandatory clinician override confirmation. |
-| **`DEF-10c`** | `WP-07` | `recordLabResult` (`labService.ts:401-483`) can overwrite verified/completed `lab_order_items`. |
 | **`DEF-12`** *(Reverted `P1→P0`)* | `WP-14` | `dataBackupService.ts` omits all healthcare tables; Management API lacks plan/retention metadata; **zero** restore drill evidence exists. |
+
+*(Closed locally in `WP-07`: `DEF-10a` mandatory allergy/interaction override confirmation + reason, `DEF-10c` verified lab result overwrite lock.)*
 
 Additional `P1`/`P2` gaps in `defects.md`: `DEF-06a`/`06b` (`WP-14`), `DEF-09` (`WP-12` dispensed qty + consultation-fee gating), `DEF-10b` (`WP-08b`), `DEF-10d`/`DEF-14` (`WP-08a`), `DEF-11`/`DEF-18a` (`WP-19a` idempotent `DO`-block publication migration)/`DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `DEF-13` (`WP-14`), `DEF-19` (`WP-19a` tax jurisdiction review), `ENV-SMTP-01` (`WP-19b` staging `site_url` → prod origin + SMTP configured & live-tested on **both staging and prod**), `MON-01` (`WP-13`), and `DEF-04d` legacy fallback removal (`WP-20` post-promotion).
 
@@ -47,9 +47,9 @@ Additional `P1`/`P2` gaps in `defects.md`: `DEF-06a`/`06b` (`WP-14`), `DEF-09` (
 
 ## 3. What the Green Test Suite Does **NOT** Prove
 
-Even where default `npm test` (`374/374` files, `2,683/2,683` tests, including the `8` green fixed-defect audit specs), `scripts/ci/verify-excluded-audit-failures.mjs` (`15/15` excluded specs failing strictly for expected defect reasons), and `tests/release/healthcare-*.test.ts` (`7/7` files, `17/17` tests) pass green, those suites **do NOT prove**:
+Even where default `npm test` (`376/376` files, `2,690/2,690` tests, including the `10` green fixed-defect audit specs), `scripts/ci/verify-excluded-audit-failures.mjs` (`13/13` excluded specs failing strictly for expected defect reasons), and `tests/release/healthcare-*.test.ts` (`7/7` files, `17/17` tests) pass green, those suites **do NOT prove**:
 
-1. **Closure of Open `P0`s:** The `15` excluded specs (`DEF-02b`, `DEF-03`, `DEF-04a`, `DEF-04b` routing, `DEF-04e`, `DEF-06a` UI, `DEF-06b`, `DEF-09`, `DEF-10a`, `DEF-10b`, `DEF-10c`, `DEF-10d`, `DEF-12`, `DEF-13`, `DEF-14`) remain **red** until their scheduled WPs ship.
+1. **Closure of Remaining Open `P0`s:** The `13` excluded specs (`DEF-02b`, `DEF-03`, `DEF-04a`, `DEF-04b` routing, `DEF-04e`, `DEF-06a` UI, `DEF-06b`, `DEF-09`, `DEF-10b`, `DEF-10d`, `DEF-12`, `DEF-13`, `DEF-14`) remain **red** until their scheduled WPs ship.
 2. **Cloud Edge Functions & Auth Runtime / SMTP:** None of the `8` target Edge Functions or GoTrue invite/OTP/SMTP delivery (`ENV-SMTP-01` — `smtp_host: null` on **both** staging and prod, staging `site_url` pointing to prod) have been tested live (`NOT VERIFIED`).
 3. **Live Realtime WebSocket Delivery (`DEF-11` / `DEF-18a` / `DEF-18b`):** Staging `supabase_realtime` has `0` published tables and `realtime` health is `UNHEALTHY`; client subscription unit tests do not verify live WebSocket events or tenant filtering.
 4. **Cloud Migration Ledger Parity (`ledgr-staging` / `Ledgr`):** `ledgr-staging` still carries timestamp drift (`20261203121602`–`20261203121740`) pending `authorization.md`, plus a legacy 9-arg `create_construction_rfi` overload (`WP-18`); production `Ledgr` remains at `20270113000000`.

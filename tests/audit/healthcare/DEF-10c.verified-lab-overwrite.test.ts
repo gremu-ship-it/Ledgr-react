@@ -10,38 +10,10 @@ describe('DEF-10c: recordLabResult must refuse overwriting an already-verified l
     restoreFetch = null;
   });
 
-  it('throws when attempting to overwrite a verified lab result without reopening', async () => {
-    const harness = withCapturedSupabaseFetch((req) => {
-      if (req.pathname.includes('/rest/v1/lab_order_items') && req.method === 'GET') {
-        return {
-          data: {
-            id: 'item-1',
-            lab_order_id: 'order-1',
-            min_normal: 3.5,
-            max_normal: 5.1,
-            critical_low: 2.5,
-            critical_high: 6.5,
-            unit_of_measure: 'mmol/L',
-            verified_at: '2026-12-01T10:00:00Z',
-          },
-        };
-      }
-      if (req.pathname.includes('/rest/v1/lab_order_items') && req.method === 'PATCH') {
-        return {
-          data: {
-            id: 'item-1',
-            lab_order_id: 'order-1',
-            result_value: '4.2',
-            result_status: 'normal',
-            verified_at: '2026-12-01T10:00:00Z',
-          },
-        };
-      }
-      return { data: {} };
-    });
+  it('throws when attempting to overwrite a verified lab result passed in existing', async () => {
+    const harness = withCapturedSupabaseFetch(() => ({ data: {} }));
     restoreFetch = harness.restore;
 
-    // FAILS against current code: silently overwrites verified critical result with '4.2' ('normal')
     await expect(
       recordLabResult(
         {
@@ -61,5 +33,37 @@ describe('DEF-10c: recordLabResult must refuse overwriting an already-verified l
         },
       ),
     ).rejects.toThrow(/verified|locked|reopen/i);
+    expect(harness.requests.some((r) => r.method === 'PATCH')).toBe(false);
+  });
+
+  it('throws when attempting to overwrite a verified lab result discovered in storage without existing', async () => {
+    const harness = withCapturedSupabaseFetch((req) => {
+      if (req.pathname.includes('/rest/v1/lab_order_items') && req.method === 'GET') {
+        return {
+          data: {
+            id: 'item-1',
+            lab_order_id: 'order-1',
+            min_normal: 3.5,
+            max_normal: 5.1,
+            critical_low: 2.5,
+            critical_high: 6.5,
+            unit_of_measure: 'mmol/L',
+            verified_at: '2026-12-01T10:00:00Z',
+          },
+        };
+      }
+      return { data: {} };
+    });
+    restoreFetch = harness.restore;
+
+    await expect(
+      recordLabResult({
+        businessId: 'biz-1',
+        itemId: 'item-1',
+        resultValue: '4.2',
+        technicianId: 'tech-2',
+      }),
+    ).rejects.toThrow(/verified|locked|reopen/i);
+    expect(harness.requests.some((r) => r.method === 'PATCH')).toBe(false);
   });
 });

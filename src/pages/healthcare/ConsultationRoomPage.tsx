@@ -675,6 +675,32 @@ function ConsultationEditor({
     [rxItems],
   );
 
+  const allergySignature = useMemo(
+    () =>
+      allergyWarnings
+        .map((w) => `${w.allergen}:${w.medication}`)
+        .sort()
+        .join('|'),
+    [allergyWarnings],
+  );
+  const interactionSignature = useMemo(
+    () =>
+      interactionWarnings
+        .map((w) => `${w.pair[0]}:${w.pair[1]}`)
+        .sort()
+        .join('|'),
+    [interactionWarnings],
+  );
+  const [confirmedAllergySig, setConfirmedAllergySig] = useState('');
+  const [confirmedInteractionSig, setConfirmedInteractionSig] = useState('');
+  const [safetyOverrideReason, setSafetyOverrideReason] = useState('');
+
+  const allergyConfirmed =
+    allergyWarnings.length === 0 || confirmedAllergySig === allergySignature;
+  const interactionConfirmed =
+    interactionWarnings.length === 0 || confirmedInteractionSig === interactionSignature;
+  const hasSafetyConflicts = allergyWarnings.length > 0 || interactionWarnings.length > 0;
+
   const bmi = calculateBmi(visit.weight_kg, visit.height_cm);
 
   const handlePrintVisitSummary = () => {
@@ -806,6 +832,18 @@ function ConsultationEditor({
       setError(t('healthcare.consultation.prescriptionIncomplete'));
       return;
     }
+    if (allergyWarnings.length > 0 && !allergyConfirmed) {
+      setError(t('healthcare.consultation.allergyOverrideRequired'));
+      return;
+    }
+    if (interactionWarnings.length > 0 && !interactionConfirmed) {
+      setError(t('healthcare.consultation.interactionOverrideRequired'));
+      return;
+    }
+    if (hasSafetyConflicts && safetyOverrideReason.trim().length < 3) {
+      setError(t('healthcare.consultation.safetyOverrideReasonRequired'));
+      return;
+    }
     if (!visit.id) {
       setError(t('healthcare.consultation.saveError'));
       return;
@@ -835,6 +873,10 @@ function ConsultationEditor({
         visitId: visit.id,
         patientId: visit.patient_id,
         doctorId,
+        patientAllergies: allergies,
+        allergyConfirmed,
+        interactionConfirmed,
+        overrideReason: safetyOverrideReason,
         items: validRx.map((item) => ({
           product_id: item.product_id,
           medication_name: item.medication_name,
@@ -972,16 +1014,29 @@ function ConsultationEditor({
                 </div>
               )}
               {allergyWarnings.length > 0 && (
-                <ul className="mt-2 space-y-1">
-                  {allergyWarnings.map((warning) => (
-                    <li key={`${warning.allergen}-${warning.medication}`} className="text-xs font-semibold text-red-800">
-                      {t('healthcare.consultation.allergyConflict', {
-                        medication: warning.medication,
-                        allergen: warning.allergen,
-                      })}
-                    </li>
-                  ))}
-                </ul>
+                <div className="mt-3 space-y-2 rounded-xl border border-red-300 bg-white/80 p-3">
+                  <ul className="space-y-1">
+                    {allergyWarnings.map((warning) => (
+                      <li key={`${warning.allergen}-${warning.medication}`} className="text-xs font-semibold text-red-800">
+                        {t('healthcare.consultation.allergyConflict', {
+                          medication: warning.medication,
+                          allergen: warning.allergen,
+                        })}
+                      </li>
+                    ))}
+                  </ul>
+                  <label className="flex cursor-pointer items-start gap-2 text-xs font-medium text-red-900">
+                    <input
+                      type="checkbox"
+                      checked={confirmedAllergySig === allergySignature}
+                      onChange={(event) =>
+                        setConfirmedAllergySig(event.target.checked ? allergySignature : '')
+                      }
+                      className="mt-0.5 h-4 w-4 rounded border-red-400 text-red-600 focus:ring-red-500"
+                    />
+                    <span>{t('healthcare.consultation.allergyOverrideConfirm')}</span>
+                  </label>
+                </div>
               )}
             </div>
           </div>
@@ -1224,6 +1279,34 @@ function ConsultationEditor({
                 </li>
               ))}
             </ul>
+            <label className="mt-2.5 flex cursor-pointer items-start gap-2 font-medium text-amber-950">
+              <input
+                type="checkbox"
+                checked={confirmedInteractionSig === interactionSignature}
+                onChange={(event) =>
+                  setConfirmedInteractionSig(event.target.checked ? interactionSignature : '')
+                }
+                className="mt-0.5 h-4 w-4 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+              />
+              <span>{t('healthcare.consultation.interactionOverrideConfirm')}</span>
+            </label>
+          </div>
+        )}
+
+        {hasSafetyConflicts && (
+          <div className="mt-3 rounded-xl border border-red-200 bg-red-50/70 p-3">
+            <label className="block">
+              <span className="text-xs font-semibold text-red-900">
+                {t('healthcare.consultation.safetyOverrideReasonLabel')}
+              </span>
+              <input
+                type="text"
+                value={safetyOverrideReason}
+                onChange={(event) => setSafetyOverrideReason(event.target.value)}
+                placeholder={t('healthcare.consultation.safetyOverrideReasonPlaceholder')}
+                className={INPUT_CLASS}
+              />
+            </label>
           </div>
         )}
 

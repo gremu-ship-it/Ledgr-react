@@ -820,3 +820,92 @@ describe('finalizeAndPayVisitInvoice idempotency key (DEF-01)', () => {
     expect(recordInvoicePayment.mock.calls[0]?.[1]).toBe(retryKey);
   });
 });
+
+describe('WP-07 prescription safety override enforcement', () => {
+  it('blocks saveVisitPrescription on allergy or drug interaction conflicts without explicit confirmation and reason', async () => {
+    await expect(
+      saveVisitPrescription({
+        businessId: BUSINESS_ID,
+        visitId: VISIT_ID,
+        patientId: PATIENT_ID,
+        doctorId: 'doctor-1',
+        patientAllergies: ['Penicillin'],
+        items: [
+          {
+            medication_name: 'Amoxicillin 500mg',
+            dosage: '500mg',
+            frequency: 'TDS',
+            duration_days: 5,
+            quantity: 15,
+            unit_price: 200,
+          },
+        ],
+      }),
+    ).rejects.toThrow(/allergy conflict/i);
+
+    await expect(
+      saveVisitPrescription({
+        businessId: BUSINESS_ID,
+        visitId: VISIT_ID,
+        patientId: PATIENT_ID,
+        doctorId: 'doctor-1',
+        patientAllergies: [],
+        items: [
+          {
+            medication_name: 'Warfarin 5mg',
+            dosage: '5mg',
+            frequency: 'OD',
+            duration_days: 7,
+            quantity: 7,
+            unit_price: 100,
+          },
+          {
+            medication_name: 'Ibuprofen 400mg',
+            dosage: '400mg',
+            frequency: 'TDS',
+            duration_days: 5,
+            quantity: 15,
+            unit_price: 50,
+          },
+        ],
+      }),
+    ).rejects.toThrow(/drug interaction/i);
+
+    expect(hc.calls.some((call) => call.table === 'prescriptions' && call.operation === 'insert')).toBe(false);
+  });
+
+  it('persists safety override summary onto prescriptions.notes when confirmed with a reason', async () => {
+    hc.handlers.set('prescriptions', (operation) => {
+      if (operation === 'select') return { data: null, error: null };
+      return { data: { id: 'rx-1', items: [] }, error: null };
+    });
+    hc.handlers.set('prescription_items', () => ({ error: null }));
+
+    await saveVisitPrescription({
+      businessId: BUSINESS_ID,
+      visitId: VISIT_ID,
+      patientId: PATIENT_ID,
+      doctorId: 'doctor-1',
+      patientAllergies: ['Penicillin'],
+      allergyConfirmed: true,
+      overrideReason: 'Mild past rash; patient monitored in clinic',
+      items: [
+        {
+          medication_name: 'Amoxicillin 500mg',
+          dosage: '500mg',
+          frequency: 'TDS',
+          duration_days: 5,
+          quantity: 15,
+          unit_price: 200,
+        },
+      ],
+    });
+
+    const insert = hc.calls.find(
+      (call) => call.table === 'prescriptions' && call.operation === 'insert',
+    );
+    expect((insert?.values as { notes?: string })?.notes).toContain('[Safety Override Confirmed]');
+    expect((insert?.values as { notes?: string })?.notes).toContain('Mild past rash');
+  });
+});
+
