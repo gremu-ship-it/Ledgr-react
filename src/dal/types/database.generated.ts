@@ -14377,6 +14377,10 @@ export type Database = {
         Args: { p_partner_id: string; p_user_email_or_id: string; p_role?: string | null }
         Returns: undefined
       }
+      admit_patient_to_bed: {
+        Args: { p_business_id: string; p_visit_id: string; p_patient_id: string; p_bed_id: string; p_admitting_doctor_id: string | null; p_attending_doctor_id: string | null; p_admission_reason: string | null; p_expected_discharge_date?: string | null; p_admitted_at?: string | null }
+        Returns: Json
+      }
       ai_context:
         | {
             Args: { p_business_id: string | null; p_branch_id: string | null }
@@ -14709,6 +14713,10 @@ export type Database = {
       diagnose_user_login: {
         Args: { p_user_email_or_id: string }
         Returns: { check_name: string; status: string; detail: string }[]
+      }
+      discharge_patient: {
+        Args: { p_business_id: string; p_admission_id: string; p_discharge_summary?: string | null; p_discharge_condition?: string | null; p_discharged_at?: string | null; p_bed_already_clean?: boolean | null }
+        Returns: Json
       }
       dispatch_stock_transfer_atomically: {
         Args: { p_transfer_id: string; p_dispatched_by: string | null; p_lines: Json | null }
@@ -15299,6 +15307,10 @@ export type Database = {
       }
       submit_valuation: {
         Args: { p_valuation_id: string }
+        Returns: Json
+      }
+      transfer_patient_bed: {
+        Args: { p_business_id: string; p_admission_id: string; p_new_bed_id: string; p_reason?: string | null; p_transferred_at?: string | null }
         Returns: Json
       }
       transition_construction_co: {
