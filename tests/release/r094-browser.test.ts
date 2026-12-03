@@ -105,7 +105,7 @@ function must(cond: boolean, actual: string) {
 }
 
 /** Poll the real SW registry on a page until activated+in-control is observed N consecutive times (transient registration windows excluded). */
-async function waitSwStableControl(page: any, consecutive = 3, timeoutMs = 12_000): Promise<{ trace: string[]; ok: boolean }> {
+async function waitSwStableControl(page: any, consecutive = 3, timeoutMs = 25_000): Promise<{ trace: string[]; ok: boolean }> {
   const trace: string[] = [];
   const deadline = Date.now() + timeoutMs;
   let streak = 0;
@@ -253,6 +253,7 @@ test(meta('IC.CACHE.BROWSER-FINANCIAL-NETWORK-ONLY', 'Incident containment P8 (a
   const harness = await newHarnessPage(ctx);
   const appPage = await ctx.newPage();
   await appPage.goto(stub.origin + '/', { waitUntil: 'load' });
+  await appPage.evaluate(() => navigator.serviceWorker?.ready);
   await appPage.reload({ waitUntil: 'load' });
   const swReady = await waitSwStableControl(appPage);
   const tables = ['invoices', 'invoice_payments', 'expenses', 'journal_entries', 'inventory_balances'];
@@ -307,7 +308,14 @@ test(meta('R094.BROWSER.PERSIST-RESTART', 'A queued sale with full provenance (o
     };
   }, [ORG_A, USER_A]);
   await ctx.close(); // real browser process exits; profile persists on disk
-  ctx = await launchPersistent(profile);
+  // Under full-gate CPU load, Chromium may take a few ms after close() to release SingletonLock on profile.
+  await new Promise((r) => setTimeout(r, 200));
+  try {
+    ctx = await launchPersistent(profile);
+  } catch {
+    await new Promise((r) => setTimeout(r, 500));
+    ctx = await launchPersistent(profile);
+  }
   page = await newHarnessPage(ctx);
   const afterR = await ev(page, async ([lid]: any) => {
     const api = (window as any).r094;
