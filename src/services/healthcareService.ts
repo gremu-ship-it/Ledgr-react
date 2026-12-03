@@ -262,6 +262,7 @@ export interface BillItem {
 
 export interface PatientBillSummary {
   visitId: string;
+  invoiceId?: string | null;
   patientId?: string | null;
   patientName: string;
   mrn: string;
@@ -1583,6 +1584,7 @@ export async function getPatientVisitBill(
 
   return {
     visitId,
+    invoiceId: typedVisit.invoice_id ?? null,
     patientId: patient?.id ?? null,
     patientName: `${patient?.first_name ?? ''} ${patient?.last_name ?? ''}`.trim(),
     mrn: patient?.mrn ?? '',
@@ -1747,6 +1749,9 @@ export async function createInvoiceForVisit(input: {
     ...(input.consultationFee !== undefined ? { consultationFee: input.consultationFee } : {}),
     ...(input.consultationLabel ? { consultationLabel: input.consultationLabel } : {}),
   });
+  if (!input.isCopay && bill.invoiceId) {
+    throw new Error('An invoice has already been generated for this visit.');
+  }
   if (bill.items.length === 0) throw new Error('This visit has no billable items');
 
   const invoiceItems = (input.invoiceLines ?? bill.items).filter(
@@ -1780,6 +1785,8 @@ export async function createInvoiceForVisit(input: {
     .insert({
       business_id: input.businessId,
       contact_id: input.contactId,
+      visit_id: input.visitId,
+      is_copay: Boolean(input.isCopay),
       invoice_number: invoiceNumber,
       invoice_type: 'invoice',
       status: 'draft',

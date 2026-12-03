@@ -7341,6 +7341,7 @@ export type Database = {
           id: string
           invoice_number: string
           invoice_type: string
+          is_copay: boolean
           issue_date: string
           journal_entry_id: string | null
           lpo_number: string | null
@@ -7367,6 +7368,7 @@ export type Database = {
           updated_at: string
           vat_amount: number
           viewed_at: string | null
+          visit_id: string | null
           wht_amount: number
         }
         Insert: {
@@ -7393,6 +7395,7 @@ export type Database = {
           id?: string
           invoice_number: string
           invoice_type: string
+          is_copay?: boolean
           issue_date: string
           journal_entry_id?: string | null
           lpo_number?: string | null
@@ -7419,6 +7422,7 @@ export type Database = {
           updated_at?: string
           vat_amount: number
           viewed_at?: string | null
+          visit_id?: string | null
           wht_amount: number
         }
         Update: {
@@ -7445,6 +7449,7 @@ export type Database = {
           id?: string
           invoice_number?: string
           invoice_type?: string
+          is_copay?: boolean
           issue_date?: string
           journal_entry_id?: string | null
           lpo_number?: string | null
@@ -7471,6 +7476,7 @@ export type Database = {
           updated_at?: string
           vat_amount?: number
           viewed_at?: string | null
+          visit_id?: string | null
           wht_amount?: number
         }
         Relationships: [
@@ -7556,6 +7562,13 @@ export type Database = {
             columns: ["revenue_account_id"]
             isOneToOne: false
             referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoices_visit_id_fkey"
+            columns: ["visit_id"]
+            isOneToOne: false
+            referencedRelation: "patient_visits"
             referencedColumns: ["id"]
           },
         ]
@@ -14046,6 +14059,10 @@ export type Database = {
       _construction_quality_hse_entitled: {
         Args: { p_business_id: string }
         Returns: boolean
+      }
+      _hc_appt_slot_range: {
+        Args: { p_date: string; p_start: string; p_end: string | null }
+        Returns: unknown
       }
       _ledgr_account_by_code: {
         Args: { p_business_id: string; p_code: string }
