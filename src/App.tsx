@@ -281,7 +281,7 @@ export function RoleRoute() {
   if (!isPathAllowedForRole(role, location.pathname, clinicalRole)) {
     // Capability-aware: a till role in a business without POS (e.g.
     // construction) must not be bounced "home" to a gated /pos page.
-    const fallback = getHomePathForRole(role, isOrgCapabilityEnabled);
+    const fallback = getHomePathForRole(role, isOrgCapabilityEnabled, clinicalRole);
     return <Navigate to={fallback} replace />;
   }
 

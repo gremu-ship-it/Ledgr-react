@@ -10,6 +10,12 @@ import { invokeFunction } from '@/lib/edgeFunctionErrors';
 import { useAppStore } from '@/store/useAppStore';
 import { usePermissions } from '@/hooks/usePermissions';
 import { isHealthcareBusiness } from '@/lib/healthcare/access';
+import {
+  ALL_CLINICAL_ROLES,
+  CLINICAL_ROLE_CONFIG,
+  CLINICAL_ROLE_OPTIONS,
+  getClinicalRoleConfig,
+} from '@/lib/healthcare/roles';
 import type { ClinicalRole } from '@/types/healthcare';
 import { PermissionGate } from '@/components/rbac/PermissionGate';
 import { clsx } from 'clsx';
@@ -50,17 +56,6 @@ type UserRole =
   | 'manager'
   | 'cashier'
   | 'stock_clerk';
-
-const CLINICAL_ROLE_OPTIONS: ReadonlyArray<{ value: ClinicalRole; label: string }> = [
-  { value: 'reception', label: 'Reception / Front Desk' },
-  { value: 'nurse', label: 'Nurse / Triage' },
-  { value: 'clinician', label: 'Clinician / Doctor' },
-  { value: 'lab_tech', label: 'Lab Technician' },
-  { value: 'radiologist', label: 'Radiologist' },
-  { value: 'pharmacist', label: 'Pharmacist' },
-  { value: 'billing_clerk', label: 'Billing & Insurance Clerk' },
-  { value: 'medical_director', label: 'Medical Director' },
-];
 
 interface Member {
   id: string;
@@ -107,6 +102,7 @@ interface InvitationLink {
   business_id: string;
   email: string | null;
   role: UserRole;
+  clinical_role?: ClinicalRole | null;
   token: string;
   invited_by: string | null;
   invited_at: string;
@@ -295,6 +291,21 @@ function RoleBadge({ role }: { role: UserRole }) {
   );
 }
 
+function ClinicalRoleBadge({ clinicalRole }: { clinicalRole?: string | null }) {
+  const config = getClinicalRoleConfig(clinicalRole);
+  if (!config) return null;
+  return (
+    <span
+      className={clsx(
+        'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium',
+        config.badgeClass,
+      )}
+    >
+      {config.label}
+    </span>
+  );
+}
+
 // ── One-time phone credentials ───────────────────────────────────────────────
 
 /** A phone account's login, as returned once by invite-team-member. */
@@ -381,10 +392,49 @@ export function PhoneCredentialsPanel({ credentials }: { credentials: PhoneCrede
 interface InviteMemberFormProps {
   businessId: string;
   currentRole: UserRole;
+  showClinicalRoles: boolean;
   onInvited: () => void;
 }
 
-function InviteMemberForm({ businessId, currentRole, onInvited }: InviteMemberFormProps) {
+function ClinicalAccessPreview({ clinicalRole }: { clinicalRole: ClinicalRole | '' }) {
+  const config = getClinicalRoleConfig(clinicalRole);
+  if (!config) return null;
+
+  return (
+    <div className="mt-3 rounded-lg border border-teal-200 bg-teal-50/50 p-3 text-xs text-teal-950">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold text-teal-900">
+          {config.label} — Specific Clinic Access
+        </span>
+        <div className="flex flex-wrap gap-1.5">
+          <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-teal-800 ring-1 ring-teal-200">
+            {config.canWriteClinicalNotes
+              ? 'Writes SOAP Notes & Orders'
+              : config.canReadClinicalNotes
+                ? 'Reads Clinical Notes'
+                : 'No Clinical Notes Access'}
+          </span>
+          <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-teal-800 ring-1 ring-teal-200">
+            {config.canViewFinance ? 'Clinic Billing & HMO Finance' : 'No Accounting / Payroll Access'}
+          </span>
+        </div>
+      </div>
+      <p className="mt-1 text-teal-800">{config.description}</p>
+      <div className="mt-2 flex flex-wrap gap-1">
+        {config.stationLabels.map((station) => (
+          <span
+            key={station}
+            className="rounded-md bg-white/90 px-2 py-0.5 text-[11px] font-medium text-teal-800 ring-1 ring-teal-200/80"
+          >
+            {station}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function InviteMemberForm({ businessId, currentRole, showClinicalRoles, onInvited }: InviteMemberFormProps) {
   const [activeTab, setActiveTab] = useState<'direct' | 'link'>('direct');
   
   // Direct Add state
@@ -393,11 +443,13 @@ function InviteMemberForm({ businessId, currentRole, onInvited }: InviteMemberFo
   const [directPhone, setDirectPhone] = useState('');
   const [directName, setDirectName] = useState('');
   const [directRole, setDirectRole] = useState<UserRole>('viewer');
+  const [directClinicalRole, setDirectClinicalRole] = useState<ClinicalRole | ''>('');
   /** One-time credentials for a phone account, straight from the invite call. */
   const [phoneLogin, setPhoneLogin] = useState<PhoneCredentials | null>(null);
   
   // Invite Link state
   const [linkRole, setLinkRole] = useState<UserRole>('viewer');
+  const [linkClinicalRole, setLinkClinicalRole] = useState<ClinicalRole | ''>('');
   const [linkMode, setLinkMode] = useState<'email' | 'phone'>('email');
   const [linkEmailRestriction, setLinkEmailRestriction] = useState('');
   const [linkPhoneRestriction, setLinkPhoneRestriction] = useState('');
@@ -412,6 +464,22 @@ function InviteMemberForm({ businessId, currentRole, onInvited }: InviteMemberFo
   const assignableRoles = currentRole === 'owner'
     ? INVITABLE_ROLES
     : INVITABLE_ROLES.filter((r) => r !== 'admin');
+
+  function handleSelectDirectClinicalRole(value: ClinicalRole | '') {
+    setDirectClinicalRole(value);
+    const config = getClinicalRoleConfig(value);
+    if (config) {
+      setDirectRole(config.recommendedBaseRole);
+    }
+  }
+
+  function handleSelectLinkClinicalRole(value: ClinicalRole | '') {
+    setLinkClinicalRole(value);
+    const config = getClinicalRoleConfig(value);
+    if (config) {
+      setLinkRole(config.recommendedBaseRole);
+    }
+  }
 
   async function handleDirectInvite(e: React.FormEvent) {
     e.preventDefault();
@@ -437,6 +505,7 @@ function InviteMemberForm({ businessId, currentRole, onInvited }: InviteMemberFo
       const { data: okData, failure } = await invokeFunction<InviteResult>('invite-team-member', {
         business_id: businessId,
         role: directRole,
+        ...(showClinicalRoles && directClinicalRole ? { clinical_role: directClinicalRole } : {}),
         ...(directMode === 'phone'
           ? { phone: normalizedPhone, full_name: directName.trim() || undefined }
           : { email: directEmail.trim().toLowerCase() }),
@@ -469,6 +538,7 @@ function InviteMemberForm({ businessId, currentRole, onInvited }: InviteMemberFo
           setSuccess(`Invitation created (legacy token flow). Link: ${inviteUrl} – Ask user to register at /register first if needed.`);
           setDirectEmail('');
           setDirectRole('viewer');
+          setDirectClinicalRole('');
           onInvited();
           return;
         } catch {
@@ -482,14 +552,16 @@ function InviteMemberForm({ businessId, currentRole, onInvited }: InviteMemberFo
         setPhoneLogin({ phone: okData.login.phone, password: okData.login.temporary_password });
       }
 
+      const addedLabel = getClinicalRoleConfig(directClinicalRole)?.label ?? ROLE_CONFIG[directRole]?.label ?? directRole;
       setSuccess(
         okData?.message ||
-          `Added ${directMode === 'phone' ? formatPhoneForDisplay(normalizedPhone) : directEmail} as ${directRole} successfully.`,
+          `Added ${directMode === 'phone' ? formatPhoneForDisplay(normalizedPhone) : directEmail} as ${addedLabel} successfully.`,
       );
       setDirectEmail('');
       setDirectPhone('');
       setDirectName('');
       setDirectRole('viewer');
+      setDirectClinicalRole('');
       onInvited();
     } catch (err) {
       handleError(err, { module: 'TeamManagementPage', operation: 'addDirectMember', notify: false });
@@ -510,6 +582,7 @@ function InviteMemberForm({ businessId, currentRole, onInvited }: InviteMemberFo
       const { data, failure } = await invokeFunction<{ invite_url: string }>('create-invite-link', {
         business_id: businessId,
         role: linkRole,
+        ...(showClinicalRoles && linkClinicalRole ? { clinical_role: linkClinicalRole } : {}),
         ...(linkMode === 'phone'
           ? { phone: normalizePhone(linkPhoneRestriction) || undefined }
           : { email: linkEmailRestriction.trim() || undefined }),
@@ -524,7 +597,8 @@ function InviteMemberForm({ businessId, currentRole, onInvited }: InviteMemberFo
       }
 
       setGeneratedLink(data.invite_url);
-      setSuccess(`Invite link created for ${ROLE_CONFIG[linkRole]?.label || linkRole}!`);
+      const linkLabel = getClinicalRoleConfig(linkClinicalRole)?.label ?? ROLE_CONFIG[linkRole]?.label ?? linkRole;
+      setSuccess(`Invite link created for ${linkLabel}!`);
       onInvited();
     } catch (err) {
       handleError(err, { module: 'TeamManagementPage', operation: 'createInviteLink', notify: false });
@@ -681,8 +755,32 @@ function InviteMemberForm({ businessId, currentRole, onInvited }: InviteMemberFo
               </>
             )}
 
+            {showClinicalRoles && (
+              <div className="w-full sm:w-52">
+                <label htmlFor="direct-clinical-role" className="mb-1 block text-xs font-medium text-teal-800">
+                  Clinical Role
+                </label>
+                <select
+                  id="direct-clinical-role"
+                  aria-label="Invite clinical role"
+                  value={directClinicalRole}
+                  onChange={(e) => handleSelectDirectClinicalRole(e.target.value as ClinicalRole | '')}
+                  className="block w-full rounded-lg border border-teal-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                >
+                  <option value="">General / Non-clinical</option>
+                  {CLINICAL_ROLE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="w-full sm:w-44">
-              <label className="mb-1 block text-xs font-medium text-gray-600">Role</label>
+              <label className="mb-1 block text-xs font-medium text-gray-600">
+                {showClinicalRoles ? 'Account Access Level' : 'Role'}
+              </label>
               <select
                 value={directRole}
                 onChange={(e) => setDirectRole(e.target.value as UserRole)}
@@ -703,10 +801,14 @@ function InviteMemberForm({ businessId, currentRole, onInvited }: InviteMemberFo
               Add member
             </button>
           </form>
-          <div className="mt-3">
-            <p className="text-xs font-medium text-gray-500">Role permissions:</p>
-            <p className="text-xs text-gray-600">{ROLE_CONFIG[directRole]?.description}</p>
-          </div>
+          {showClinicalRoles && directClinicalRole ? (
+            <ClinicalAccessPreview clinicalRole={directClinicalRole} />
+          ) : (
+            <div className="mt-3">
+              <p className="text-xs font-medium text-gray-500">Role permissions:</p>
+              <p className="text-xs text-gray-600">{ROLE_CONFIG[directRole]?.description}</p>
+            </div>
+          )}
         </div>
       ) : (
         <div>
@@ -807,8 +909,32 @@ function InviteMemberForm({ businessId, currentRole, onInvited }: InviteMemberFo
               )}
             </div>
 
+            {showClinicalRoles && (
+              <div className="w-full sm:w-52">
+                <label htmlFor="link-clinical-role" className="mb-1 block text-xs font-medium text-teal-800">
+                  Clinical Role
+                </label>
+                <select
+                  id="link-clinical-role"
+                  aria-label="Invite link clinical role"
+                  value={linkClinicalRole}
+                  onChange={(e) => handleSelectLinkClinicalRole(e.target.value as ClinicalRole | '')}
+                  className="block w-full rounded-lg border border-teal-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                >
+                  <option value="">General / Non-clinical</option>
+                  {CLINICAL_ROLE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="w-full sm:w-44">
-              <label className="mb-1 block text-xs font-medium text-gray-600">Role</label>
+              <label className="mb-1 block text-xs font-medium text-gray-600">
+                {showClinicalRoles ? 'Account Access Level' : 'Role'}
+              </label>
               <select
                 value={linkRole}
                 onChange={(e) => setLinkRole(e.target.value as UserRole)}
@@ -829,10 +955,14 @@ function InviteMemberForm({ businessId, currentRole, onInvited }: InviteMemberFo
               Generate Link
             </button>
           </form>
-          <div className="mt-3">
-            <p className="text-xs font-medium text-gray-500">Role permissions:</p>
-            <p className="text-xs text-gray-600">{ROLE_CONFIG[linkRole]?.description}</p>
-          </div>
+          {showClinicalRoles && linkClinicalRole ? (
+            <ClinicalAccessPreview clinicalRole={linkClinicalRole} />
+          ) : (
+            <div className="mt-3">
+              <p className="text-xs font-medium text-gray-500">Role permissions:</p>
+              <p className="text-xs text-gray-600">{ROLE_CONFIG[linkRole]?.description}</p>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -876,6 +1006,7 @@ export function TeamManagementPage() {
           id: string;
           user_id: string;
           role: UserRole;
+          clinical_role?: ClinicalRole | null;
           is_active: boolean;
           invited_at: string | null;
           accepted_at: string | null;
@@ -889,6 +1020,7 @@ export function TeamManagementPage() {
           id: m.id,
           user_id: m.user_id,
           role: m.role,
+          clinical_role: (m.clinical_role ?? null) as ClinicalRole | null,
           is_active: m.is_active,
           invited_at: m.invited_at,
           accepted_at: m.accepted_at,
@@ -898,7 +1030,11 @@ export function TeamManagementPage() {
           phone: m.phone ?? null,
           full_name: m.full_name,
         }));
-        if (showClinicalRoles && mappedMembers.length > 0) {
+        const needsClinicalHydration =
+          showClinicalRoles &&
+          mappedMembers.length > 0 &&
+          enriched.some((m) => m.clinical_role === undefined);
+        if (needsClinicalHydration) {
           const { data: clinicalRows } = await supabase
             .from('business_users')
             .select('id, clinical_role')
@@ -909,7 +1045,7 @@ export function TeamManagementPage() {
               (r.clinical_role ?? null) as ClinicalRole | null,
             ]),
           );
-          setMembers(mappedMembers.map((m) => ({ ...m, clinical_role: byId.get(m.id) ?? null })));
+          setMembers(mappedMembers.map((m) => ({ ...m, clinical_role: byId.get(m.id) ?? m.clinical_role ?? null })));
         } else {
           setMembers(mappedMembers);
         }
@@ -1289,6 +1425,7 @@ export function TeamManagementPage() {
         <InviteMemberForm
           businessId={businessId}
           currentRole={currentRole}
+          showClinicalRoles={showClinicalRoles}
           onInvited={() => void loadMembersAndInvites()}
         />
       </PermissionGate>
@@ -1318,6 +1455,10 @@ export function TeamManagementPage() {
               const canModify =
                 permissions.canManageUsers &&
                 !isCurrentUser &&
+                !(isMemberOwner && currentRole !== 'owner');
+              const canModifyClinicalRole =
+                permissions.canManageUsers &&
+                showClinicalRoles &&
                 !(isMemberOwner && currentRole !== 'owner');
 
               return (
@@ -1349,8 +1490,8 @@ export function TeamManagementPage() {
                     )}
                   </div>
 
-                  {canModify ? (
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {canModify ? (
                       <select
                         value={member.role}
                         onChange={(e) => void handleChangeRole(member.id, e.target.value as UserRole)}
@@ -1363,34 +1504,30 @@ export function TeamManagementPage() {
                           <option key={r} value={r}>{ROLE_CONFIG[r]?.label || r}</option>
                         ))}
                       </select>
-                      {showClinicalRoles && (
-                        <select
-                          aria-label="Clinical role"
-                          value={member.clinical_role ?? ''}
-                          onChange={(e) =>
-                            void handleChangeClinicalRole(member.id, e.target.value as ClinicalRole | '')
-                          }
-                          className="rounded-lg border border-teal-200 bg-teal-50/40 px-2 py-1 text-xs font-medium text-teal-800 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                        >
-                          <option value="">Default clinical access</option>
-                          {CLINICAL_ROLE_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-1.5">
+                    ) : (
                       <RoleBadge role={member.role} />
-                      {showClinicalRoles && member.clinical_role && (
-                        <span className="inline-flex items-center rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-700 border border-teal-200">
-                          {CLINICAL_ROLE_OPTIONS.find((o) => o.value === member.clinical_role)?.label ?? member.clinical_role}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                    )}
+
+                    {canModifyClinicalRole ? (
+                      <select
+                        aria-label={`Clinical role for ${member.full_name ?? member.email ?? member.phone ?? 'member'}`}
+                        value={member.clinical_role ?? ''}
+                        onChange={(e) =>
+                          void handleChangeClinicalRole(member.id, e.target.value as ClinicalRole | '')
+                        }
+                        className="rounded-lg border border-teal-200 bg-teal-50/40 px-2 py-1 text-xs font-medium text-teal-800 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                      >
+                        <option value="">Default clinical access</option>
+                        {CLINICAL_ROLE_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      showClinicalRoles && <ClinicalRoleBadge clinicalRole={member.clinical_role} />
+                    )}
+                  </div>
 
                   {canModify && member.phone && (
                     <button
@@ -1453,7 +1590,10 @@ export function TeamManagementPage() {
                     })}
                   </p>
                 </div>
-                <RoleBadge role={lnk.role} />
+                <div className="flex items-center gap-1.5">
+                  <RoleBadge role={lnk.role} />
+                  {showClinicalRoles && <ClinicalRoleBadge clinicalRole={lnk.clinical_role} />}
+                </div>
                 <div className="flex gap-2 shrink-0">
                   <button
                     onClick={() => copyInviteLink(lnk.token)}
@@ -1663,6 +1803,68 @@ export function TeamManagementPage() {
                 </PermissionGate>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Healthcare clinical role permissions */}
+      {showClinicalRoles && (
+        <div>
+          <h3 className="mb-3 text-sm font-semibold text-gray-900">Clinical role permissions</h3>
+          <div className="overflow-x-auto rounded-xl border border-teal-200 bg-white">
+            <table className="w-full min-w-[640px] text-xs">
+              <thead>
+                <tr className="border-b border-teal-100 bg-teal-50/60">
+                  <th scope="col" className="px-4 py-2.5 text-left font-semibold text-teal-900">Clinical Role</th>
+                  <th scope="col" className="px-3 py-2.5 text-left font-semibold text-teal-900">Accessible Stations</th>
+                  <th scope="col" className="px-3 py-2.5 text-center font-semibold text-teal-900">Read Notes</th>
+                  <th scope="col" className="px-3 py-2.5 text-center font-semibold text-teal-900">Write Notes</th>
+                  <th scope="col" className="px-3 py-2.5 text-center font-semibold text-teal-900">Clinic Billing</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {ALL_CLINICAL_ROLES.map((roleKey) => {
+                  const cfg = CLINICAL_ROLE_CONFIG[roleKey];
+                  return (
+                    <tr key={roleKey} className="hover:bg-teal-50/20">
+                      <td className="px-4 py-2.5 font-medium text-gray-900">
+                        <div className="flex flex-col gap-0.5">
+                          <span>{cfg.label}</span>
+                          <span className="text-[11px] font-normal text-gray-500">
+                            Default account level: {ROLE_CONFIG[cfg.recommendedBaseRole]?.label ?? cfg.recommendedBaseRole}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 text-gray-700">{cfg.stationLabels.join(', ')}</td>
+                      <td className="px-3 py-2.5 text-center">
+                        <span className={clsx(
+                          'inline-block h-4 w-4 rounded-full text-[10px] font-bold leading-4',
+                          cfg.canReadClinicalNotes ? 'bg-teal-100 text-teal-700' : 'bg-gray-100 text-gray-400',
+                        )}>
+                          {cfg.canReadClinicalNotes ? '✓' : '–'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-center">
+                        <span className={clsx(
+                          'inline-block h-4 w-4 rounded-full text-[10px] font-bold leading-4',
+                          cfg.canWriteClinicalNotes ? 'bg-teal-100 text-teal-700' : 'bg-gray-100 text-gray-400',
+                        )}>
+                          {cfg.canWriteClinicalNotes ? '✓' : '–'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-center">
+                        <span className={clsx(
+                          'inline-block h-4 w-4 rounded-full text-[10px] font-bold leading-4',
+                          cfg.canViewFinance ? 'bg-teal-100 text-teal-700' : 'bg-gray-100 text-gray-400',
+                        )}>
+                          {cfg.canViewFinance ? '✓' : '–'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

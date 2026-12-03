@@ -1215,6 +1215,7 @@ export type Database = {
           accepted_at: string | null
           accepted_by: string | null
           business_id: string
+          clinical_role: string | null
           email: string | null
           expires_at: string
           id: string
@@ -1230,6 +1231,7 @@ export type Database = {
           accepted_at?: string | null
           accepted_by?: string | null
           business_id: string
+          clinical_role?: string | null
           email?: string | null
           expires_at?: string
           id?: string
@@ -1244,6 +1246,7 @@ export type Database = {
           accepted_at?: string | null
           accepted_by?: string | null
           business_id?: string
+          clinical_role?: string | null
           email?: string | null
           expires_at?: string
           id?: string
