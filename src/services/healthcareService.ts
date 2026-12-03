@@ -18,7 +18,8 @@
 import { supabase } from '@/lib/supabase';
 import { repos } from '@/lib/repositories';
 import { deriveClientKey, isUuid } from '@/lib/clientKeys';
-import type { InsertDto, UpdateDto } from '@/dal/types/database';
+import type { Database, InsertDto, UpdateDto } from '@/dal/types/database';
+import { Constants } from '@/dal/types/database.generated';
 import { accrueDoctorEarnings } from '@/services/doctorFeeService';
 import { createInvoiceReceivableEntry } from '@/services/journalService';
 import { newSaveClientKey } from '@/services/quickSaveService';
@@ -27,6 +28,14 @@ import {
   toAccommodationBillItems,
 } from '@/services/inpatientService';
 import { nextQueueToken } from '@/lib/healthcare/queue';
+import { fromMinorUnits, sumMinorUnits, toMinorUnits } from '@/lib/healthcare/money';
+import {
+  applyHealthcareBillTaxes,
+  DEFAULT_HEALTHCARE_TAX_POLICY,
+  normaliseHealthcareTaxMode,
+  type HealthcareTaxPolicy,
+} from '@/lib/healthcare/tax';
+import type { TaxRatePeriod } from '@/lib/tax/taxConfiguration';
 import type {
   AcuityLevel,
   DrugInteractionWarning,
@@ -287,6 +296,11 @@ export interface BillItem {
   total: number;
   departmentId?: string | null;
   departmentName?: string | null;
+  productId?: string | null;
+  productTaxCode?: string | null;
+  taxCode?: string;
+  taxRate?: number;
+  taxAmount?: number;
 }
 
 export interface PatientBillSummary {
@@ -1780,7 +1794,13 @@ const NON_CONSULTATION_VISIT_TYPES = new Set([
 /** Compile the itemized bill for a patient visit (consultation + lab + radiology + procedure + Rx + accommodation). */
 export async function getPatientVisitBill(
   visitId: string,
-  options?: { consultationFee?: number; consultationLabel?: string; includeConsultation?: boolean },
+  options?: {
+    consultationFee?: number;
+    consultationLabel?: string;
+    includeConsultation?: boolean;
+    taxRate?: number;
+    taxPolicy?: HealthcareTaxPolicy;
+  },
 ): Promise<PatientBillSummary> {
   const { data: visit, error: visitError } = await db
     .from('patient_visits')
@@ -1901,10 +1921,22 @@ export async function getPatientVisitBill(
 
   // Resolve department / cost-centre attribution for each bill line (gracefully
   // skipping if departments or products are unavailable in minimal test doubles).
-  const items = await attachCostCentresToBillItems(typedVisit.business_id, rawItems, {
+  const costCentredItems = await attachCostCentresToBillItems(typedVisit.business_id, rawItems, {
     prescriptionItems,
   });
-  const totals = computeBillTotals(items, MEDICAL_TAX_RATE);
+
+  // Resolve healthcare tax policy (defaults to statutory 0% vat_exempt unless
+  // configured on businesses.healthcare_tax_mode / products.sales_tax_code / options).
+  const taxResolved = await resolveHealthcareBillTaxation(
+    typedVisit.business_id,
+    costCentredItems,
+    {
+      prescriptionItems,
+      visitDate: (typedVisit.visit_date ?? typedVisit.created_at ?? '').slice(0, 10) || undefined,
+      taxRate: options?.taxRate,
+      taxPolicy: options?.taxPolicy,
+    },
+  );
 
   return {
     visitId,
@@ -1919,11 +1951,131 @@ export async function getPatientVisitBill(
     insurancePolicyNumber: patient?.insurance_policy_number ?? null,
     insuranceMemberId: patient?.insurance_member_id ?? null,
     doctorId: typedVisit.attending_doctor_id ?? null,
-    items,
-    subtotal: totals.subtotal,
-    tax: totals.tax,
-    total: totals.total,
+    items: taxResolved.items,
+    subtotal: taxResolved.subtotal,
+    tax: taxResolved.tax,
+    total: taxResolved.total,
   };
+}
+
+function toValidInvoiceTaxCode(code: string | undefined): Database['public']['Enums']['tax_code'] {
+  const valid = Constants.public.Enums.tax_code as readonly string[];
+  return code && valid.includes(code)
+    ? (code as Database['public']['Enums']['tax_code'])
+    : 'vat_exempt';
+}
+
+async function resolveHealthcareBillTaxation(
+  businessId: string,
+  items: BillItem[],
+  context: {
+    prescriptionItems: PrescriptionItemRecord[];
+    visitDate?: string;
+    taxRate?: number;
+    taxPolicy?: HealthcareTaxPolicy;
+  },
+): Promise<{
+  items: BillItem[];
+  subtotal: number;
+  tax: number;
+  total: number;
+}> {
+  if (typeof context.taxRate === 'number' && Number.isFinite(context.taxRate)) {
+    const rate = Math.max(0, context.taxRate);
+    return applyHealthcareBillTaxes(items, {
+      mode: rate > 0 ? 'standard_vat' : 'exempt',
+      explicitRateFraction: rate,
+      asOfDate: context.visitDate,
+    });
+  }
+
+  let policy: HealthcareTaxPolicy = context.taxPolicy ?? DEFAULT_HEALTHCARE_TAX_POLICY;
+  if (!context.taxPolicy) {
+    try {
+      const { data: bizRow } = await db
+        .from('businesses')
+        .select('vat_registered, healthcare_tax_mode, healthcare_taxable_categories')
+        .eq('id', businessId)
+        .maybeSingle();
+
+      if (bizRow) {
+        const mode = normaliseHealthcareTaxMode(
+          (bizRow as Record<string, unknown>).healthcare_tax_mode,
+        );
+        const rawCategories = (bizRow as Record<string, unknown>).healthcare_taxable_categories;
+        const taxableCategories = Array.isArray(rawCategories)
+          ? rawCategories.map((c) => String(c))
+          : [];
+        const vatRegistered = (bizRow as Record<string, unknown>).vat_registered !== false;
+
+        if (mode !== 'exempt') {
+          const { data: taxRows } = await db
+            .from('tax_configurations')
+            .select('id, tax_code, name, rate, is_active, effective_from, effective_to, mra_reference')
+            .eq('business_id', businessId)
+            .eq('is_active', true);
+
+          policy = {
+            mode,
+            taxableCategories,
+            vatRegistered,
+            taxPeriods: (taxRows ?? []) as unknown as TaxRatePeriod[],
+            asOfDate: context.visitDate,
+          };
+        }
+      }
+    } catch {
+      policy = DEFAULT_HEALTHCARE_TAX_POLICY;
+    }
+  }
+
+  if (policy.mode === 'exempt' && typeof policy.explicitRateFraction !== 'number') {
+    return applyHealthcareBillTaxes(items, policy);
+  }
+
+  // Enrich pharmacy lines with products.sales_tax_code when non-exempt tax mode is active.
+  let enrichedItems = items;
+  if (context.prescriptionItems.length > 0 && items.some((i) => !i.productTaxCode)) {
+    try {
+      const { data: productRows } = await db
+        .from('products')
+        .select('id, name, sales_tax_code')
+        .eq('business_id', businessId);
+
+      const taxByProductId = new Map<string, string>();
+      const taxByProductName = new Map<string, string>();
+      for (const product of (productRows ?? []) as Array<{
+        id: string;
+        name: string;
+        sales_tax_code?: string | null;
+      }>) {
+        if (!product.sales_tax_code) continue;
+        taxByProductId.set(product.id, product.sales_tax_code);
+        taxByProductName.set(product.name.trim().toLowerCase(), product.sales_tax_code);
+      }
+
+      const rxTaxByDescription = new Map<string, string>();
+      for (const rx of context.prescriptionItems) {
+        const code =
+          (rx.product_id ? taxByProductId.get(rx.product_id) : undefined) ??
+          taxByProductName.get(rx.medication_name.trim().toLowerCase());
+        if (code) {
+          const dosage = rx.dosage ? ` (${rx.dosage})` : '';
+          rxTaxByDescription.set(`Rx: ${rx.medication_name}${dosage}`, code);
+        }
+      }
+
+      enrichedItems = items.map((item) => {
+        if (item.productTaxCode || item.category !== 'pharmacy') return item;
+        const taxCode = rxTaxByDescription.get(item.description);
+        return taxCode ? { ...item, productTaxCode: taxCode } : item;
+      });
+    } catch {
+      enrichedItems = items;
+    }
+  }
+
+  return applyHealthcareBillTaxes(enrichedItems, policy);
 }
 
 async function attachCostCentresToBillItems(
@@ -2069,6 +2221,8 @@ export async function createInvoiceForVisit(input: {
   isCopay?: boolean;
   consultationFee?: number;
   consultationLabel?: string;
+  taxRate?: number;
+  taxPolicy?: HealthcareTaxPolicy;
   /** Optional UUID idempotency key forwarded to `create_invoice_with_lines`. */
   clientKey?: string;
 }): Promise<CreatedInvoice> {
@@ -2077,6 +2231,8 @@ export async function createInvoiceForVisit(input: {
   const bill = await getPatientVisitBill(input.visitId, {
     ...(input.consultationFee !== undefined ? { consultationFee: input.consultationFee } : {}),
     ...(input.consultationLabel ? { consultationLabel: input.consultationLabel } : {}),
+    ...(input.taxRate !== undefined ? { taxRate: input.taxRate } : {}),
+    ...(input.taxPolicy ? { taxPolicy: input.taxPolicy } : {}),
   });
   if (!input.isCopay && bill.invoiceId) {
     throw new Error('An invoice has already been generated for this visit.');
@@ -2090,9 +2246,52 @@ export async function createInvoiceForVisit(input: {
     (item) => Number.isFinite(item.total) && item.total > 0,
   );
   if (invoiceItems.length === 0) throw new Error('This visit has no billable items');
-  const invoiceSubtotal = roundMoney(
-    invoiceItems.reduce((total, item) => total + item.total, 0),
+
+  const resolvedLineRows = invoiceItems.map((item, index) => {
+    const lineRate =
+      typeof item.taxRate === 'number' && Number.isFinite(item.taxRate)
+        ? Math.max(0, item.taxRate)
+        : MEDICAL_TAX_RATE;
+    const lineTaxAmount =
+      typeof item.taxAmount === 'number' && Number.isFinite(item.taxAmount)
+        ? roundMoney(Math.max(0, item.taxAmount))
+        : lineRate > 0
+          ? fromMinorUnits(Math.round(toMinorUnits(item.total) * lineRate))
+          : 0;
+    const lineTaxCode = toValidInvoiceTaxCode(
+      item.taxCode ?? (lineTaxAmount > 0 ? 'vat_standard' : 'vat_exempt'),
+    );
+    const lineTotal = roundMoney(item.total + lineTaxAmount);
+    return {
+      line_number: index + 1,
+      description: item.description,
+      quantity: item.quantity,
+      unit_price: item.unitPrice,
+      line_subtotal: item.total,
+      line_total: lineTotal,
+      discount_amount: 0,
+      discount_percent: 0,
+      tax_amount: lineTaxAmount,
+      tax_rate: lineRate,
+      tax_code: lineTaxCode,
+      department_id: item.departmentId ?? null,
+    };
+  });
+
+  const invoiceSubtotal = fromMinorUnits(
+    sumMinorUnits(resolvedLineRows.map((line) => toMinorUnits(line.line_subtotal))),
   );
+  const invoiceTax = fromMinorUnits(
+    sumMinorUnits(resolvedLineRows.map((line) => toMinorUnits(line.tax_amount))),
+  );
+  const invoiceTaxableAmount = fromMinorUnits(
+    sumMinorUnits(
+      resolvedLineRows
+        .filter((line) => line.tax_amount > 0)
+        .map((line) => toMinorUnits(line.line_subtotal)),
+    ),
+  );
+  const invoiceTotal = roundMoney(invoiceSubtotal + invoiceTax);
 
   const invoiceNumber = await repos.business.reserveNextInvoiceNumber(input.businessId);
   const issueDate = new Date();
@@ -2131,32 +2330,19 @@ export async function createInvoiceForVisit(input: {
       subtotal: invoiceSubtotal,
       discount_amount: 0,
       discount_percent: 0,
-      taxable_amount: 0,
-      vat_amount: 0,
+      taxable_amount: invoiceTaxableAmount,
+      vat_amount: invoiceTax,
       wht_amount: 0,
-      total_amount: invoiceSubtotal,
+      total_amount: invoiceTotal,
       amount_paid: 0,
-      amount_due: invoiceSubtotal,
+      amount_due: invoiceTotal,
       department_id: headerDepartmentId,
       notes: input.isCopay
         ? `Patient co-pay · visit ${input.visitId} · MRN ${bill.mrn}`
         : `Patient visit ${input.visitId} · MRN ${bill.mrn}`,
       created_by: input.createdBy ?? null,
     },
-    invoiceItems.map((item, index) => ({
-      line_number: index + 1,
-      description: item.description,
-      quantity: item.quantity,
-      unit_price: item.unitPrice,
-      line_subtotal: item.total,
-      line_total: item.total,
-      discount_amount: 0,
-      discount_percent: 0,
-      tax_amount: 0,
-      tax_rate: MEDICAL_TAX_RATE,
-      tax_code: 'vat_exempt',
-      department_id: item.departmentId ?? null,
-    })),
+    resolvedLineRows,
     input.clientKey,
   );
 

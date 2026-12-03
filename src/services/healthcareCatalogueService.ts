@@ -19,11 +19,17 @@ import { Constants } from '@/dal/types/database.generated';
 import type { MedicationBatch } from '@/types/healthcare';
 
 type DbCurrencyCode = Database['public']['Enums']['currency_code'];
+type DbTaxCode = Database['public']['Enums']['tax_code'];
 
 function toProductCurrency(code: string | undefined): DbCurrencyCode {
   const upper = (code || 'MWK').toUpperCase();
   const valid = Constants.public.Enums.currency_code as readonly string[];
   return valid.includes(upper) ? (upper as DbCurrencyCode) : 'MWK';
+}
+
+function toProductTaxCode(code: string | undefined): DbTaxCode {
+  const valid = Constants.public.Enums.tax_code as readonly string[];
+  return code && valid.includes(code) ? (code as DbTaxCode) : 'vat_exempt';
 }
 
 const db = supabase;
@@ -48,6 +54,7 @@ export interface HealthcareCatalogueItem {
   track_inventory: boolean;
   reorder_level: number | null;
   department_id: string | null;
+  sales_tax_code?: DbTaxCode;
   is_active: boolean;
   created_at: string;
 }
@@ -66,6 +73,7 @@ export interface CatalogueItemInput {
   trackInventory?: boolean;
   reorderLevel?: number | null;
   departmentId?: string | null;
+  salesTaxCode?: DbTaxCode;
   isActive?: boolean;
   currency?: string;
 }
@@ -137,6 +145,9 @@ function normaliseItem(row: Record<string, unknown>): HealthcareCatalogueItem {
         ? null
         : toNumber(row.reorder_level),
     department_id: (row.department_id as string | null) ?? null,
+    sales_tax_code: toProductTaxCode(
+      typeof row.sales_tax_code === 'string' ? row.sales_tax_code : undefined,
+    ),
     is_active: row.is_active !== false,
     created_at: String(row.created_at ?? ''),
   };
@@ -201,6 +212,7 @@ export function cataloguePayload(input: CatalogueItemInput) {
     track_inventory: trackInventory,
     reorder_level: input.reorderLevel == null ? null : Math.max(0, toNumber(input.reorderLevel)),
     department_id: nullableText(input.departmentId),
+    ...(input.salesTaxCode ? { sales_tax_code: toProductTaxCode(input.salesTaxCode) } : {}),
     is_active: input.isActive ?? true,
   };
 }
@@ -215,6 +227,7 @@ export async function createHealthcareCatalogueItem(
     .insert({
       business_id: input.businessId,
       currency: toProductCurrency(input.currency),
+      sales_tax_code: toProductTaxCode(input.salesTaxCode),
       ...cataloguePayload(input),
     })
     .select('*')

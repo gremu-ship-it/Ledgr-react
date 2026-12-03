@@ -6073,6 +6073,7 @@
       "tax": "Tax",
       "grandTotal": "Total due",
       "taxExemptNote": "Medical services are VAT exempt.",
+      "taxConfiguredNote": "Tax calculated per business healthcare tax policy and item tax codes.",
       "invoiceTitle": "Post to Ledgr Invoicing",
       "invoiceHint": "Creates a draft accounts-receivable invoice for the selected payer.",
       "invoiceCustomer": "Invoice customer / payer",

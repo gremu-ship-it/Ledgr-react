@@ -1733,6 +1733,8 @@ export type Database = {
           expense_next_number: number
           expense_prefix: string | null
           financial_year_start: string
+          healthcare_tax_mode: string
+          healthcare_taxable_categories: string[]
           id: string
           invoice_next_number: number
           invoice_prefix: string | null
@@ -1773,6 +1775,8 @@ export type Database = {
           expense_next_number: number
           expense_prefix?: string | null
           financial_year_start: string
+          healthcare_tax_mode?: string
+          healthcare_taxable_categories?: string[]
           id?: string
           invoice_next_number: number
           invoice_prefix?: string | null
@@ -1813,6 +1817,8 @@ export type Database = {
           expense_next_number?: number
           expense_prefix?: string | null
           financial_year_start?: string
+          healthcare_tax_mode?: string
+          healthcare_taxable_categories?: string[]
           id?: string
           invoice_next_number?: number
           invoice_prefix?: string | null

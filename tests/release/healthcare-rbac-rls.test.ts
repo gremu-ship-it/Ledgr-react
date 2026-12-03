@@ -635,4 +635,77 @@ describe('WP-04 (DEF-02): Healthcare RBAC/RLS least-privilege matrix', () => {
       ),
     ).rejects.toThrow(/append-only and immutable/i);
   });
+
+  it('WP-19a (DEF-18a + DEF-19): enforces healthcare_tax_mode constraints and idempotent supabase_realtime publication', async () => {
+    // Default business tax mode is statutory 'exempt' with empty taxable categories.
+    const defaultBiz = await db.client.query(
+      'select healthcare_tax_mode, healthcare_taxable_categories from public.businesses where id = $1',
+      [bizA],
+    );
+    expect(defaultBiz.rows[0]).toEqual({
+      healthcare_tax_mode: 'exempt',
+      healthcare_taxable_categories: [],
+    });
+
+    // Valid mode & categories succeed; invalid mode/category rejected by CHECK constraints.
+    await db.client.query(
+      "update public.businesses set healthcare_tax_mode = 'product_tax_codes', healthcare_taxable_categories = ARRAY['pharmacy', 'procedure']::text[] where id = $1",
+      [bizA],
+    );
+    await expect(
+      db.client.query(
+        "update public.businesses set healthcare_tax_mode = 'invalid_mode' where id = $1",
+        [bizA],
+      ),
+    ).rejects.toThrow(/businesses_healthcare_tax_mode_chk/);
+    await expect(
+      db.client.query(
+        "update public.businesses set healthcare_taxable_categories = ARRAY['unknown_cat']::text[] where id = $1",
+        [bizA],
+      ),
+    ).rejects.toThrow(/businesses_healthcare_taxable_categories_chk/);
+
+    // Reset back to exempt so subsequent tests see clean defaults.
+    await db.client.query(
+      "update public.businesses set healthcare_tax_mode = 'exempt', healthcare_taxable_categories = ARRAY[]::text[] where id = $1",
+      [bizA],
+    );
+
+    // Verify DEF-18a DO-block registers all 7 healthcare realtime tables idempotently when publication exists.
+    await db.client.query(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+          CREATE PUBLICATION supabase_realtime;
+        END IF;
+      END
+      $$;
+    `);
+    const migrationSql = await import('node:fs').then((fs) =>
+      fs.readFileSync(
+        'supabase/migrations/20270126000000_healthcare_realtime_publication_and_tax_config.sql',
+        'utf8',
+      ),
+    );
+    const realtimeDoBlock = migrationSql.slice(
+      migrationSql.indexOf('DO $$'),
+      migrationSql.indexOf('END\n$$;') + 'END\n$$;'.length,
+    );
+    // Execute twice to guarantee idempotency (zero 42710 duplicate_object errors).
+    await db.client.query(realtimeDoBlock);
+    await db.client.query(realtimeDoBlock);
+
+    const pubTables = await db.client.query(
+      "select tablename from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' order by tablename",
+    );
+    expect(pubTables.rows.map((r: { tablename: string }) => r.tablename)).toEqual([
+      'lab_orders',
+      'medication_batches',
+      'patient_visits',
+      'prescriptions',
+      'products',
+      'radiology_orders',
+      'stock_movements',
+    ]);
+  });
 });

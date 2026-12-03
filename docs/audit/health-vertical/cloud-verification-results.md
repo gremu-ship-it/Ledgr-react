@@ -158,11 +158,12 @@ Read-only inspection of `ledgr-staging` (`bkxzgkurcqvccsdjmqzg`) uncovered **two
    - `SELECT pubname, puballtables, pubinsert, pubupdate, pubdelete, pubtruncate FROM pg_publication`: `supabase_realtime` has `puballtables = false`.
    - `SELECT pubname, schemaname, tablename FROM pg_publication_tables WHERE pubname = 'supabase_realtime'`: returned **`0` rows** (`medication_batches`, `stock_movements`, and `products` are **NOT** published).
    - Repo-wide search (`grep -rn "supabase_realtime" src/ supabase/ tests/`): **`0` matches** — no migration in `supabase/migrations/` adds those tables to `supabase_realtime`.
-2. **Staging Realtime service health is `UNHEALTHY`:**
-   - `supabase.get_project_health` (`bkxzgkurcqvccsdjmqzg`) returned:
-     `{"name": "realtime", "healthy": false, "status": "UNHEALTHY", "error": "Service health check failed"}`.
+2. **Staging Realtime service health & follow-up check (`2026-12-03` UTC):**
+   - Earlier `12d88f3` check returned `UNHEALTHY` (`"Service health check failed"`).
+   - Read-only re-check at `WP-19a`/`WP-19b` (`2026-12-03` UTC) shows `realtime` container `ACTIVE_HEALTHY`, **but** `info.db_connected: false`, `info.replication_connected: false`, `info.connected_cluster: 0`, and `pg_publication_tables` (`supabase_realtime`) still has **`0` rows** (because `authorization.md` write hold prevents applying `20270126000000`).
+   - Also confirmed `Ledgr` prod (`hsuhuvuxfuufrlejsatw`) `get_auth_config` still has `smtp_host: null`, `rate_limit_email_sent: 2`, `site_url = "https://ledgr-react-gremu.vercel.app/"`, and Vercel preview deployment `ledgr-react-hp5u-git-arena-0bc31ffb-ledgr-react-gremu.vercel.app` is `READY` (`WP-08b`).
 
-**Status:** **FAIL (Publication Missing + Staging Realtime Unhealthy)** for `DEF-11` readiness; live WebSocket dispense broadcast & Clinic B RLS isolation remain **NOT VERIFIED** (also blocked by staging write hold and sandbox `*.supabase.co` egress allowlist).
+**Status:** **`DEF-18a` (`20270126000000`) CLOSED LOCALLY**; **`DEF-18b` (`WP-19b` live staging WS + `db_connected/replication_connected` verification) & `ENV-SMTP-01` (`WP-19b`) remain OPEN** until `authorization.md` is granted.
 
 **Remediation Required Before Re-Test:**
 - Add a repository migration (e.g., `ALTER PUBLICATION supabase_realtime ADD TABLE public.medication_batches, public.stock_movements, public.products;` with appropriate `REPLICA IDENTITY` if needed for `DELETE`/`UPDATE` filters), apply to `ledgr-staging` once authorized, and restore `ledgr-staging` Realtime service health to `ACTIVE_HEALTHY`.

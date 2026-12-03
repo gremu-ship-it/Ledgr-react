@@ -1308,5 +1308,136 @@ describe('WP-08b (DEF-10b): consultation signed-note lock & addendum workflow', 
   });
 });
 
+describe('WP-19a (DEF-19): configurable healthcare billing tax policy', () => {
+  beforeEach(() => {
+    hc.handlers.clear();
+    hc.calls.length = 0;
+    createInvoiceWithLines.mockReset();
+    createInvoiceWithLines.mockResolvedValue({
+      invoice: { id: 'inv-tax-1', invoice_number: 'INV-2026-0099' },
+      lines: [],
+    });
+  });
+
+  it('honours product_tax_codes + tax_configurations on getPatientVisitBill and createInvoiceForVisit', async () => {
+    hc.handlers.set('patient_visits', () => ({
+      data: {
+        id: VISIT_ID,
+        business_id: BUSINESS_ID,
+        branch_id: null,
+        visit_type: 'outpatient',
+        visit_date: '2026-12-03',
+        invoice_id: null,
+        copay_invoice_id: null,
+        attending_doctor_id: null,
+        patient: {
+          id: PATIENT_ID,
+          first_name: 'Jane',
+          last_name: 'Doe',
+          mrn: 'PAT-2026-0001',
+          billing_type: 'cash',
+        },
+      },
+      error: null,
+    }));
+    hc.handlers.set('businesses', () => ({
+      data: {
+        vat_registered: true,
+        healthcare_tax_mode: 'product_tax_codes',
+        healthcare_taxable_categories: [],
+      },
+      error: null,
+    }));
+    hc.handlers.set('tax_configurations', () => ({
+      data: [
+        {
+          id: 'tc-1',
+          tax_code: 'vat_standard',
+          name: 'Standard VAT',
+          rate: 16,
+          is_active: true,
+          effective_from: '2026-01-01',
+          effective_to: null,
+          mra_reference: 'VAT Act',
+        },
+      ],
+      error: null,
+    }));
+    hc.handlers.set('prescriptions', () => ({
+      data: [
+        {
+          id: 'rx-1',
+          items: [
+            {
+              id: 'rxi-1',
+              product_id: 'prod-otc',
+              medication_name: 'Digital Thermometer',
+              dosage: null,
+              quantity: 1,
+              quantity_dispensed: 1,
+              unit_price: 10_000,
+            },
+            {
+              id: 'rxi-2',
+              product_id: 'prod-rx',
+              medication_name: 'Amoxicillin',
+              dosage: '500mg',
+              quantity: 10,
+              quantity_dispensed: 10,
+              unit_price: 200,
+            },
+          ],
+        },
+      ],
+      error: null,
+    }));
+    hc.handlers.set('products', () => ({
+      data: [
+        { id: 'prod-otc', name: 'Digital Thermometer', sales_tax_code: 'vat_standard', department_id: null },
+        { id: 'prod-rx', name: 'Amoxicillin', sales_tax_code: 'vat_exempt', department_id: null },
+      ],
+      error: null,
+    }));
+    hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
+    hc.handlers.set('radiology_orders', () => ({ data: [], error: null }));
+    hc.handlers.set('clinical_procedure_orders', () => ({ data: [], error: null }));
+    hc.handlers.set('hospital_admissions', () => ({ data: [], error: null }));
+    hc.handlers.set('departments', () => ({ data: [], error: null }));
+
+    const bill = await getPatientVisitBill(VISIT_ID, { consultationFee: 15_000 });
+    expect(bill.subtotal).toBe(27_000);
+    expect(bill.tax).toBe(1_600); // 16% on 10,000 OTC item only
+    expect(bill.total).toBe(28_600);
+
+    await createInvoiceForVisit({
+      businessId: BUSINESS_ID,
+      visitId: VISIT_ID,
+      contactId: 'cust-1',
+      currency: 'MWK',
+      consultationFee: 15_000,
+    });
+
+    expect(createInvoiceWithLines).toHaveBeenCalledTimes(1);
+    const [header, lines] = createInvoiceWithLines.mock.calls[0] as [
+      Record<string, unknown>,
+      Array<Record<string, unknown>>,
+    ];
+    expect(header.subtotal).toBe(27_000);
+    expect(header.taxable_amount).toBe(10_000);
+    expect(header.vat_amount).toBe(1_600);
+    expect(header.total_amount).toBe(28_600);
+    expect(header.amount_due).toBe(28_600);
+
+    const otcLine = lines.find((l) => String(l.description).includes('Thermometer'));
+    expect(otcLine).toMatchObject({
+      tax_code: 'vat_standard',
+      tax_rate: 0.16,
+      tax_amount: 1_600,
+      line_subtotal: 10_000,
+      line_total: 11_600,
+    });
+  });
+});
+
 
 

@@ -16,15 +16,15 @@
 | **D** | Nurse Triage & Queue Management | `3` | **5** | Sequence RPCs (`DEF-16`), `DEF-02a`, `DEF-02b` vitals/stage trigger (`WP-08a`), & `DEF-03` `branch_id` isolation (`WP-15`) **VERIFIED-LIVE** |
 | **E** | Encounter Documentation & Clinical Safety | `1` | **5** | `DEF-10a` (`WP-07`), `DEF-10d` clinical audit triggers (`WP-08a`), & `DEF-10b` signed-note immutability + append-only addenda (`WP-08b`) **VERIFIED-LIVE** |
 | **F** | Lab & Radiology Orders & Results | `2` | **4** | Barcode RPC auth (`DEF-16`), verified lab lock (`DEF-10c`, `WP-07`), & `branch_id` inheritance (`WP-15`) closed; radiology/lab addendum polish |
-| **G** | Pharmacy Dispensing & Medical Inventory | `3` | **4** | `dispense_prescription_item` (`DEF-15`), `receive_medication_batch` + fail-closed `createMedicationBatch` (`DEF-04e`, `WP-06`), `quantity_dispensed` billing (`DEF-09`, `WP-12`), `branch_id` batch/dispense isolation (`WP-15`), & client sub (`DEF-11`) fixed; `DEF-18a` (`WP-19a`), `DEF-18b` (`WP-19b`) open |
+| **G** | Pharmacy Dispensing & Medical Inventory | `3` | **4** | `dispense_prescription_item` (`DEF-15`), `receive_medication_batch` + fail-closed `createMedicationBatch` (`DEF-04e`, `WP-06`), `quantity_dispensed` billing (`DEF-09`, `WP-12`), `branch_id` batch/dispense isolation (`WP-15`), client sub (`DEF-11`), & idempotent `supabase_realtime` publication migration (`DEF-18a`, `WP-19a`) fixed; `DEF-18b` (`WP-19b` live staging WS check) open |
 | **H** | Inpatient ADT & Ward Operations | `2` | **5** | `DEF-04d` & Race 5d fixed (`WP-11`; legacy client fallback removal → `WP-20`); multi-site ward/admission `branch_id` isolation (`WP-15`) **VERIFIED-LIVE** |
-| **I** | Patient Billing, Payments & Tax | `1` | **4** | `DEF-01` (`WP-02`), `DEF-17` (`WP-09`), `DEF-04a`/`DEF-04a-RPC`/`DEF-04b` (`WP-05`), `DEF-09` (`WP-12`), & `invoices.branch_id` propagation (`WP-15`) fixed; `DEF-19` (`WP-19a`) open |
+| **I** | Patient Billing, Payments & Tax | `1` | **5** | `DEF-01` (`WP-02`), `DEF-17` (`WP-09`), `DEF-04a`/`DEF-04a-RPC`/`DEF-04b` (`WP-05`), `DEF-09` (`WP-12`), `invoices.branch_id` propagation (`WP-15`), & `DEF-19` configurable healthcare tax policy (`WP-19a`, `20270126000000`, `src/lib/healthcare/tax.ts`) **VERIFIED-LIVE** |
 | **J** | Insurance / HMO Split Billing & Claims | `2` | **5** | `DEF-04c` (`WP-10`) & `MON-01` exact minor-unit / largest-remainder allocation (`WP-13`) fixed & verified |
 | **K** | Doctor Commissions, Executive Dashboard & AI | `1` | **5** | `DEF-07` & `DEF-08` (`WP-01`) verified live; `MON-01` exact minor-unit commission math (`WP-13`) fixed |
-| **L** | RBAC, Multi-Tenancy, Audit & PHI Privacy | `1` | **4** | `DEF-02a` (`WP-04`), `DEF-02b` + `DEF-10d` + `DEF-14` (`WP-08a`), `DEF-03` branch RLS (`WP-15`), `DEF-05` (`WP-03`), & `DEF-12` 24-table backup/restore drill + DSR (`WP-14`) **VERIFIED-LIVE**; `ENV-SMTP-01` (`WP-19b`) open |
+| **L** | RBAC, Multi-Tenancy, Audit & PHI Privacy | `1` | **4** | `DEF-02a` (`WP-04`), `DEF-02b` + `DEF-10d` + `DEF-14` (`WP-08a`), `DEF-03` branch RLS (`WP-15`), `DEF-05` (`WP-03`), & `DEF-12` 25-table backup/restore drill + DSR (`WP-14`) **VERIFIED-LIVE**; `ENV-SMTP-01` (`WP-19b`) open |
 | **M** | Cross-Vertical Isolation & ERP Coexistence | `4` | **4** | Cross-vertical isolation (`111/111` tests + PG 17.10 smoke) & `branch_id` (`DEF-03`, `WP-15`) **PASS**; `patients`↔`contacts` policy open |
 
-**Current Total A–M Score:** **58 / 65 (89%) — NOT READY FOR PRODUCTION** *(Release Path: Gated Release Train; all `23/23` audit specs & all local `P0` defects closed through `WP-08b`, awaiting `WP-19a/b`, cloud checks, & sign-off)*
+**Current Total A–M Score:** **59 / 65 (91%) — NOT READY FOR PRODUCTION** *(Release Path: Gated Release Train; all `23/23` audit specs & all local code WPs through `WP-19a` closed & verified in PG 17.10, awaiting `WP-19b` cloud/SMTP/realtime WS checks & sign-off)*
 
 ---
 

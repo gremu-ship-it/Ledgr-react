@@ -46,10 +46,10 @@
 | **G2. Staging `migration repair`** | `20261203121602`–`20261203121740` repaired to `20270114`–`20270119` on `ledgr-staging` | **HELD** | **YES** |
 | **G3. Open `P0` Defect Closure** | Close `DEF-03` (`WP-15`) + verify prod PITR/backup retention (Step 0b) | **PARTIAL (`0` local `P0` open; `DEF-03` closed locally & PG 17.10; Step 0b cloud PITR metadata pending)** | **YES** |
 | **G4. Hard SMTP Gate (`ENV-SMTP-01` / `WP-19b`)** | Custom SMTP configured **AND live invite/OTP/reset email tested** on **BOTH staging AND production**, with canonical `site_url` / `uri_allow_list` verified | **FAIL (`smtp_host: null` on BOTH)** | **YES** |
-| **G5. Realtime Publication & Health (`WP-19a/19b`)** | Commit idempotent `DO`-block `supabase_realtime` migration (`DEF-18a`) + restore staging `realtime` `ACTIVE_HEALTHY` (`DEF-18b`) + re-check prod | **Staging `UNHEALTHY` / `0` pub rows** | **YES** |
+| **G5. Realtime Publication & Health (`WP-19a/19b`)** | Commit idempotent `DO`-block `supabase_realtime` migration (`DEF-18a`) + restore staging `realtime` live WS delivery (`DEF-18b`) + re-check prod | **`DEF-18a` (`20270126000000`) closed locally; staging `0` pub rows & `db_connected: false` (`WP-19b`)** | **YES** |
 | **G6. Prompt D Cloud Checks** | Execute live HTTPS/WSS/browser checks for 8 Edge Functions, GoTrue, Realtime (`DEF-11`), & staging PWA smoke | **`NOT VERIFIED`** | **YES** |
 | **G7. `WP-18` Overload + Prod Sweep** | Drop 9-arg `create_construction_rfi` via Construction-co-signed migration + Step 0b config-vs-repo sweep clean | **PARTIAL (`20270123000000` + 2nd-branch guard committed locally; Step 0b prod sweep pending)** | **YES** |
-| **G8. Full Verify + `WP-12`/`WP-13`/`DEF-19`** | `npm run verify` (`default` + `LEDGR_R13_LIVE_UUID_SHAPE=1`) + `verify-excluded-audit-failures.mjs`; `WP-12`, `WP-13`, `DEF-19` closed/signed off | **PARTIAL (`WP-12`, `WP-13` closed locally; `DEF-19` open)** | **YES** |
+| **G8. Full Verify + `WP-12`/`WP-13`/`DEF-19`** | `npm run verify` (`default` + `LEDGR_R13_LIVE_UUID_SHAPE=1`) + `verify-excluded-audit-failures.mjs`; `WP-12`, `WP-13`, `DEF-19` closed/signed off | **PASS locally (`WP-12`, `WP-13`, `DEF-19` closed in `WP-19a`; pending final human sign-off)** | **YES** |
 | **G9. Human Sign-Off** | `docs/audit/health-vertical/sign-off.md` signed by engineering, clinical safety, finance, and release owner | **MISSING** | **YES** |
 
 ---
@@ -83,6 +83,7 @@
 | `20270123000000_drop_legacy_9arg_create_construction_rfi.sql` | Yes (`DROP IF EXISTS`) | Drops superseded 9-arg `create_construction_rfi` overload (`WP-18`) | **Compatible** (app calls 13-arg overload with defaults). |
 | `20270124000000_healthcare_multi_site_branch_isolation.sql` | Yes (nullable `branch_id` + triggers + RLS + RPCs) | Adds `branch_id` columns/indexes across operational healthcare tables, `_hc_sync_branch_id` parent-inheritance triggers, `can_access_healthcare_branch` RLS policies, and branch-aware `receive_medication_batch` (12-arg) / `dispense_prescription_item` / ADT RPCs (`WP-15`) | **Tightening + Compatible** (existing `branch_id IS NULL` rows remain org-readable until assigned; 11-arg `receive_medication_batch` replaced by 12-arg with default `NULL`). |
 | `20270125000000_healthcare_consultation_signed_lock_and_addenda.sql` | Yes (additive `draft` default + new addenda table) | Adds `status`, `signed_at`, `signed_by`, `BEFORE UPDATE/DELETE` immutability trigger on `clinical_consultations`, `sign_clinical_consultation` RPC, and append-only `clinical_consultation_addenda` (`FORCE RLS` + audit trigger) (`WP-08b`) | **Compatible** (existing rows default to `'draft'`; signed notes lock against overwrites). |
+| `20270126000000_healthcare_realtime_publication_and_tax_config.sql` | Yes (idempotent `DO` block + `businesses` columns with defaults) | Idempotently registers 7 healthcare tables in `supabase_realtime` (`DEF-18a`) and adds `businesses.healthcare_tax_mode` (`'exempt'` default) & `healthcare_taxable_categories` (`DEF-19`) (`WP-19a`) | **Compatible** (existing businesses remain `'exempt'` at `0%`; publication block skips existing entries). |
 
 ---
 

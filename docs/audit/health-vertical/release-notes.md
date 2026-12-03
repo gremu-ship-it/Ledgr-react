@@ -2,13 +2,13 @@
 
 **Release Status:** **BLOCKED — DO NOT DEPLOY TO PRODUCTION (RELEASE PATH: GATED RELEASE TRAIN)**  
 **Target Branch / Date:** `arena/0bc31ffb-ledgr-react` @ `2026-12-03` UTC (branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`)  
-**Blocking Gates:** `0` remaining local `P0` code blockers and `0` remaining excluded audit specs (`23/23` promoted) in `docs/audit/health-vertical/defects.md`; remaining gates are incomplete Prompt D cloud verification (`docs/audit/health-vertical/cloud-verification-results.md`), unconfigured/untested SMTP on staging & prod (`ENV-SMTP-01`), `WP-19a/b` (`DEF-18a/18b`, `DEF-19`), and missing human sign-off (`docs/audit/health-vertical/sign-off.md`).
+**Blocking Gates:** `0` remaining local `P0` code blockers and `0` remaining excluded audit specs (`23/23` promoted) in `docs/audit/health-vertical/defects.md`; remaining gates are incomplete Prompt D cloud verification (`docs/audit/health-vertical/cloud-verification-results.md`), unconfigured/untested SMTP on staging & prod (`ENV-SMTP-01`), `WP-19b` (`DEF-18b` live staging WS check), and missing human sign-off (`docs/audit/health-vertical/sign-off.md`).
 
 ---
 
 ## 1. Changelog (from `docs/audit/health-vertical/defects.md` v1.1 Transitions)
 
-### Remediated & Verified Locally (`WP-01`..`WP-06`, `WP-07`, `WP-08a`, `WP-09`..`WP-18`)
+### Remediated & Verified Locally (`WP-01`..`WP-06`, `WP-07`, `WP-08a`, `WP-08b`, `WP-09`..`WP-18`, `WP-19a`)
 
 | Defect | Sev | WP | Change Summary |
 | :--- | :-: | :---: | :--- |
@@ -36,12 +36,14 @@
 | **DEF-15** | **P0** | WP-16 | `20270114000000` sets `stock_movements.movement_date` in `dispense_prescription_item`, locks `inventory_balances` `FOR UPDATE`, and posts atomic COGS GL entries. |
 | **DEF-16** | **P1** | WP-17 | `20270115000000` enforces clinical station authority on `next_specimen_barcode`, `next_claim_number`, and `next_admission_number`, revoking `PUBLIC`/`anon`. |
 | **DEF-17** | **P0** | WP-09 | `20270117000000` prevents concurrent appointment double-booking (GiST `uq_healthcare_appointments_provider_slot`) and duplicate active primary visit invoices (`uq_invoices_visit_id_active`). |
+| **DEF-18a** | **P1** | WP-19a | `20270126000000` adds an idempotent `DO $$ ... END $$;` block registering `medication_batches`, `stock_movements`, `products`, `patient_visits`, `prescriptions`, `lab_orders`, and `radiology_orders` into `supabase_realtime` when present (verified idempotent in PG 17.10). |
+| **DEF-19** | **P1** | WP-19a | `20270126000000` + `src/lib/healthcare/tax.ts` + `healthcareCatalogueService.ts` + `healthcareService.ts` + `BillingPage.tsx` replace hardcoded 0% tax with configurable `businesses.healthcare_tax_mode` (`'exempt'` default, `'product_tax_codes'`, `'standard_vat'`), `products.sales_tax_code`, and `tax_configurations` resolution using exact minor-unit math. |
 | **MON-01** | **P1** | WP-13 | Exact integer minor-unit arithmetic (`money.ts`), `BigInt` scaled percentages, and Hamilton largest-remainder `applyCopayCap` allocation across `accommodation.ts`, `insuranceService.ts`, and `doctorFeeService.ts`, backed by deterministic randomized property tests. |
 
 ### Partially Remediated / Still Open (Release Blockers — SSOT v1.1)
 
 - **Open Local `P0` Items:** `0` (`DEF-03` closed locally via `WP-15`, including lifting the `WP-18` interim 2nd-branch guard).
-- **Open / Blocked `P1`/`P2`:** `DEF-11` / `DEF-18a` (`WP-19a` idempotent `DO`-block `supabase_realtime` migration) / `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `ENV-SMTP-01` (`WP-19b` SMTP configured & tested on **staging AND prod**, canonical `site_url`), `DEF-19` (`WP-19a` `MEDICAL_TAX_RATE=0` jurisdiction review).
+- **Open / Blocked `P1`/`P2`:** `DEF-18b` (`WP-19b` staging `realtime` `db_connected: false` / `0` published rows until `20270126000000` applied & live WS verified) and `ENV-SMTP-01` (`WP-19b` SMTP configured & tested on **staging AND prod**, canonical `site_url`). *(Local `DEF-18a` & `DEF-19` closed in `WP-19a`.)*
 
 ---
 

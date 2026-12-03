@@ -229,6 +229,8 @@ export function BillingPage() {
           total: item.insurerShare,
           departmentId: sourceBillItem?.departmentId ?? null,
           departmentName: sourceBillItem?.departmentName ?? null,
+          taxCode: sourceBillItem?.taxCode,
+          taxRate: sourceBillItem?.taxRate,
         };
       });
   }, [bill?.items, splitBreakdown]);
@@ -255,6 +257,8 @@ export function BillingPage() {
           total: item.patientShare,
           departmentId: sourceBillItem?.departmentId ?? null,
           departmentName: sourceBillItem?.departmentName ?? null,
+          taxCode: sourceBillItem?.taxCode,
+          taxRate: sourceBillItem?.taxRate,
         };
       });
   }, [bill?.items, splitBreakdown]);
@@ -704,7 +708,11 @@ export function BillingPage() {
                 </div>
               </dl>
             </div>
-            <p className="mt-2 text-right text-[11px] text-gray-400">{t('healthcare.billing.taxExemptNote')}</p>
+            <p className="mt-2 text-right text-[11px] text-gray-400">
+              {billQuery.data.tax > 0
+                ? t('healthcare.billing.taxConfiguredNote')
+                : t('healthcare.billing.taxExemptNote')}
+            </p>
           </section>
 
           {isInsuranceBill && splitBreakdown ? (
