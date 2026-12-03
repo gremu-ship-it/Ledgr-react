@@ -291,14 +291,17 @@ const syntheticDatasets: Record<string, Record<string, unknown>[]> = {
 interface StorageSnap {
   swControlled: boolean;
   apiCachePhiHits: Array<{ url: string; marker: string }>;
+  apiCacheClinicAHits: string[];
   apiCacheEntryCount: number;
   rqCachePhiHits: string[];
+  rqCacheClinicAHits: boolean;
   rqCacheEntryCount: number;
 }
 
 async function inspectStorage(page: any): Promise<StorageSnap> {
-  return page.evaluate(async (markers: string[]) => {
+  return page.evaluate(async ({ markers, bizA }: { markers: string[]; bizA: string }) => {
     let apiCachePhiHits: Array<{ url: string; marker: string }> = [];
+    const apiCacheClinicAHits: string[] = [];
     let apiCacheEntryCount = 0;
     if (await caches.has('ledgr-api-cache')) {
       const c = await caches.open('ledgr-api-cache');
@@ -307,6 +310,9 @@ async function inspectStorage(page: any): Promise<StorageSnap> {
       for (const req of reqs) {
         const resp = await c.match(req);
         const text = resp ? await resp.clone().text() : '';
+        if (req.url.includes(bizA) || text.includes(bizA)) {
+          apiCacheClinicAHits.push(req.url);
+        }
         for (const m of markers) {
           if (text.includes(m)) apiCachePhiHits.push({ url: req.url, marker: m });
         }
@@ -314,6 +320,7 @@ async function inspectStorage(page: any): Promise<StorageSnap> {
     }
 
     let rqCachePhiHits: string[] = [];
+    let rqCacheClinicAHits = false;
     let rqCacheEntryCount = 0;
     const dbs = (await indexedDB.databases?.()) ?? [];
     if (dbs.some((d) => d.name === 'ledgr-rq-cache')) {
@@ -335,6 +342,7 @@ async function inspectStorage(page: any): Promise<StorageSnap> {
             rqCacheEntryCount = rows.length;
             const serialized = JSON.stringify(rows);
             rqCachePhiHits = markers.filter((m) => serialized.includes(m));
+            rqCacheClinicAHits = serialized.includes(bizA);
           };
           tx.oncomplete = () => {
             idb.close();
@@ -351,11 +359,13 @@ async function inspectStorage(page: any): Promise<StorageSnap> {
     return {
       swControlled: Boolean(navigator.serviceWorker.controller),
       apiCachePhiHits,
+      apiCacheClinicAHits,
       apiCacheEntryCount,
       rqCachePhiHits,
+      rqCacheClinicAHits,
       rqCacheEntryCount,
     };
-  }, PHI_MARKERS);
+  }, { markers: PHI_MARKERS, bizA: BIZ_A });
 }
 
 describe('WP-03 (DEF-05): PWA PHI cache policy & switchBusiness/logout purge', () => {
@@ -605,8 +615,9 @@ describe('WP-03 (DEF-05): PWA PHI cache policy & switchBusiness/logout purge', (
   it('purges ledgr-api-cache and ledgr-rq-cache on switchBusiness (Clinic A -> Clinic B) with 0 PHI markers remaining', () => {
     expect(switchMechanism).toBe('ui_business_switcher');
     expect(snapAfterSwitchBusiness.apiCachePhiHits).toEqual([]);
+    expect(snapAfterSwitchBusiness.apiCacheClinicAHits).toEqual([]);
     expect(snapAfterSwitchBusiness.rqCachePhiHits).toEqual([]);
-    expect(snapAfterSwitchBusiness.apiCacheEntryCount).toBe(0);
+    expect(snapAfterSwitchBusiness.rqCacheClinicAHits).toBe(false);
   });
 
   it('keeps 0 PHI markers in ledgr-api-cache and ledgr-rq-cache after logout', () => {

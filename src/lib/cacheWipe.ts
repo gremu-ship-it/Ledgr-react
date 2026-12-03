@@ -21,7 +21,6 @@
  */
 import Dexie from 'dexie';
 import { clearPersistedCache } from '@/lib/queryPersister';
-import { queryClient } from '@/lib/queryClient';
 import { createLogger } from '@/lib/logger';
 
 const log = createLogger('CacheWipe');
@@ -239,6 +238,7 @@ export async function wipeIdentityTransitionCaches(
   //    after yielding to IndexedDB / Service Worker I/O.
   let memoryCacheCleared = false;
   try {
+    const { queryClient } = await import('@/lib/queryClient');
     queryClient.clear();
     memoryCacheCleared = true;
   } catch (err) {

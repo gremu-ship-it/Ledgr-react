@@ -106,6 +106,16 @@ jobs:
           else
             exit $rc
           fi
+      - name: Run healthcare release gates (live PG default + UUID shape + PWA PHI cache)
+        run: |
+          npx vitest run --config tests/release/vitest.config.ts tests/release/healthcare-*.test.ts
+          LEDGR_R13_LIVE_UUID_SHAPE=1 npx vitest run --config tests/release/vitest.config.ts \
+            tests/release/healthcare-dispense-stock.test.ts \
+            tests/release/healthcare-sequence-rpcs.test.ts \
+            tests/release/healthcare-rbac-rls.test.ts \
+            tests/release/healthcare-races-appointments-invoices.test.ts \
+            tests/release/healthcare-inpatient-adt.test.ts \
+            tests/release/healthcare-insurance-claims.test.ts
       - name: Retain sanitized evidence, including failures
         if: always()
         uses: actions/upload-artifact@v7
