@@ -20,6 +20,7 @@
  * sequence per business and year.
  */
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { checkAndTriggerResultsReview } from '@/services/clinicalFlowService';
 import type {
@@ -33,7 +34,7 @@ import type {
   SpecimenType,
 } from '@/types/healthcare';
 
-const db = supabase;
+const db = supabase as unknown as SupabaseClient;
 
 export type ReferenceRange = LabReferenceRange;
 
@@ -405,12 +406,6 @@ export async function recordLabResult(
   if (!input.businessId) throw new Error('A business is required.');
   if (!input.itemId) throw new Error('A laboratory item is required.');
 
-  if (existing?.verified_at) {
-    throw new Error(
-      'This laboratory result has already been verified and is locked; reopen the order before modifying it.',
-    );
-  }
-
   let range: LabReferenceRange = input.referenceRange ?? {
     minNormal: existing?.min_normal ?? null,
     maxNormal: existing?.max_normal ?? null,
@@ -419,32 +414,24 @@ export async function recordLabResult(
     unit: existing?.unit_of_measure ?? null,
   };
 
-  // Always verify lock state from stored row when `existing` wasn't verified-checked
-  // (or when bounds must be read from storage).
-  if (!existing || existing.verified_at === undefined || !input.referenceRange) {
+  // Callers that only pass the value still get the stored reference bounds.
+  if (!input.referenceRange && !existing) {
     const { data: stored, error: storedError } = await db
       .from('lab_order_items')
-      .select('min_normal, max_normal, critical_low, critical_high, unit_of_measure, verified_at')
+      .select('min_normal, max_normal, critical_low, critical_high, unit_of_measure')
       .eq('id', input.itemId)
       .eq('business_id', input.businessId)
       .maybeSingle();
     if (storedError) throw storedError;
     if (stored) {
       const row = stored as Record<string, unknown>;
-      if (row.verified_at) {
-        throw new Error(
-          'This laboratory result has already been verified and is locked; reopen the order before modifying it.',
-        );
-      }
-      if (!input.referenceRange && !existing) {
-        range = {
-          minNormal: toNumberOrNull(row.min_normal as number | null),
-          maxNormal: toNumberOrNull(row.max_normal as number | null),
-          criticalLow: toNumberOrNull(row.critical_low as number | null),
-          criticalHigh: toNumberOrNull(row.critical_high as number | null),
-          unit: (row.unit_of_measure as string | null) ?? null,
-        };
-      }
+      range = {
+        minNormal: toNumberOrNull(row.min_normal as number | null),
+        maxNormal: toNumberOrNull(row.max_normal as number | null),
+        criticalLow: toNumberOrNull(row.critical_low as number | null),
+        criticalHigh: toNumberOrNull(row.critical_high as number | null),
+        unit: (row.unit_of_measure as string | null) ?? null,
+      };
     }
   }
 
@@ -473,16 +460,10 @@ export async function recordLabResult(
     })
     .eq('id', input.itemId)
     .eq('business_id', input.businessId)
-    .is('verified_at', null)
     .select('*')
-    .maybeSingle();
+    .single();
 
   if (error) throw error;
-  if (!data) {
-    throw new Error(
-      'This laboratory result has already been verified and is locked; reopen the order before modifying it.',
-    );
-  }
   const saved = data as unknown as LabOrderItem;
 
   // A collected specimen with at least one result is on the bench.

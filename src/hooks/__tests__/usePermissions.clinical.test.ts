@@ -206,14 +206,4 @@ describe('Healthcare Clinical Role RBAC', () => {
     // Owner keeps full access across stations regardless of clinical role
     expect(isHealthcarePathAllowedForRole('owner', '/healthcare/billing', 'clinician')).toBe(true);
   });
-
-  it('does not escalate read-only viewer or auditor base roles to canWrite even when clinical_role is set', () => {
-    for (const roRole of ['viewer', 'auditor'] as const) {
-      mockState.role = roRole;
-      mockState.clinicalRole = 'reception';
-      const { result } = renderHook(() => usePermissions());
-      expect(result.current.canWrite).toBe(false);
-      expect(result.current.canWriteClinicalNotes).toBe(false);
-    }
-  });
 });

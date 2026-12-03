@@ -11,17 +11,9 @@
  * directly.
  */
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
-import type { UpdateDto } from '@/dal/types/database';
 import { calculateAccommodationCoverage } from '@/lib/healthcare/accommodation';
-import {
-  allocateLargestRemainderMinorUnits,
-  fromMinorUnits,
-  percentOfMinorUnits,
-  roundMoney,
-  sumMinorUnits,
-  toMinorUnits,
-} from '@/lib/healthcare/money';
 import type {
   ClaimServiceCategory,
   ClaimStatus,
@@ -33,7 +25,7 @@ import type {
   SplitBillItem,
 } from '@/types/healthcare';
 
-const db = supabase;
+const db = supabase as unknown as SupabaseClient;
 
 const CLAIM_STATUSES: readonly ClaimStatus[] = [
   'draft',
@@ -47,7 +39,10 @@ const CLAIM_STATUSES: readonly ClaimStatus[] = [
 
 export const CLAIM_NUMBER_PREFIX = 'CLM';
 
-export { roundMoney };
+export function roundMoney(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
 
 function toNumber(value: unknown, fallback = 0): number {
   const parsed = typeof value === 'number' ? value : Number(value);
@@ -55,7 +50,7 @@ function toNumber(value: unknown, fallback = 0): number {
 }
 
 function toMoney(value: unknown): number {
-  return fromMinorUnits(toMinorUnits(value));
+  return roundMoney(toNumber(value));
 }
 
 function clampPercent(value: number): number {
@@ -123,16 +118,16 @@ export function calculateSplitBill(
   copayCap?: number,
   options: SplitBillOptions = {},
 ): SplitBillBreakdown {
-  const safeCopayPercent = clampPercent(copayPercent);
+  const safeCopayRate = clampPercent(copayPercent) / 100;
 
-  let totalGrossMinor = 0;
-  let rawPatientTotalMinor = 0;
+  let totalGross = 0;
+  let rawPatientTotal = 0;
 
   const calculatedItems = items.map((item) => {
-    const amountMinor = toMinorUnits(item.amount);
-    totalGrossMinor = sumMinorUnits([totalGrossMinor, amountMinor]);
+    const amount = toMoney(item.amount);
+    totalGross += amount;
 
-    let patientShareMinor: number;
+    let patientShare: number;
     if (item.category === 'accommodation') {
       const quantity =
         typeof item.quantity === 'number' && Number.isFinite(item.quantity)
@@ -141,7 +136,7 @@ export function calculateSplitBill(
       const dailyRate =
         typeof item.unitPrice === 'number' && Number.isFinite(item.unitPrice)
           ? item.unitPrice
-          : fromMinorUnits(amountMinor) / quantity;
+          : amount / quantity;
       const coverage = calculateAccommodationCoverage(
         [
           {
@@ -151,57 +146,51 @@ export function calculateSplitBill(
             releasedAt: '',
             nights: quantity,
             dailyRate,
-            totalCharge: fromMinorUnits(amountMinor),
+            totalCharge: amount,
           },
         ],
         {
           dailyCap: options.accommodationDailyCap ?? null,
-          copayPercent: safeCopayPercent,
+          copayPercent,
           roomUpgradeChargeToPatient: options.roomUpgradeChargeToPatient !== false,
         },
       );
-      patientShareMinor = toMinorUnits(coverage.patientShare);
+      patientShare = coverage.patientShare;
     } else {
-      patientShareMinor = percentOfMinorUnits(amountMinor, safeCopayPercent);
+      patientShare = toMoney(amount * safeCopayRate);
     }
 
-    const boundedPatientShareMinor = Math.max(0, Math.min(amountMinor, patientShareMinor));
-    const insurerShareMinor = amountMinor - boundedPatientShareMinor;
-    rawPatientTotalMinor = sumMinorUnits([rawPatientTotalMinor, boundedPatientShareMinor]);
+    const insurerShare = toMoney(amount - patientShare);
+    rawPatientTotal += patientShare;
     return {
       category: item.category,
       description: item.description,
-      grossAmount: fromMinorUnits(amountMinor),
-      patientShare: fromMinorUnits(boundedPatientShareMinor),
-      insurerShare: fromMinorUnits(insurerShareMinor),
+      grossAmount: amount,
+      patientShare,
+      insurerShare,
     };
   });
 
-  let finalPatientCopayMinor = rawPatientTotalMinor;
-  if (copayCap !== undefined && Number.isFinite(copayCap) && copayCap > 0) {
-    const copayCapMinor = toMinorUnits(copayCap);
-    if (finalPatientCopayMinor > copayCapMinor) {
-      finalPatientCopayMinor = copayCapMinor;
-    }
+  let finalPatientCopay = rawPatientTotal;
+  if (copayCap !== undefined && copayCap > 0 && finalPatientCopay > copayCap) {
+    finalPatientCopay = copayCap;
   }
-  finalPatientCopayMinor = Math.max(0, Math.min(totalGrossMinor, finalPatientCopayMinor));
 
   return {
-    totalGross: fromMinorUnits(totalGrossMinor),
-    patientCopay: fromMinorUnits(finalPatientCopayMinor),
-    insurerClaim: fromMinorUnits(totalGrossMinor - finalPatientCopayMinor),
+    totalGross: toMoney(totalGross),
+    patientCopay: toMoney(finalPatientCopay),
+    insurerClaim: toMoney(totalGross - finalPatientCopay),
     items: calculatedItems,
   };
 }
 
 /**
- * Distribute an already-applied header cap across the split lines using
- * exact integer minor units and Hamilton largest-remainder allocation.
+ * Distribute an already-applied header cap across the split lines.
  *
- * Guarantees exact cent reconciliation:
- *   - `sum(line.patientShare) === header.patientCopay`
- *   - `sum(line.insurerShare) === header.insurerClaim`
- *   - `line.patientShare + line.insurerShare === line.grossAmount`
+ * The cap is shared in proportion to each line's raw patient share; the final
+ * line absorbs the rounding remainder so the lines sum exactly to the header.
+ * Without a cap (or when the cap is not binding) the breakdown is returned
+ * unchanged.
  */
 export function applyCopayCap(
   breakdown: SplitBillBreakdown,
@@ -211,49 +200,41 @@ export function applyCopayCap(
     copayCap === undefined ||
     !Number.isFinite(copayCap) ||
     copayCap <= 0 ||
+    breakdown.patientCopay <= copayCap ||
     breakdown.items.length === 0
   ) {
     return breakdown;
   }
 
-  const capMinor = toMinorUnits(copayCap);
-  const rawPatientSharesMinor = breakdown.items.map((item) =>
-    Math.max(0, toMinorUnits(item.patientShare)),
+  const rawPatientTotal = breakdown.items.reduce(
+    (total, item) => total + item.patientShare,
+    0,
   );
-  const rawPatientTotalMinor = sumMinorUnits(rawPatientSharesMinor);
-  if (rawPatientTotalMinor <= 0 || rawPatientTotalMinor <= capMinor) {
-    return breakdown;
-  }
+  if (rawPatientTotal <= 0) return breakdown;
 
-  const grossSharesMinor = breakdown.items.map((item) =>
-    Math.max(0, toMinorUnits(item.grossAmount)),
-  );
-  const totalGrossMinor = sumMinorUnits(grossSharesMinor);
-  const targetMinor = Math.min(capMinor, totalGrossMinor);
+  const target = Math.min(copayCap, breakdown.totalGross);
+  const factor = target / rawPatientTotal;
+  const items: SplitBillItem[] = [];
+  let allocated = 0;
 
-  const allocatedMinor = allocateLargestRemainderMinorUnits(
-    targetMinor,
-    rawPatientSharesMinor,
-    grossSharesMinor,
-  );
-  const actualPatientTotalMinor = sumMinorUnits(allocatedMinor);
-
-  const items: SplitBillItem[] = breakdown.items.map((item, index) => {
-    const grossMinor = grossSharesMinor[index];
-    const patientShareMinor = allocatedMinor[index];
-    const insurerShareMinor = grossMinor - patientShareMinor;
-    return {
+  breakdown.items.forEach((item, index) => {
+    const isLast = index === breakdown.items.length - 1;
+    let patientShare = isLast
+      ? toMoney(target - allocated)
+      : toMoney(item.patientShare * factor);
+    patientShare = Math.max(0, Math.min(item.grossAmount, patientShare));
+    allocated = toMoney(allocated + patientShare);
+    items.push({
       ...item,
-      grossAmount: fromMinorUnits(grossMinor),
-      patientShare: fromMinorUnits(patientShareMinor),
-      insurerShare: fromMinorUnits(insurerShareMinor),
-    };
+      patientShare,
+      insurerShare: toMoney(item.grossAmount - patientShare),
+    });
   });
 
   return {
-    totalGross: fromMinorUnits(totalGrossMinor),
-    patientCopay: fromMinorUnits(actualPatientTotalMinor),
-    insurerClaim: fromMinorUnits(totalGrossMinor - actualPatientTotalMinor),
+    totalGross: toMoney(breakdown.totalGross),
+    patientCopay: toMoney(target),
+    insurerClaim: toMoney(breakdown.totalGross - target),
     items,
   };
 }
@@ -356,7 +337,7 @@ export async function updateInsuranceProvider(
   providerId: string,
   patch: Partial<InsuranceProviderInput>,
 ): Promise<InsuranceProvider> {
-  const payload: UpdateDto<'insurance_providers'> = {
+  const payload: Record<string, unknown> = {
     ...patch,
     updated_at: new Date().toISOString(),
   };
@@ -562,7 +543,7 @@ export async function updateClaimStatus(
   status: ClaimStatus,
   rejectionReason?: string | null,
 ): Promise<InsuranceClaim> {
-  const payload: UpdateDto<'insurance_claims'> = {
+  const payload: Record<string, unknown> = {
     status,
     rejection_reason: status === 'rejected' ? rejectionReason ?? null : null,
     updated_at: new Date().toISOString(),
@@ -630,16 +611,12 @@ export function buildClaimSettlementLines(input: {
     throw new Error('Select the receivable and settlement accounts first.');
   }
 
-  const settledMinor = toMinorUnits(input.settledAmount);
-  const disallowanceMinor = toMinorUnits(input.disallowanceAmount);
-  const insurerClaimMinor = toMinorUnits(input.insurerClaimAmount);
-  if (settledMinor + disallowanceMinor !== insurerClaimMinor) {
+  const settled = toMoney(input.settledAmount);
+  const disallowance = toMoney(input.disallowanceAmount);
+  const insurerClaim = toMoney(input.insurerClaimAmount);
+  if (toMoney(settled + disallowance) !== insurerClaim) {
     throw new Error('Settlement and disallowance must add up to the insurer claim.');
   }
-
-  const settled = fromMinorUnits(settledMinor);
-  const disallowance = fromMinorUnits(disallowanceMinor);
-  const insurerClaim = fromMinorUnits(insurerClaimMinor);
 
   const lines: ClaimSettlementJournalLine[] = [];
   if (settled > 0) {
@@ -704,12 +681,7 @@ async function postClaimSettlementJournal(
     p_reference: remittanceReference,
     p_source_type: 'insurance_claim',
     p_source_id: claimId,
-    p_lines: lines.map((line) => ({
-      account_id: line.account_id,
-      debit: line.debit,
-      credit: line.credit,
-      description: line.description,
-    })),
+    p_lines: lines,
     p_posting_key: `insurance-claim-settlement:${claimId}`,
   });
 
@@ -746,20 +718,17 @@ export async function settleInsuranceClaim(
     throw new Error('This claim has already been settled.');
   }
 
-  const insurerClaimMinor = toMinorUnits(row.insurer_claim_amount);
-  const settledMinor = toMinorUnits(payload.settledAmount);
-  if (settledMinor < 0) throw new Error('A settlement cannot be negative.');
-  if (settledMinor > insurerClaimMinor) {
+  const insurerClaimAmount = toMoney(row.insurer_claim_amount);
+  const settledAmount = toMoney(payload.settledAmount);
+  if (settledAmount < 0) throw new Error('A settlement cannot be negative.');
+  if (settledAmount > insurerClaimAmount) {
     throw new Error('The settled amount cannot exceed the insurer claim.');
   }
   if (!payload.remittanceReference?.trim()) {
     throw new Error('A remittance reference is required.');
   }
 
-  const insurerClaimAmount = fromMinorUnits(insurerClaimMinor);
-  const settledAmount = fromMinorUnits(settledMinor);
-  const disallowanceMinor = insurerClaimMinor - settledMinor;
-  const disallowance = fromMinorUnits(disallowanceMinor);
+  const disallowance = toMoney(insurerClaimAmount - settledAmount);
 
   // Prefer explicit account choices from the remittance screen. When callers
   // omit them (older integrations), fall back to the provider's configured
@@ -777,28 +746,6 @@ export async function settleInsuranceClaim(
       : null;
   const journal = payload.journal ?? fallbackJournal;
 
-  if (row.invoice_id) {
-    const { error: rpcError } = await db.rpc('settle_insurance_claim', {
-      p_business_id: businessId,
-      p_claim_id: claimId,
-      p_settled_amount: settledAmount,
-      p_remittance_reference: payload.remittanceReference.trim(),
-      p_disallowance_reason:
-        disallowance > 0 ? payload.disallowanceReason ?? undefined : undefined,
-      p_receivable_account_id: journal?.receivableAccountId ?? undefined,
-      p_deposit_account_id: journal?.depositAccountId ?? undefined,
-      p_write_off_account_id: journal?.writeOffAccountId ?? undefined,
-    });
-    if (!rpcError) return;
-    const code = (rpcError as { code?: string })?.code ?? '';
-    const message = (rpcError as { message?: string })?.message ?? '';
-    const isMissingRpc =
-      code === '42883' ||
-      code === 'PGRST202' ||
-      message.includes('settle_insurance_claim');
-    if (!isMissingRpc) throw rpcError;
-  }
-
   let journalId: string | null = null;
   if (journal) {
     journalId = await postClaimSettlementJournal(
@@ -813,7 +760,7 @@ export async function settleInsuranceClaim(
     );
   }
 
-  const update: UpdateDto<'insurance_claims'> = {
+  const update: Record<string, unknown> = {
     settled_amount: settledAmount,
     approved_amount: settledAmount,
     disallowance_amount: Math.max(0, disallowance),
@@ -832,44 +779,6 @@ export async function settleInsuranceClaim(
     .eq('business_id', businessId);
 
   if (error) throw error;
-
-  if (row.invoice_id) {
-    const { data: linkedInvoice, error: invFetchError } = await db
-      .from('invoices')
-      .select('id, total_amount, amount_paid, status')
-      .eq('id', row.invoice_id)
-      .eq('business_id', businessId)
-      .single();
-    if (!invFetchError && linkedInvoice) {
-      const totalMinor = toMinorUnits(linkedInvoice.total_amount);
-      const existingPaidMinor = toMinorUnits(linkedInvoice.amount_paid);
-      const nextPaidMinor = Math.min(
-        totalMinor,
-        sumMinorUnits([existingPaidMinor, settledMinor, Math.max(0, disallowanceMinor)]),
-      );
-      const nextDueMinor = Math.max(0, totalMinor - nextPaidMinor);
-      const nextPaid = fromMinorUnits(nextPaidMinor);
-      const nextDue = fromMinorUnits(nextDueMinor);
-      const nextStatus =
-        nextDueMinor <= 0 && totalMinor > 0
-          ? 'paid'
-          : nextPaidMinor > 0
-            ? 'partially_paid'
-            : linkedInvoice.status;
-
-      const { error: invUpdateError } = await db
-        .from('invoices')
-        .update({
-          amount_paid: nextPaid,
-          amount_due: nextDue,
-          status: nextStatus,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', row.invoice_id)
-        .eq('business_id', businessId);
-      if (invUpdateError) throw invUpdateError;
-    }
-  }
 }
 
 /** CSV headers exactly as remittance clerks and HMO portals expect them. */
@@ -944,44 +853,31 @@ export function filterClaimsByStatus(
 
 /** Outstanding + settled roll-up shown on the station dashboard. */
 export function summarizeClaims(claims: readonly InsuranceClaim[]) {
-  let outstandingMinor = 0;
-  let settledMinor = 0;
-  let disallowedMinor = 0;
+  let outstanding = 0;
+  let settled = 0;
+  let disallowed = 0;
   let openClaims = 0;
 
   for (const claim of claims) {
-    const claimAmt = toMinorUnits(claim.insurer_claim_amount);
-    const settledAmt = toMinorUnits(claim.settled_amount);
-    const disallowedAmt = toMinorUnits(claim.disallowance_amount);
-    outstandingMinor = sumMinorUnits([outstandingMinor, claimAmt - settledAmt]);
-    settledMinor = sumMinorUnits([settledMinor, settledAmt]);
-    disallowedMinor = sumMinorUnits([disallowedMinor, disallowedAmt]);
+    outstanding += toMoney(claim.insurer_claim_amount) - toMoney(claim.settled_amount);
+    settled += toMoney(claim.settled_amount);
+    disallowed += toMoney(claim.disallowance_amount);
     if (claim.status !== 'settled' && claim.status !== 'rejected') openClaims += 1;
   }
 
   return {
-    outstanding: fromMinorUnits(outstandingMinor),
-    settled: fromMinorUnits(settledMinor),
-    disallowed: fromMinorUnits(disallowedMinor),
+    outstanding: toMoney(outstanding),
+    settled: toMoney(settled),
+    disallowed: toMoney(disallowed),
     openClaims,
   };
 }
 
 /** Claim items for a specific claim (used by exports or audits). */
 export function summarizeClaimItems(items: readonly InsuranceClaimItem[]) {
-  let grossMinor = 0;
-  let patientMinor = 0;
-  let insurerMinor = 0;
-
-  for (const item of items) {
-    grossMinor = sumMinorUnits([grossMinor, toMinorUnits(item.gross_amount)]);
-    patientMinor = sumMinorUnits([patientMinor, toMinorUnits(item.patient_share)]);
-    insurerMinor = sumMinorUnits([insurerMinor, toMinorUnits(item.insurer_share)]);
-  }
-
   return {
-    gross: fromMinorUnits(grossMinor),
-    patient: fromMinorUnits(patientMinor),
-    insurer: fromMinorUnits(insurerMinor),
+    gross: toMoney(items.reduce((total, item) => total + toMoney(item.gross_amount), 0)),
+    patient: toMoney(items.reduce((total, item) => total + toMoney(item.patient_share), 0)),
+    insurer: toMoney(items.reduce((total, item) => total + toMoney(item.insurer_share), 0)),
   };
 }

@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { getWardsAndBeds } from '@/services/inpatientService';
 import { getBatchExpiryStatus, listMedicationBatches } from '@/services/pharmacyService';
@@ -5,7 +6,7 @@ import { listInsuranceClaims } from '@/services/insuranceService';
 import type { AcuityLevel } from '@/types/healthcare';
 import type { VisitStage } from '@/services/healthcareService';
 
-const db = supabase;
+const db = supabase as unknown as SupabaseClient;
 
 export type HealthcareDashboardWindow = 7 | 30 | 90;
 
@@ -222,7 +223,7 @@ export async function getHealthcarePlatformDashboard(
     listInsuranceClaims(businessId).catch(() => []),
     db
       .from('doctor_fee_earnings')
-      .select('status, earned_commission, consultation_amount, lab_amount, radiology_amount, procedure_amount, accommodation_amount')
+      .select('status, net_doctor_fee, consultation_amount, lab_amount, radiology_amount, procedure_amount, accommodation_amount')
       .eq('business_id', businessId)
       .limit(300),
     db
@@ -434,7 +435,15 @@ export async function getHealthcarePlatformDashboard(
   }
 
   // ── 7. Doctor Commissions ────────────────────────────────────────────────
-  const commissionRows = commissionsRes.data ?? [];
+  const commissionRows = (commissionsRes.data ?? []) as Array<{
+    status?: string | null;
+    net_doctor_fee?: number | null;
+    consultation_amount?: number | null;
+    lab_amount?: number | null;
+    radiology_amount?: number | null;
+    procedure_amount?: number | null;
+    accommodation_amount?: number | null;
+  }>;
   let pendingAmount = 0;
   let settledAmount = 0;
   let pendingCount = 0;
@@ -444,8 +453,8 @@ export async function getHealthcarePlatformDashboard(
   let procedureAmount = 0;
   let accommodationAmount = 0;
   for (const r of commissionRows) {
-    const fee = toNum(r.earned_commission);
-    if (r.status === 'paid') settledAmount += fee;
+    const fee = toNum(r.net_doctor_fee);
+    if (r.status === 'settled') settledAmount += fee;
     else if (r.status === 'pending' || r.status === 'approved') {
       pendingAmount += fee;
       pendingCount += 1;

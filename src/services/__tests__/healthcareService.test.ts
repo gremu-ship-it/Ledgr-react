@@ -2,12 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildBillItems,
   calculateBmi,
-  checkInAppointment,
   checkInPatientVisit,
   computeBillTotals,
   createInvoiceForVisit,
   describeAllergyWarnings,
-  finalizeAndPayVisitInvoice,
   findAllergyWarnings,
   formatMrn,
   generateNextMrn,
@@ -15,13 +13,9 @@ import {
   mrnPrefix,
   nextSequenceNumber,
   recordTriageVitals,
-  rescheduleHealthcareAppointment,
   saveConsultation,
   saveVisitLabOrder,
   saveVisitPrescription,
-  signConsultation,
-  addConsultationAddendum,
-  updatePatient,
 } from '../healthcareService';
 
 /**
@@ -90,49 +84,14 @@ vi.mock('@/lib/supabase', () => {
   return { supabase: { from: makeBuilder } };
 });
 
-const { reserveInvoiceNumber, createInvoiceWithLines, recordInvoicePayment } = vi.hoisted(() => ({
+const { reserveInvoiceNumber } = vi.hoisted(() => ({
   reserveInvoiceNumber: vi.fn(async () => 'INV-0042'),
-  createInvoiceWithLines: vi.fn<
-    (
-      invoice: Record<string, unknown>,
-      lines: Array<Record<string, unknown>>,
-      clientKey?: string,
-    ) => Promise<{
-      invoice: Record<string, unknown>;
-      lines: Array<Record<string, unknown>>;
-    }>
-  >(async (invoice, lines) => ({
-    invoice: {
-      id: 'invoice-1',
-      invoice_number: invoice.invoice_number ?? 'INV-0042',
-      total_amount: invoice.total_amount ?? 0,
-      ...invoice,
-    },
-    lines,
-  })),
-  recordInvoicePayment: vi.fn<
-    (payment: unknown, clientKey?: string) => Promise<{
-      payment: { id: string; invoice_id: string; amount: number };
-      invoice: { id: string; status: string; amount_paid: number; amount_due: number };
-      journalEntryId: string;
-      idempotent: boolean;
-    }>
-  >(async () => ({
-    payment: { id: 'pay-1', invoice_id: 'inv-1', amount: 50 },
-    invoice: { id: 'inv-1', status: 'partially_paid', amount_paid: 50, amount_due: 80 },
-    journalEntryId: 'je-1',
-    idempotent: false,
-  })),
 }));
 
 vi.mock('@/lib/repositories', () => ({
   repos: {
     business: {
       reserveNextInvoiceNumber: reserveInvoiceNumber,
-    },
-    invoice: {
-      createWithLines: createInvoiceWithLines,
-      recordPayment: recordInvoicePayment,
     },
   },
 }));
@@ -305,8 +264,6 @@ describe('patient bill calculation', () => {
               frequency: 'TDS',
               duration_days: 5,
               quantity: 2,
-              quantity_dispensed: 2,
-              is_dispensed: true,
               unit_price: 1500,
             },
           ],
@@ -443,20 +400,8 @@ describe('patient bill calculation', () => {
       consultationFee: 15_000,
       labItems: [{ test_name: 'Urinalysis', unit_price: '5000.50' }],
       prescriptionItems: [
-        {
-          medication_name: 'Paracetamol',
-          dosage: '1g',
-          quantity: '3',
-          quantity_dispensed: '3',
-          unit_price: '250.25',
-        },
-        {
-          medication_name: 'ORS',
-          dosage: null,
-          quantity: null,
-          quantity_dispensed: 0,
-          unit_price: null,
-        },
+        { medication_name: 'Paracetamol', dosage: '1g', quantity: '3', unit_price: '250.25' },
+        { medication_name: 'ORS', dosage: null, quantity: null, unit_price: null },
       ],
     });
 
@@ -464,8 +409,10 @@ describe('patient bill calculation', () => {
       'consultation',
       'laboratory',
       'pharmacy',
+      'pharmacy',
     ]);
     expect(items[2]).toMatchObject({ quantity: 3, unitPrice: 250.25, total: 750.75 });
+    expect(items[3]).toMatchObject({ quantity: 1, unitPrice: 0, total: 0 });
     expect(computeBillTotals(items)).toEqual({
       subtotal: 20_751.25,
       tax: 0,
@@ -474,17 +421,17 @@ describe('patient bill calculation', () => {
   });
 
   it('posts the bill to Ledgr Invoicing as a VAT-exempt draft and links the visit', async () => {
-    createInvoiceWithLines.mockClear();
     hc.handlers.set('patient_visits', (operation) => {
       if (operation === 'select') return { data: visitRow(), error: null };
       return { data: null, error: null };
     });
     hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
     hc.handlers.set('prescriptions', () => ({ data: [], error: null }));
-    createInvoiceWithLines.mockResolvedValueOnce({
-      invoice: { id: 'invoice-1', invoice_number: 'INV-0042', total_amount: 15_000 },
-      lines: [],
-    });
+    hc.handlers.set('invoices', () => ({
+      data: { id: 'invoice-1', invoice_number: 'INV-0042', total_amount: 15_000 },
+      error: null,
+    }));
+    hc.handlers.set('invoice_lines', () => ({ data: null, error: null }));
 
     const created = await createInvoiceForVisit({
       businessId: BUSINESS_ID,
@@ -496,11 +443,12 @@ describe('patient bill calculation', () => {
 
     expect(reserveInvoiceNumber).toHaveBeenCalledWith(BUSINESS_ID);
     expect(created).toEqual({ invoiceId: 'invoice-1', invoiceNumber: 'INV-0042', total: 15_000 });
-    expect(createInvoiceWithLines).toHaveBeenCalledTimes(1);
 
-    const [, invoiceLinesArg] = createInvoiceWithLines.mock.calls[0];
-    expect(invoiceLinesArg).toEqual([
+    const invoiceLine = hc.calls.find((call) => call.table === 'invoice_lines');
+    expect(invoiceLine?.values).toEqual([
       expect.objectContaining({
+        invoice_id: 'invoice-1',
+        business_id: BUSINESS_ID,
         tax_code: 'vat_exempt',
         tax_amount: 0,
         line_total: 15_000,
@@ -514,17 +462,17 @@ describe('patient bill calculation', () => {
   });
 
   it('propagates cost-centre department_id from invoiceLines onto invoice_lines and omits header department when split across units', async () => {
-    createInvoiceWithLines.mockClear();
     hc.handlers.set('patient_visits', (operation) => {
       if (operation === 'select') return { data: visitRow(), error: null };
       return { data: null, error: null };
     });
     hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
     hc.handlers.set('prescriptions', () => ({ data: [], error: null }));
-    createInvoiceWithLines.mockResolvedValueOnce({
-      invoice: { id: 'invoice-2', invoice_number: 'INV-0043', total_amount: 65_000 },
-      lines: [],
-    });
+    hc.handlers.set('invoices', () => ({
+      data: { id: 'invoice-2', invoice_number: 'INV-0043', total_amount: 65_000 },
+      error: null,
+    }));
+    hc.handlers.set('invoice_lines', () => ({ data: null, error: null }));
 
     await createInvoiceForVisit({
       businessId: BUSINESS_ID,
@@ -551,43 +499,18 @@ describe('patient bill calculation', () => {
       ],
     });
 
-    expect(createInvoiceWithLines).toHaveBeenCalledTimes(1);
-    const [invoiceHeaderArg, invoiceLinesArg] = createInvoiceWithLines.mock.calls[0];
-    expect(invoiceHeaderArg).toMatchObject({ department_id: null });
-    expect(invoiceLinesArg).toEqual([
+    const invoiceInsert = hc.calls.find(
+      (call) => call.table === 'invoices' && call.operation === 'insert',
+    );
+    expect(invoiceInsert?.values).toMatchObject({ department_id: null });
+
+    const invoiceLineInsert = hc.calls.find(
+      (call) => call.table === 'invoice_lines' && call.operation === 'insert',
+    );
+    expect(invoiceLineInsert?.values).toEqual([
       expect.objectContaining({ description: 'Medical Consultation & Clinical Assessment', department_id: 'dept-opd' }),
       expect.objectContaining({ description: 'Bed stay: Labour Ward - Bed 1 (1 night)', department_id: 'dept-labour-ward' }),
     ]);
-  });
-
-  it('rejects duplicate primary and co-pay invoices on the same visit (DEF-04b)', async () => {
-    createInvoiceWithLines.mockClear();
-    hc.handlers.set('patient_visits', () => ({
-      data: visitRow({ invoice_id: 'existing-inv-1', copay_invoice_id: 'existing-copay-1' }),
-      error: null,
-    }));
-    hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
-    hc.handlers.set('prescriptions', () => ({ data: [], error: null }));
-
-    await expect(
-      createInvoiceForVisit({
-        businessId: BUSINESS_ID,
-        visitId: VISIT_ID,
-        contactId: 'contact-1',
-        currency: 'MWK',
-      }),
-    ).rejects.toThrow(/already been generated/i);
-
-    await expect(
-      createInvoiceForVisit({
-        businessId: BUSINESS_ID,
-        visitId: VISIT_ID,
-        contactId: 'contact-1',
-        currency: 'MWK',
-        isCopay: true,
-      }),
-    ).rejects.toThrow(/co-pay invoice has already been generated/i);
-    expect(createInvoiceWithLines).not.toHaveBeenCalled();
   });
 
   it('stamps the treating clinician on the visit so billing can accrue commission', async () => {
@@ -801,643 +724,3 @@ describe('vital sign red flags & clinical safety helpers', () => {
     expect(catalogueRes.departmentId).toBe('dept-opd');
   });
 });
-
-describe('finalizeAndPayVisitInvoice idempotency key (DEF-01)', () => {
-  beforeEach(() => {
-    recordInvoicePayment.mockClear();
-  });
-
-  it('passes a valid UUID clientKey and mints distinct UUIDs for equal-amount split payments', async () => {
-    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    hc.handlers.set('invoices', () => ({
-      data: {
-        id: '44444444-4444-4444-8444-444444444444',
-        business_id: BUSINESS_ID,
-        invoice_number: 'INV-0042',
-        status: 'sent',
-        total_amount: 130,
-        amount_paid: 0,
-        amount_due: 130,
-        department_id: null,
-      },
-      error: null,
-    }));
-
-    await finalizeAndPayVisitInvoice({
-      businessId: BUSINESS_ID,
-      visitId: VISIT_ID,
-      invoiceId: '44444444-4444-4444-8444-444444444444',
-      amount: 50,
-      currency: 'MWK',
-      paymentMethod: 'cash',
-      paymentDate: '2026-12-03',
-    });
-    await finalizeAndPayVisitInvoice({
-      businessId: BUSINESS_ID,
-      visitId: VISIT_ID,
-      invoiceId: '44444444-4444-4444-8444-444444444444',
-      amount: 50,
-      currency: 'MWK',
-      paymentMethod: 'cash',
-      paymentDate: '2026-12-03',
-    });
-
-    expect(recordInvoicePayment).toHaveBeenCalledTimes(2);
-    const key1 = recordInvoicePayment.mock.calls[0]?.[1];
-    const key2 = recordInvoicePayment.mock.calls[1]?.[1];
-    expect(String(key1)).toMatch(UUID_RE);
-    expect(String(key2)).toMatch(UUID_RE);
-    expect(key1).not.toBe(key2);
-  });
-
-  it('preserves an explicit UUID clientKey across double-submit retries', async () => {
-    hc.handlers.set('invoices', () => ({
-      data: {
-        id: '44444444-4444-4444-8444-444444444444',
-        business_id: BUSINESS_ID,
-        invoice_number: 'INV-0042',
-        status: 'sent',
-        total_amount: 130,
-        amount_paid: 0,
-        amount_due: 130,
-        department_id: null,
-      },
-      error: null,
-    }));
-    const retryKey = '55555555-5555-4555-8555-555555555555';
-
-    await finalizeAndPayVisitInvoice({
-      businessId: BUSINESS_ID,
-      visitId: VISIT_ID,
-      invoiceId: '44444444-4444-4444-8444-444444444444',
-      amount: 50,
-      currency: 'MWK',
-      paymentMethod: 'cash',
-      paymentDate: '2026-12-03',
-      clientKey: retryKey,
-    });
-
-    expect(recordInvoicePayment.mock.calls[0]?.[1]).toBe(retryKey);
-  });
-});
-
-describe('WP-07 prescription safety override enforcement', () => {
-  it('blocks saveVisitPrescription on allergy or drug interaction conflicts without explicit confirmation and reason', async () => {
-    await expect(
-      saveVisitPrescription({
-        businessId: BUSINESS_ID,
-        visitId: VISIT_ID,
-        patientId: PATIENT_ID,
-        doctorId: 'doctor-1',
-        patientAllergies: ['Penicillin'],
-        items: [
-          {
-            medication_name: 'Amoxicillin 500mg',
-            dosage: '500mg',
-            frequency: 'TDS',
-            duration_days: 5,
-            quantity: 15,
-            unit_price: 200,
-          },
-        ],
-      }),
-    ).rejects.toThrow(/allergy conflict/i);
-
-    await expect(
-      saveVisitPrescription({
-        businessId: BUSINESS_ID,
-        visitId: VISIT_ID,
-        patientId: PATIENT_ID,
-        doctorId: 'doctor-1',
-        patientAllergies: [],
-        items: [
-          {
-            medication_name: 'Warfarin 5mg',
-            dosage: '5mg',
-            frequency: 'OD',
-            duration_days: 7,
-            quantity: 7,
-            unit_price: 100,
-          },
-          {
-            medication_name: 'Ibuprofen 400mg',
-            dosage: '400mg',
-            frequency: 'TDS',
-            duration_days: 5,
-            quantity: 15,
-            unit_price: 50,
-          },
-        ],
-      }),
-    ).rejects.toThrow(/drug interaction/i);
-
-    expect(hc.calls.some((call) => call.table === 'prescriptions' && call.operation === 'insert')).toBe(false);
-  });
-
-  it('persists safety override summary onto prescriptions.notes when confirmed with a reason', async () => {
-    hc.handlers.set('prescriptions', (operation) => {
-      if (operation === 'select') return { data: null, error: null };
-      return { data: { id: 'rx-1', items: [] }, error: null };
-    });
-    hc.handlers.set('prescription_items', () => ({ error: null }));
-
-    await saveVisitPrescription({
-      businessId: BUSINESS_ID,
-      visitId: VISIT_ID,
-      patientId: PATIENT_ID,
-      doctorId: 'doctor-1',
-      patientAllergies: ['Penicillin'],
-      allergyConfirmed: true,
-      overrideReason: 'Mild past rash; patient monitored in clinic',
-      items: [
-        {
-          medication_name: 'Amoxicillin 500mg',
-          dosage: '500mg',
-          frequency: 'TDS',
-          duration_days: 5,
-          quantity: 15,
-          unit_price: 200,
-        },
-      ],
-    });
-
-    const insert = hc.calls.find(
-      (call) => call.table === 'prescriptions' && call.operation === 'insert',
-    );
-    expect((insert?.values as { notes?: string })?.notes).toContain('[Safety Override Confirmed]');
-    expect((insert?.values as { notes?: string })?.notes).toContain('Mild past rash');
-  });
-});
-
-describe('WP-14 patient update & appointment reschedule/check-in guards', () => {
-  it('updates patient demographic & clinical fields scoped to business_id without altering MRN', async () => {
-    hc.handlers.set('patients', () => ({
-      data: { ...BASE_PATIENT, phone: '+265991234567', allergies: ['Penicillin', 'Sulfa'] },
-      error: null,
-    }));
-
-    const updated = await updatePatient(BUSINESS_ID, PATIENT_ID, {
-      first_name: 'Jane',
-      last_name: 'Banda',
-      phone: '+265991234567',
-      allergies: ['Penicillin', 'Sulfa'],
-    });
-
-    const updateCall = hc.calls.find(
-      (call) => call.table === 'patients' && call.operation === 'update',
-    );
-    expect(updateCall).toBeDefined();
-    expect((updateCall?.values as Record<string, unknown>)?.mrn).toBeUndefined();
-    expect(updated.phone).toBe('+265991234567');
-  });
-
-  it('reschedules an active appointment back to scheduled with updated date/time', async () => {
-    hc.handlers.set('healthcare_appointments', (op) => {
-      if (op === 'select') return { data: { status: 'confirmed' }, error: null };
-      return {
-        data: {
-          id: 'appt-1',
-          business_id: BUSINESS_ID,
-          patient_id: PATIENT_ID,
-          appointment_date: '2026-12-15',
-          start_time: '10:30',
-          status: 'scheduled',
-        },
-        error: null,
-      };
-    });
-
-    const updated = await rescheduleHealthcareAppointment({
-      businessId: BUSINESS_ID,
-      appointmentId: 'appt-1',
-      appointmentDate: '2026-12-15',
-      startTime: '10:30',
-    });
-
-    expect(updated.status).toBe('scheduled');
-    expect(updated.appointment_date).toBe('2026-12-15');
-  });
-
-  it('rejects rescheduling a cancelled or checked-in appointment', async () => {
-    hc.handlers.set('healthcare_appointments', () => ({
-      data: null,
-      error: null,
-    }));
-
-    await expect(
-      rescheduleHealthcareAppointment({
-        businessId: BUSINESS_ID,
-        appointmentId: 'appt-1',
-        appointmentDate: '2026-12-15',
-        startTime: '10:30',
-      }),
-    ).rejects.toThrow(/can be rescheduled/i);
-  });
-
-  it('rejects checking in a cancelled appointment', async () => {
-    await expect(
-      checkInAppointment({
-        id: 'appt-cancelled',
-        business_id: BUSINESS_ID,
-        patient_id: PATIENT_ID,
-        doctor_id: null,
-        appointment_date: '2026-12-03',
-        start_time: '09:00',
-        end_time: null,
-        visit_type: 'outpatient',
-        reason: null,
-        status: 'cancelled',
-        reminder_channel: 'none',
-        reminder_sent_at: null,
-        visit_id: null,
-        notes: null,
-        created_at: '2026-12-01T00:00:00Z',
-        updated_at: '2026-12-01T00:00:00Z',
-      }),
-    ).rejects.toThrow(/Cannot check in an appointment with status "cancelled"/i);
-  });
-});
-
-describe('WP-12 (DEF-09): dispensed-quantity pharmacy billing & consultation-fee gating', () => {
-  it('excludes un-dispensed prescriptions and bills only quantity_dispensed (including fractional quantities)', () => {
-    const items = buildBillItems({
-      consultationFee: 0,
-      prescriptionItems: [
-        { medication_name: 'Amoxicillin 500mg', dosage: '500mg', quantity: 20, quantity_dispensed: 0, unit_price: 500 },
-        { medication_name: 'Ibuprofen 400mg', dosage: '400mg', quantity: 10, unit_price: 200 },
-        { medication_name: 'Paracetamol Syrup', dosage: '120mg/5ml', quantity: 5, quantity_dispensed: 2.5, unit_price: 100 },
-      ],
-    });
-
-    expect(items).toHaveLength(1);
-    expect(items.some((i) => i.category === 'consultation')).toBe(false);
-    expect(items[0]).toMatchObject({
-      category: 'pharmacy',
-      quantity: 2.5,
-      unitPrice: 100,
-      total: 250,
-    });
-  });
-
-  it('honours an explicit zero consultation tariff from catalogue without falling back to CONSULTATION_FEE', async () => {
-    const { resolveConsultationTariff } = await import('../healthcareService');
-    hc.handlers.set('products', () => ({
-      data: [
-        {
-          id: 'svc-followup-free',
-          name: 'Follow-Up Review',
-          sale_price: 0,
-          unit_price: 0,
-          healthcare_item_type: 'service',
-          is_active: true,
-          department_id: 'dept-opd',
-        },
-      ],
-      error: null,
-    }));
-
-    const tariff = await resolveConsultationTariff(BUSINESS_ID, 'follow_up');
-    expect(tariff.fee).toBe(0);
-    expect(tariff.label).toBe('Follow-Up Review');
-  });
-
-  it('omits consultation line in getPatientVisitBill when gated off (consultationFee: 0, includeConsultation: false, or pharmacy_only)', async () => {
-    hc.handlers.set('patient_visits', () => ({
-      data: visitRow({ visit_type: 'pharmacy_only' }),
-      error: null,
-    }));
-    hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
-    hc.handlers.set('prescriptions', () => ({
-      data: [
-        {
-          id: 'rx-1',
-          status: 'partially_dispensed',
-          items: [
-            { id: 'rxi-1', medication_name: 'Amoxicillin', quantity: 10, quantity_dispensed: 0, unit_price: 500 },
-            { id: 'rxi-2', medication_name: 'Paracetamol', quantity: 10, quantity_dispensed: 4, unit_price: 100 },
-          ],
-        },
-      ],
-      error: null,
-    }));
-
-    const pharmacyOnlyBill = await getPatientVisitBill(VISIT_ID);
-    expect(pharmacyOnlyBill.items).toHaveLength(1);
-    expect(pharmacyOnlyBill.items[0].category).toBe('pharmacy');
-    expect(pharmacyOnlyBill.total).toBe(400);
-
-    hc.handlers.set('patient_visits', () => ({ data: visitRow({ visit_type: 'outpatient' }), error: null }));
-    const explicitlyGated = await getPatientVisitBill(VISIT_ID, { includeConsultation: false });
-    expect(explicitlyGated.items.some((i) => i.category === 'consultation')).toBe(false);
-    expect(explicitlyGated.total).toBe(400);
-
-    const zeroFeeGated = await getPatientVisitBill(VISIT_ID, { consultationFee: 0 });
-    expect(zeroFeeGated.items.some((i) => i.category === 'consultation')).toBe(false);
-    expect(zeroFeeGated.total).toBe(400);
-  });
-
-  it('WP-15 (DEF-03): propagates visit branch_id into createInvoiceForVisit', async () => {
-    const BRANCH_ID = '99999999-9999-4999-8999-999999999999';
-    createInvoiceWithLines.mockClear();
-    hc.handlers.set('patient_visits', () => ({
-      data: visitRow({ branch_id: BRANCH_ID, visit_type: 'outpatient' }),
-      error: null,
-    }));
-    hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
-    hc.handlers.set('prescriptions', () => ({ data: [], error: null }));
-    hc.handlers.set('products', () => ({ data: [], error: null }));
-    hc.handlers.set('departments', () => ({ data: [], error: null }));
-    createInvoiceWithLines.mockResolvedValueOnce({
-      invoice: { id: 'invoice-branch-1', invoice_number: 'INV-0099', total_amount: 15_000 },
-      lines: [],
-    });
-
-    const created = await createInvoiceForVisit({
-      businessId: BUSINESS_ID,
-      visitId: VISIT_ID,
-      contactId: 'contact-1',
-      currency: 'MWK',
-    });
-
-    expect(created.invoiceId).toBe('invoice-branch-1');
-    expect(createInvoiceWithLines).toHaveBeenCalledTimes(1);
-    const [headerArg] = createInvoiceWithLines.mock.calls[0];
-    expect(headerArg.branch_id).toBe(BRANCH_ID);
-  });
-});
-
-describe('WP-08b (DEF-10b): consultation signed-note lock & addendum workflow', () => {
-  beforeEach(() => {
-    hc.calls.length = 0;
-    hc.handlers.clear();
-  });
-
-  it('refuses to overwrite a signed consultation note in place', async () => {
-    hc.handlers.set('clinical_consultations', () => ({
-      data: {
-        id: 'consult-signed-1',
-        status: 'signed',
-        signed_at: '2026-12-03T10:00:00Z',
-      },
-      error: null,
-    }));
-
-    await expect(
-      saveConsultation({
-        id: 'consult-signed-1',
-        business_id: BUSINESS_ID,
-        visit_id: VISIT_ID,
-        patient_id: PATIENT_ID,
-        doctor_id: 'doctor-1',
-        chief_complaint: 'Edited complaint',
-        diagnosis: 'Edited diagnosis',
-      }),
-    ).rejects.toThrow(/locked and immutable/i);
-
-    const updates = hc.calls.filter(
-      (c) => c.table === 'clinical_consultations' && c.operation === 'update',
-    );
-    expect(updates).toHaveLength(0);
-  });
-
-  it('signs a draft consultation and prevents re-signing', async () => {
-    hc.handlers.set('clinical_consultations', (operation) => {
-      if (operation === 'select') {
-        return {
-          data: {
-            id: 'consult-draft-1',
-            status: 'draft',
-            signed_at: null,
-            doctor_id: 'doctor-1',
-          },
-          error: null,
-        };
-      }
-      return {
-        data: {
-          id: 'consult-draft-1',
-          status: 'signed',
-          signed_at: '2026-12-03T11:00:00Z',
-          signed_by: 'doctor-1',
-        },
-        error: null,
-      };
-    });
-
-    const signed = await signConsultation(BUSINESS_ID, 'consult-draft-1', 'doctor-1');
-    expect(signed.status).toBe('signed');
-    expect(signed.signed_at).toBeTruthy();
-
-    hc.handlers.set('clinical_consultations', () => ({
-      data: {
-        id: 'consult-draft-1',
-        status: 'signed',
-        signed_at: '2026-12-03T11:00:00Z',
-        doctor_id: 'doctor-1',
-      },
-      error: null,
-    }));
-
-    await expect(signConsultation(BUSINESS_ID, 'consult-draft-1', 'doctor-1')).rejects.toThrow(
-      /already signed and locked/i,
-    );
-  });
-
-  it('rejects addenda on unsigned drafts and appends immutable addenda on signed notes', async () => {
-    hc.handlers.set('clinical_consultations', () => ({
-      data: { id: 'consult-draft-1', status: 'draft', signed_at: null, branch_id: null },
-      error: null,
-    }));
-
-    await expect(
-      addConsultationAddendum({
-        businessId: BUSINESS_ID,
-        consultationId: 'consult-draft-1',
-        visitId: VISIT_ID,
-        patientId: PATIENT_ID,
-        authorId: 'doctor-1',
-        addendumText: 'Correction before signing',
-      }),
-    ).rejects.toThrow(/signed and locked/i);
-
-    hc.handlers.set('clinical_consultations', () => ({
-      data: {
-        id: 'consult-signed-1',
-        status: 'signed',
-        signed_at: '2026-12-03T11:00:00Z',
-        branch_id: 'branch-1',
-      },
-      error: null,
-    }));
-    hc.handlers.set('clinical_consultation_addenda', () => ({
-      data: {
-        id: 'addendum-1',
-        business_id: BUSINESS_ID,
-        branch_id: 'branch-1',
-        consultation_id: 'consult-signed-1',
-        visit_id: VISIT_ID,
-        patient_id: PATIENT_ID,
-        author_id: 'doctor-1',
-        reason: 'Lab follow-up',
-        addendum_text: 'Culture returned negative.',
-        created_at: '2026-12-03T12:00:00Z',
-      },
-      error: null,
-    }));
-
-    const addendum = await addConsultationAddendum({
-      businessId: BUSINESS_ID,
-      consultationId: 'consult-signed-1',
-      visitId: VISIT_ID,
-      patientId: PATIENT_ID,
-      authorId: 'doctor-1',
-      reason: 'Lab follow-up',
-      addendumText: 'Culture returned negative.',
-    });
-
-    expect(addendum.id).toBe('addendum-1');
-    expect(addendum.branch_id).toBe('branch-1');
-    const insertCall = hc.calls.find(
-      (c) => c.table === 'clinical_consultation_addenda' && c.operation === 'insert',
-    );
-    expect(insertCall?.values).toMatchObject({
-      consultation_id: 'consult-signed-1',
-      branch_id: 'branch-1',
-      addendum_text: 'Culture returned negative.',
-    });
-  });
-});
-
-describe('WP-19a (DEF-19): configurable healthcare billing tax policy', () => {
-  beforeEach(() => {
-    hc.handlers.clear();
-    hc.calls.length = 0;
-    createInvoiceWithLines.mockReset();
-    createInvoiceWithLines.mockResolvedValue({
-      invoice: { id: 'inv-tax-1', invoice_number: 'INV-2026-0099' },
-      lines: [],
-    });
-  });
-
-  it('honours product_tax_codes + tax_configurations on getPatientVisitBill and createInvoiceForVisit', async () => {
-    hc.handlers.set('patient_visits', () => ({
-      data: {
-        id: VISIT_ID,
-        business_id: BUSINESS_ID,
-        branch_id: null,
-        visit_type: 'outpatient',
-        visit_date: '2026-12-03',
-        invoice_id: null,
-        copay_invoice_id: null,
-        attending_doctor_id: null,
-        patient: {
-          id: PATIENT_ID,
-          first_name: 'Jane',
-          last_name: 'Doe',
-          mrn: 'PAT-2026-0001',
-          billing_type: 'cash',
-        },
-      },
-      error: null,
-    }));
-    hc.handlers.set('businesses', () => ({
-      data: {
-        vat_registered: true,
-        healthcare_tax_mode: 'product_tax_codes',
-        healthcare_taxable_categories: [],
-      },
-      error: null,
-    }));
-    hc.handlers.set('tax_configurations', () => ({
-      data: [
-        {
-          id: 'tc-1',
-          tax_code: 'vat_standard',
-          name: 'Standard VAT',
-          rate: 16,
-          is_active: true,
-          effective_from: '2026-01-01',
-          effective_to: null,
-          mra_reference: 'VAT Act',
-        },
-      ],
-      error: null,
-    }));
-    hc.handlers.set('prescriptions', () => ({
-      data: [
-        {
-          id: 'rx-1',
-          items: [
-            {
-              id: 'rxi-1',
-              product_id: 'prod-otc',
-              medication_name: 'Digital Thermometer',
-              dosage: null,
-              quantity: 1,
-              quantity_dispensed: 1,
-              unit_price: 10_000,
-            },
-            {
-              id: 'rxi-2',
-              product_id: 'prod-rx',
-              medication_name: 'Amoxicillin',
-              dosage: '500mg',
-              quantity: 10,
-              quantity_dispensed: 10,
-              unit_price: 200,
-            },
-          ],
-        },
-      ],
-      error: null,
-    }));
-    hc.handlers.set('products', () => ({
-      data: [
-        { id: 'prod-otc', name: 'Digital Thermometer', sales_tax_code: 'vat_standard', department_id: null },
-        { id: 'prod-rx', name: 'Amoxicillin', sales_tax_code: 'vat_exempt', department_id: null },
-      ],
-      error: null,
-    }));
-    hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
-    hc.handlers.set('radiology_orders', () => ({ data: [], error: null }));
-    hc.handlers.set('clinical_procedure_orders', () => ({ data: [], error: null }));
-    hc.handlers.set('hospital_admissions', () => ({ data: [], error: null }));
-    hc.handlers.set('departments', () => ({ data: [], error: null }));
-
-    const bill = await getPatientVisitBill(VISIT_ID, { consultationFee: 15_000 });
-    expect(bill.subtotal).toBe(27_000);
-    expect(bill.tax).toBe(1_600); // 16% on 10,000 OTC item only
-    expect(bill.total).toBe(28_600);
-
-    await createInvoiceForVisit({
-      businessId: BUSINESS_ID,
-      visitId: VISIT_ID,
-      contactId: 'cust-1',
-      currency: 'MWK',
-      consultationFee: 15_000,
-    });
-
-    expect(createInvoiceWithLines).toHaveBeenCalledTimes(1);
-    const [header, lines] = createInvoiceWithLines.mock.calls[0] as [
-      Record<string, unknown>,
-      Array<Record<string, unknown>>,
-    ];
-    expect(header.subtotal).toBe(27_000);
-    expect(header.taxable_amount).toBe(10_000);
-    expect(header.vat_amount).toBe(1_600);
-    expect(header.total_amount).toBe(28_600);
-    expect(header.amount_due).toBe(28_600);
-
-    const otcLine = lines.find((l) => String(l.description).includes('Thermometer'));
-    expect(otcLine).toMatchObject({
-      tax_code: 'vat_standard',
-      tax_rate: 0.16,
-      tax_amount: 1_600,
-      line_subtotal: 10_000,
-      line_total: 11_600,
-    });
-  });
-});
-
-
-

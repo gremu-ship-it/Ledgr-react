@@ -92,11 +92,7 @@ export function HealthcareInventoryPage() {
   const currency = business?.base_currency ?? 'MWK';
   const { canWrite } = usePermissions();
 
-  useHealthcareRealtime(
-    businessId,
-    ['medication_batches', 'stock_movements', 'products'],
-    'inventory',
-  );
+  useHealthcareRealtime(businessId, ['pharmacy']);
 
   const [tab, setTab] = useState<InventoryTab>('register');
   const [search, setSearch] = useState('');

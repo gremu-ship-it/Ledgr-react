@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
-import type { TableName } from '@/dal/types/database';
 
 /**
  * Subscribe to live changes on healthcare queue/order tables for the active
@@ -9,7 +8,7 @@ import type { TableName } from '@/dal/types/database';
  */
 export function useHealthcareRealtime(
   businessId: string | null | undefined,
-  tables: readonly TableName[] = ['patient_visits'],
+  tables: readonly string[] = ['patient_visits'],
   channelSuffix = 'queue',
 ): void {
   const queryClient = useQueryClient();

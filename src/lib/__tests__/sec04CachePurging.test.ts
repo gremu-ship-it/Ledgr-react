@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
-import { beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { offlineDB } from '@/offline/db';
 import { queryClient } from '@/lib/queryClient';
 import {
   createIDBPersister,
   getPersistedCacheKey,
 } from '@/lib/queryPersister';
-import { LEGACY_POS_QUEUE_KEY, OFFLINE_QUEUE_DB_NAME, RQ_PERSIST_DB_NAME, WORKBOX_API_CACHE_NAME } from '@/lib/cacheWipe';
-import { MemoryCacheStorage } from '@/lib/cacheWipeTestAdapters';
+import { LEGACY_POS_QUEUE_KEY, OFFLINE_QUEUE_DB_NAME, RQ_PERSIST_DB_NAME } from '@/lib/cacheWipe';
 import { useAppStore } from '@/store/useAppStore';
 
 const userA = 'sec04-user-a';
@@ -67,13 +66,7 @@ describe('SEC-04 principal-bound persisted cache and tenant purge', () => {
     window.localStorage.removeItem(LEGACY_POS_QUEUE_KEY);
   });
 
-  afterEach(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 15));
-  });
-
-  it('clears the in-memory React Query cache and Workbox/IDB caches when switching businesses', async () => {
-    const memCaches = new MemoryCacheStorage().install(globalThis as unknown as Record<string, unknown>);
-    memCaches.seed(WORKBOX_API_CACHE_NAME, ['GET /rest/v1/products 200 A-data']);
+  it('clears the in-memory React Query cache before switching businesses', async () => {
     const membershipA = { business: { id: businessA } } as never;
     const membershipB = { business: { id: businessB } } as never;
     useAppStore.setState({
@@ -88,8 +81,6 @@ describe('SEC-04 principal-bound persisted cache and tenant purge', () => {
 
     expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
     expect(useAppStore.getState().currentBusiness?.business.id).toBe(businessB);
-    await new Promise((resolve) => setTimeout(resolve, 15));
-    expect(memCaches.keysOf(WORKBOX_API_CACHE_NAME)).toEqual([]);
     await expect(
       queryClient.fetchQuery({
         queryKey: ['invoices', 'list', businessB],

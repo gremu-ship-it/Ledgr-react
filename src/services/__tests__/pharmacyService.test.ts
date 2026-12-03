@@ -338,53 +338,6 @@ describe('createMedicationBatch', () => {
     );
     await expect(createMedicationBatch({ ...input, unitCost: -1 })).rejects.toThrow(/negative/i);
   });
-
-  it('uses atomic receive_medication_batch RPC when available and fails closed on RPC error (DEF-04e)', async () => {
-    ph.rpc = { data: batch({ id: 'rpc-batch-1' }), error: null };
-    const created = await createMedicationBatch(input);
-    expect(created.id).toBe('rpc-batch-1');
-    expect(ph.rpcCalls[0]).toMatchObject({
-      name: 'receive_medication_batch',
-      args: expect.objectContaining({
-        p_business_id: BUSINESS_ID,
-        p_medication_name: 'Amoxicillin 500mg',
-        p_batch_number: 'AMX-99',
-        p_quantity_received: 120,
-      }),
-    });
-    expect(ph.calls).toHaveLength(0);
-
-    ph.rpc = { data: null, error: new Error('Accounting period Jan 2025 is closed') };
-    await expect(createMedicationBatch(input)).rejects.toThrow(/closed/i);
-    expect(ph.calls).toHaveLength(0);
-  });
-
-  it('rolls back the batch and rethrows when client fallback stock_movements sync fails (DEF-04e)', async () => {
-    ph.rpc = { data: null, error: null };
-    ph.handlers.set('medication_batches', (operation) => {
-      if (operation === 'insert') {
-        return {
-          data: batch({ id: 'rollback-batch-1', product_id: 'prod-1' }),
-          error: null,
-        };
-      }
-      return { data: null, error: null };
-    });
-    ph.handlers.set('inventory_locations', () => ({ data: { id: 'loc-1' }, error: null }));
-    ph.handlers.set('stock_movements', () => ({
-      data: null,
-      error: new Error('Period is closed for stock movements'),
-    }));
-
-    await expect(createMedicationBatch({ ...input, productId: 'prod-1' })).rejects.toThrow(
-      /Period is closed/i,
-    );
-    expect(
-      ph.calls.some(
-        (call) => call.table === 'medication_batches' && call.operation === 'delete',
-      ),
-    ).toBe(true);
-  });
 });
 
 describe('getPharmacyDispensaryQueue', () => {

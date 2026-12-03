@@ -2,10 +2,6 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const migration = readFileSync('supabase/migrations/20261129000000_extend_construction_rfis.sql', 'utf8');
-const dropLegacyMigration = readFileSync(
-  'supabase/migrations/20270123000000_drop_legacy_9arg_create_construction_rfi.sql',
-  'utf8',
-);
 
 describe('construction RFI extension migration contract', () => {
   it('adds the optional project-reference and response fields idempotently', () => {
@@ -28,12 +24,5 @@ describe('construction RFI extension migration contract', () => {
     expect(migration).toContain('BOQ item is outside the requested project and business.');
     expect(migration).toContain('Subcontract is outside the requested project and business.');
     expect(migration).toContain('NOTIFY pgrst, \'reload schema\'');
-  });
-
-  it('drops any superseded 9-argument create_construction_rfi overload idempotently (WP-18)', () => {
-    expect(dropLegacyMigration).toMatch(
-      /DROP FUNCTION IF EXISTS public\.create_construction_rfi\(\s*uuid,\s*uuid,\s*uuid,\s*text,\s*text,\s*text,\s*text,\s*date,\s*text\s*\)/i,
-    );
-    expect(dropLegacyMigration).toContain("NOTIFY pgrst, 'reload schema'");
   });
 });

@@ -47,12 +47,10 @@ import {
   listHealthcareAppointments,
   listPatients,
   nextVisitStage,
-  rescheduleHealthcareAppointment,
   updateHealthcareAppointmentStatus,
   type PatientVisit,
   type QueueCounters,
 } from '@/services/healthcareService';
-import type { HealthcareAppointment } from '@/types/healthcare';
 import { listClinicDoctors } from '@/services/doctorFeeService';
 import { getWardsAndBeds } from '@/services/inpatientService';
 import { getBatchExpiryStatus, listMedicationBatches } from '@/services/pharmacyService';
@@ -111,11 +109,6 @@ export function HealthcareWorkspacePage() {
   const [newApptReason, setNewApptReason] = useState('');
   const [newApptChannel, setNewApptChannel] = useState<'none' | 'sms' | 'whatsapp'>('whatsapp');
   const [savingAppt, setSavingAppt] = useState(false);
-  const [rescheduleTarget, setRescheduleTarget] = useState<HealthcareAppointment | null>(null);
-  const [rescheduleDate, setRescheduleDate] = useState('');
-  const [rescheduleTime, setRescheduleTime] = useState('');
-  const [rescheduleDoctorId, setRescheduleDoctorId] = useState('');
-  const [savingReschedule, setSavingReschedule] = useState(false);
   const currency = business?.base_currency ?? 'MWK';
 
   const queueQuery = useQuery({
@@ -355,51 +348,6 @@ export function HealthcareWorkspacePage() {
     }
   };
 
-  const openRescheduleDialog = (appt: HealthcareAppointment) => {
-    setRescheduleTarget(appt);
-    setRescheduleDate(appt.appointment_date);
-    setRescheduleTime(appt.start_time.slice(0, 5));
-    setRescheduleDoctorId(appt.doctor_id ?? '');
-  };
-
-  const handleRescheduleAppointment = async () => {
-    if (!businessId || !rescheduleTarget || !rescheduleDate || !rescheduleTime) return;
-    setSavingReschedule(true);
-    setAdvanceError(null);
-    try {
-      await rescheduleHealthcareAppointment({
-        businessId,
-        appointmentId: rescheduleTarget.id,
-        appointmentDate: rescheduleDate,
-        startTime: rescheduleTime,
-        doctorId: rescheduleDoctorId || null,
-      });
-      setRescheduleTarget(null);
-      setStatusMessage(t('healthcare.appointments.rescheduled'));
-      await queryClient.invalidateQueries({ queryKey: ['healthcare', 'appointments', businessId] });
-    } catch (err) {
-      setAdvanceError(
-        err instanceof Error ? err.message : t('healthcare.appointments.rescheduleError'),
-      );
-    } finally {
-      setSavingReschedule(false);
-    }
-  };
-
-  const handleCancelAppointment = async (appointmentId: string) => {
-    if (!businessId) return;
-    setAdvanceError(null);
-    try {
-      await updateHealthcareAppointmentStatus(businessId, appointmentId, 'cancelled');
-      setStatusMessage(t('healthcare.appointments.cancelled'));
-      await queryClient.invalidateQueries({ queryKey: ['healthcare', 'appointments', businessId] });
-    } catch (err) {
-      setAdvanceError(
-        err instanceof Error ? err.message : t('healthcare.appointments.cancelError'),
-      );
-    }
-  };
-
   if (!businessId) {
     return (
       <div className="mx-auto max-w-[1200px] px-4 py-6">
@@ -623,7 +571,7 @@ export function HealthcareWorkspacePage() {
             <ul className="divide-y divide-gray-100">
               {(appointmentsQuery.data ?? []).map((appt) => {
                 const phone = appt.patient?.phone ?? '';
-                const reminderText = `Reminder: you have an upcoming appointment at ${business?.name ?? 'our clinic'}. Please reply or call the clinic desk if you need to confirm or reschedule.`;
+                const reminderText = `Hello ${appt.patient?.first_name ?? ''}, reminder of your clinic appointment at ${business?.name ?? 'our clinic'} on ${appt.appointment_date} at ${appt.start_time.slice(0, 5)}.`;
                 return (
                   <li key={appt.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
                     <div>
@@ -694,14 +642,6 @@ export function HealthcareWorkspacePage() {
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={() => openRescheduleDialog(appt)}
-                          >
-                            <Clock3 className="h-3.5 w-3.5 text-brand-600" aria-hidden />
-                            {t('healthcare.appointments.reschedule')}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
                             onClick={() =>
                               void updateHealthcareAppointmentStatus(businessId, appt.id, 'no_show').then(() =>
                                 queryClient.invalidateQueries({
@@ -713,14 +653,6 @@ export function HealthcareWorkspacePage() {
                             <XCircle className="h-3.5 w-3.5 text-amber-600" aria-hidden />
                             {t('healthcare.appointments.noShow')}
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => void handleCancelAppointment(appt.id)}
-                          >
-                            <XCircle className="h-3.5 w-3.5 text-rose-600" aria-hidden />
-                            {t('healthcare.appointments.cancel')}
-                          </Button>
                         </>
                       )}
                       {appt.status === 'checked_in' && (
@@ -731,71 +663,6 @@ export function HealthcareWorkspacePage() {
                 );
               })}
             </ul>
-            {rescheduleTarget && (
-              <div
-                role="dialog"
-                aria-modal="true"
-                aria-label={t('healthcare.appointments.rescheduleTitle')}
-                className="mt-4 rounded-xl border border-brand-200 bg-brand-50/40 p-4"
-              >
-                <h4 className="text-sm font-semibold text-gray-900">
-                  {t('healthcare.appointments.rescheduleTitle')}
-                </h4>
-                <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                  <label className="text-xs font-semibold text-gray-600">
-                    {t('healthcare.appointments.date')}
-                    <input
-                      type="date"
-                      value={rescheduleDate}
-                      onChange={(e) => setRescheduleDate(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-normal"
-                    />
-                  </label>
-                  <label className="text-xs font-semibold text-gray-600">
-                    {t('healthcare.appointments.time')}
-                    <input
-                      type="time"
-                      value={rescheduleTime}
-                      onChange={(e) => setRescheduleTime(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-normal"
-                    />
-                  </label>
-                  <label className="text-xs font-semibold text-gray-600">
-                    {t('healthcare.appointments.doctor')}
-                    <select
-                      value={rescheduleDoctorId}
-                      onChange={(e) => setRescheduleDoctorId(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-normal"
-                    >
-                      <option value="">{t('healthcare.appointments.anyDoctor')}</option>
-                      {(doctorsQuery.data ?? []).map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                <div className="mt-3 flex justify-end gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setRescheduleTarget(null)}
-                  >
-                    {t('healthcare.common.cancel')}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    isLoading={savingReschedule}
-                    onClick={() => void handleRescheduleAppointment()}
-                  >
-                    {t('healthcare.appointments.saveReschedule')}
-                  </Button>
-                </div>
-              </div>
-            )}
           </section>
         </div>
       )}

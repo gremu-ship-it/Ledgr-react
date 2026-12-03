@@ -99,7 +99,7 @@ describe('getHealthcarePlatformDashboard', () => {
       doctor_fee_earnings: [
         {
           status: 'pending',
-          earned_commission: 15000,
+          net_doctor_fee: 15000,
           consultation_amount: 25000,
           lab_amount: 5000,
           radiology_amount: 0,
@@ -107,8 +107,8 @@ describe('getHealthcarePlatformDashboard', () => {
           accommodation_amount: 0,
         },
         {
-          status: 'paid',
-          earned_commission: 10000,
+          status: 'settled',
+          net_doctor_fee: 10000,
           consultation_amount: 20000,
           lab_amount: 0,
           radiology_amount: 0,

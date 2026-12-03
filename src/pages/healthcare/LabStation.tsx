@@ -548,24 +548,17 @@ export function LabStation() {
                       </div>
                       <div className="flex items-center gap-2">
                         <ResultStatusBadge status={item.result_status} />
-                        {Boolean(item.verified_at) || order.status === 'completed' ? (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                            <CheckCircle2 className="h-3 w-3" aria-hidden />
-                            {t('healthcare.lab.reports.verified')}
-                          </span>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={!canWrite}
-                            onClick={() => setResultTarget({ order, item })}
-                          >
-                            <Beaker className="h-3.5 w-3.5" aria-hidden />
-                            {isResultPending(item.result_status)
-                              ? t('healthcare.lab.results.enter')
-                              : t('healthcare.lab.results.edit')}
-                          </Button>
-                        )}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={!canWrite}
+                          onClick={() => setResultTarget({ order, item })}
+                        >
+                          <Beaker className="h-3.5 w-3.5" aria-hidden />
+                          {isResultPending(item.result_status)
+                            ? t('healthcare.lab.results.enter')
+                            : t('healthcare.lab.results.edit')}
+                        </Button>
                       </div>
                     </div>
                   ))}

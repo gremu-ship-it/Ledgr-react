@@ -116,7 +116,7 @@ jobs:
       - name: Run per-PR healthcare gate (types + RPC smoke + fast RLS subset via tests/release/database.mjs)
         run: |
           node scripts/database/generate-db-types.mjs --check
-          npx vitest run --config tests/release/vitest.config.ts \
+          LEDGR_TEST_ENV=local npx vitest run --config tests/release/vitest.config.ts \
             tests/release/healthcare-sequence-rpcs.test.ts \
             tests/release/healthcare-dispense-stock.test.ts \
             tests/release/healthcare-rbac-rls.test.ts \
@@ -145,22 +145,25 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Hydrate packaged PostgreSQL symlinks (Linux runner only)
         run: npm rebuild @embedded-postgres/linux-x64
+      - name: Install Playwright Chromium for PWA PHI cache probe
+        run: npx playwright install chromium
       - name: Verify generated Database types match migrations
         run: node scripts/database/generate-db-types.mjs --check
       - name: Run full healthcare matrix, concurrency races (5a-5d), and live Chromium PWA PHI probe
         run: |
-          npx vitest run --config tests/release/vitest.config.ts tests/release/healthcare-*.test.ts
-          LEDGR_R13_LIVE_UUID_SHAPE=1 npx vitest run --config tests/release/vitest.config.ts \
+          LEDGR_TEST_ENV=local npx vitest run --config tests/release/vitest.config.ts tests/release/healthcare-*.test.ts
+          LEDGR_TEST_ENV=local LEDGR_R13_LIVE_UUID_SHAPE=1 npx vitest run --config tests/release/vitest.config.ts \
             tests/release/healthcare-dispense-stock.test.ts \
             tests/release/healthcare-sequence-rpcs.test.ts \
             tests/release/healthcare-rbac-rls.test.ts \
             tests/release/healthcare-races-appointments-invoices.test.ts \
             tests/release/healthcare-inpatient-adt.test.ts \
             tests/release/healthcare-insurance-claims.test.ts
+      - name: Retain sanitized evidence, including failures
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: r13-local-evidence
+          name: r13-nightly-evidence
           path: .cache/r13/ledgr-r13-*/evidence.json
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 7

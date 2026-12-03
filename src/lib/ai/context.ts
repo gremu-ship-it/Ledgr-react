@@ -73,10 +73,10 @@ export async function buildAssistantContext(
 export async function fetchAiData(companyId: string, branchId?: string | null): Promise<AiData | null> {
   if (typeof supabase?.rpc !== 'function') return null;
   try {
-    const { data, error } = await supabase.rpc('ai_context', {
+    const { data, error } = await supabase.rpc('ai_context' as never, {
       p_business_id: companyId,
       p_branch_id: branchId ?? null,
-    });
+    } as never);
 
     if (error) {
       log.error('ai_context RPC failed', { message: error.message, businessId: companyId });
@@ -104,45 +104,60 @@ async function fetchHealthcareAiMetrics(companyId: string) {
     const models = (biz?.operating_models ?? []) as string[];
     if (!models.some((m) => String(m).toUpperCase() === 'HEALTHCARE')) return null;
 
+    const db = supabase as unknown as {
+      from: (table: string) => {
+        select: (cols: string, opts?: { count?: 'exact'; head?: boolean }) => {
+          eq: (col: string, val: string) => PromiseLike<{ data: unknown[] | null; count: number | null }> & {
+            eq: (col2: string, val2: string) => PromiseLike<{ data: unknown[] | null; count: number | null }>;
+            neq: (col2: string, val2: string) => {
+              neq: (col3: string, val3: string) => PromiseLike<{ data: unknown[] | null; count: number | null }>;
+            };
+          };
+        };
+      };
+    };
+
     const today = new Date().toISOString().slice(0, 10);
     const in60Days = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10);
     const [visitsRes, bedsRes, batchesRes, claimsRes, apptsRes] = await Promise.all([
-      supabase
+      db
         .from('patient_visits')
         .select('id', { count: 'exact', head: true })
         .eq('business_id', companyId)
         .neq('stage', 'completed')
         .neq('stage', 'cancelled'),
-      supabase.from('hospital_beds').select('status').eq('business_id', companyId),
-      supabase
+      db.from('ward_beds').select('status').eq('business_id', companyId),
+      db
         .from('medication_batches')
         .select('quantity_on_hand, unit_cost, expiry_date')
         .eq('business_id', companyId),
-      supabase
+      db
         .from('insurance_claims')
-        .select('status, insurer_claim_amount, approved_amount')
+        .select('status, insurer_claim_amount, insurer_approved_amount')
         .eq('business_id', companyId),
-      supabase
+      db
         .from('healthcare_appointments')
         .select('id', { count: 'exact', head: true })
         .eq('business_id', companyId)
         .eq('appointment_date', today),
     ]);
 
-    const beds = bedsRes.data ?? [];
+    const beds = (bedsRes.data ?? []) as Array<{ status?: string }>;
     const occupiedBeds = beds.filter((b) => b.status === 'occupied').length;
     const totalBeds = beds.length;
-    const batches = batchesRes.data ?? [];
+    const batches = (batchesRes.data ?? []) as Array<{
+      quantity_on_hand?: number;
+      unit_cost?: number;
+      expiry_date?: string;
+    }>;
     const expiringValue = batches
       .filter((b) => b.expiry_date && b.expiry_date >= today && b.expiry_date <= in60Days)
       .reduce((sum, b) => sum + Number(b.quantity_on_hand ?? 0) * Number(b.unit_cost ?? 0), 0);
 
-    const openClaims = (claimsRes.data ?? []).filter(
-      (c) =>
-        c.status === 'submitted' ||
-        c.status === 'under_review' ||
-        c.status === 'disputed',
-    );
+    const openClaims = ((claimsRes.data ?? []) as Array<{
+      status?: string;
+      insurer_claim_amount?: number;
+    }>).filter((c) => c.status === 'submitted' || c.status === 'partially_approved');
 
     return {
       active_queue_count: visitsRes.count ?? 0,

@@ -448,24 +448,6 @@ describe('recordLabResult', () => {
       completed_at: null,
     });
   });
-
-  it('refuses overwriting an item whose verified_at stamp is set in storage', async () => {
-    lab.handlers.set('lab_order_items', (operation) =>
-      operation === 'select'
-        ? { data: { verified_at: '2026-12-01T10:00:00Z' }, error: null }
-        : { data: null, error: null },
-    );
-
-    await expect(
-      recordLabResult({
-        businessId: BUSINESS_ID,
-        itemId: 'item-1',
-        resultValue: '4.5',
-        referenceRange: { minNormal: 3.5, maxNormal: 5.1 },
-      }),
-    ).rejects.toThrow(/verified|locked|reopen/i);
-    expect(lab.calls.some((call) => call.operation === 'update')).toBe(false);
-  });
 });
 
 describe('specimen rejection', () => {

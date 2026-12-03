@@ -171,7 +171,7 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
   it('enforces FEFO, dispenses 2 @ on-hand 10 (batch 10->8, subledger 10->8), and posts balanced COGS journal', async () => {
     // FEFO: trying later-expiring batch first must fail
     await expect(
-      db.asRole('authenticated', pharmacistId, (c) =>
+      db.asRole('authenticated', pharmacistId, (c: any) =>
         c.query('select public.dispense_prescription_item($1, $2, $3, $4, $5)', [
           bizId,
           rxItemId,
@@ -183,7 +183,7 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
     ).rejects.toThrow(/earliest-expiring/i);
 
     // Dispense 2 from earliest-expiring batch (commits)
-    const rpcRes = await db.commitAsRole('authenticated', pharmacistId, (c) =>
+    const rpcRes = await db.commitAsRole('authenticated', pharmacistId, (c: any) =>
       c.query('select public.dispense_prescription_item($1, $2, $3, $4, $5) as val', [
         bizId,
         rxItemId,
@@ -234,9 +234,9 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
         'select jl.is_debit, jl.amount_base, a.code from public.journal_lines jl join public.accounts a on a.id = jl.account_id where jl.journal_entry_id = $1',
         [dispRow.journal_entry_id],
       )
-    ).rows;
-    const debits = lines.filter((l) => l.is_debit).reduce((s, l) => s + Number(l.amount_base), 0);
-    const credits = lines.filter((l) => !l.is_debit).reduce((s, l) => s + Number(l.amount_base), 0);
+    ).rows as Array<{ is_debit: boolean; amount_base: number | string; code: string }>;
+    const debits = lines.filter((l) => l.is_debit).reduce((s: number, l) => s + Number(l.amount_base), 0);
+    const credits = lines.filter((l) => !l.is_debit).reduce((s: number, l) => s + Number(l.amount_base), 0);
     expect(debits).toBe(80);
     expect(credits).toBe(80);
     expect(lines.some((l) => l.code === '5100' && l.is_debit)).toBe(true);
@@ -248,7 +248,7 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
     const c3 = await db.createSecondClient();
     try {
       const [r1, r2] = await Promise.allSettled([
-        c2.commitAsRole('authenticated', pharmacistId, (c) =>
+        c2.commitAsRole('authenticated', pharmacistId, (c: any) =>
           c.query('select public.dispense_prescription_item($1, $2, $3, $4, $5) as val', [
             bizId,
             raceItem1Id,
@@ -257,7 +257,7 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
             'Race caller 1',
           ]),
         ),
-        c3.commitAsRole('authenticated', pharmacistId, (c) =>
+        c3.commitAsRole('authenticated', pharmacistId, (c: any) =>
           c.query('select public.dispense_prescription_item($1, $2, $3, $4, $5) as val', [
             bizId,
             raceItem2Id,

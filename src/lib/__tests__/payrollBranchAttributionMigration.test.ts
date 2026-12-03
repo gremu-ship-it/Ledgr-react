@@ -24,14 +24,7 @@ describe('payroll branch attribution migration contract', () => {
       .filter((file) => file.endsWith('.sql'))
       .map((file) => file.split('_')[0])
       .sort();
-    expect(versions.indexOf('20270106000000')).toBeGreaterThan(
-      versions.indexOf('20270105000000'),
-    );
-    const newerPayroll = readdirSync('supabase/migrations')
-      .filter((file) => file.endsWith('.sql') && file.includes('payroll'))
-      .map((file) => file.split('_')[0])
-      .sort();
-    expect(newerPayroll[newerPayroll.length - 1]).toBe('20270106000000');
+    expect(versions[versions.length - 1]).toBe('20270113000000');
   });
 
   it('blocks calculation for an employee with no branch', () => {

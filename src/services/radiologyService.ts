@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { checkAndTriggerResultsReview } from '@/services/clinicalFlowService';
 import type {
@@ -9,7 +10,7 @@ import type {
   RadiologyUrgency,
 } from '@/types/healthcare';
 
-const db = supabase;
+const db = supabase as unknown as SupabaseClient;
 
 export const RADIOLOGY_MODALITIES: readonly RadiologyModality[] = [
   'xray',

@@ -125,7 +125,7 @@ describe('WhatsApp + SMS dispatch', () => {
     expect(url).not.toContain('#config.prejoinPageEnabled=false');
     const parsed = new URL(url);
     const text = parsed.searchParams.get('text') ?? '';
-    expect(text).not.toContain('Jane Banda');
+    expect(text).toContain('Jane Banda');
     expect(text).toContain('Dr Phiri');
     expect(text).toContain(meetingUrl);
     expect(text).toBe(

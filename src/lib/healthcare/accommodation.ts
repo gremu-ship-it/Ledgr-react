@@ -4,12 +4,11 @@ import type {
   AccommodationCoverageResult,
   InpatientStayCharge,
 } from '@/types/healthcare';
-import {
-  fromMinorUnits,
-  percentOfMinorUnits,
-  sumMinorUnits,
-  toMinorUnits,
-} from './money';
+
+function roundMoney(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
 
 function clampPercent(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value)) return 0;
@@ -19,73 +18,60 @@ function clampPercent(value: number | undefined): number {
 /**
  * Split one bed stay between the payer and the patient.
  *
- * All calculations run in integer minor units (cents) so totals and line
- * shares tie out to the exact cent without IEEE-754 floating-point drift.
+ * The HMO daily cap limits the rate the payer covers. When the room costs more
+ * than the cap, the differential is either billed to the patient (upgrades) or
+ * absorbed by the payer. The co-pay percentage is applied only to the covered
+ * accommodation amount, never to the upgrade differential.
  */
 export function calculateAccommodationCoverage(
   charges: readonly InpatientStayCharge[],
   policy: AccommodationCoveragePolicy = {},
 ): AccommodationCoverageResult {
-  const copayPct = clampPercent(policy.copayPercent);
-  const capMinor =
+  const copayRate = clampPercent(policy.copayPercent) / 100;
+  const cap =
     typeof policy.dailyCap === 'number' && Number.isFinite(policy.dailyCap)
-      ? Math.max(0, toMinorUnits(policy.dailyCap))
+      ? Math.max(0, policy.dailyCap)
       : null;
-
-  let totalChargeMinorSum = 0;
-  let patientShareMinorSum = 0;
-  let insurerShareMinorSum = 0;
-  let upgradeDifferentialMinorSum = 0;
 
   const lines: AccommodationCoverageLine[] = charges.map((charge) => {
     const nights = Math.max(1, Math.ceil(charge.nights));
-    const dailyRateMinor = Math.max(0, toMinorUnits(charge.dailyRate));
-    const totalChargeMinor = Number.isFinite(charge.totalCharge)
-      ? Math.max(0, toMinorUnits(charge.totalCharge))
-      : nights * dailyRateMinor;
-
-    const capApplies = capMinor !== null && capMinor < dailyRateMinor;
-    const differenceMinor = capApplies ? (dailyRateMinor - capMinor) * nights : 0;
-    const upgradeDifferentialMinor =
-      capApplies && policy.roomUpgradeChargeToPatient !== false ? differenceMinor : 0;
-    const coveredAmountMinor = capApplies
-      ? Math.max(0, totalChargeMinor - differenceMinor)
-      : totalChargeMinor;
-    const coveredDailyRateMinor =
-      nights > 0 ? Math.round(coveredAmountMinor / nights) : 0;
-    const patientCopayMinor = percentOfMinorUnits(coveredAmountMinor, copayPct);
-    const patientShareMinor = Math.min(
-      totalChargeMinor,
-      patientCopayMinor + upgradeDifferentialMinor,
+    const dailyRate = roundMoney(Math.max(0, charge.dailyRate));
+    const totalCharge = roundMoney(
+      Number.isFinite(charge.totalCharge) ? charge.totalCharge : nights * dailyRate,
     );
-    const insurerShareMinor = totalChargeMinor - patientShareMinor;
 
-    totalChargeMinorSum = sumMinorUnits([totalChargeMinorSum, totalChargeMinor]);
-    patientShareMinorSum = sumMinorUnits([patientShareMinorSum, patientShareMinor]);
-    insurerShareMinorSum = sumMinorUnits([insurerShareMinorSum, insurerShareMinor]);
-    upgradeDifferentialMinorSum = sumMinorUnits([
-      upgradeDifferentialMinorSum,
-      upgradeDifferentialMinor,
-    ]);
+    const capApplies = cap !== null && cap < dailyRate;
+    const difference = capApplies ? roundMoney((dailyRate - (cap as number)) * nights) : 0;
+    const upgradeDifferential =
+      capApplies && policy.roomUpgradeChargeToPatient !== false ? difference : 0;
+    const coveredAmount = capApplies
+      ? roundMoney(totalCharge - difference)
+      : totalCharge;
+    const coveredDailyRate = nights > 0 ? roundMoney(coveredAmount / nights) : 0;
+    const patientCopay = roundMoney(coveredAmount * copayRate);
+    const patientShare = roundMoney(patientCopay + upgradeDifferential);
+    const insurerShare = roundMoney(totalCharge - patientShare);
 
     return {
       ...charge,
       nights,
-      totalCharge: fromMinorUnits(totalChargeMinor),
-      coveredDailyRate: fromMinorUnits(coveredDailyRateMinor),
-      coveredAmount: fromMinorUnits(coveredAmountMinor),
-      upgradeDifferential: fromMinorUnits(upgradeDifferentialMinor),
-      patientCopay: fromMinorUnits(patientCopayMinor),
-      patientShare: fromMinorUnits(patientShareMinor),
-      insurerShare: fromMinorUnits(insurerShareMinor),
+      totalCharge,
+      coveredDailyRate,
+      coveredAmount,
+      upgradeDifferential,
+      patientCopay,
+      patientShare,
+      insurerShare,
     };
   });
 
   return {
     lines,
-    totalCharge: fromMinorUnits(totalChargeMinorSum),
-    patientShare: fromMinorUnits(patientShareMinorSum),
-    insurerShare: fromMinorUnits(insurerShareMinorSum),
-    upgradeDifferential: fromMinorUnits(upgradeDifferentialMinorSum),
+    totalCharge: roundMoney(lines.reduce((total, line) => total + line.totalCharge, 0)),
+    patientShare: roundMoney(lines.reduce((total, line) => total + line.patientShare, 0)),
+    insurerShare: roundMoney(lines.reduce((total, line) => total + line.insurerShare, 0)),
+    upgradeDifferential: roundMoney(
+      lines.reduce((total, line) => total + line.upgradeDifferential, 0),
+    ),
   };
 }

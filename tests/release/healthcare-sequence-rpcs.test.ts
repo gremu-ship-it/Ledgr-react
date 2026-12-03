@@ -17,7 +17,6 @@ import { createDatabaseFixture } from './database.mjs';
 describe('WP-17 (DEF-16): Healthcare sequence RPC clinical authority matrix', () => {
   let db: Awaited<ReturnType<typeof createDatabaseFixture>>;
   let bizA: string;
-  let bizB: string;
   const users: Record<string, string> = {};
 
   beforeAll(async () => {
@@ -54,11 +53,9 @@ describe('WP-17 (DEF-16): Healthcare sequence RPC clinical authority matrix', ()
       "select set_config('request.jwt.claim.sub', $1, false), set_config('request.jwt.claim.role', 'service_role', false)",
       [ownerB],
     );
-    bizB = (
-      await db.client.query(
-        "select public.create_business_with_owner('WP17 Clinic B','HEALTHCARE',null,null,null,false,'MWK','07-01','UTC',null,null,'Malawi',null,null,null,'INV','EXP','PAY') as id",
-      )
-    ).rows[0].id;
+    await db.client.query(
+      "select public.create_business_with_owner('WP17 Clinic B','HEALTHCARE',null,null,null,false,'MWK','07-01','UTC',null,null,'Malawi',null,null,null,'INV','EXP','PAY') as id",
+    );
 
     for (const role of ['admin', 'accountant', 'auditor', 'viewer'] as const) {
       const uid = await makeUser(role);

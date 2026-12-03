@@ -11,14 +11,8 @@
  * RPC to clear the payable against the bank/cash account.
  */
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
-import {
-  fromMinorUnits,
-  percentOfMinorUnits,
-  roundMoney,
-  sumMinorUnits,
-  toMinorUnits,
-} from '@/lib/healthcare/money';
 import type {
   ClinicDoctor,
   DoctorContractType,
@@ -27,7 +21,7 @@ import type {
   DoctorFeeEarning,
 } from '@/types/healthcare';
 
-const db = supabase;
+const db = supabase as unknown as SupabaseClient;
 
 export const DOCTOR_EARNING_STATUSES: readonly DoctorEarningStatus[] = [
   'pending',
@@ -36,7 +30,10 @@ export const DOCTOR_EARNING_STATUSES: readonly DoctorEarningStatus[] = [
   'paid',
 ];
 
-export { roundMoney };
+export function roundMoney(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
 
 function toNumber(value: unknown, fallback = 0): number {
   const parsed = typeof value === 'number' ? value : Number(value);
@@ -44,7 +41,7 @@ function toNumber(value: unknown, fallback = 0): number {
 }
 
 function toMoney(value: unknown): number {
-  return fromMinorUnits(toMinorUnits(value));
+  return roundMoney(toNumber(value));
 }
 
 function percentage(value: unknown): number {
@@ -129,40 +126,30 @@ export function calculateDoctorCommission(
 ): number {
   if (contract.is_active === false) return 0;
 
-  const consultationMinor = Math.max(0, toMinorUnits(breakdown.consultation));
-  const labAndProceduresMinor = sumMinorUnits([
-    Math.max(0, toMinorUnits(breakdown.lab)),
-    Math.max(0, toMinorUnits(breakdown.radiology)),
-    Math.max(0, toMinorUnits(breakdown.procedure)),
-  ]);
-  const pharmacyMinor = Math.max(0, toMinorUnits(breakdown.pharmacy));
+  const consultation = Math.max(0, toNumber(breakdown.consultation));
+  const labAndProcedures =
+    Math.max(0, toNumber(breakdown.lab)) +
+    Math.max(0, toNumber(breakdown.radiology)) +
+    Math.max(0, toNumber(breakdown.procedure));
+  const pharmacy = Math.max(0, toNumber(breakdown.pharmacy));
 
-  let totalCommissionMinor = 0;
-  const fixedFeeMinor = Math.max(0, toMinorUnits(contract.fixed_consultation_fee));
-  const consultationPct = percentage(contract.consultation_share_percent);
+  let totalCommission = 0;
+  const fixedFee = toMoney(contract.fixed_consultation_fee);
+  const consultationRate = percentage(contract.consultation_share_percent) / 100;
 
   if (contract.contract_type === 'fixed') {
-    totalCommissionMinor = sumMinorUnits([totalCommissionMinor, fixedFeeMinor]);
+    totalCommission += fixedFee;
   } else if (contract.contract_type === 'percentage') {
-    totalCommissionMinor = sumMinorUnits([
-      totalCommissionMinor,
-      percentOfMinorUnits(consultationMinor, consultationPct),
-    ]);
+    totalCommission += consultation * consultationRate;
   } else if (contract.contract_type === 'hybrid') {
-    const percentMinor = percentOfMinorUnits(consultationMinor, consultationPct);
-    totalCommissionMinor = sumMinorUnits([
-      totalCommissionMinor,
-      Math.max(fixedFeeMinor, percentMinor),
-    ]);
+    const percentAmount = consultation * consultationRate;
+    totalCommission += Math.max(fixedFee, percentAmount);
   }
 
-  totalCommissionMinor = sumMinorUnits([
-    totalCommissionMinor,
-    percentOfMinorUnits(labAndProceduresMinor, percentage(contract.lab_procedure_share_percent)),
-    percentOfMinorUnits(pharmacyMinor, percentage(contract.pharmacy_share_percent)),
-  ]);
+  totalCommission += labAndProcedures * (percentage(contract.lab_procedure_share_percent) / 100);
+  totalCommission += pharmacy * (percentage(contract.pharmacy_share_percent) / 100);
 
-  return fromMinorUnits(totalCommissionMinor);
+  return roundMoney(totalCommission);
 }
 
 type DoctorLike = {
@@ -366,16 +353,14 @@ export async function accrueDoctorEarnings(
 
   if (error) {
     if (isUniqueViolation(error)) {
-      let existingQuery = db
+      const { data: existing } = await db
         .from('doctor_fee_earnings')
         .select('*')
         .eq('business_id', businessId)
         .eq('doctor_id', doctorId)
-        .eq('visit_id', visitId);
-      existingQuery = invoiceId
-        ? existingQuery.eq('invoice_id', invoiceId)
-        : existingQuery.is('invoice_id', null);
-      const { data: existing } = await existingQuery.maybeSingle();
+        .eq('visit_id', visitId)
+        .eq('invoice_id', invoiceId)
+        .maybeSingle();
       return existing ? normalizeDoctorEarning(existing as Partial<DoctorFeeEarning>) : null;
     }
     throw error;
@@ -465,8 +450,8 @@ export async function postDoctorCommissionsToLedger(
   const pending = (earnings ?? []) as Array<{ id: string; earned_commission?: number }>;
   if (pending.length === 0) throw new Error('No pending doctor earnings selected.');
 
-  const totalAmount = fromMinorUnits(
-    sumMinorUnits(pending.map((earning) => toMinorUnits(earning.earned_commission))),
+  const totalAmount = roundMoney(
+    pending.reduce((total, earning) => total + toNumber(earning.earned_commission), 0),
   );
   const lines = buildDoctorCommissionLines(totalAmount, expenseAccountId, payableAccountId);
   const postingKey = `doctor-commission:${pending.map((earning) => earning.id).sort().join(',')}`;
@@ -478,12 +463,7 @@ export async function postDoctorCommissionsToLedger(
     p_reference: `DOC-COMM-${Date.now()}`,
     p_source_type: 'doctor_commission',
     p_source_id: pending[0]?.id ?? null,
-    p_lines: lines.map((line) => ({
-      account_id: line.account_id,
-      debit: line.debit,
-      credit: line.credit,
-      description: line.description,
-    })),
+    p_lines: lines,
     p_posting_key: postingKey,
   });
 
@@ -552,8 +532,8 @@ export async function postDoctorPayoutToLedger(
   const posted = (earnings ?? []) as Array<{ id: string; earned_commission?: number }>;
   if (posted.length === 0) throw new Error('No posted doctor earnings selected.');
 
-  const totalAmount = fromMinorUnits(
-    sumMinorUnits(posted.map((earning) => toMinorUnits(earning.earned_commission))),
+  const totalAmount = roundMoney(
+    posted.reduce((total, earning) => total + toNumber(earning.earned_commission), 0),
   );
   const lines = buildDoctorPayoutLines(totalAmount, payableAccountId, paymentAccountId);
   const postingKey = `doctor-payout:${posted.map((earning) => earning.id).sort().join(',')}`;
@@ -565,12 +545,7 @@ export async function postDoctorPayoutToLedger(
     p_reference: `DOC-PAY-${Date.now()}`,
     p_source_type: 'doctor_payout',
     p_source_id: posted[0]?.id ?? null,
-    p_lines: lines.map((line) => ({
-      account_id: line.account_id,
-      debit: line.debit,
-      credit: line.credit,
-      description: line.description,
-    })),
+    p_lines: lines,
     p_posting_key: postingKey,
   });
 
@@ -615,16 +590,16 @@ export function summarizeEarnings(earnings: readonly DoctorFeeEarning[]) {
 
   return {
     pendingCount: pending.length,
-    pendingAmount: fromMinorUnits(
-      sumMinorUnits(pending.map((earning) => toMinorUnits(earning.earned_commission))),
+    pendingAmount: roundMoney(
+      pending.reduce((total, earning) => total + toMoney(earning.earned_commission), 0),
     ),
     postedCount: posted.length,
-    postedAmount: fromMinorUnits(
-      sumMinorUnits(posted.map((earning) => toMinorUnits(earning.earned_commission))),
+    postedAmount: roundMoney(
+      posted.reduce((total, earning) => total + toMoney(earning.earned_commission), 0),
     ),
     paidCount: paid.length,
-    paidAmount: fromMinorUnits(
-      sumMinorUnits(paid.map((earning) => toMinorUnits(earning.earned_commission))),
+    paidAmount: roundMoney(
+      paid.reduce((total, earning) => total + toMoney(earning.earned_commission), 0),
     ),
   };
 }
