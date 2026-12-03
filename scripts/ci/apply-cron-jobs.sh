@@ -159,7 +159,8 @@ cat > "${placeholder_file}" <<'SQL'
 select jobname, schedule, active, username
   from cron.job
  where command like '%<PROJECT_REF>%'
-    or command like '%<CRON_SECRET>%';
+    or command like '%<CRON_SECRET>%'
+ order by jobname;
 SQL
 
 if verify_query "${placeholder_file}"; then

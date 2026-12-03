@@ -345,6 +345,8 @@ jobs:
           echo "FRONTEND_URL=${FRONTEND_LIVE_URL%/}" >> "$GITHUB_ENV"
       # IC 2026-09-25 P9: evidence that the LIVE frontend is this commit and
       # expects this migration target (compatibility with the DB just verified).
+      # Polls: the alias can keep serving the previous deployment for a short
+      # while after `vercel deploy --prod` returns (see the script header).
       - name: Verify deployed frontend version (staging)
         id: frontend_verify
         if: ${{ always() && !cancelled() && steps.frontend.outcome == 'success' }}
@@ -398,6 +400,7 @@ jobs:
           OUT_MIGRATE: ${{ steps.migrate.outcome }}
           OUT_VERIFY: ${{ steps.verify_migration.outcome }}
           OUT_EDGE: ${{ steps.edge.outcome }}
+          OUT_CRON: ${{ steps.cron.outcome }}
           OUT_FRONTEND: ${{ steps.frontend.outcome }}
           OUT_FRONTEND_VERIFY: ${{ steps.frontend_verify.outcome }}
           OUT_CRON: ${{ steps.cron.outcome }}
@@ -693,6 +696,8 @@ jobs:
           echo "FRONTEND_URL=${FRONTEND_LIVE_URL%/}" >> "$GITHUB_ENV"
       # IC 2026-09-25 P9: evidence that the LIVE frontend is this commit and
       # expects this migration target (compatibility with the DB just verified).
+      # Polls: the alias can keep serving the previous deployment for a short
+      # while after `vercel deploy --prod` returns (see the script header).
       - name: Verify deployed frontend version (production)
         id: frontend_verify
         if: ${{ always() && !cancelled() && steps.frontend.outcome == 'success' }}
@@ -746,6 +751,7 @@ jobs:
           OUT_MIGRATE: ${{ steps.migrate.outcome }}
           OUT_VERIFY: ${{ steps.verify_migration.outcome }}
           OUT_EDGE: ${{ steps.edge.outcome }}
+          OUT_CRON: ${{ steps.cron.outcome }}
           OUT_FRONTEND: ${{ steps.frontend.outcome }}
           OUT_FRONTEND_VERIFY: ${{ steps.frontend_verify.outcome }}
           OUT_CRON: ${{ steps.cron.outcome }}
