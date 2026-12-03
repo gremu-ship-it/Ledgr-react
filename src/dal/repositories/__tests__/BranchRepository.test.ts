@@ -141,3 +141,36 @@ describe('BranchRepository.updateBranch — paired location name and code sync',
     expect(preReads).toHaveLength(1); // only the same-name call pre-read
   });
 });
+
+describe('WP-15 multi-site HEALTHCARE branch creation', () => {
+  it('allows creating additional branches for HEALTHCARE orgs once WP-15 branch isolation is active', async () => {
+    const mock = createClientMock((call) => {
+      if (call.table === 'branches' && call.op === 'insert') {
+        return { data: { id: 'br-2', business_id: 'biz-hc', name: 'Second Clinic', code: 'SEC' }, error: null };
+      }
+      if (call.table === 'inventory_locations' && call.op === 'insert') {
+        return { data: { id: 'loc-2', business_id: 'biz-hc', branch_id: 'br-2', name: 'Second Clinic' }, error: null };
+      }
+      return { data: null, error: null };
+    });
+
+    const repository = new BranchRepository(mock.client);
+    const created = await repository.createWithLocation({
+      business_id: 'biz-hc',
+      name: 'Second Clinic',
+      code: 'SEC',
+      is_active: true,
+    });
+    expect(created.branch.id).toBe('br-2');
+    expect(created.location.branch_id).toBe('br-2');
+
+    const direct = await repository.createBranch({
+      business_id: 'biz-hc',
+      name: 'Third Clinic',
+      code: 'THD',
+      is_active: true,
+    });
+    expect(direct.id).toBe('br-2');
+  });
+});
+

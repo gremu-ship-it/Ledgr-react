@@ -1,9 +1,9 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import type { UpdateDto } from '@/dal/types/database';
 import type { TelemedicineStatus } from '@/types/healthcare';
 import type { ClinicalFlowVisit } from '@/services/clinicalFlowService';
 
-const db = supabase as unknown as SupabaseClient;
+const db = supabase;
 
 /** Jitsi Meet is embedded directly; no video SDK or npm package is used. */
 export const JITSI_MEET_ORIGIN = 'https://meet.jit.si';
@@ -48,18 +48,18 @@ function normalisePhone(phone: string | null | undefined): string {
 }
 
 export interface TelemedicineInviteInput {
-  patientName: string;
+  /** Retained optional for legacy callers; omitted from URLs/messages for PHI privacy (DEF-06b). */
+  patientName?: string;
   doctorName?: string | null;
   meetingUrl: string;
 }
 
-/** Plain-language invite shared by WhatsApp and SMS. */
+/** Plain-language invite shared by WhatsApp and SMS without embedding patient PHI. */
 export function buildTelemedicineInviteMessage(input: TelemedicineInviteInput): string {
-  const patient = input.patientName.trim() || 'there';
   const doctor = input.doctorName?.trim()
     ? ` with ${input.doctorName.trim()}`
     : '';
-  return `Hello ${patient}, your telemedicine consultation${doctor} is ready. Join the secure video room: ${input.meetingUrl}`;
+  return `Hello, your telemedicine consultation${doctor} is ready. Join the secure video room: ${input.meetingUrl}`;
 }
 
 export interface WhatsAppInviteInput extends TelemedicineInviteInput {
@@ -161,7 +161,7 @@ export async function updateTelemedicineStatus(
   status: TelemedicineStatus,
 ): Promise<ClinicalFlowVisit> {
   const nowIso = new Date().toISOString();
-  const payload: Record<string, unknown> = { telemedicine_status: status };
+  const payload: UpdateDto<'patient_visits'> = { telemedicine_status: status };
   if (status === 'in_call') {
     payload.telemedicine_started_at = nowIso;
   }

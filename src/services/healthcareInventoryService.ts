@@ -1,4 +1,3 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { repos } from '@/lib/repositories';
 import { newSaveClientKey } from '@/services/quickSaveService';
@@ -16,7 +15,7 @@ import {
 } from '@/services/pharmacyService';
 import type { MedicationBatch } from '@/types/healthcare';
 
-const db = supabase as unknown as SupabaseClient;
+const db = supabase;
 
 export type HealthcareStockStatus =
   | 'in_stock'

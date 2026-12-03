@@ -212,6 +212,13 @@ export function BranchesPage() {
         </button>
       </div>
 
+      {createMutation.isError && (
+        <div className="mb-4 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <AlertCircle size={18} className="mt-0.5 shrink-0 text-red-600" />
+          <p>{createMutation.error instanceof Error ? createMutation.error.message : t('pages.branches.createError')}</p>
+        </div>
+      )}
+
       {/* Warehouse banner */}
       <div className="mb-4 rounded-2xl border border-brand-100 bg-brand-50 p-5">
         <div className="flex items-center gap-3">

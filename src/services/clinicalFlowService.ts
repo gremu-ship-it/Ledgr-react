@@ -1,4 +1,3 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import {
   generateNextVisitNumber,
@@ -14,7 +13,7 @@ import type {
   VisitType,
 } from '@/types/healthcare';
 
-const db = supabase as unknown as SupabaseClient;
+const db = supabase;
 
 /** Acuity order used by the doctor, triage and flight boards. */
 export const ACUITY_SEVERITY: Record<AcuityLevel, number> = {

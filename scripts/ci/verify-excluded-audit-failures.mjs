@@ -1,0 +1,133 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+/**
+ * Contract check for excluded (red-by-default) healthcare audit tests in
+ * `tests/audit/healthcare/`. Ensures every excluded defect spec still fails
+ * strictly on its expected defect assertion (never crashing from import/syntax
+ * errors, and never silently passing without being promoted into `vitest.config.ts`).
+ */
+
+const EXPECTED_EXCLUDED_FAILURES = [];
+
+const repoRoot = path.resolve(import.meta.dirname, '../..');
+const auditDir = path.join(repoRoot, 'tests/audit/healthcare');
+const rootVitestConfig = fs.readFileSync(path.join(repoRoot, 'vitest.config.ts'), 'utf8');
+
+const allAuditFiles = fs
+  .readdirSync(auditDir)
+  .filter((name) => name.endsWith('.test.ts'))
+  .sort();
+
+const expectedExcludedSet = new Set(EXPECTED_EXCLUDED_FAILURES.map((entry) => entry.file));
+
+// Ensure every audit test file is either explicitly included in vitest.config.ts
+// OR explicitly listed in EXPECTED_EXCLUDED_FAILURES (zero untracked files).
+for (const file of allAuditFiles) {
+  const inRootConfig = rootVitestConfig.includes(`tests/audit/healthcare/${file}`);
+  const inExcludedList = expectedExcludedSet.has(file);
+  if (inRootConfig && inExcludedList) {
+    console.error(`ERROR: ${file} is BOTH included in vitest.config.ts and in EXPECTED_EXCLUDED_FAILURES.`);
+    process.exit(1);
+  }
+  if (!inRootConfig && !inExcludedList) {
+    console.error(`ERROR: ${file} is neither in vitest.config.ts nor in EXPECTED_EXCLUDED_FAILURES.`);
+    process.exit(1);
+  }
+}
+
+if (EXPECTED_EXCLUDED_FAILURES.length === 0) {
+  console.log(
+    `All ${allAuditFiles.length}/${allAuditFiles.length} healthcare audit specs are promoted and enabled in vitest.config.ts (0 excluded specs remain).`,
+  );
+  process.exit(0);
+}
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ledgr-audit-contract-'));
+const outputFile = path.join(tmpDir, 'vitest-excluded.json');
+
+try {
+  const targetFiles = EXPECTED_EXCLUDED_FAILURES.map(
+    (entry) => `tests/audit/healthcare/${entry.file}`,
+  );
+  const run = spawnSync(
+    process.platform === 'win32' ? 'npx.cmd' : 'npx',
+    [
+      'vitest',
+      'run',
+      '--config',
+      'tests/audit/healthcare/vitest.config.ts',
+      '--reporter=json',
+      `--outputFile=${outputFile}`,
+      ...targetFiles,
+    ],
+    { cwd: repoRoot, encoding: 'utf8', stdio: 'pipe' },
+  );
+
+  if (!fs.existsSync(outputFile)) {
+    console.error('Vitest did not produce JSON report:', run.stdout, run.stderr);
+    process.exit(1);
+  }
+
+  const report = JSON.parse(fs.readFileSync(outputFile, 'utf8'));
+  const byBaseName = new Map(
+    (report.testResults ?? []).map((suite) => [path.basename(suite.name), suite]),
+  );
+
+  let contractViolations = 0;
+  for (const spec of EXPECTED_EXCLUDED_FAILURES) {
+    const suite = byBaseName.get(spec.file);
+    if (!suite) {
+      console.error(`FAIL [missing]: ${spec.file} did not appear in Vitest output.`);
+      contractViolations += 1;
+      continue;
+    }
+    if (suite.status === 'passed') {
+      console.error(
+        `FAIL [unexpected-pass]: ${spec.file} now passes! Move it into vitest.config.ts and remove it from EXPECTED_EXCLUDED_FAILURES.`,
+      );
+      contractViolations += 1;
+      continue;
+    }
+    const assertions = suite.assertionResults ?? [];
+    if (assertions.length === 0) {
+      console.error(`FAIL [suite-crash]: ${spec.file} failed before running assertions: ${suite.message ?? ''}`);
+      contractViolations += 1;
+      continue;
+    }
+    for (const expected of spec.expectedFailures) {
+      const match = assertions.find((a) => a.title.includes(expected.titleIncludes));
+      if (!match) {
+        console.error(`FAIL [missing-assertion]: ${spec.file} missing "${expected.titleIncludes}".`);
+        contractViolations += 1;
+        continue;
+      }
+      if (match.status !== 'failed') {
+        console.error(
+          `FAIL [unexpected-pass]: ${spec.file} assertion "${match.title}" passed (expected red-by-default).`,
+        );
+        contractViolations += 1;
+        continue;
+      }
+      const firstLine = (match.failureMessages?.[0] ?? '').split('\n')[0] ?? '';
+      if (!expected.errorMatches.test(firstLine)) {
+        console.error(
+          `FAIL [wrong-reason]: ${spec.file} assertion "${match.title}" failed with "${firstLine}", expected ${expected.errorMatches}`,
+        );
+        contractViolations += 1;
+        continue;
+      }
+    }
+    console.log(`OK [red-for-right-reason]: ${spec.file}`);
+  }
+
+  if (contractViolations > 0) {
+    console.error(`\nExcluded healthcare audit contract failed with ${contractViolations} violation(s).`);
+    process.exit(1);
+  }
+  console.log(`\nAll ${EXPECTED_EXCLUDED_FAILURES.length} excluded audit specs failed strictly for expected defect reasons.`);
+} finally {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}

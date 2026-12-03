@@ -348,7 +348,9 @@
       "emptyDescription": "Create a branch to organise your locations and operations.",
       "moreActions": "More actions for {{name}}",
       "deactivate": "Deactivate",
-      "stockLocation": "Stock location: {{name}}"
+      "stockLocation": "Stock location: {{name}}",
+      "healthcareSingleSiteNotice": "Multi-site clinics are not yet supported for Healthcare organisations (DEF-03). Use Departments & Wards for clinical units; creating an additional branch is disabled until multi-site clinical isolation is enabled.",
+      "createError": "Could not create branch."
     },
     "departments": {
       "title": "Departments",
@@ -5786,6 +5788,7 @@
       "checkIn": "Check in",
       "checkInSuccess": "{{patient}} checked in as visit {{visit}}.",
       "checkInError": "Could not check the patient in.",
+      "edit": "Edit",
       "consult": "Consult",
       "empty": "No patients registered yet",
       "emptyHint": "Register the clinic's first patient to start a visit.",
@@ -5793,6 +5796,7 @@
       "loadError": "Could not load the patient directory.",
       "loading": "Loading patients…",
       "registered": "{{patient}} registered with MRN {{mrn}}.",
+      "updated": "{{patient}} ({{mrn}}) details updated.",
       "noAllergies": "No known allergies",
       "moreAllergies": "+{{count}} more",
       "billingCash": "Cash",
@@ -5806,7 +5810,9 @@
     },
     "registration": {
       "title": "Register Patient",
+      "editTitle": "Edit Patient Record",
       "subtitle": "A medical record number is generated automatically on save.",
+      "editSubtitle": "MRN {{mrn}} is permanent and cannot be reassigned.",
       "firstName": "First name",
       "lastName": "Last name",
       "dateOfBirth": "Date of birth",
@@ -5991,6 +5997,21 @@
       "saveAndRouteLab": "Save & route to lab",
       "saveAndRoutePharmacy": "Save & route to pharmacy",
       "saveAndRouteBilling": "Save & route to billing",
+      "signAndLockNote": "Sign & lock note",
+      "statusDraft": "Draft",
+      "statusSignedLocked": "Signed & locked",
+      "signedLockedNotice": "This clinical consultation note was signed and locked on {{date}}. To add clinical updates or corrections, append an immutable addendum below.",
+      "addendaTitle": "Clinical Addenda",
+      "addendaHint": "Addenda are append-only and permanently linked to the signed consultation note.",
+      "noAddenda": "No addenda recorded.",
+      "addendumReason": "Reason (optional)",
+      "addendumReasonPlaceholder": "e.g. Clarification, follow-up finding",
+      "addendumText": "Addendum note",
+      "addendumTextPlaceholder": "Enter clinical addendum...",
+      "addendumRequired": "Enter addendum text before submitting.",
+      "appendAddendum": "Append addendum",
+      "noteSignedSuccess": "Consultation note signed and locked.",
+      "addendumSavedSuccess": "Clinical addendum appended.",
       "requiredFields": "Chief complaint and diagnosis are required.",
       "prescriptionIncomplete": "Every medication needs a dosage and frequency.",
       "noDoctor": "Your user account could not be identified as the attending doctor.",
@@ -6015,7 +6036,14 @@
       "noProcedureOrders": "No procedure orders for this visit yet.",
       "viewStudyImage": "Open study / image",
       "noPriorVisits": "No prior recorded visits for this patient.",
-      "noSoapNote": "No SOAP note recorded."
+      "noSoapNote": "No SOAP note recorded.",
+      "allergyOverrideConfirm": "I have reviewed this patient allergy conflict and confirm clinical justification to prescribe.",
+      "interactionOverrideConfirm": "I have reviewed this drug-drug interaction and confirm clinical justification to prescribe.",
+      "safetyOverrideReasonLabel": "Clinical override justification (required)",
+      "safetyOverrideReasonPlaceholder": "Document clinical rationale for overriding the allergy or drug interaction alert",
+      "allergyOverrideRequired": "Confirm the allergy conflict override and provide a clinical reason before saving.",
+      "interactionOverrideRequired": "Confirm the drug interaction override and provide a clinical reason before saving.",
+      "safetyOverrideReasonRequired": "Enter a clinical override justification before prescribing despite an active safety alert."
     },
     "billing": {
       "title": "Patient Billing",
@@ -6045,6 +6073,7 @@
       "tax": "Tax",
       "grandTotal": "Total due",
       "taxExemptNote": "Medical services are VAT exempt.",
+      "taxConfiguredNote": "Tax calculated per business healthcare tax policy and item tax codes.",
       "invoiceTitle": "Post to Ledgr Invoicing",
       "invoiceHint": "Creates a draft accounts-receivable invoice for the selected payer.",
       "invoiceCustomer": "Invoice customer / payer",
@@ -6326,7 +6355,8 @@
         "notes": "Technician notes",
         "notesPlaceholder": "Optional comment for the clinician",
         "criticalHint": "Values at or beyond the critical bounds are flagged Critical; values outside the normal range are Abnormal.",
-        "unitPlaceholder": "e.g. mmol/L"
+        "unitPlaceholder": "e.g. mmol/L",
+        "verifiedLocked": "This laboratory result has been verified and locked; reopen the order before modifying it."
       },
       "specimenLabel": {
         "title": "Specimen Label",
@@ -7315,7 +7345,15 @@
       "empty": "No appointments scheduled for this date.",
       "checkIn": "Check In",
       "checkedInSuccess": "Patient checked in and added to the live queue.",
-      "noShow": "No-Show"
+      "noShow": "No-Show",
+      "cancel": "Cancel",
+      "cancelled": "Appointment cancelled.",
+      "cancelError": "Could not cancel the appointment.",
+      "reschedule": "Reschedule",
+      "rescheduleTitle": "Reschedule Appointment",
+      "saveReschedule": "Save New Slot",
+      "rescheduled": "Appointment rescheduled.",
+      "rescheduleError": "Could not reschedule the appointment."
     },
     "analytics": {
       "bedOccupancy": "Bed Occupancy",

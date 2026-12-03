@@ -59,7 +59,60 @@ const CAPS = {
   departments: 200,
   stock_movements: 20_000,
   inventory_balances: 5_000,
+  patients: 10_000,
+  patient_visits: 20_000,
+  clinical_consultations: 20_000,
+  clinical_consultation_addenda: 20_000,
+  prescriptions: 20_000,
+  prescription_items: 50_000,
+  lab_orders: 20_000,
+  lab_order_items: 50_000,
+  lab_specimens: 20_000,
+  radiology_orders: 20_000,
+  radiology_order_items: 50_000,
+  clinical_procedure_orders: 20_000,
+  medication_batches: 5_000,
+  dispensation_records: 20_000,
+  insurance_providers: 500,
+  insurance_claims: 10_000,
+  insurance_claim_items: 30_000,
+  doctor_fee_contracts: 500,
+  doctor_fee_earnings: 20_000,
+  hospital_wards: 200,
+  hospital_beds: 1_000,
+  patient_admissions: 10_000,
+  bed_allocations: 20_000,
+  inpatient_care_logs: 50_000,
+  healthcare_appointments: 20_000,
 } as const;
+
+export const HEALTHCARE_BACKUP_TABLES = [
+  'patients',
+  'patient_visits',
+  'clinical_consultations',
+  'clinical_consultation_addenda',
+  'prescriptions',
+  'prescription_items',
+  'lab_orders',
+  'lab_order_items',
+  'lab_specimens',
+  'radiology_orders',
+  'radiology_order_items',
+  'clinical_procedure_orders',
+  'medication_batches',
+  'dispensation_records',
+  'insurance_providers',
+  'insurance_claims',
+  'insurance_claim_items',
+  'doctor_fee_contracts',
+  'doctor_fee_earnings',
+  'hospital_wards',
+  'hospital_beds',
+  'patient_admissions',
+  'bed_allocations',
+  'inpatient_care_logs',
+  'healthcare_appointments',
+] as const;
 
 // Tables included in a "full backup" JSON export. CSV export is a
 // human-friendly subset (the lists people most often take to Excel).
@@ -257,6 +310,239 @@ const fetchers: Record<string, TableFetcher> = {
     if (error) throw error;
     return (data ?? []) as unknown as Record<string, unknown>[];
   },
+  async patients(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('patients')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.patients);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async patient_visits(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('patient_visits')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.patient_visits);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async clinical_consultations(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('clinical_consultations')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.clinical_consultations);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async clinical_consultation_addenda(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('clinical_consultation_addenda')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.clinical_consultation_addenda);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async prescriptions(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('prescriptions')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.prescriptions);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async prescription_items(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('prescription_items')
+      .select('*, prescriptions!inner(business_id)')
+      .eq('prescriptions.business_id', businessId)
+      .limit(CAPS.prescription_items);
+    if (error) throw error;
+    return ((data ?? []) as unknown as Array<Record<string, unknown>>).map((row) => {
+      const rest = { ...row };
+      delete rest.prescriptions;
+      return rest;
+    });
+  },
+  async lab_orders(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('lab_orders')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.lab_orders);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async lab_order_items(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('lab_order_items')
+      .select('*, lab_orders!inner(business_id)')
+      .eq('lab_orders.business_id', businessId)
+      .limit(CAPS.lab_order_items);
+    if (error) throw error;
+    return ((data ?? []) as unknown as Array<Record<string, unknown>>).map((row) => {
+      const rest = { ...row };
+      delete rest.lab_orders;
+      return rest;
+    });
+  },
+  async lab_specimens(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('lab_specimens')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.lab_specimens);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async radiology_orders(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('radiology_orders')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.radiology_orders);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async radiology_order_items(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('radiology_order_items')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.radiology_order_items);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async clinical_procedure_orders(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('clinical_procedure_orders')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.clinical_procedure_orders);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async medication_batches(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('medication_batches')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.medication_batches);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async dispensation_records(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('dispensation_records')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.dispensation_records);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async insurance_providers(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('insurance_providers')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.insurance_providers);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async insurance_claims(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('insurance_claims')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.insurance_claims);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async insurance_claim_items(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('insurance_claim_items')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.insurance_claim_items);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async doctor_fee_contracts(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('doctor_fee_contracts')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.doctor_fee_contracts);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async doctor_fee_earnings(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('doctor_fee_earnings')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.doctor_fee_earnings);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async hospital_wards(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('hospital_wards')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.hospital_wards);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async hospital_beds(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('hospital_beds')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.hospital_beds);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async patient_admissions(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('patient_admissions')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.patient_admissions);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async bed_allocations(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('bed_allocations')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.bed_allocations);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async inpatient_care_logs(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('inpatient_care_logs')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.inpatient_care_logs);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async healthcare_appointments(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('healthcare_appointments')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.healthcare_appointments);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
 };
 
 // invoice_payments.findPayments requires an invoiceId; we need a different
@@ -274,11 +560,20 @@ fetchers.invoice_payments = async (businessId) => {
 
 // JSON export: every table in fetchers keyed by table name, plus a manifest
 // with export metadata.
-export async function exportJsonBackup(
+export async function buildJsonBackupPayload(
   businessId: string,
   businessName: string,
   onProgress?: ProgressCb,
-): Promise<void> {
+): Promise<{
+  manifest: {
+    exportedAt: string;
+    businessId: string;
+    businessName: string;
+    schemaVersion: number;
+    tables: Record<string, number>;
+  };
+  data: Record<string, unknown[]>;
+}> {
   const tables = Object.keys(fetchers);
   const payload: Record<string, unknown[]> = {};
   for (let i = 0; i < tables.length; i++) {
@@ -295,8 +590,17 @@ export async function exportJsonBackup(
     schemaVersion: 1,
     tables: Object.fromEntries(Object.keys(payload).map((k) => [k, payload[k].length])),
   };
+  return { manifest, data: payload };
+}
+
+export async function exportJsonBackup(
+  businessId: string,
+  businessName: string,
+  onProgress?: ProgressCb,
+): Promise<void> {
+  const backup = await buildJsonBackupPayload(businessId, businessName, onProgress);
   const blob = new Blob(
-    [JSON.stringify({ manifest, data: payload }, null, 2)],
+    [JSON.stringify(backup, null, 2)],
     { type: 'application/json;charset=utf-8' },
   );
   downloadBlob(blob, `ledgr_backup_${safeName(businessName)}_${timestampSlug()}.json`);
@@ -331,4 +635,133 @@ export async function exportCsvBackup(
 /** Quick row-count estimate for the confirmation dialog (no full data). */
 export function getExportTableCount(): number {
   return Object.keys(fetchers).length;
+}
+
+/**
+ * Compile a portable Patient Data-Subject-Rights (DSR) package scoped strictly
+ * to one patient within a business (runs under caller RLS).
+ */
+export async function buildPatientDsrPackage(
+  businessId: string,
+  patientId: string,
+): Promise<{
+  manifest: { exportedAt: string; businessId: string; patientId: string; schemaVersion: number };
+  patient: Record<string, unknown> | null;
+  data: Record<string, unknown[]>;
+}> {
+  if (!businessId || !patientId) {
+    throw new Error('Business and patient identifiers are required for a DSR export.');
+  }
+
+  const db = repos.invoice.db;
+  const [
+    patientRes,
+    visitsRes,
+    consultsRes,
+    addendaRes,
+    rxRes,
+    labRes,
+    radRes,
+    procRes,
+    admissionsRes,
+    claimsRes,
+    apptsRes,
+  ] = await Promise.all([
+    db.from('patients').select('*').eq('business_id', businessId).eq('id', patientId).maybeSingle(),
+    db.from('patient_visits').select('*').eq('business_id', businessId).eq('patient_id', patientId),
+    db
+      .from('clinical_consultations')
+      .select('*')
+      .eq('business_id', businessId)
+      .eq('patient_id', patientId),
+    db
+      .from('clinical_consultation_addenda')
+      .select('*')
+      .eq('business_id', businessId)
+      .eq('patient_id', patientId),
+    db
+      .from('prescriptions')
+      .select('*, items:prescription_items(*)')
+      .eq('business_id', businessId)
+      .eq('patient_id', patientId),
+    db
+      .from('lab_orders')
+      .select('*, items:lab_order_items(*)')
+      .eq('business_id', businessId)
+      .eq('patient_id', patientId),
+    db
+      .from('radiology_orders')
+      .select('*, items:radiology_order_items(*)')
+      .eq('business_id', businessId)
+      .eq('patient_id', patientId),
+    db
+      .from('clinical_procedure_orders')
+      .select('*')
+      .eq('business_id', businessId)
+      .eq('patient_id', patientId),
+    db
+      .from('patient_admissions')
+      .select('*')
+      .eq('business_id', businessId)
+      .eq('patient_id', patientId),
+    db
+      .from('insurance_claims')
+      .select('*, items:insurance_claim_items(*)')
+      .eq('business_id', businessId)
+      .eq('patient_id', patientId),
+    db
+      .from('healthcare_appointments')
+      .select('*')
+      .eq('business_id', businessId)
+      .eq('patient_id', patientId),
+  ]);
+
+  const errors = [
+    patientRes.error,
+    visitsRes.error,
+    consultsRes.error,
+    addendaRes.error,
+    rxRes.error,
+    labRes.error,
+    radRes.error,
+    procRes.error,
+    admissionsRes.error,
+    claimsRes.error,
+    apptsRes.error,
+  ].filter(Boolean);
+  if (errors.length > 0) throw errors[0];
+
+  return {
+    manifest: {
+      exportedAt: new Date().toISOString(),
+      businessId,
+      patientId,
+      schemaVersion: 1,
+    },
+    patient: (patientRes.data as unknown as Record<string, unknown> | null) ?? null,
+    data: {
+      patient_visits: (visitsRes.data ?? []) as unknown as Record<string, unknown>[],
+      clinical_consultations: (consultsRes.data ?? []) as unknown as Record<string, unknown>[],
+      clinical_consultation_addenda: (addendaRes.data ?? []) as unknown as Record<string, unknown>[],
+      prescriptions: (rxRes.data ?? []) as unknown as Record<string, unknown>[],
+      lab_orders: (labRes.data ?? []) as unknown as Record<string, unknown>[],
+      radiology_orders: (radRes.data ?? []) as unknown as Record<string, unknown>[],
+      clinical_procedure_orders: (procRes.data ?? []) as unknown as Record<string, unknown>[],
+      patient_admissions: (admissionsRes.data ?? []) as unknown as Record<string, unknown>[],
+      insurance_claims: (claimsRes.data ?? []) as unknown as Record<string, unknown>[],
+      healthcare_appointments: (apptsRes.data ?? []) as unknown as Record<string, unknown>[],
+    },
+  };
+}
+
+export async function exportPatientDsrJson(
+  businessId: string,
+  patientId: string,
+  patientLabel = 'patient',
+): Promise<void> {
+  const pkg = await buildPatientDsrPackage(businessId, patientId);
+  const blob = new Blob([JSON.stringify(pkg, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  });
+  downloadBlob(blob, `ledgr_dsr_${safeName(patientLabel)}_${timestampSlug()}.json`);
 }
