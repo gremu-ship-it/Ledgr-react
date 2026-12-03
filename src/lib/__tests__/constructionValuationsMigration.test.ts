@@ -40,6 +40,28 @@ describe('construction valuation migration contract', () => {
     expect(sql).toContain('GRANT SELECT ON public.project_valuations');
   });
 
+  it('is safe to re-apply on a database that already carries its objects', () => {
+    expect(sql).not.toMatch(/^CREATE TABLE public\./m);
+    expect(sql).not.toMatch(/^CREATE (UNIQUE )?INDEX (?!IF NOT EXISTS)/m);
+    // CREATE POLICY has no IF NOT EXISTS form, so each one is preceded by a
+    // DROP POLICY IF EXISTS on the same policy and table (asserted below).
+    const created = [...sql.matchAll(/^CREATE POLICY (\w+)\s+\n?\s*ON public\.(\w+)/gm)]
+      .map((m) => `${m[1]} ON public.${m[2]}`);
+    const dropped = [...sql.matchAll(/^DROP POLICY IF EXISTS (\w+) ON public\.(\w+);/gm)]
+      .map((m) => `${m[1]} ON public.${m[2]}`);
+    expect(created.length).toBeGreaterThan(0);
+    for (const policy of created) {
+      expect(dropped).toContain(policy);
+    }
+    for (const table of [
+      'project_valuations',
+      'project_valuation_lines',
+      'project_retention_ledger',
+    ]) {
+      expect(sql).toContain(`DROP POLICY IF EXISTS ${table}_member_grants ON public.${table}`);
+    }
+  });
+
   it('enforces cumulative percentages, correction reasons, sequential drafts and the first-valuation BOQ lock', () => {
     expect(sql).toContain('round(v_boq_value * v_pct / 100, 2)');
     expect(sql).toContain('v_period_value := round(v_cumulative_value - v_previous_value, 2)');
