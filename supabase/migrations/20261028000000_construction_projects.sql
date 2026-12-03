@@ -881,7 +881,7 @@ DECLARE
   v_checks  integer;
 BEGIN
   FOREACH v_object IN ARRAY ARRAY[
-      'projects_business_status','projects_business','project_status_log_project',
+      'construction_projects_business_status','construction_projects_business','project_status_log_project',
       'construction_po_project','construction_issue_project','construction_return_project',
       'inventory_location_project'] LOOP
     IF to_regclass('public.'||v_object) IS NULL THEN
@@ -916,13 +916,13 @@ BEGIN
 
   -- Primary key, the audit FK and the four additive procurement dimensions.
   IF NOT EXISTS (SELECT 1 FROM pg_constraint c
-                  WHERE c.conrelid='public.projects'::regclass AND c.contype='p') THEN
-    v_missing := coalesce(v_missing||'; ','')||'primary key on public.projects';
+                  WHERE c.conrelid='public.construction_projects'::regclass AND c.contype='p') THEN
+    v_missing := coalesce(v_missing||'; ','')||'primary key on public.construction_projects';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint c
                   WHERE c.conrelid='public.project_status_log'::regclass AND c.contype='f'
-                    AND c.confrelid='public.projects'::regclass) THEN
-    v_missing := coalesce(v_missing||'; ','')||'project_status_log.project_id reference to public.projects';
+                    AND c.confrelid='public.construction_projects'::regclass) THEN
+    v_missing := coalesce(v_missing||'; ','')||'project_status_log.project_id reference to public.construction_projects';
   END IF;
   FOREACH v_object IN ARRAY ARRAY[
       'construction_purchase_orders','construction_material_issues',
@@ -932,17 +932,17 @@ BEGIN
                       AND a.attnum>0 AND NOT a.attisdropped)
        OR NOT EXISTS (SELECT 1 FROM pg_constraint c
                        WHERE c.conrelid=('public.'||v_object)::regclass AND c.contype='f'
-                         AND c.confrelid='public.projects'::regclass) THEN
-      v_missing := coalesce(v_missing||'; ','')||v_object||'.project_id reference to public.projects';
+                         AND c.confrelid='public.construction_projects'::regclass) THEN
+      v_missing := coalesce(v_missing||'; ','')||v_object||'.project_id reference to public.construction_projects';
     END IF;
   END LOOP;
 
-  -- The six declared CHECK contracts on public.projects.
+  -- The six declared CHECK contracts on public.construction_projects.
   SELECT count(*) INTO v_checks
     FROM pg_constraint c
-   WHERE c.conrelid='public.projects'::regclass AND c.contype='c';
+   WHERE c.conrelid='public.construction_projects'::regclass AND c.contype='c';
   IF v_checks < 6 THEN
-    v_missing := coalesce(v_missing||'; ','')||format('%s of 6 CHECK constraints on public.projects', 6 - v_checks);
+    v_missing := coalesce(v_missing||'; ','')||format('%s of 6 CHECK constraints on public.construction_projects', 6 - v_checks);
   END IF;
 
   IF v_missing IS NOT NULL THEN

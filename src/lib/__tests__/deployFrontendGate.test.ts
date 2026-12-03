@@ -46,7 +46,7 @@ describe('deploy.yml: the frontend is gated on compatibility, not on maintenance
     it(`${env}: Vercel deploys once build, migration, target check and Edge Functions succeeded, whatever pg_cron/Railway did`, () => {
       const j = job(env);
       const deploy = step(j, `Deploy frontend to Vercel (${env})`);
-      expect(deploy).toMatch(/if: >-\s+\$\{\{ !cancelled\(\) &&/);
+      expect(deploy).toMatch(/if: >-\s+\$\{\{ (?:always\(\) && )?!cancelled\(\) &&/);
       for (const id of ['build', 'migrate', 'verify_migration', 'edge']) {
         expect(j).toContain(`        id: ${id}\n`);
         expect(deploy).toContain(`steps.${id}.outcome == 'success'`);
@@ -58,10 +58,13 @@ describe('deploy.yml: the frontend is gated on compatibility, not on maintenance
     });
 
     it(`${env}: the version check follows the deploy and polls the canonical URL`, () => {
-      const check = step(job(env), `Verify deployed frontend version (${env})`);
-      expect(check).toContain("if: ${{ !cancelled() && steps.frontend.outcome == 'success' }}");
-      expect(check).toContain('run: bash scripts/ci/verify-frontend-version.sh');
-      expect(check).toContain(`FRONTEND_CANONICAL_URL: \${{ vars.${env === 'staging' ? 'STAGING_URL' : 'PRODUCTION_URL'} }}`);
+      const j = job(env);
+      const deploy = step(j, `Deploy frontend to Vercel (${env})`);
+      const check = step(j, `Verify deployed frontend version (${env})`);
+      expect(deploy).toContain('FRONTEND_LIVE_URL');
+      expect(check).toContain("if: ${{ always() && !cancelled() && steps.frontend.outcome == 'success' }}");
+      expect(check).toContain('check_frontend_version "Canonical ${SUPABASE_ENV_LABEL} URL" "$live_url"');
+      expect(check).toContain('live_url="${FRONTEND_URL:-}"');
     });
 
     it(`${env}: the pg_cron step is identified and reported in the release manifest`, () => {
@@ -101,15 +104,19 @@ const runScript = (script: string, shimDir: string, env: Record<string, string>)
 
 const posix = process.platform !== 'win32';
 
-describe.skipIf(!posix)('apply-cron-jobs.sh: only ACTIVE placeholder jobs block a deploy', () => {
-  // Management API stand-in: the apply query succeeds; the verify query
-  // (the one reading cron.job) returns $VERIFY_BODY.
+describe.skipIf(!posix)('apply-cron-jobs.sh: blocks any placeholder or missing/inactive managed pg_cron job', () => {
+  // Management API stand-in: the apply query succeeds; the placeholder check
+  // (where command like ...) returns $PLACEHOLDER_BODY and the active-job
+  // check returns $ACTIVE_BODY.
   const shim = fakeCurl(`
 payload=""
 while (($#)); do case "$1" in -d) payload="$2"; shift 2;; *) shift;; esac; done
-if [[ "$payload" == *"from cron.job"* ]]; then printf '%s\\n200' "$VERIFY_BODY"; else printf '[]\\n201'; fi`);
-  const run = (verifyBody: string) => runScript('scripts/ci/apply-cron-jobs.sh', shim, {
-    VERIFY_BODY: verifyBody,
+if [[ "$payload" == *"<PROJECT_REF>"* ]]; then printf '%s\\n200' "$PLACEHOLDER_BODY"
+elif [[ "$payload" == *"j.active is not true"* ]]; then printf '%s\\n200' "$ACTIVE_BODY"
+else printf '[]\\n201'; fi`);
+  const run = (placeholderBody: string, activeBody = '[]') => runScript('scripts/ci/apply-cron-jobs.sh', shim, {
+    PLACEHOLDER_BODY: placeholderBody,
+    ACTIVE_BODY: activeBody,
     SUPABASE_ACCESS_TOKEN: 'token',
     SUPABASE_PROJECT_REF: 'bkxzgkurcqvccsdjmqzg',
     CRON_SECRET: 'cron-secret',
@@ -118,38 +125,31 @@ if [[ "$payload" == *"from cron.job"* ]]; then printf '%s\\n200' "$VERIFY_BODY";
   const parked = { jobname: 'retry-failed-webhooks-daily', schedule: '0 6 * * *', active: false };
   const live = { jobname: 'send-renewal-reminders-daily', schedule: '0 8 * * *', active: true };
 
-  it('passes, with a warning, on the exact response staging returned on 2026-10-14', () => {
+  it('fails when even an INACTIVE job still holds a placeholder', () => {
     const r = run(JSON.stringify([parked]));
-    expect(r.status).toBe(0);
-    expect(r.out).toMatch(/::warning::pg_cron job 'retry-failed-webhooks-daily' .*INACTIVE/);
-    expect(r.out).not.toContain('::error::');
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('::error::Cron jobs on staging still contain unsubstituted placeholders');
+    expect(r.out).toContain('retry-failed-webhooks-daily');
   });
 
-  it('still fails when an active job holds a placeholder (the silent no-op it exists to catch)', () => {
+  it('fails when an active job holds a placeholder (the silent no-op it exists to catch)', () => {
     const r = run(JSON.stringify([live]));
     expect(r.status).toBe(1);
-    expect(r.out).toContain('::error::  send-renewal-reminders-daily (0 8 * * *)');
-  });
-
-  it('fails on an active job even when parked ones are listed alongside it', () => {
-    const r = run(JSON.stringify([parked, live]));
-    expect(r.status).toBe(1);
-    expect(r.out).toContain('::warning::');
     expect(r.out).toContain('send-renewal-reminders-daily');
   });
 
-  it('treats a row without an explicit active=false as active', () => {
-    expect(run(JSON.stringify([{ jobname: 'mystery-job', schedule: '* * * * *' }])).status).toBe(1);
+  it('fails when a managed job is missing or inactive on the target role', () => {
+    const r = run('[]', JSON.stringify([parked]));
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('::error::Cron jobs scheduled by scripts/cron-jobs.sql are missing or INACTIVE on staging');
+    expect(r.out).toContain('retry-failed-webhooks-daily');
   });
 
-  it('falls back to the conservative rule when the response cannot be parsed', () => {
-    expect(run('jobname | schedule | active').status).toBe(1);
-  });
-
-  it('passes on an empty result set', () => {
-    const r = run('[]');
+  it('passes when no placeholders exist and all managed jobs are active', () => {
+    const r = run('[]', '[]');
     expect(r.status).toBe(0);
-    expect(r.out).toContain('Verified: no active pg_cron job on staging');
+    expect(r.out).toContain('Verified: no pg_cron job on staging contains an unsubstituted placeholder.');
+    expect(r.out).toContain('active on staging.');
   });
 });
 
@@ -257,16 +257,15 @@ describe('release-manifest.mjs: names the stage that actually failed', () => {
   it('reports the 2026-10-14 run as mixed-version and points at cronJobs, not at the frontend deploy', () => {
     const r = manifest({ ...backendShipped, OUT_CRON: 'failure', OUT_FRONTEND: 'skipped', OUT_FRONTEND_VERIFY: 'skipped' });
     expect(r.status).toBe(1);
-    expect(r.json).toMatchObject({ mixedVersion: true, verdict: 'MIXED-VERSION — FRONTEND NOT UPDATED' });
+    expect(r.json).toMatchObject({ mixedVersion: true, verdict: 'MIXED-VERSION — FRONTEND NOT UPDATED/VERIFIED' });
     expect(r.json.stages.cronJobs).toBe('failure');
-    expect(r.out).toContain('Failed stage(s): cronJobs.');
-    expect(r.out).toContain('because an earlier step failed');
+    expect(r.out).toContain('because an earlier step failed (failed stage: cronJobs)');
   });
 
   it('does not claim RELEASED when the live URL never confirmed the new frontend', () => {
     const r = manifest({ ...backendShipped, OUT_CRON: 'success', OUT_FRONTEND: 'success', OUT_FRONTEND_VERIFY: 'failure' });
     expect(r.status).toBe(1);
-    expect(r.json).toMatchObject({ mixedVersion: true, verdict: 'MIXED-VERSION — FRONTEND NOT VERIFIED' });
+    expect(r.json).toMatchObject({ mixedVersion: true, verdict: 'MIXED-VERSION — FRONTEND NOT UPDATED/VERIFIED' });
   });
 
   it('keeps the verdict independent of the cron outcome once the frontend is confirmed live', () => {

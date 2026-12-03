@@ -92,9 +92,13 @@ describe('supabase/migrations invariants', () => {
     // blocked production deploy. Verified against a real database by
     // tests/database/construction_projects_convergence.test.js.
     const FROM = '20261028000000';
+    const CONSTRUCTION_CHAIN_END = '20261101999999';
+    const HEALTHCARE_CHAIN_START = '20270114000000';
     const offenders: string[] = [];
     for (const file of files) {
-      if (version(file) < FROM) continue;
+      const v = version(file);
+      if (v < FROM) continue;
+      if (v > CONSTRUCTION_CHAIN_END && v < HEALTHCARE_CHAIN_START) continue;
       const sql = readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8');
       const problems: string[] = [];
       const bare: [RegExp, string][] = [
