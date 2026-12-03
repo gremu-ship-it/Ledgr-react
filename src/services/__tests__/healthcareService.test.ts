@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildBillItems,
   calculateBmi,
+  checkInAppointment,
   checkInPatientVisit,
   computeBillTotals,
   createInvoiceForVisit,
@@ -14,9 +15,11 @@ import {
   mrnPrefix,
   nextSequenceNumber,
   recordTriageVitals,
+  rescheduleHealthcareAppointment,
   saveConsultation,
   saveVisitLabOrder,
   saveVisitPrescription,
+  updatePatient,
 } from '../healthcareService';
 
 /**
@@ -951,4 +954,94 @@ describe('WP-07 prescription safety override enforcement', () => {
     expect((insert?.values as { notes?: string })?.notes).toContain('Mild past rash');
   });
 });
+
+describe('WP-14 patient update & appointment reschedule/check-in guards', () => {
+  it('updates patient demographic & clinical fields scoped to business_id without altering MRN', async () => {
+    hc.handlers.set('patients', () => ({
+      data: { ...BASE_PATIENT, phone: '+265991234567', allergies: ['Penicillin', 'Sulfa'] },
+      error: null,
+    }));
+
+    const updated = await updatePatient(BUSINESS_ID, PATIENT_ID, {
+      first_name: 'Jane',
+      last_name: 'Banda',
+      phone: '+265991234567',
+      allergies: ['Penicillin', 'Sulfa'],
+    });
+
+    const updateCall = hc.calls.find(
+      (call) => call.table === 'patients' && call.operation === 'update',
+    );
+    expect(updateCall).toBeDefined();
+    expect((updateCall?.values as Record<string, unknown>)?.mrn).toBeUndefined();
+    expect(updated.phone).toBe('+265991234567');
+  });
+
+  it('reschedules an active appointment back to scheduled with updated date/time', async () => {
+    hc.handlers.set('healthcare_appointments', (op) => {
+      if (op === 'select') return { data: { status: 'confirmed' }, error: null };
+      return {
+        data: {
+          id: 'appt-1',
+          business_id: BUSINESS_ID,
+          patient_id: PATIENT_ID,
+          appointment_date: '2026-12-15',
+          start_time: '10:30',
+          status: 'scheduled',
+        },
+        error: null,
+      };
+    });
+
+    const updated = await rescheduleHealthcareAppointment({
+      businessId: BUSINESS_ID,
+      appointmentId: 'appt-1',
+      appointmentDate: '2026-12-15',
+      startTime: '10:30',
+    });
+
+    expect(updated.status).toBe('scheduled');
+    expect(updated.appointment_date).toBe('2026-12-15');
+  });
+
+  it('rejects rescheduling a cancelled or checked-in appointment', async () => {
+    hc.handlers.set('healthcare_appointments', () => ({
+      data: null,
+      error: null,
+    }));
+
+    await expect(
+      rescheduleHealthcareAppointment({
+        businessId: BUSINESS_ID,
+        appointmentId: 'appt-1',
+        appointmentDate: '2026-12-15',
+        startTime: '10:30',
+      }),
+    ).rejects.toThrow(/can be rescheduled/i);
+  });
+
+  it('rejects checking in a cancelled appointment', async () => {
+    await expect(
+      checkInAppointment({
+        id: 'appt-cancelled',
+        business_id: BUSINESS_ID,
+        patient_id: PATIENT_ID,
+        doctor_id: null,
+        appointment_date: '2026-12-03',
+        start_time: '09:00',
+        end_time: null,
+        visit_type: 'outpatient',
+        reason: null,
+        status: 'cancelled',
+        reminder_channel: 'none',
+        reminder_sent_at: null,
+        visit_id: null,
+        notes: null,
+        created_at: '2026-12-01T00:00:00Z',
+        updated_at: '2026-12-01T00:00:00Z',
+      }),
+    ).rejects.toThrow(/Cannot check in an appointment with status "cancelled"/i);
+  });
+});
+
 

@@ -5786,6 +5786,7 @@
       "checkIn": "Check in",
       "checkInSuccess": "{{patient}} checked in as visit {{visit}}.",
       "checkInError": "Could not check the patient in.",
+      "edit": "Edit",
       "consult": "Consult",
       "empty": "No patients registered yet",
       "emptyHint": "Register the clinic's first patient to start a visit.",
@@ -5793,6 +5794,7 @@
       "loadError": "Could not load the patient directory.",
       "loading": "Loading patients…",
       "registered": "{{patient}} registered with MRN {{mrn}}.",
+      "updated": "{{patient}} ({{mrn}}) details updated.",
       "noAllergies": "No known allergies",
       "moreAllergies": "+{{count}} more",
       "billingCash": "Cash",
@@ -5806,7 +5808,9 @@
     },
     "registration": {
       "title": "Register Patient",
+      "editTitle": "Edit Patient Record",
       "subtitle": "A medical record number is generated automatically on save.",
+      "editSubtitle": "MRN {{mrn}} is permanent and cannot be reassigned.",
       "firstName": "First name",
       "lastName": "Last name",
       "dateOfBirth": "Date of birth",
@@ -7323,7 +7327,15 @@
       "empty": "No appointments scheduled for this date.",
       "checkIn": "Check In",
       "checkedInSuccess": "Patient checked in and added to the live queue.",
-      "noShow": "No-Show"
+      "noShow": "No-Show",
+      "cancel": "Cancel",
+      "cancelled": "Appointment cancelled.",
+      "cancelError": "Could not cancel the appointment.",
+      "reschedule": "Reschedule",
+      "rescheduleTitle": "Reschedule Appointment",
+      "saveReschedule": "Save New Slot",
+      "rescheduled": "Appointment rescheduled.",
+      "rescheduleError": "Could not reschedule the appointment."
     },
     "analytics": {
       "bedOccupancy": "Bed Occupancy",

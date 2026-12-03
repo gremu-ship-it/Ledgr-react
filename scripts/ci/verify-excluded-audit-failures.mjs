@@ -25,28 +25,6 @@ const EXPECTED_EXCLUDED_FAILURES = [
     ],
   },
   {
-    file: 'DEF-06a.appointment-checkin-schema-and-flow.test.ts',
-    expectedFailures: [
-      {
-        titleIncludes: 'provides Cancel and Reschedule appointment controls',
-        errorMatches: /AssertionError:.*reschedule/i,
-      },
-    ],
-  },
-  {
-    file: 'DEF-06b.phi-in-reminder-urls.test.ts',
-    expectedFailures: [
-      {
-        titleIncludes: 'omits patient name from WhatsApp and SMS invite URLs',
-        errorMatches: /AssertionError:.*Chisomo Phiri/,
-      },
-      {
-        titleIncludes: 'avoids embedding patient name and appointment details',
-        errorMatches: /AssertionError:.*first_name/,
-      },
-    ],
-  },
-  {
     file: 'DEF-09.bill-prescribed-vs-dispensed.test.ts',
     expectedFailures: [
       {
@@ -61,24 +39,6 @@ const EXPECTED_EXCLUDED_FAILURES = [
       {
         titleIncludes: 'defines signed lock status columns',
         errorMatches: /AssertionError:.*signed\|addendum\|locked/,
-      },
-    ],
-  },
-  {
-    file: 'DEF-12.backup-omits-healthcare-tables.test.ts',
-    expectedFailures: [
-      {
-        titleIncludes: 'exports patients, patient_visits, clinical_consultations',
-        errorMatches: /AssertionError:.*patients/,
-      },
-    ],
-  },
-  {
-    file: 'DEF-13.patient-edit-and-checkin-redirect.test.ts',
-    expectedFailures: [
-      {
-        titleIncludes: 'exposes an updatePatient edit flow',
-        errorMatches: /AssertionError:.*updatePatient/,
       },
     ],
   },

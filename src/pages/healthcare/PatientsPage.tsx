@@ -2,7 +2,7 @@ import { useDeferredValue, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ClipboardList, Phone, Search, UserPlus, Users, Video } from 'lucide-react';
+import { ClipboardList, Pencil, Phone, Search, UserPlus, Users, Video } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import {
   AllergyPills,
@@ -35,6 +35,7 @@ export function PatientsPage() {
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [showRegistration, setShowRegistration] = useState(false);
+  const [editingPatient, setEditingPatient] = useState<PatientRecord | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [checkingInId, setCheckingInId] = useState<string | null>(null);
   const [checkingInMode, setCheckingInMode] = useState<'clinic' | 'virtual' | null>(null);
@@ -70,11 +71,7 @@ export function PatientsPage() {
       );
       await queryClient.invalidateQueries({ queryKey: ['healthcare', 'queue', businessId] });
       if (visit.id) {
-        navigate(
-          mode === 'virtual'
-            ? '/healthcare/telemedicine'
-            : `/healthcare/consultation?visitId=${visit.id}`,
-        );
+        navigate(mode === 'virtual' ? '/healthcare/telemedicine' : '/healthcare');
       }
     } catch (error) {
       setActionError(
@@ -239,6 +236,15 @@ export function PatientsPage() {
                         <Button
                           size="sm"
                           variant="ghost"
+                          disabled={!canWrite}
+                          onClick={() => setEditingPatient(patient)}
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden />
+                          {t('healthcare.patients.edit')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
                           onClick={() => navigate(`/healthcare/consultation?patientId=${patient.id}`)}
                         >
                           <ClipboardList className="h-3.5 w-3.5" aria-hidden />
@@ -254,14 +260,20 @@ export function PatientsPage() {
         </div>
       )}
 
-      {showRegistration && (
+      {(showRegistration || editingPatient) && (
         <PatientRegistrationModal
           businessId={businessId}
-          onClose={() => setShowRegistration(false)}
-          onSaved={async (patient) => {
+          patient={editingPatient}
+          onClose={() => {
             setShowRegistration(false);
+            setEditingPatient(null);
+          }}
+          onSaved={async (patient) => {
+            const wasEditing = Boolean(editingPatient);
+            setShowRegistration(false);
+            setEditingPatient(null);
             setStatusMessage(
-              t('healthcare.patients.registered', {
+              t(wasEditing ? 'healthcare.patients.updated' : 'healthcare.patients.registered', {
                 patient: patientDisplayName(patient),
                 mrn: patient.mrn,
               }),

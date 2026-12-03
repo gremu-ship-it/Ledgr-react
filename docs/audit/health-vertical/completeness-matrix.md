@@ -11,8 +11,8 @@
 | Area | Domain | Baseline (`9f03f9b`) | Current (`2026-12-03`) | Remaining Blocking Defects |
 | :---: | :--- | :---: | :---: | :--- |
 | **A** | Clinic Setup, Multi-Site & Catalogue | `2` | **2** | `DEF-03` (**P0**, no `branch_id` isolation `WP-15`; interim 2nd-branch guard `WP-18` open; prod `Ledgr` has `2` demo/eval `HEALTHCARE` orgs incl. `Demo company Ltd` w/ `6` branches) |
-| **B** | Patient Registry, Identifiers & Consent | `2` | **2** | `DEF-13` (P1, `WP-14`), missing duplicate detection/merge & patient DSR/consent |
-| **C** | Scheduling, Appointments & Check-In | `1` | **3** | Schema drift (`DEF-06a`) & slot race (`DEF-17`) fixed; Cancel/Reschedule UI (`DEF-06a`, `WP-14`) & reminder PHI (`DEF-06b`, `WP-14`) open |
+| **B** | Patient Registry, Identifiers & Consent | `2` | **3** | `DEF-13` (Edit modal & check-in route, `WP-14`) & patient DSR export (`WP-14`) closed; missing duplicate detection/merge & consent capture |
+| **C** | Scheduling, Appointments & Check-In | `1` | **4** | `DEF-06a` (schema drift, `DEF-17` slot race, Cancel/Reschedule UI, active-status check-in guard) & `DEF-06b` (PHI-free reminder URLs) closed (`WP-14`); `branch_id` scoping (`DEF-03`) open |
 | **D** | Nurse Triage & Queue Management | `3` | **4** | Sequence RPCs (`DEF-16`), `DEF-02a`, & `DEF-02b` vitals/stage trigger (`WP-08a`) **VERIFIED-LIVE**; `branch_id` scoping (`DEF-03`) open |
 | **E** | Encounter Documentation & Clinical Safety | `1` | **3** | `DEF-10a` (`WP-07`) & `DEF-10d` clinical audit triggers (`WP-08a`) closed; `DEF-10b` (P1 lock/addendum, `WP-08b`) open |
 | **F** | Lab & Radiology Orders & Results | `2` | **4** | Barcode RPC auth (`DEF-16`) & verified lab lock (`DEF-10c`, **FIXED `WP-07`**) closed; radiology/lab addendum polish |
@@ -21,10 +21,10 @@
 | **I** | Patient Billing, Payments & Tax | `1` | **4** | `DEF-01` (`WP-02`), `DEF-17` (`WP-09`), & `DEF-04a`/`DEF-04a-RPC`/`DEF-04b` (`WP-05`) **VERIFIED-LIVE**; `DEF-09` (`WP-12`) & `DEF-19` (`WP-19a`) open |
 | **J** | Insurance / HMO Split Billing & Claims | `2` | **4** | `DEF-04c` (`WP-10`) fixed & verified live; `MON-01` minor-unit allocation (`WP-13`) open |
 | **K** | Doctor Commissions, Executive Dashboard & AI | `1` | **4** | `DEF-07` & `DEF-08` (`WP-01`) fixed & verified live; `MON-01` commission precision (`WP-13`) open |
-| **L** | RBAC, Multi-Tenancy, Audit & PHI Privacy | `1` | **3** | `DEF-02a` (`WP-04`), `DEF-02b` + `DEF-10d` + `DEF-14` (`WP-08a`), & `DEF-05` (`WP-03`) **VERIFIED-LIVE**; `DEF-12` (**P0**, `WP-14`) & `ENV-SMTP-01` (`WP-19b`) open |
+| **L** | RBAC, Multi-Tenancy, Audit & PHI Privacy | `1` | **4** | `DEF-02a` (`WP-04`), `DEF-02b` + `DEF-10d` + `DEF-14` (`WP-08a`), `DEF-05` (`WP-03`), & `DEF-12` 24-table backup/restore drill + DSR (`WP-14`) **VERIFIED-LIVE**; `ENV-SMTP-01` (`WP-19b`) open |
 | **M** | Cross-Vertical Isolation & ERP Coexistence | `4` | **4** | Cross-vertical isolation (`111/111` tests + PG 17.10 smoke) **PASS**; `branch_id` (`DEF-03`) & `patients`↔`contacts` policy open |
 
-**Current Total A–M Score:** **46 / 65 (71%) — NOT READY FOR PRODUCTION** *(Release Path: Gated Release Train; `WP-07`, `WP-08a`, `WP-05`, & `WP-06` closed locally)*
+**Current Total A–M Score:** **49 / 65 (75%) — NOT READY FOR PRODUCTION** *(Release Path: Gated Release Train; `WP-07`, `WP-08a`, `WP-05`, `WP-06`, & `WP-14` closed locally)*
 
 ---
 
@@ -34,11 +34,11 @@
 | --- | --- | --- | --- | :---: | :--- |
 | Vertical gating (`HEALTHCARE` + Enterprise) | `access.ts`, `profile.ts`, `navConfig.ts` | Owner / All | Required | **PASS** | `access.test.ts`, `RECON-01` |
 | Multi-site clinic scoping (`branch_id`) & interim 2nd-branch guard | `BranchRepository.ts`, `20261229*`–`20270119*` | All Clinic Roles | Required | **FAIL (`P0`)** | `DEF-03` OPEN (`WP-15` + `WP-18`; `0` staging orgs, `2` prod demo/eval orgs) |
-| Patient edit & reception check-in redirect | `PatientsPage.tsx`, `healthcareService.ts` | Reception | Required | **FAIL (`P1`)** | `DEF-13` OPEN (`WP-14`) |
+| Patient edit & reception check-in redirect | `PatientsPage.tsx`, `PatientRegistrationModal.tsx`, `healthcareService.ts` | Reception | Required | **PASS (`WP-14`)** | `DEF-13` FIXED (`WP-14`) |
 | Duplicate-patient detection / merge | `PatientRegistrationModal.tsx`, `healthcareService.ts` | Reception | Required | **FAIL (Missing)** | `uq_patients_business_mrn` only; no merge or `23505` retry |
-| Appointment check-in (`triage_notes`) & slot concurrency | `20261229000000:285`, `20270117000000:13-42`, `healthcareService.ts:2245` | Reception | Required | **PASS (Drift + Race 5a)** / **FAIL (UI)** | `DEF-06a` PARTIAL (`triage_notes` + `DEF-17` GiST guard PASS; Cancel/Reschedule UI OPEN `WP-14`) |
-| Appointment reminder privacy | `HealthcareWorkspacePage.tsx:574`, `telemedicineService.ts:73,80` | Reception | Required | **FAIL (`P1`)** | `DEF-06b` OPEN (`WP-14`) |
-| Nurse triage & clinical sequence RPCs | `20270115000000`, `20270112000000:644` | Nurse / Lab / Billing | Required | **FAIL (`P0`)** | `DEF-16` VERIFIED-LIVE (`3/3`); **`DEF-02b`** vitals/stage trigger OPEN (`WP-08a`) |
+| Appointment check-in (`triage_notes`), Cancel/Reschedule & slot concurrency | `20261229000000:285`, `20270117000000:13-42`, `HealthcareWorkspacePage.tsx`, `healthcareService.ts` | Reception | Required | **VERIFIED-LIVE (`WP-01`/`09`/`14`)** | `DEF-06a` & `DEF-17` GiST guard PASS (Cancel/Reschedule UI + active-status check-in guard closed in `WP-14`) |
+| Appointment reminder privacy | `HealthcareWorkspacePage.tsx`, `telemedicineService.ts` | Reception | Required | **PASS (`WP-14`)** | `DEF-06b` FIXED (`WP-14`) — PHI omitted from `wa.me` & `sms:` URLs |
+| Nurse triage & clinical sequence RPCs | `20270115000000`, `20270120000000`, `20270112000000:644` | Nurse / Lab / Billing | Required | **VERIFIED-LIVE (`WP-08a`/`17`)** | `DEF-16` (`3/3`) & **`DEF-02b`** vitals/stage trigger (`WP-08a`) VERIFIED-LIVE both shapes |
 | Consultation prescribing safety & note locking | `ConsultationRoomPage.tsx`, `healthcareService.ts` | Clinician | Required | **PASS (`DEF-10a`) / FAIL (`P1`)** | `DEF-10a` (**FIXED `WP-07`**); `DEF-10b` (`P1`, `WP-08b`) OPEN |
 | Lab order, specimen barcode & verified result lock | `LabStation.tsx`, `labService.ts:401-495` | Lab Tech | Required | **PASS (`WP-07`/`17`)** | `DEF-10c` (**FIXED `WP-07`**) & `next_specimen_barcode` (`DEF-16`) PASS |
 | Pharmacy FEFO dispense & stock/COGS/batch receipt sync | `20270114000000`, `20270122000000`, `pharmacyService.ts` | Pharmacist | Required | **VERIFIED-LIVE (`WP-06`/`16`)** | `DEF-15` (`3/3`) & `DEF-04e` (`receive_medication_batch` + client rollback, `4/4` PASS both shapes) |
@@ -49,10 +49,10 @@
 | Visit payment RPC, AR GL fail-closed & atomic RPC | `20270121000000`, `healthcareService.ts`, `BillingPage.tsx:480` | Billing Clerk | Required | **VERIFIED-LIVE (`WP-02`/`05`)** | `DEF-01`, `DEF-04a`, & **`DEF-04a-RPC`** (`finalize_visit_invoice` + `finalize_and_pay_visit_invoice`) PASS both shapes |
 | Insurance split billing, claim tie-out & settlement | `20270119000000`, `insuranceService.ts` | Billing Clerk | Required | **VERIFIED-LIVE** | `DEF-04c` (`1/1`); `MON-01` minor-unit allocation (`WP-13`) OPEN |
 | Executive dashboard & AI metrics | `healthcareDashboardService.ts:225`, `src/lib/ai/context.ts:116` | Director / Admin | Optional | **VERIFIED-LIVE** | `DEF-07`, `DEF-08` (`tests/audit/healthcare/` + Live Gate v2 Delta 6) |
-| Clinical RBAC & least privilege | `usePermissions.ts:471-505`, `20270116000000`, `20270112000000:644` | All Roles | Required | **PARTIAL (`P0`)** | `DEF-02a` VERIFIED-LIVE (`3/3` across 24 tables); **`DEF-02b` (P0)** vitals/stage trigger OPEN (`WP-08a`) |
+| Clinical RBAC & least privilege | `usePermissions.ts:471-505`, `20270116000000`, `20270120000000` | All Roles | Required | **VERIFIED-LIVE (`WP-04`/`08a`)** | `DEF-02a` (`3/3`) & **`DEF-02b`** (`6/6` across 24 tables) VERIFIED-LIVE both shapes |
 | Browser SW cache PHI isolation (`switchBusiness` / `logout`) | `swApiCachePolicy.ts`, `cacheWipe.ts`, `vite.config.ts` | All Roles | Required | **VERIFIED-LIVE** | `DEF-05` (`tests/release/healthcare-pwa-phi-cache.test.ts` `3/3` Chromium) |
-| Backup portability & restore drill | `dataBackupService.ts`, `phase-10-final-integrity-report.md` | Admin | Required | **FAIL (`P0`)** | `DEF-12` (**reverted P1 → P0**, `WP-14`: omits healthcare tables + `0` restore drill evidence) |
-| Clinical audit trail & DB RLS hardening | `supabase/migrations/`, `20261216000000` | Auditor | Required | **FAIL (`P1`/`P2`)** | `DEF-10d` (P1, `WP-08a`) OPEN; `DEF-14` (`10` zero-policy tables reconciled, `0` `TRUNCATE` grants, `FORCE RLS` pending `WP-08a`) |
+| Backup portability & restore drill | `dataBackupService.ts`, `verify-backup.sh`, `healthcare-backup-restore-drill.test.ts` | Admin | Required | **VERIFIED-LIVE (`WP-14`)** | `DEF-12` (`WP-14`: 24 healthcare tables + patient DSR export + live PG 17.10 restore parity PASS both shapes; cloud PITR retention metadata pending Step 0b) |
+| Clinical audit trail & DB RLS hardening | `20270120000000`, `20261216000000` | Auditor | Required | **VERIFIED-LIVE (`WP-08a`)** | `DEF-10d` (`trg_audit_*` + `verify_audit_chain`) & `DEF-14` (`FORCE RLS` on 24 tables) VERIFIED-LIVE both shapes |
 | Cloud Edge Functions / GoTrue / SMTP / Staging Sync | `cloud-verification-results.md` | Platform | Required | **NOT VERIFIED / FAIL** | `ENV-SMTP-01` (`WP-19b`: SMTP missing on **both** staging & prod; staging `site_url` → prod origin), `migration repair` held |
 
 ---
@@ -73,5 +73,5 @@
 12. **Dependency CVE scan:** `BLOCKED / STALE` (baseline 24 advisories in `SECURITY_AND_ISO_AUDIT_2026.md:594`; networked CI `npm audit` required).
 13. **PHI in server/client logs:** `PARTIAL / RISK` (Sentry `sendDefaultPii: false`, but `console.warn` / `Error.message` unscrubbed; Edge Function zero-PHI logs `NOT VERIFIED`).
 14. **Encryption at rest:** `PARTIAL / VENDOR-DEPENDENT` (no app/column encryption; plaintext `indexedDbStore.ts`).
-15. **Consent & DSR:** `FAIL (Missing for Patients)`.
-16. **Audit-log viewer:** `PARTIAL` (`AuditLogPage` exists, `DEF-10d` clinical triggers missing).
+15. **Consent & DSR:** `PARTIAL` — `buildPatientDsrPackage` & `exportPatientDsrJson` (`WP-14`) provide scoped patient PHI JSON export; patient consent capture & anonymisation/erasure workflow remain missing.
+16. **Audit-log viewer:** `PASS (Triggers)` — `AuditLogPage` + `DEF-10d` hash-chained clinical triggers (`20270120000000`).

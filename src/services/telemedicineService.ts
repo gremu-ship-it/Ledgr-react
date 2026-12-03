@@ -48,18 +48,18 @@ function normalisePhone(phone: string | null | undefined): string {
 }
 
 export interface TelemedicineInviteInput {
-  patientName: string;
+  /** Retained optional for legacy callers; omitted from URLs/messages for PHI privacy (DEF-06b). */
+  patientName?: string;
   doctorName?: string | null;
   meetingUrl: string;
 }
 
-/** Plain-language invite shared by WhatsApp and SMS. */
+/** Plain-language invite shared by WhatsApp and SMS without embedding patient PHI. */
 export function buildTelemedicineInviteMessage(input: TelemedicineInviteInput): string {
-  const patient = input.patientName.trim() || 'there';
   const doctor = input.doctorName?.trim()
     ? ` with ${input.doctorName.trim()}`
     : '';
-  return `Hello ${patient}, your telemedicine consultation${doctor} is ready. Join the secure video room: ${input.meetingUrl}`;
+  return `Hello, your telemedicine consultation${doctor} is ready. Join the secure video room: ${input.meetingUrl}`;
 }
 
 export interface WhatsAppInviteInput extends TelemedicineInviteInput {

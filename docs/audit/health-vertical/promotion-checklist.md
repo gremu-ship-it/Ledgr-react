@@ -5,7 +5,7 @@
 **Target Production Project:** `Ledgr` (`hsuhuvuxfuufrlejsatw`) — **UNTOUCHED (`20270113000000`)**
 
 > **Hard Entry Gates (ALL 4 MUST BE GREEN BEFORE STEP 0 EXECUTION RUNS):**
-> 1. **Every §3 / `P0` blocker closed (or formally waived):** **FAIL (`5` `P0`s OPEN):** `DEF-03` (`WP-15` + `WP-18`), `DEF-04a` + `DEF-04a-RPC` (`WP-05`), `DEF-04b` repo routing (`WP-05`), `DEF-04e` (`WP-06`), `DEF-12` (`WP-14` backup export + restore drill). *(Closed locally in `WP-07` & `WP-08a`: `DEF-10a`, `DEF-10c`, `DEF-02b`.)*
+> 1. **Every §3 / `P0` blocker closed (or formally waived):** **FAIL (`1` `P0` OPEN):** `DEF-03` (`WP-15` + `WP-18`). *(Closed locally in `WP-07`/`08a`/`05`/`06`/`14`: `DEF-10a`, `DEF-10c`, `DEF-02b`, `DEF-04a`, `DEF-04a-RPC`, `DEF-04b`, `DEF-04e`, `DEF-12`; Step 0b cloud PITR metadata still pending.)*
 > 2. **Prompt D (`docs/audit/health-vertical/cloud-verification-results.md`) green:** **FAIL / NOT VERIFIED** (staging `migration repair` held pending `authorization.md`, Edge Functions / Realtime (`DEF-18a`/`DEF-18b`) / staging fast gate `NOT VERIFIED`).
 > 3. **Custom SMTP configured AND live-tested on BOTH staging AND production (`ENV-SMTP-01` / `WP-19b`):** **FAIL** (`smtp_host: null` on both `ledgr-staging` and `Ledgr` prod; staging `site_url` points to prod origin).
 > 4. **Human sign-off recorded in `docs/audit/health-vertical/sign-off.md`:** **MISSING**.
@@ -44,7 +44,7 @@
 | :--- | :--- | :--- | :---: |
 | **G1. Authorization File** | `docs/audit/health-vertical/authorization.md` populated (`who / scope / date` + maintenance-window announcement) | **MISSING** (`hold_writes_until_details`) | **YES** |
 | **G2. Staging `migration repair`** | `20261203121602`–`20261203121740` repaired to `20270114`–`20270119` on `ledgr-staging` | **HELD** | **YES** |
-| **G3. Open `P0` Defect Closure** | Close `DEF-03` (`WP-15` + `WP-18`), `DEF-12` (`WP-14` export + restore drill) | **`2` `P0` OPEN** (`defects.md` v1.1 + `WP-07`/`08a`/`05`/`06` closed) | **YES** |
+| **G3. Open `P0` Defect Closure** | Close `DEF-03` (`WP-15` + `WP-18`) + verify prod PITR/backup retention (Step 0b) | **`1` `P0` OPEN** (`defects.md` v1.1 + `WP-07`/`08a`/`05`/`06`/`14` closed locally) | **YES** |
 | **G4. Hard SMTP Gate (`ENV-SMTP-01` / `WP-19b`)** | Custom SMTP configured **AND live invite/OTP/reset email tested** on **BOTH staging AND production**, with canonical `site_url` / `uri_allow_list` verified | **FAIL (`smtp_host: null` on BOTH)** | **YES** |
 | **G5. Realtime Publication & Health (`WP-19a/19b`)** | Commit idempotent `DO`-block `supabase_realtime` migration (`DEF-18a`) + restore staging `realtime` `ACTIVE_HEALTHY` (`DEF-18b`) + re-check prod | **Staging `UNHEALTHY` / `0` pub rows** | **YES** |
 | **G6. Prompt D Cloud Checks** | Execute live HTTPS/WSS/browser checks for 8 Edge Functions, GoTrue, Realtime (`DEF-11`), & staging PWA smoke | **`NOT VERIFIED`** | **YES** |

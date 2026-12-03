@@ -2,13 +2,13 @@
 
 **Release Status:** **BLOCKED — DO NOT DEPLOY TO PRODUCTION (RELEASE PATH: GATED RELEASE TRAIN)**  
 **Target Branch / Date:** `arena/0bc31ffb-ledgr-react` @ `2026-12-03` UTC (branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`)  
-**Blocking Gates:** `2` remaining open `P0` blockers in `docs/audit/health-vertical/defects.md` (v1.1 + `WP-07`, `WP-08a`, `WP-05`, & `WP-06` closed), incomplete Prompt D cloud verification (`docs/audit/health-vertical/cloud-verification-results.md`), unconfigured/untested SMTP on staging & prod (`ENV-SMTP-01`), and missing human sign-off (`docs/audit/health-vertical/sign-off.md`).
+**Blocking Gates:** `1` remaining open `P0` blocker (`DEF-03`) in `docs/audit/health-vertical/defects.md` (v1.1 + `WP-07`, `WP-08a`, `WP-05`, `WP-06`, & `WP-14` closed locally), incomplete Prompt D cloud verification (`docs/audit/health-vertical/cloud-verification-results.md`), unconfigured/untested SMTP on staging & prod (`ENV-SMTP-01`), and missing human sign-off (`docs/audit/health-vertical/sign-off.md`).
 
 ---
 
 ## 1. Changelog (from `docs/audit/health-vertical/defects.md` v1.1 Transitions)
 
-### Remediated & Verified Locally (`WP-01`..`WP-06`, `WP-07`, `WP-08a`, `WP-09`..`WP-11`, `WP-16`, `WP-17`)
+### Remediated & Verified Locally (`WP-01`..`WP-06`, `WP-07`, `WP-08a`, `WP-09`..`WP-11`, `WP-14`, `WP-16`, `WP-17`)
 
 | Defect | Sev | WP | Change Summary |
 | :--- | :-: | :---: | :--- |
@@ -21,11 +21,14 @@
 | **DEF-04d** | **P0** | WP-11 | `20270118000000` enforces `uq_active_bed_allocation` on `(business_id, bed_id)` and ships atomic `admit_patient_to_bed`, `transfer_patient_bed`, and `discharge_patient` RPCs wired into `inpatientService.ts` (**rollback fallback = abort/retry atomic DB RPC only; never legacy client-side writes** — legacy `isRpcMissingError` shim scheduled for removal in post-promotion cleanup **`WP-20`**). |
 | **DEF-04e** | **P0** | WP-06 | `20270122000000` ships atomic `receive_medication_batch` RPC (creating batch + `stock_movements` + balanced `Dr 1141 / Cr 2114` GL inside one transaction, rolling back on closed periods); client fallback `await`s `syncBatchReceiptToStockAndGl` and rolls back the batch on failure. |
 | **DEF-05** | **P0** | WP-03 | Workbox `NetworkOnly` enforced on all PHI `/rest/v1/*` paths (`src/lib/swApiCachePolicy.ts`, `vite.config.ts`); `switchBusiness` and `logout` wipe `ledgr-api-cache` and `ledgr-rq-cache`. |
+| **DEF-06a / DEF-06b** | **P1** | WP-01/09/14 | `triage_notes` drift (`WP-01`), GiST slot race (`WP-09`), Cancel/Reschedule UI + `checkInAppointment` status guard (`WP-14`), and PHI-free WhatsApp/SMS reminder & telemedicine invite links (`WP-14`). |
 | **DEF-07** | **P1** | WP-01 | `healthcareDashboardService.ts` aligned to `doctor_fee_earnings.earned_commission` and `'paid'` status under regenerated `Database` types. |
 | **DEF-08** | **P1** | WP-01 | `src/lib/ai/context.ts` aligned to `hospital_beds`, `approved_amount`, and valid claim statuses. |
 | **DEF-10a** | **P0** | WP-07 | `ConsultationRoomPage.tsx` enforces signature-locked allergy & drug-interaction confirmation checkboxes + mandatory clinical override reason; `assertPrescriptionSafetyConfirmed` & `saveVisitPrescription` block unconfirmed overrides and persist `[Safety Override Confirmed]` onto `prescriptions.notes`. |
 | **DEF-10c** | **P0** | WP-07 | `recordLabResult` (`labService.ts`) refuses overwriting verified `lab_order_items` (`existing?.verified_at`, stored `verified_at`, and `.is('verified_at', null)` atomic guard); `LabStation.tsx` and `EnterLabResultModal.tsx` lock verified items from editing. |
 | **DEF-10d** | **P1** | WP-08a | `20270120000000` attaches PHI-redacted hash-chained `trg_audit_*` triggers across 11 core clinical tables, verified live via `verify_audit_chain`. |
+| **DEF-12** | **P0** | WP-14 | `dataBackupService.ts` exports all 24 FORCE-RLS healthcare tables + `buildPatientDsrPackage`/`exportPatientDsrJson`; `verify-backup.sh` includes all 24 tables; `healthcare-backup-restore-drill.test.ts` proves 100% export/restore parity in PG 17.10 (both shapes). |
+| **DEF-13** | **P1** | WP-14 | `updatePatient` + `PatientRegistrationModal` edit mode on `PatientsPage.tsx`, and reception check-in routed to `/healthcare`. |
 | **DEF-14** | **P2** | WP-08a | `20270120000000` enables `FORCE ROW LEVEL SECURITY` across all 24 healthcare PHI and clinical operational tables. |
 | **DEF-15** | **P0** | WP-16 | `20270114000000` sets `stock_movements.movement_date` in `dispense_prescription_item`, locks `inventory_balances` `FOR UPDATE`, and posts atomic COGS GL entries. |
 | **DEF-16** | **P1** | WP-17 | `20270115000000` enforces clinical station authority on `next_specimen_barcode`, `next_claim_number`, and `next_admission_number`, revoking `PUBLIC`/`anon`. |
@@ -33,8 +36,8 @@
 
 ### Partially Remediated / Still Open (Release Blockers — SSOT v1.1)
 
-- **Open `P0` (`2` Remaining Items):** `DEF-03` (multi-site `branch_id` isolation `WP-15`; interim 2nd-branch guard `WP-18` not yet shipped), `DEF-12` (healthcare backup export + restore drill `WP-14`).
-- **Open / Blocked `P1`/`P2`:** `DEF-11` / `DEF-18a` (`WP-19a` idempotent `DO`-block `supabase_realtime` migration) / `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `ENV-SMTP-01` (`WP-19b` SMTP configured & tested on **staging AND prod**, canonical `site_url`), `DEF-19` (`WP-19a` `MEDICAL_TAX_RATE=0` jurisdiction review), `MON-01` (`WP-13` minor-unit allocation hardening), `DEF-06a` (cancel/reschedule UI `WP-14`), `DEF-06b` (outbound WhatsApp/SMS reminder PHI `WP-14`), `DEF-09` (`WP-12` dispensed qty billing & consultation-fee gating), `DEF-10b` (signed consultation lock `WP-08b`), `DEF-13` (patient edit & check-in redirect `WP-14`).
+- **Open `P0` (`1` Remaining Item):** `DEF-03` (multi-site `branch_id` isolation `WP-15`; interim 2nd-branch guard `WP-18` not yet shipped).
+- **Open / Blocked `P1`/`P2`:** `DEF-11` / `DEF-18a` (`WP-19a` idempotent `DO`-block `supabase_realtime` migration) / `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `ENV-SMTP-01` (`WP-19b` SMTP configured & tested on **staging AND prod**, canonical `site_url`), `DEF-19` (`WP-19a` `MEDICAL_TAX_RATE=0` jurisdiction review), `MON-01` (`WP-13` minor-unit allocation hardening), `DEF-09` (`WP-12` dispensed qty billing & consultation-fee gating), `DEF-10b` (signed consultation lock `WP-08b`).
 
 ---
 
@@ -64,4 +67,4 @@
 2. **Single-Site Operating Guidance (`DEF-03`):**
    - Until `DEF-03` (WP-15 multi-site `branch_id` isolation across healthcare tables, queues, wards, and batches) is shipped, onboarded healthcare tenants must operate as **single-site clinics** (`1` active branch) or enforce site separation procedurally.
 3. **Outbound Reminder Links (`DEF-06b`):**
-   - Outbound WhatsApp/SMS appointment reminder URLs currently include patient name and visit details (`DEF-06b` OPEN). Clinics must be advised not to enable automated external reminder links until `DEF-06b` is remediated or formally waived.
+   - Closed in `WP-14`: WhatsApp/SMS appointment reminder URLs and telemedicine invite helpers omit patient name, MRN, and clinical appointment slot details.

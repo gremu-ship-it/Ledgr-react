@@ -874,6 +874,71 @@ export async function savePatient(patient: PatientRecord): Promise<PatientRecord
   return data as unknown as PatientRecord;
 }
 
+/** Update an existing patient's demographics, allergies, or insurance details without altering MRN. */
+export async function updatePatient(
+  businessId: string,
+  patientId: string,
+  updates: Partial<Omit<PatientRecord, 'id' | 'business_id' | 'mrn'>>,
+): Promise<PatientRecord> {
+  if (!businessId || !patientId) {
+    throw new Error('Business and patient identifiers are required.');
+  }
+
+  const patch: UpdateDto<'patients'> = {
+    updated_at: new Date().toISOString(),
+  };
+
+  if (updates.first_name !== undefined) {
+    const first = updates.first_name.trim();
+    if (!first) throw new Error('First name is required.');
+    patch.first_name = first;
+  }
+  if (updates.last_name !== undefined) {
+    const last = updates.last_name.trim();
+    if (!last) throw new Error('Last name is required.');
+    patch.last_name = last;
+  }
+  if (updates.date_of_birth !== undefined) patch.date_of_birth = updates.date_of_birth || null;
+  if (updates.gender !== undefined) patch.gender = updates.gender || null;
+  if (updates.phone !== undefined) patch.phone = updates.phone?.trim() || null;
+  if (updates.email !== undefined) patch.email = updates.email?.trim() || null;
+  if (updates.address !== undefined) patch.address = updates.address?.trim() || null;
+  if (updates.national_id !== undefined) patch.national_id = updates.national_id?.trim() || null;
+  if (updates.blood_group !== undefined) patch.blood_group = updates.blood_group || 'Unknown';
+  if (updates.allergies !== undefined) patch.allergies = updates.allergies;
+  if (updates.chronic_conditions !== undefined) {
+    patch.chronic_conditions = updates.chronic_conditions;
+  }
+  if (updates.emergency_contact_name !== undefined) {
+    patch.emergency_contact_name = updates.emergency_contact_name?.trim() || null;
+  }
+  if (updates.emergency_contact_phone !== undefined) {
+    patch.emergency_contact_phone = updates.emergency_contact_phone?.trim() || null;
+  }
+  if (updates.billing_type !== undefined) patch.billing_type = updates.billing_type;
+  if (updates.insurance_provider !== undefined) {
+    patch.insurance_provider = updates.insurance_provider?.trim() || null;
+  }
+  if (updates.insurance_policy_number !== undefined) {
+    patch.insurance_policy_number = updates.insurance_policy_number?.trim() || null;
+  }
+  if (updates.insurance_member_id !== undefined) {
+    patch.insurance_member_id = updates.insurance_member_id?.trim() || null;
+  }
+  if (updates.status !== undefined && updates.status !== null) patch.status = updates.status;
+
+  const { data, error } = await db
+    .from('patients')
+    .update(patch)
+    .eq('id', patientId)
+    .eq('business_id', businessId)
+    .select('*')
+    .single();
+
+  if (error) throw error;
+  return data as unknown as PatientRecord;
+}
+
 export async function listPatients(businessId: string, limit = 500): Promise<PatientRecord[]> {
   const { data, error } = await db
     .from('patients')
@@ -2407,10 +2472,57 @@ export async function updateHealthcareAppointmentStatus(
   if (error) throw error;
 }
 
+export async function rescheduleHealthcareAppointment(input: {
+  businessId: string;
+  appointmentId: string;
+  appointmentDate: string;
+  startTime: string;
+  endTime?: string | null;
+  doctorId?: string | null;
+  reason?: string | null;
+}): Promise<import('@/types/healthcare').HealthcareAppointment> {
+  if (!input.businessId || !input.appointmentId) {
+    throw new Error('Business and appointment identifiers are required.');
+  }
+  if (!input.appointmentDate || !input.startTime) {
+    throw new Error('Appointment date and time are required.');
+  }
+
+  const patch: UpdateDto<'healthcare_appointments'> = {
+    appointment_date: input.appointmentDate,
+    start_time: input.startTime,
+    end_time: input.endTime ?? null,
+    status: 'scheduled',
+    updated_at: new Date().toISOString(),
+  };
+  if (input.doctorId !== undefined) patch.doctor_id = input.doctorId || null;
+  if (input.reason !== undefined) patch.reason = input.reason?.trim() || null;
+
+  const { data, error } = await db
+    .from('healthcare_appointments')
+    .update(patch)
+    .eq('id', input.appointmentId)
+    .eq('business_id', input.businessId)
+    .in('status', ['scheduled', 'confirmed', 'no_show'])
+    .select('*, patient:patients(id, mrn, first_name, last_name, phone, billing_type)')
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!data) {
+    throw new Error('Only scheduled, confirmed, or no-show appointments can be rescheduled.');
+  }
+  return data as unknown as import('@/types/healthcare').HealthcareAppointment;
+}
+
 /** Auto check-in a scheduled appointment: creates a live patient visit and marks checked_in. */
 export async function checkInAppointment(
   appointment: import('@/types/healthcare').HealthcareAppointment,
 ): Promise<PatientVisit> {
+  if (appointment.status !== 'scheduled' && appointment.status !== 'confirmed') {
+    throw new Error(
+      `Cannot check in an appointment with status "${appointment.status}".`,
+    );
+  }
   const visitType =
     appointment.visit_type === 'follow_up' ||
     appointment.visit_type === 'emergency' ||

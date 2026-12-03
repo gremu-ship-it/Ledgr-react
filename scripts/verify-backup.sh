@@ -61,7 +61,7 @@ source_psql() {
 # drafts listed payroll_employees/inventory_items (no such tables exist) and
 # subscriptions (created out-of-band in production only, absent from
 # migrations), which made verification fail on "relation does not exist".
-TABLES="${TABLES:-businesses,business_users,contacts,accounts,invoices,expenses,journal_entries,journal_lines,employees,tax_returns,inventory_balances,branches,departments,api_keys,webhooks,subscription_payments}"
+TABLES="${TABLES:-businesses,business_users,contacts,accounts,invoices,expenses,journal_entries,journal_lines,employees,tax_returns,inventory_balances,branches,departments,api_keys,webhooks,subscription_payments,patients,patient_visits,clinical_consultations,prescriptions,prescription_items,lab_orders,lab_order_items,lab_specimens,radiology_orders,radiology_order_items,clinical_procedure_orders,medication_batches,dispensation_records,insurance_providers,insurance_claims,insurance_claim_items,doctor_fee_contracts,doctor_fee_earnings,hospital_wards,hospital_beds,patient_admissions,bed_allocations,inpatient_care_logs,healthcare_appointments}"
 
 DUMP_FILE="$(mktemp --suffix=.dump)"
 trap 'rm -f "$DUMP_FILE"' EXIT
