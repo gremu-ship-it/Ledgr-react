@@ -14,7 +14,7 @@
 | **B** | Patient Registry, Identifiers & Consent | `2` | **3** | `DEF-13` (Edit modal & check-in route, `WP-14`) & patient DSR export (`WP-14`) closed; missing duplicate detection/merge & consent capture |
 | **C** | Scheduling, Appointments & Check-In | `1` | **5** | `DEF-06a` (schema drift, `DEF-17` slot race, Cancel/Reschedule UI, active-status check-in guard), `DEF-06b` (PHI-free reminder URLs), & `DEF-03` `branch_id` propagation (`WP-15`) closed |
 | **D** | Nurse Triage & Queue Management | `3` | **5** | Sequence RPCs (`DEF-16`), `DEF-02a`, `DEF-02b` vitals/stage trigger (`WP-08a`), & `DEF-03` `branch_id` isolation (`WP-15`) **VERIFIED-LIVE** |
-| **E** | Encounter Documentation & Clinical Safety | `1` | **3** | `DEF-10a` (`WP-07`) & `DEF-10d` clinical audit triggers (`WP-08a`) closed; `DEF-10b` (P1 lock/addendum, `WP-08b`) open |
+| **E** | Encounter Documentation & Clinical Safety | `1` | **5** | `DEF-10a` (`WP-07`), `DEF-10d` clinical audit triggers (`WP-08a`), & `DEF-10b` signed-note immutability + append-only addenda (`WP-08b`) **VERIFIED-LIVE** |
 | **F** | Lab & Radiology Orders & Results | `2` | **4** | Barcode RPC auth (`DEF-16`), verified lab lock (`DEF-10c`, `WP-07`), & `branch_id` inheritance (`WP-15`) closed; radiology/lab addendum polish |
 | **G** | Pharmacy Dispensing & Medical Inventory | `3` | **4** | `dispense_prescription_item` (`DEF-15`), `receive_medication_batch` + fail-closed `createMedicationBatch` (`DEF-04e`, `WP-06`), `quantity_dispensed` billing (`DEF-09`, `WP-12`), `branch_id` batch/dispense isolation (`WP-15`), & client sub (`DEF-11`) fixed; `DEF-18a` (`WP-19a`), `DEF-18b` (`WP-19b`) open |
 | **H** | Inpatient ADT & Ward Operations | `2` | **5** | `DEF-04d` & Race 5d fixed (`WP-11`; legacy client fallback removal → `WP-20`); multi-site ward/admission `branch_id` isolation (`WP-15`) **VERIFIED-LIVE** |
@@ -24,7 +24,7 @@
 | **L** | RBAC, Multi-Tenancy, Audit & PHI Privacy | `1` | **4** | `DEF-02a` (`WP-04`), `DEF-02b` + `DEF-10d` + `DEF-14` (`WP-08a`), `DEF-03` branch RLS (`WP-15`), `DEF-05` (`WP-03`), & `DEF-12` 24-table backup/restore drill + DSR (`WP-14`) **VERIFIED-LIVE**; `ENV-SMTP-01` (`WP-19b`) open |
 | **M** | Cross-Vertical Isolation & ERP Coexistence | `4` | **4** | Cross-vertical isolation (`111/111` tests + PG 17.10 smoke) & `branch_id` (`DEF-03`, `WP-15`) **PASS**; `patients`↔`contacts` policy open |
 
-**Current Total A–M Score:** **56 / 65 (86%) — NOT READY FOR PRODUCTION** *(Release Path: Gated Release Train; all local `P0` defects closed through `WP-15`, awaiting `WP-08b`/`DEF-10b`, `WP-19a/b`, cloud checks, & sign-off)*
+**Current Total A–M Score:** **58 / 65 (89%) — NOT READY FOR PRODUCTION** *(Release Path: Gated Release Train; all `23/23` audit specs & all local `P0` defects closed through `WP-08b`, awaiting `WP-19a/b`, cloud checks, & sign-off)*
 
 ---
 
@@ -39,7 +39,7 @@
 | Appointment check-in (`triage_notes`), Cancel/Reschedule & slot concurrency | `20261229000000:285`, `20270117000000:13-42`, `HealthcareWorkspacePage.tsx`, `healthcareService.ts` | Reception | Required | **VERIFIED-LIVE (`WP-01`/`09`/`14`)** | `DEF-06a` & `DEF-17` GiST guard PASS (Cancel/Reschedule UI + active-status check-in guard closed in `WP-14`) |
 | Appointment reminder privacy | `HealthcareWorkspacePage.tsx`, `telemedicineService.ts` | Reception | Required | **PASS (`WP-14`)** | `DEF-06b` FIXED (`WP-14`) — PHI omitted from `wa.me` & `sms:` URLs |
 | Nurse triage & clinical sequence RPCs | `20270115000000`, `20270120000000`, `20270112000000:644` | Nurse / Lab / Billing | Required | **VERIFIED-LIVE (`WP-08a`/`17`)** | `DEF-16` (`3/3`) & **`DEF-02b`** vitals/stage trigger (`WP-08a`) VERIFIED-LIVE both shapes |
-| Consultation prescribing safety & note locking | `ConsultationRoomPage.tsx`, `healthcareService.ts` | Clinician | Required | **PASS (`DEF-10a`) / FAIL (`P1`)** | `DEF-10a` (**FIXED `WP-07`**); `DEF-10b` (`P1`, `WP-08b`) OPEN |
+| Consultation prescribing safety & note locking | `ConsultationRoomPage.tsx`, `healthcareService.ts`, `20270125000000` | Clinician | Required | **VERIFIED-LIVE (`WP-07`/`08b`)** | `DEF-10a` (**FIXED `WP-07`**) & `DEF-10b` (**VERIFIED-LIVE `WP-08b`** — signed-note lock, `BEFORE UPDATE/DELETE` immutability trigger, & append-only addenda) |
 | Lab order, specimen barcode & verified result lock | `LabStation.tsx`, `labService.ts:401-495` | Lab Tech | Required | **PASS (`WP-07`/`17`)** | `DEF-10c` (**FIXED `WP-07`**) & `next_specimen_barcode` (`DEF-16`) PASS |
 | Pharmacy FEFO dispense & stock/COGS/batch receipt sync | `20270114000000`, `20270122000000`, `pharmacyService.ts` | Pharmacist | Required | **VERIFIED-LIVE (`WP-06`/`16`)** | `DEF-15` (`3/3`) & `DEF-04e` (`receive_medication_batch` + client rollback, `4/4` PASS both shapes) |
 | Medical inventory realtime alerts | `MedicalInventoryStation.tsx:95`, `ledgr-staging` | Pharmacist | Required | **FAIL (Cloud `P1`)** | `DEF-11` client PASS; `DEF-18a` (`WP-19a` `DO`-block pub migration; prod already publishes 3 tables) & `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`) OPEN |

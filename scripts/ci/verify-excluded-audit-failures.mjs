@@ -10,17 +10,7 @@ import path from 'node:path';
  * errors, and never silently passing without being promoted into `vitest.config.ts`).
  */
 
-const EXPECTED_EXCLUDED_FAILURES = [
-  {
-    file: 'DEF-10b.consultation-signed-note-immutability.test.ts',
-    expectedFailures: [
-      {
-        titleIncludes: 'defines signed lock status columns',
-        errorMatches: /AssertionError:.*signed\|addendum\|locked/,
-      },
-    ],
-  },
-];
+const EXPECTED_EXCLUDED_FAILURES = [];
 
 const repoRoot = path.resolve(import.meta.dirname, '../..');
 const auditDir = path.join(repoRoot, 'tests/audit/healthcare');
@@ -46,6 +36,13 @@ for (const file of allAuditFiles) {
     console.error(`ERROR: ${file} is neither in vitest.config.ts nor in EXPECTED_EXCLUDED_FAILURES.`);
     process.exit(1);
   }
+}
+
+if (EXPECTED_EXCLUDED_FAILURES.length === 0) {
+  console.log(
+    `All ${allAuditFiles.length}/${allAuditFiles.length} healthcare audit specs are promoted and enabled in vitest.config.ts (0 excluded specs remain).`,
+  );
+  process.exit(0);
 }
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ledgr-audit-contract-'));

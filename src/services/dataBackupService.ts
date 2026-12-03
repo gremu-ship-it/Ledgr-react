@@ -62,6 +62,7 @@ const CAPS = {
   patients: 10_000,
   patient_visits: 20_000,
   clinical_consultations: 20_000,
+  clinical_consultation_addenda: 20_000,
   prescriptions: 20_000,
   prescription_items: 50_000,
   lab_orders: 20_000,
@@ -89,6 +90,7 @@ export const HEALTHCARE_BACKUP_TABLES = [
   'patients',
   'patient_visits',
   'clinical_consultations',
+  'clinical_consultation_addenda',
   'prescriptions',
   'prescription_items',
   'lab_orders',
@@ -332,6 +334,15 @@ const fetchers: Record<string, TableFetcher> = {
       .select('*')
       .eq('business_id', businessId)
       .limit(CAPS.clinical_consultations);
+    if (error) throw error;
+    return (data ?? []) as unknown as Record<string, unknown>[];
+  },
+  async clinical_consultation_addenda(businessId) {
+    const { data, error } = await repos.invoice.db
+      .from('clinical_consultation_addenda')
+      .select('*')
+      .eq('business_id', businessId)
+      .limit(CAPS.clinical_consultation_addenda);
     if (error) throw error;
     return (data ?? []) as unknown as Record<string, unknown>[];
   },
@@ -647,6 +658,7 @@ export async function buildPatientDsrPackage(
     patientRes,
     visitsRes,
     consultsRes,
+    addendaRes,
     rxRes,
     labRes,
     radRes,
@@ -659,6 +671,11 @@ export async function buildPatientDsrPackage(
     db.from('patient_visits').select('*').eq('business_id', businessId).eq('patient_id', patientId),
     db
       .from('clinical_consultations')
+      .select('*')
+      .eq('business_id', businessId)
+      .eq('patient_id', patientId),
+    db
+      .from('clinical_consultation_addenda')
       .select('*')
       .eq('business_id', businessId)
       .eq('patient_id', patientId),
@@ -703,6 +720,7 @@ export async function buildPatientDsrPackage(
     patientRes.error,
     visitsRes.error,
     consultsRes.error,
+    addendaRes.error,
     rxRes.error,
     labRes.error,
     radRes.error,
@@ -724,6 +742,7 @@ export async function buildPatientDsrPackage(
     data: {
       patient_visits: (visitsRes.data ?? []) as unknown as Record<string, unknown>[],
       clinical_consultations: (consultsRes.data ?? []) as unknown as Record<string, unknown>[],
+      clinical_consultation_addenda: (addendaRes.data ?? []) as unknown as Record<string, unknown>[],
       prescriptions: (rxRes.data ?? []) as unknown as Record<string, unknown>[],
       lab_orders: (labRes.data ?? []) as unknown as Record<string, unknown>[],
       radiology_orders: (radRes.data ?? []) as unknown as Record<string, unknown>[],

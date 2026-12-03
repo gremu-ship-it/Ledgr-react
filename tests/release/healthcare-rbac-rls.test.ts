@@ -544,4 +544,95 @@ describe('WP-04 (DEF-02): Healthcare RBAC/RLS least-privilege matrix', () => {
     );
     expect(directorVisits.rows).toHaveLength(2);
   });
+
+  it('WP-08b (DEF-10b): enforces signed consultation immutability, append-only addenda, and PHI-redacted audit trail', async () => {
+    const rlsCheck = await db.client.query(
+      "select relrowsecurity, relforcerowsecurity from pg_class where relname = 'clinical_consultation_addenda' and relnamespace = 'public'::regnamespace",
+    );
+    expect(rlsCheck.rows[0]).toEqual({ relrowsecurity: true, relforcerowsecurity: true });
+
+    const consultRes = await db.commitAsRole(
+      'authenticated',
+      users.clinician,
+      "insert into public.clinical_consultations(business_id, visit_id, patient_id, doctor_id, chief_complaint, diagnosis) values($1, $2, $3, $4, 'Initial CC', 'Initial Dx') returning id, status, signed_at",
+      [bizA, seed.patient_visits, seed.patients, users.clinician],
+    );
+    const consultId = consultRes.rows[0].id as string;
+    expect(consultRes.rows[0].status).toBe('draft');
+    expect(consultRes.rows[0].signed_at).toBeNull();
+
+    // Draft consultation can still be updated prior to signing.
+    await db.commitAsRole(
+      'authenticated',
+      users.clinician,
+      "update public.clinical_consultations set diagnosis = 'Refined Dx' where id = $1",
+      [consultId],
+    );
+
+    // Unsigned draft refuses addenda.
+    await expect(
+      db.asRole(
+        'authenticated',
+        users.clinician,
+        "insert into public.clinical_consultation_addenda(business_id, consultation_id, visit_id, patient_id, author_id, addendum_text) values($1, $2, $3, $4, $5, 'Premature addendum')",
+        [bizA, consultId, seed.patient_visits, seed.patients, users.clinician],
+      ),
+    ).rejects.toThrow(/signed clinical consultation/i);
+
+    // Sign & lock the consultation via RPC.
+    const signedRes = await db.commitAsRole(
+      'authenticated',
+      users.clinician,
+      'select id, status, signed_at, signed_by from public.sign_clinical_consultation($1)',
+      [consultId],
+    );
+    expect(signedRes.rows[0].status).toBe('signed');
+    expect(signedRes.rows[0].signed_at).not.toBeNull();
+    expect(signedRes.rows[0].signed_by).toBe(users.clinician);
+
+    // Signed consultation cannot be updated or deleted.
+    await expect(
+      db.asRole(
+        'authenticated',
+        users.clinician,
+        "update public.clinical_consultations set diagnosis = 'Tampered Dx' where id = $1",
+        [consultId],
+      ),
+    ).rejects.toThrow(/locked and immutable/i);
+
+    await expect(
+      db.asRole(
+        'authenticated',
+        users.owner,
+        'delete from public.clinical_consultations where id = $1',
+        [consultId],
+      ),
+    ).rejects.toThrow(/locked and immutable/i);
+
+    // Signed consultation accepts append-only addenda and logs PHI-redacted audit event.
+    const addendumRes = await db.commitAsRole(
+      'authenticated',
+      users.clinician,
+      "insert into public.clinical_consultation_addenda(business_id, consultation_id, visit_id, patient_id, author_id, reason, addendum_text) values($1, $2, $3, $4, $5, 'Culture follow-up', 'Blood culture negative at 48h.') returning id",
+      [bizA, consultId, seed.patient_visits, seed.patients, users.clinician],
+    );
+    const addendumId = addendumRes.rows[0].id as string;
+    expect(addendumId).toBeTruthy();
+
+    const auditLogs = await db.client.query(
+      "select event_type, new_values from public.audit_log where business_id = $1 and resource_type = 'clinical_consultation_addenda' and resource_id = $2",
+      [bizA, addendumId],
+    );
+    expect(auditLogs.rows[0].event_type).toBe('clinical_consultation_addenda_created');
+    expect(auditLogs.rows[0].new_values.addendum_text).toBe('[REDACTED]');
+    expect(auditLogs.rows[0].new_values.reason).toBe('[REDACTED]');
+
+    // Addenda themselves are immutable (UPDATE/DELETE blocked).
+    await expect(
+      db.client.query(
+        "update public.clinical_consultation_addenda set addendum_text = 'Altered' where id = $1",
+        [addendumId],
+      ),
+    ).rejects.toThrow(/append-only and immutable/i);
+  });
 });

@@ -2028,6 +2028,81 @@ export type Database = {
           },
         ]
       }
+      clinical_consultation_addenda: {
+        Row: {
+          addendum_text: string
+          author_id: string
+          branch_id: string | null
+          business_id: string
+          consultation_id: string
+          created_at: string
+          id: string
+          patient_id: string
+          reason: string | null
+          visit_id: string
+        }
+        Insert: {
+          addendum_text: string
+          author_id: string
+          branch_id?: string | null
+          business_id: string
+          consultation_id: string
+          created_at?: string
+          id?: string
+          patient_id: string
+          reason?: string | null
+          visit_id: string
+        }
+        Update: {
+          addendum_text?: string
+          author_id?: string
+          branch_id?: string | null
+          business_id?: string
+          consultation_id?: string
+          created_at?: string
+          id?: string
+          patient_id?: string
+          reason?: string | null
+          visit_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clinical_consultation_addenda_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_consultation_addenda_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_consultation_addenda_consultation_id_fkey"
+            columns: ["consultation_id"]
+            isOneToOne: false
+            referencedRelation: "clinical_consultations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_consultation_addenda_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clinical_consultation_addenda_visit_id_fkey"
+            columns: ["visit_id"]
+            isOneToOne: false
+            referencedRelation: "patient_visits"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       clinical_consultations: {
         Row: {
           branch_id: string | null
@@ -2043,6 +2118,9 @@ export type Database = {
           id: string
           patient_id: string
           physical_examination: string | null
+          signed_at: string | null
+          signed_by: string | null
+          status: string
           treatment_plan: string | null
           updated_at: string
           visit_id: string
@@ -2061,6 +2139,9 @@ export type Database = {
           id?: string
           patient_id: string
           physical_examination?: string | null
+          signed_at?: string | null
+          signed_by?: string | null
+          status?: string
           treatment_plan?: string | null
           updated_at?: string
           visit_id: string
@@ -2079,6 +2160,9 @@ export type Database = {
           id?: string
           patient_id?: string
           physical_examination?: string | null
+          signed_at?: string | null
+          signed_by?: string | null
+          status?: string
           treatment_plan?: string | null
           updated_at?: string
           visit_id?: string
@@ -15500,6 +15584,16 @@ export type Database = {
       settle_insurance_claim: {
         Args: { p_business_id: string | null; p_claim_id: string | null; p_settled_amount: number | null; p_remittance_reference: string | null; p_disallowance_reason?: string | null; p_receivable_account_id?: string | null; p_deposit_account_id?: string | null; p_write_off_account_id?: string | null }
         Returns: Json
+      }
+      sign_clinical_consultation: {
+        Args: { p_consultation_id: string }
+        Returns: Database["public"]["Tables"]["clinical_consultations"]["Row"]
+        SetofOptions: {
+          from: "*"
+          to: "clinical_consultations"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       start_approval_workflow: {
         Args: { p_business_id: string; p_document_type: string; p_document_id: string }

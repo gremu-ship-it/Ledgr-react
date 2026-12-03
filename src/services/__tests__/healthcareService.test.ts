@@ -19,6 +19,8 @@ import {
   saveConsultation,
   saveVisitLabOrder,
   saveVisitPrescription,
+  signConsultation,
+  addConsultationAddendum,
   updatePatient,
 } from '../healthcareService';
 
@@ -1161,6 +1163,148 @@ describe('WP-12 (DEF-09): dispensed-quantity pharmacy billing & consultation-fee
     expect(createInvoiceWithLines).toHaveBeenCalledTimes(1);
     const [headerArg] = createInvoiceWithLines.mock.calls[0];
     expect(headerArg.branch_id).toBe(BRANCH_ID);
+  });
+});
+
+describe('WP-08b (DEF-10b): consultation signed-note lock & addendum workflow', () => {
+  beforeEach(() => {
+    hc.calls.length = 0;
+    hc.handlers.clear();
+  });
+
+  it('refuses to overwrite a signed consultation note in place', async () => {
+    hc.handlers.set('clinical_consultations', () => ({
+      data: {
+        id: 'consult-signed-1',
+        status: 'signed',
+        signed_at: '2026-12-03T10:00:00Z',
+      },
+      error: null,
+    }));
+
+    await expect(
+      saveConsultation({
+        id: 'consult-signed-1',
+        business_id: BUSINESS_ID,
+        visit_id: VISIT_ID,
+        patient_id: PATIENT_ID,
+        doctor_id: 'doctor-1',
+        chief_complaint: 'Edited complaint',
+        diagnosis: 'Edited diagnosis',
+      }),
+    ).rejects.toThrow(/locked and immutable/i);
+
+    const updates = hc.calls.filter(
+      (c) => c.table === 'clinical_consultations' && c.operation === 'update',
+    );
+    expect(updates).toHaveLength(0);
+  });
+
+  it('signs a draft consultation and prevents re-signing', async () => {
+    hc.handlers.set('clinical_consultations', (operation) => {
+      if (operation === 'select') {
+        return {
+          data: {
+            id: 'consult-draft-1',
+            status: 'draft',
+            signed_at: null,
+            doctor_id: 'doctor-1',
+          },
+          error: null,
+        };
+      }
+      return {
+        data: {
+          id: 'consult-draft-1',
+          status: 'signed',
+          signed_at: '2026-12-03T11:00:00Z',
+          signed_by: 'doctor-1',
+        },
+        error: null,
+      };
+    });
+
+    const signed = await signConsultation(BUSINESS_ID, 'consult-draft-1', 'doctor-1');
+    expect(signed.status).toBe('signed');
+    expect(signed.signed_at).toBeTruthy();
+
+    hc.handlers.set('clinical_consultations', () => ({
+      data: {
+        id: 'consult-draft-1',
+        status: 'signed',
+        signed_at: '2026-12-03T11:00:00Z',
+        doctor_id: 'doctor-1',
+      },
+      error: null,
+    }));
+
+    await expect(signConsultation(BUSINESS_ID, 'consult-draft-1', 'doctor-1')).rejects.toThrow(
+      /already signed and locked/i,
+    );
+  });
+
+  it('rejects addenda on unsigned drafts and appends immutable addenda on signed notes', async () => {
+    hc.handlers.set('clinical_consultations', () => ({
+      data: { id: 'consult-draft-1', status: 'draft', signed_at: null, branch_id: null },
+      error: null,
+    }));
+
+    await expect(
+      addConsultationAddendum({
+        businessId: BUSINESS_ID,
+        consultationId: 'consult-draft-1',
+        visitId: VISIT_ID,
+        patientId: PATIENT_ID,
+        authorId: 'doctor-1',
+        addendumText: 'Correction before signing',
+      }),
+    ).rejects.toThrow(/signed and locked/i);
+
+    hc.handlers.set('clinical_consultations', () => ({
+      data: {
+        id: 'consult-signed-1',
+        status: 'signed',
+        signed_at: '2026-12-03T11:00:00Z',
+        branch_id: 'branch-1',
+      },
+      error: null,
+    }));
+    hc.handlers.set('clinical_consultation_addenda', () => ({
+      data: {
+        id: 'addendum-1',
+        business_id: BUSINESS_ID,
+        branch_id: 'branch-1',
+        consultation_id: 'consult-signed-1',
+        visit_id: VISIT_ID,
+        patient_id: PATIENT_ID,
+        author_id: 'doctor-1',
+        reason: 'Lab follow-up',
+        addendum_text: 'Culture returned negative.',
+        created_at: '2026-12-03T12:00:00Z',
+      },
+      error: null,
+    }));
+
+    const addendum = await addConsultationAddendum({
+      businessId: BUSINESS_ID,
+      consultationId: 'consult-signed-1',
+      visitId: VISIT_ID,
+      patientId: PATIENT_ID,
+      authorId: 'doctor-1',
+      reason: 'Lab follow-up',
+      addendumText: 'Culture returned negative.',
+    });
+
+    expect(addendum.id).toBe('addendum-1');
+    expect(addendum.branch_id).toBe('branch-1');
+    const insertCall = hc.calls.find(
+      (c) => c.table === 'clinical_consultation_addenda' && c.operation === 'insert',
+    );
+    expect(insertCall?.values).toMatchObject({
+      consultation_id: 'consult-signed-1',
+      branch_id: 'branch-1',
+      addendum_text: 'Culture returned negative.',
+    });
   });
 });
 

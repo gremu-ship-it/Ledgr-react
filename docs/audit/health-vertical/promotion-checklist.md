@@ -5,7 +5,7 @@
 **Target Production Project:** `Ledgr` (`hsuhuvuxfuufrlejsatw`) — **UNTOUCHED (`20270113000000`)**
 
 > **Hard Entry Gates (ALL 4 MUST BE GREEN BEFORE STEP 0 EXECUTION RUNS):**
-> 1. **Every §3 / `P0` blocker closed (or formally waived):** **PARTIAL (`0` Local `P0` Open; Cloud Step 0b PITR Pending):** `DEF-03` (`WP-15`) closed locally & verified live in PG 17.10 (`WP-18` interim 2nd-branch guard lifted). *(Closed locally in `WP-07`/`08a`/`05`/`06`/`14`/`15`: `DEF-10a`, `DEF-10c`, `DEF-02b`, `DEF-04a`, `DEF-04a-RPC`, `DEF-04b`, `DEF-04e`, `DEF-12`, `DEF-03`; Step 0b cloud PITR metadata & `WP-08b`/`DEF-10b` P1 still pending.)*
+> 1. **Every §3 / `P0` blocker closed (or formally waived):** **PARTIAL (`0` Local `P0` Open; Cloud Step 0b PITR Pending):** `DEF-03` (`WP-15`) & `DEF-10b` (`WP-08b`) closed locally & verified live in PG 17.10 (`WP-18` interim 2nd-branch guard lifted). *(Closed locally in `WP-07`/`08a`/`08b`/`05`/`06`/`14`/`15`: `DEF-10a`, `DEF-10b`, `DEF-10c`, `DEF-02b`, `DEF-04a`, `DEF-04a-RPC`, `DEF-04b`, `DEF-04e`, `DEF-12`, `DEF-03`; Step 0b cloud PITR metadata still pending.)*
 > 2. **Prompt D (`docs/audit/health-vertical/cloud-verification-results.md`) green:** **FAIL / NOT VERIFIED** (staging `migration repair` held pending `authorization.md`, Edge Functions / Realtime (`DEF-18a`/`DEF-18b`) / staging fast gate `NOT VERIFIED`).
 > 3. **Custom SMTP configured AND live-tested on BOTH staging AND production (`ENV-SMTP-01` / `WP-19b`):** **FAIL** (`smtp_host: null` on both `ledgr-staging` and `Ledgr` prod; staging `site_url` points to prod origin).
 > 4. **Human sign-off recorded in `docs/audit/health-vertical/sign-off.md`:** **MISSING**.
@@ -82,6 +82,7 @@
 | `20270122000000_healthcare_atomic_receive_medication_batch.sql` | Yes | None (adds `receive_medication_batch` RPC) | **Compatible** (client retains fail-closed `isReceiveBatchRpcMissingError` fallback until verified in prod). |
 | `20270123000000_drop_legacy_9arg_create_construction_rfi.sql` | Yes (`DROP IF EXISTS`) | Drops superseded 9-arg `create_construction_rfi` overload (`WP-18`) | **Compatible** (app calls 13-arg overload with defaults). |
 | `20270124000000_healthcare_multi_site_branch_isolation.sql` | Yes (nullable `branch_id` + triggers + RLS + RPCs) | Adds `branch_id` columns/indexes across operational healthcare tables, `_hc_sync_branch_id` parent-inheritance triggers, `can_access_healthcare_branch` RLS policies, and branch-aware `receive_medication_batch` (12-arg) / `dispense_prescription_item` / ADT RPCs (`WP-15`) | **Tightening + Compatible** (existing `branch_id IS NULL` rows remain org-readable until assigned; 11-arg `receive_medication_batch` replaced by 12-arg with default `NULL`). |
+| `20270125000000_healthcare_consultation_signed_lock_and_addenda.sql` | Yes (additive `draft` default + new addenda table) | Adds `status`, `signed_at`, `signed_by`, `BEFORE UPDATE/DELETE` immutability trigger on `clinical_consultations`, `sign_clinical_consultation` RPC, and append-only `clinical_consultation_addenda` (`FORCE RLS` + audit trigger) (`WP-08b`) | **Compatible** (existing rows default to `'draft'`; signed notes lock against overwrites). |
 
 ---
 

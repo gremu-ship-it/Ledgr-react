@@ -42,6 +42,7 @@ export default defineConfig({
       'tests/audit/healthcare/DEF-08.ai-context-schema-drift.test.ts',
       'tests/audit/healthcare/DEF-09.bill-prescribed-vs-dispensed.test.ts',
       'tests/audit/healthcare/DEF-10a.consultation-allergy-non-blocking.test.ts',
+      'tests/audit/healthcare/DEF-10b.consultation-signed-note-immutability.test.ts',
       'tests/audit/healthcare/DEF-10c.verified-lab-overwrite.test.ts',
       'tests/audit/healthcare/DEF-10d.missing-clinical-audit-triggers.test.ts',
       'tests/audit/healthcare/DEF-11.medical-inventory-realtime-table.test.ts',

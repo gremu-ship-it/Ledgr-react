@@ -174,6 +174,7 @@ export interface PatientVisit {
 export interface ConsultationRecord {
   id?: string;
   business_id: string;
+  branch_id?: string | null;
   visit_id: string;
   patient_id: string;
   doctor_id: string;
@@ -185,8 +186,34 @@ export interface ConsultationRecord {
   treatment_plan?: string | null;
   doctor_notes?: string | null;
   follow_up_date?: string | null;
+  status?: 'draft' | 'signed';
+  signed_at?: string | null;
+  signed_by?: string | null;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface ConsultationAddendumRecord {
+  id: string;
+  business_id: string;
+  branch_id?: string | null;
+  consultation_id: string;
+  visit_id: string;
+  patient_id: string;
+  author_id: string;
+  reason?: string | null;
+  addendum_text: string;
+  created_at: string;
+}
+
+export interface ConsultationAddendumInput {
+  businessId: string;
+  consultationId: string;
+  visitId: string;
+  patientId: string;
+  authorId: string;
+  reason?: string | null;
+  addendumText: string;
 }
 
 export interface PrescriptionItemInput {
@@ -1155,6 +1182,24 @@ export async function advanceVisitStage(visitId: string, stage: VisitStage): Pro
 export async function saveConsultation(
   consultation: ConsultationRecord,
 ): Promise<ConsultationRecord> {
+  if (consultation.id) {
+    const { data: existing, error: existingErr } = await db
+      .from('clinical_consultations')
+      .select('id, status, signed_at')
+      .eq('business_id', consultation.business_id)
+      .eq('id', consultation.id)
+      .maybeSingle();
+    if (existingErr) throw existingErr;
+    const existingRow = existing as { id?: string; status?: string | null; signed_at?: string | null } | null;
+    if (existingRow?.status === 'signed' || Boolean(existingRow?.signed_at)) {
+      throw new Error(
+        'Signed clinical consultation note is locked and immutable; append a clinical addendum instead.',
+      );
+    }
+  }
+
+  const nextStatus: 'draft' | 'signed' = consultation.status === 'signed' ? 'signed' : 'draft';
+  const nowIso = new Date().toISOString();
   const payload = {
     business_id: consultation.business_id,
     visit_id: consultation.visit_id,
@@ -1168,7 +1213,12 @@ export async function saveConsultation(
     treatment_plan: consultation.treatment_plan || null,
     doctor_notes: consultation.doctor_notes || null,
     follow_up_date: consultation.follow_up_date || null,
-    updated_at: new Date().toISOString(),
+    status: nextStatus,
+    signed_at: (nextStatus === 'signed' ? (consultation.signed_at ?? nowIso) : null) as string | null,
+    signed_by: (nextStatus === 'signed' ? (consultation.signed_by ?? consultation.doctor_id) : null) as
+      | string
+      | null,
+    updated_at: nowIso,
   };
 
   const query = consultation.id
@@ -1185,13 +1235,115 @@ export async function saveConsultation(
     .from('patient_visits')
     .update({
       attending_doctor_id: consultation.doctor_id,
-      updated_at: new Date().toISOString(),
+      updated_at: nowIso,
     })
     .eq('id', consultation.visit_id)
     .eq('business_id', consultation.business_id);
   if (visitError) throw visitError;
 
   return data as unknown as ConsultationRecord;
+}
+
+export async function signConsultation(
+  businessId: string,
+  consultationId: string,
+  signedBy?: string | null,
+): Promise<ConsultationRecord> {
+  const { data: existing, error: existingErr } = await db
+    .from('clinical_consultations')
+    .select('id, status, signed_at, doctor_id')
+    .eq('business_id', businessId)
+    .eq('id', consultationId)
+    .maybeSingle();
+  if (existingErr) throw existingErr;
+  if (!existing) {
+    throw new Error('Clinical consultation not found.');
+  }
+  const existingRow = existing as {
+    id: string;
+    status?: string | null;
+    signed_at?: string | null;
+    doctor_id?: string | null;
+  };
+  if (existingRow.status === 'signed' || Boolean(existingRow.signed_at)) {
+    throw new Error('Clinical consultation note is already signed and locked.');
+  }
+
+  const nowIso = new Date().toISOString();
+  const { data, error } = await db
+    .from('clinical_consultations')
+    .update({
+      status: 'signed',
+      signed_at: nowIso,
+      signed_by: signedBy ?? existingRow.doctor_id ?? null,
+      updated_at: nowIso,
+    })
+    .eq('business_id', businessId)
+    .eq('id', consultationId)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return data as unknown as ConsultationRecord;
+}
+
+export async function listConsultationAddenda(
+  businessId: string,
+  consultationId: string,
+): Promise<ConsultationAddendumRecord[]> {
+  const { data, error } = await db
+    .from('clinical_consultation_addenda')
+    .select('*')
+    .eq('business_id', businessId)
+    .eq('consultation_id', consultationId)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as unknown as ConsultationAddendumRecord[];
+}
+
+export async function addConsultationAddendum(
+  input: ConsultationAddendumInput,
+): Promise<ConsultationAddendumRecord> {
+  const trimmedText = input.addendumText.trim();
+  if (!trimmedText) {
+    throw new Error('Addendum text is required.');
+  }
+
+  const { data: consult, error: consultErr } = await db
+    .from('clinical_consultations')
+    .select('id, status, signed_at, branch_id')
+    .eq('business_id', input.businessId)
+    .eq('id', input.consultationId)
+    .maybeSingle();
+  if (consultErr) throw consultErr;
+  const consultRow = consult as {
+    id?: string;
+    status?: string | null;
+    signed_at?: string | null;
+    branch_id?: string | null;
+  } | null;
+  if (!consultRow?.id) {
+    throw new Error('Referenced clinical consultation not found.');
+  }
+  if (consultRow.status !== 'signed' && !consultRow.signed_at) {
+    throw new Error('Addenda can only be added after the consultation note is signed and locked.');
+  }
+
+  const { data, error } = await db
+    .from('clinical_consultation_addenda')
+    .insert({
+      business_id: input.businessId,
+      branch_id: consultRow.branch_id ?? null,
+      consultation_id: input.consultationId,
+      visit_id: input.visitId,
+      patient_id: input.patientId,
+      author_id: input.authorId,
+      reason: input.reason?.trim() || null,
+      addendum_text: trimmedText,
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+  return data as unknown as ConsultationAddendumRecord;
 }
 
 export async function getConsultationForVisit(

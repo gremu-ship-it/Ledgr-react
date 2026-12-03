@@ -85,9 +85,13 @@ describe('WP-14 (DEF-12): Live PG 17.10 healthcare backup & restore parity drill
       "insert into public.patient_visits(business_id, patient_id, visit_number, visit_type, stage, visit_date) values($1, $2, 'VST-2026-0001', 'outpatient', 'with_doctor', $3) returning id",
       [bizId, patientId, day],
     );
-    await q1(
-      "insert into public.clinical_consultations(business_id, visit_id, patient_id, doctor_id, chief_complaint, diagnosis) values($1, $2, $3, $4, 'Fever', 'Malaria') returning id",
+    const consultId = await q1(
+      "insert into public.clinical_consultations(business_id, visit_id, patient_id, doctor_id, chief_complaint, diagnosis, status) values($1, $2, $3, $4, 'Fever', 'Malaria', 'signed') returning id",
       [bizId, visitId, patientId, doctorId],
+    );
+    await q1(
+      "insert into public.clinical_consultation_addenda(business_id, consultation_id, visit_id, patient_id, author_id, reason, addendum_text) values($1, $2, $3, $4, $5, 'Follow-up', 'Patient tolerating Coartem well.') returning id",
+      [bizId, consultId, visitId, patientId, doctorId],
     );
 
     const rxId = await q1(
@@ -186,10 +190,10 @@ describe('WP-14 (DEF-12): Live PG 17.10 healthcare backup & restore parity drill
     await Promise.all([dbSource?.cleanup(), dbRestore?.cleanup()]);
   });
 
-  it('exports all 24 healthcare tables and restores into a fresh database with 100% row-count and data parity', async () => {
-    expect(HEALTHCARE_BACKUP_TABLES).toHaveLength(24);
+  it('exports all 25 healthcare tables and restores into a fresh database with 100% row-count and data parity', async () => {
+    expect(HEALTHCARE_BACKUP_TABLES).toHaveLength(25);
 
-    // Export parent prerequisite tables + all 24 healthcare tables in FK order
+    // Export parent prerequisite tables + all 25 healthcare tables in FK order
     const prereqTables = [
       'auth.users',
       'public.businesses',

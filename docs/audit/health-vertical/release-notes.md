@@ -2,7 +2,7 @@
 
 **Release Status:** **BLOCKED — DO NOT DEPLOY TO PRODUCTION (RELEASE PATH: GATED RELEASE TRAIN)**  
 **Target Branch / Date:** `arena/0bc31ffb-ledgr-react` @ `2026-12-03` UTC (branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`)  
-**Blocking Gates:** `0` remaining local `P0` code blockers in `docs/audit/health-vertical/defects.md` (all `P0` defects closed locally through `WP-15`), `1` remaining open `P1` clinical lock (`DEF-10b` / `WP-08b`), incomplete Prompt D cloud verification (`docs/audit/health-vertical/cloud-verification-results.md`), unconfigured/untested SMTP on staging & prod (`ENV-SMTP-01`), and missing human sign-off (`docs/audit/health-vertical/sign-off.md`).
+**Blocking Gates:** `0` remaining local `P0` code blockers and `0` remaining excluded audit specs (`23/23` promoted) in `docs/audit/health-vertical/defects.md`; remaining gates are incomplete Prompt D cloud verification (`docs/audit/health-vertical/cloud-verification-results.md`), unconfigured/untested SMTP on staging & prod (`ENV-SMTP-01`), `WP-19a/b` (`DEF-18a/18b`, `DEF-19`), and missing human sign-off (`docs/audit/health-vertical/sign-off.md`).
 
 ---
 
@@ -27,6 +27,7 @@
 | **DEF-08** | **P1** | WP-01 | `src/lib/ai/context.ts` aligned to `hospital_beds`, `approved_amount`, and valid claim statuses. |
 | **DEF-09** | **P1** | WP-12 | `buildBillItems` bills strictly `quantity_dispensed > 0` (omitting un-dispensed prescriptions) and gates off consultation lines when `consultationFee <= 0`; `resolveConsultationTariff` honours explicit `0` tariffs; `getPatientVisitBill` gates non-consultation visit types and `includeConsultation: false`. |
 | **DEF-10a** | **P0** | WP-07 | `ConsultationRoomPage.tsx` enforces signature-locked allergy & drug-interaction confirmation checkboxes + mandatory clinical override reason; `assertPrescriptionSafetyConfirmed` & `saveVisitPrescription` block unconfirmed overrides and persist `[Safety Override Confirmed]` onto `prescriptions.notes`. |
+| **DEF-10b** | **P1** | WP-08b | `20270125000000` adds `status ('draft'|'signed')`, `signed_at`, `signed_by`, `trg_enforce_clinical_consultation_immutability` (`BEFORE INSERT/UPDATE/DELETE`), `sign_clinical_consultation` RPC, and append-only `clinical_consultation_addenda` (`FORCE RLS` + PHI-redacted audit trigger); `saveConsultation` blocks signed overwrites and `ConsultationRoomPage.tsx` locks signed SOAP fields with an immutable addenda form. |
 | **DEF-10c** | **P0** | WP-07 | `recordLabResult` (`labService.ts`) refuses overwriting verified `lab_order_items` (`existing?.verified_at`, stored `verified_at`, and `.is('verified_at', null)` atomic guard); `LabStation.tsx` and `EnterLabResultModal.tsx` lock verified items from editing. |
 | **DEF-10d** | **P1** | WP-08a | `20270120000000` attaches PHI-redacted hash-chained `trg_audit_*` triggers across 11 core clinical tables, verified live via `verify_audit_chain`. |
 | **DEF-12** | **P0** | WP-14 | `dataBackupService.ts` exports all 24 FORCE-RLS healthcare tables + `buildPatientDsrPackage`/`exportPatientDsrJson`; `verify-backup.sh` includes all 24 tables; `healthcare-backup-restore-drill.test.ts` proves 100% export/restore parity in PG 17.10 (both shapes). |
@@ -40,7 +41,7 @@
 ### Partially Remediated / Still Open (Release Blockers — SSOT v1.1)
 
 - **Open Local `P0` Items:** `0` (`DEF-03` closed locally via `WP-15`, including lifting the `WP-18` interim 2nd-branch guard).
-- **Open / Blocked `P1`/`P2`:** `DEF-10b` (signed consultation lock `WP-08b`), `DEF-11` / `DEF-18a` (`WP-19a` idempotent `DO`-block `supabase_realtime` migration) / `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `ENV-SMTP-01` (`WP-19b` SMTP configured & tested on **staging AND prod**, canonical `site_url`), `DEF-19` (`WP-19a` `MEDICAL_TAX_RATE=0` jurisdiction review).
+- **Open / Blocked `P1`/`P2`:** `DEF-11` / `DEF-18a` (`WP-19a` idempotent `DO`-block `supabase_realtime` migration) / `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `ENV-SMTP-01` (`WP-19b` SMTP configured & tested on **staging AND prod**, canonical `site_url`), `DEF-19` (`WP-19a` `MEDICAL_TAX_RATE=0` jurisdiction review).
 
 ---
 

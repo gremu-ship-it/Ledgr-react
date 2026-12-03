@@ -74,8 +74,8 @@ describe('WP-14 (DEF-12) dataBackupService healthcare coverage & patient DSR exp
     dbMock.calls.length = 0;
   });
 
-  it('includes all 24 healthcare tables in backup payload and unwraps joined prescription/lab items', async () => {
-    expect(HEALTHCARE_BACKUP_TABLES).toHaveLength(24);
+  it('includes all 25 healthcare tables in backup payload and unwraps joined prescription/lab items', async () => {
+    expect(HEALTHCARE_BACKUP_TABLES).toHaveLength(25);
     dbMock.rowsByTable.set('patients', [{ id: patientId, business_id: businessId, mrn: 'PAT-1' }]);
     dbMock.rowsByTable.set('prescription_items', [
       { id: 'pi-1', prescription_id: 'rx-1', medication_name: 'Amox', prescriptions: { business_id: businessId } },

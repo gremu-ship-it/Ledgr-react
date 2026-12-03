@@ -10,6 +10,7 @@ import {
   FlaskConical,
   HeartPulse,
   History,
+  Lock,
   Pill,
   Plus,
   Printer,
@@ -34,6 +35,7 @@ import { MultiOrderSheet } from '@/components/healthcare/MultiOrderSheet';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
 import {
+  addConsultationAddendum,
   advanceVisitStage,
   calculateBmi,
   checkInPatientVisit,
@@ -45,11 +47,13 @@ import {
   getPatientVisitHistory,
   getVisitLabOrders,
   getVisitPrescriptions,
+  listConsultationAddenda,
   listOpenVisits,
   saveConsultation,
   saveVisitLabOrder,
   saveVisitPrescription,
   searchMedications,
+  signConsultation,
   type ConsultationRecord,
   type LabOrderItemInput,
   type LabOrderRecord,
@@ -554,6 +558,14 @@ function ConsultationEditor({
   const patient = visit.patient ?? null;
 
   const [consultationId, setConsultationId] = useState<string | null>(consultation?.id ?? null);
+  const [consultationStatus, setConsultationStatus] = useState<'draft' | 'signed'>(
+    consultation?.status === 'signed' || Boolean(consultation?.signed_at) ? 'signed' : 'draft',
+  );
+  const [signedAt, setSignedAt] = useState<string | null>(consultation?.signed_at ?? null);
+  const [addendumReason, setAddendumReason] = useState('');
+  const [addendumText, setAddendumText] = useState('');
+  const [signingNote, setSigningNote] = useState(false);
+  const [addingAddendum, setAddingAddendum] = useState(false);
   const [chiefComplaint, setChiefComplaint] = useState(consultation?.chief_complaint ?? '');
   const [history, setHistory] = useState(consultation?.history_of_present_illness ?? '');
   const [examination, setExamination] = useState(consultation?.physical_examination ?? '');
@@ -565,6 +577,7 @@ function ConsultationEditor({
   const [clinicalIndication, setClinicalIndication] = useState(
     labOrders[0]?.clinical_indication ?? '',
   );
+  const isSigned = consultationStatus === 'signed';
 
   const [rxItems, setRxItems] = useState<RxDraft[]>(() =>
     prescriptions.flatMap((rx) =>
@@ -640,6 +653,13 @@ function ConsultationEditor({
     queryFn: () => getPatientVisitHistory(businessId, visit.patient_id, visit.id),
     enabled: Boolean(businessId && visit.patient_id),
     staleTime: 30_000,
+  });
+
+  const addendaQuery = useQuery({
+    queryKey: ['healthcare', 'consultationAddenda', businessId, consultationId],
+    queryFn: () => listConsultationAddenda(businessId, consultationId as string),
+    enabled: Boolean(businessId && consultationId && isSigned),
+    staleTime: 10_000,
   });
 
   const catalogueServices = useMemo(
@@ -851,22 +871,25 @@ function ConsultationEditor({
 
     setSavingTarget(target);
     try {
-      const saved = await saveConsultation({
-        id: consultationId ?? undefined,
-        business_id: businessId,
-        visit_id: visit.id,
-        patient_id: visit.patient_id,
-        doctor_id: doctorId,
-        chief_complaint: chiefComplaint,
-        history_of_present_illness: history,
-        physical_examination: examination,
-        diagnosis,
-        icd10_code: icd10,
-        treatment_plan: treatmentPlan,
-        doctor_notes: doctorNotes,
-        follow_up_date: followUpDate || null,
-      });
-      setConsultationId(saved.id ?? null);
+      if (!isSigned) {
+        const saved = await saveConsultation({
+          id: consultationId ?? undefined,
+          business_id: businessId,
+          visit_id: visit.id,
+          patient_id: visit.patient_id,
+          doctor_id: doctorId,
+          chief_complaint: chiefComplaint,
+          history_of_present_illness: history,
+          physical_examination: examination,
+          diagnosis,
+          icd10_code: icd10,
+          treatment_plan: treatmentPlan,
+          doctor_notes: doctorNotes,
+          follow_up_date: followUpDate || null,
+          status: 'draft',
+        });
+        setConsultationId(saved.id ?? null);
+      }
 
       await saveVisitPrescription({
         businessId,
@@ -916,6 +939,100 @@ function ConsultationEditor({
       );
     } finally {
       setSavingTarget(null);
+    }
+  };
+
+  const signNote = async () => {
+    setError(null);
+    if (!chiefComplaint.trim() || !diagnosis.trim()) {
+      setError(t('healthcare.consultation.requiredFields'));
+      return;
+    }
+    if (!doctorId || !visit.id) {
+      setError(t('healthcare.consultation.noDoctor'));
+      return;
+    }
+    setSigningNote(true);
+    try {
+      let signed: ConsultationRecord;
+      if (consultationId) {
+        await saveConsultation({
+          id: consultationId,
+          business_id: businessId,
+          visit_id: visit.id,
+          patient_id: visit.patient_id,
+          doctor_id: doctorId,
+          chief_complaint: chiefComplaint,
+          history_of_present_illness: history,
+          physical_examination: examination,
+          diagnosis,
+          icd10_code: icd10,
+          treatment_plan: treatmentPlan,
+          doctor_notes: doctorNotes,
+          follow_up_date: followUpDate || null,
+          status: 'draft',
+        });
+        signed = await signConsultation(businessId, consultationId, doctorId);
+      } else {
+        signed = await saveConsultation({
+          business_id: businessId,
+          visit_id: visit.id,
+          patient_id: visit.patient_id,
+          doctor_id: doctorId,
+          chief_complaint: chiefComplaint,
+          history_of_present_illness: history,
+          physical_examination: examination,
+          diagnosis,
+          icd10_code: icd10,
+          treatment_plan: treatmentPlan,
+          doctor_notes: doctorNotes,
+          follow_up_date: followUpDate || null,
+          status: 'signed',
+          signed_by: doctorId,
+        });
+      }
+      setConsultationId(signed.id ?? consultationId);
+      setConsultationStatus('signed');
+      setSignedAt(signed.signed_at ?? new Date().toISOString());
+      await onSaved(t('healthcare.consultation.noteSignedSuccess'));
+    } catch (signError) {
+      setError(signError instanceof Error ? signError.message : t('healthcare.consultation.saveError'));
+    } finally {
+      setSigningNote(false);
+    }
+  };
+
+  const handleAppendAddendum = async () => {
+    setError(null);
+    if (!consultationId || !visit.id || !doctorId) {
+      setError(t('healthcare.consultation.noDoctor'));
+      return;
+    }
+    if (!addendumText.trim()) {
+      setError(t('healthcare.consultation.addendumRequired'));
+      return;
+    }
+    setAddingAddendum(true);
+    try {
+      await addConsultationAddendum({
+        businessId,
+        consultationId,
+        visitId: visit.id,
+        patientId: visit.patient_id,
+        authorId: doctorId,
+        reason: addendumReason,
+        addendumText,
+      });
+      setAddendumReason('');
+      setAddendumText('');
+      await addendaQuery.refetch();
+      await onSaved(t('healthcare.consultation.addendumSavedSuccess'));
+    } catch (addendumError) {
+      setError(
+        addendumError instanceof Error ? addendumError.message : t('healthcare.consultation.saveError'),
+      );
+    } finally {
+      setAddingAddendum(false);
     }
   };
 
@@ -1078,10 +1195,31 @@ function ConsultationEditor({
       </section>
 
       <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-          <ClipboardList className="h-4 w-4 text-brand-600" aria-hidden />
-          {t('healthcare.consultation.soapTitle')}
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+            <ClipboardList className="h-4 w-4 text-brand-600" aria-hidden />
+            {t('healthcare.consultation.soapTitle')}
+          </h2>
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+              isSigned
+                ? 'bg-emerald-100 text-emerald-800'
+                : 'bg-amber-100 text-amber-800'
+            }`}
+          >
+            {isSigned && <Lock className="h-3 w-3" aria-hidden />}
+            {isSigned
+              ? t('healthcare.consultation.statusSignedLocked')
+              : t('healthcare.consultation.statusDraft')}
+          </span>
+        </div>
+        {isSigned && (
+          <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+            {t('healthcare.consultation.signedLockedNotice', {
+              date: signedAt ? formatDateValue(signedAt) : '—',
+            })}
+          </div>
+        )}
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           <Field label={t('healthcare.consultation.chiefComplaint')} htmlFor="chief-complaint" className="md:col-span-2">
             <textarea
@@ -1091,6 +1229,7 @@ function ConsultationEditor({
               onChange={(event) => setChiefComplaint(event.target.value)}
               placeholder={t('healthcare.consultation.chiefComplaintPlaceholder')}
               className={INPUT_CLASS}
+              readOnly={!canWrite || isSigned}
               required
             />
           </Field>
@@ -1102,6 +1241,7 @@ function ConsultationEditor({
               onChange={(event) => setHistory(event.target.value)}
               placeholder={t('healthcare.consultation.historyPlaceholder')}
               className={INPUT_CLASS}
+              readOnly={!canWrite || isSigned}
             />
           </Field>
           <Field label={t('healthcare.consultation.examination')} htmlFor="clinical-examination">
@@ -1112,6 +1252,7 @@ function ConsultationEditor({
               onChange={(event) => setExamination(event.target.value)}
               placeholder={t('healthcare.consultation.examinationPlaceholder')}
               className={INPUT_CLASS}
+              readOnly={!canWrite || isSigned}
             />
           </Field>
           <Field label={t('healthcare.consultation.diagnosis')} htmlFor="clinical-diagnosis">
@@ -1121,6 +1262,7 @@ function ConsultationEditor({
               onChange={(event) => setDiagnosis(event.target.value)}
               placeholder={t('healthcare.consultation.diagnosisPlaceholder')}
               className={INPUT_CLASS}
+              readOnly={!canWrite || isSigned}
               required
             />
           </Field>
@@ -1131,6 +1273,7 @@ function ConsultationEditor({
               onChange={(event) => setIcd10(event.target.value)}
               placeholder={t('healthcare.consultation.icd10Placeholder')}
               className={INPUT_CLASS}
+              readOnly={!canWrite || isSigned}
             />
           </Field>
           <Field label={t('healthcare.consultation.treatmentPlan')} htmlFor="clinical-treatment" className="md:col-span-2">
@@ -1141,6 +1284,7 @@ function ConsultationEditor({
               onChange={(event) => setTreatmentPlan(event.target.value)}
               placeholder={t('healthcare.consultation.treatmentPlanPlaceholder')}
               className={INPUT_CLASS}
+              readOnly={!canWrite || isSigned}
             />
           </Field>
           <Field label={t('healthcare.consultation.doctorNotes')} htmlFor="clinical-notes">
@@ -1151,6 +1295,7 @@ function ConsultationEditor({
               onChange={(event) => setDoctorNotes(event.target.value)}
               placeholder={t('healthcare.consultation.doctorNotesPlaceholder')}
               className={INPUT_CLASS}
+              readOnly={!canWrite || isSigned}
             />
           </Field>
           <Field label={t('healthcare.consultation.followUpDate')} htmlFor="clinical-follow-up">
@@ -1160,9 +1305,77 @@ function ConsultationEditor({
               value={followUpDate}
               onChange={(event) => setFollowUpDate(event.target.value)}
               className={INPUT_CLASS}
+              readOnly={!canWrite || isSigned}
             />
           </Field>
         </div>
+
+        {isSigned && (
+          <div className="mt-4 border-t border-gray-200 pt-4">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-600">
+              {t('healthcare.consultation.addendaTitle')}
+            </h3>
+            <p className="mt-0.5 text-xs text-gray-500">
+              {t('healthcare.consultation.addendaHint')}
+            </p>
+            {(addendaQuery.data ?? []).length === 0 ? (
+              <p className="mt-2 text-xs text-gray-400">
+                {t('healthcare.consultation.noAddenda')}
+              </p>
+            ) : (
+              <ul className="mt-2 space-y-2">
+                {(addendaQuery.data ?? []).map((addendum) => (
+                  <li
+                    key={addendum.id}
+                    className="rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs text-gray-800"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500">
+                      <span>{addendum.reason || t('healthcare.consultation.addendaTitle')}</span>
+                      <span>{formatDateValue(addendum.created_at)}</span>
+                    </div>
+                    <p className="mt-1 whitespace-pre-wrap text-gray-800">{addendum.addendum_text}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {canWrite && (
+              <div className="mt-3 space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-3">
+                <Field label={t('healthcare.consultation.addendumReason')} htmlFor="clinical-addendum-reason">
+                  <input
+                    id="clinical-addendum-reason"
+                    value={addendumReason}
+                    onChange={(event) => setAddendumReason(event.target.value)}
+                    placeholder={t('healthcare.consultation.addendumReasonPlaceholder')}
+                    className={INPUT_CLASS}
+                  />
+                </Field>
+                <Field label={t('healthcare.consultation.addendumText')} htmlFor="clinical-addendum-text">
+                  <textarea
+                    id="clinical-addendum-text"
+                    rows={2}
+                    value={addendumText}
+                    onChange={(event) => setAddendumText(event.target.value)}
+                    placeholder={t('healthcare.consultation.addendumTextPlaceholder')}
+                    className={INPUT_CLASS}
+                  />
+                </Field>
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={addingAddendum}
+                    isLoading={addingAddendum}
+                    onClick={() => void handleAppendAddendum()}
+                  >
+                    {t('healthcare.consultation.appendAddendum')}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
@@ -1754,11 +1967,24 @@ function ConsultationEditor({
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-gray-200 bg-white/95 p-3 shadow-lg backdrop-blur">
         <p className="text-[11px] text-gray-400">{t('healthcare.consultation.actionsHint')}</p>
         <div className="flex flex-wrap gap-1.5">
+          {!isSigned && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={!canWrite || savingTarget !== null || signingNote}
+              isLoading={signingNote}
+              onClick={() => void signNote()}
+            >
+              <Lock className="h-3.5 w-3.5" aria-hidden />
+              {t('healthcare.consultation.signAndLockNote')}
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            disabled={!canWrite || savingTarget !== null}
+            disabled={!canWrite || savingTarget !== null || signingNote}
             isLoading={savingTarget === 'none'}
             onClick={() => void save('none')}
           >
@@ -1768,7 +1994,7 @@ function ConsultationEditor({
             type="button"
             variant="secondary"
             size="sm"
-            disabled={!canWrite || savingTarget !== null}
+            disabled={!canWrite || savingTarget !== null || signingNote}
             isLoading={savingTarget === 'lab'}
             onClick={() => void save('lab')}
           >
@@ -1778,7 +2004,7 @@ function ConsultationEditor({
             type="button"
             variant="secondary"
             size="sm"
-            disabled={!canWrite || savingTarget !== null}
+            disabled={!canWrite || savingTarget !== null || signingNote}
             isLoading={savingTarget === 'pharmacy'}
             onClick={() => void save('pharmacy')}
           >
@@ -1787,7 +2013,7 @@ function ConsultationEditor({
           <Button
             type="button"
             size="sm"
-            disabled={!canWrite || savingTarget !== null}
+            disabled={!canWrite || savingTarget !== null || signingNote}
             isLoading={savingTarget === 'billing'}
             onClick={() => void save('billing')}
           >
