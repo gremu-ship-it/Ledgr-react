@@ -87,10 +87,12 @@ function EnterLabResultBody({
   };
   const previewStatus = evaluateResultStatus(resultValue, range);
   const referenceLabel = buildReferenceRangeLabel(range);
+  const isVerifiedLocked =
+    Boolean(target.item.verified_at) || target.order.status === 'completed';
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!businessId) return;
+    if (!businessId || isVerifiedLocked) return;
     setError(null);
     setIsSaving(true);
     try {
@@ -135,7 +137,7 @@ function EnterLabResultBody({
             type="submit"
             form="lab-result-form"
             isLoading={isSaving}
-            disabled={!canWrite}
+            disabled={!canWrite || isVerifiedLocked}
           >
             <FlaskConical className="h-4 w-4" aria-hidden />
             {t('healthcare.lab.result.submit')}
@@ -145,6 +147,11 @@ function EnterLabResultBody({
     >
       <form id="lab-result-form" onSubmit={submit} className="space-y-4">
         {error ? <ErrorNotice message={error} /> : null}
+        {isVerifiedLocked ? (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800">
+            {t('healthcare.lab.result.verifiedLocked')}
+          </div>
+        ) : null}
         {!canWrite ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
             {t('healthcare.lab.result.readOnly')}

@@ -1,22 +1,18 @@
 /**
- * IC 2026-09-25 P8 — which Supabase REST reads the service worker may ever
- * answer from its runtime cache.
+ * IC 2026-09-25 P8 & WP-03 (DEF-05) — which Supabase REST reads the service
+ * worker may ever answer from its runtime cache.
  *
- * Finding (crawl 2026-09-25, CONFIRMED MEDIUM): every GET /rest/v1/* was
- * NetworkFirst with a 4 s timeout and a 24 h cache. On a slow link the SW
- * silently answered with a cached copy up to a day old — balances, invoices,
- * payments, journals and stock looked current but were not.
+ * Policy (ALLOWLIST, fail-closed):
+ *   1. Financial, healthcare PHI, and patient/customer-identifying endpoints
+ *      (`contacts`, all clinical/patient/lab/pharmacy/inpatient/insurance tables,
+ *      financial/ledger/stock/RPCs/views) are ALWAYS `NetworkOnly`.
+ *   2. ONLY the explicit non-PHI reference allowlist
+ *      (`SAFE_REFERENCE_REST_RESOURCE_PREFIXES`) may use `NetworkFirst`
+ *      (`ledgr-api-cache`).
+ *   3. Every other `/rest/v1/*` path defaults to `NetworkOnly` in `vite.config.ts`.
  *
- * Policy: FINANCIAL resources (ledger, documents, payments, stock, tax,
- * payroll, banking, POS money, all views and all RPCs) are NetworkOnly — the
- * SW never stores or serves them; a network failure surfaces as an error the
- * UI shows. Non-financial reference data (products, contacts, branches,
- * settings, …) keeps the previous NetworkFirst behaviour. Offline display
- * uses the app's own persisted query cache, not the SW cache, and the R09.1
- * logout wipe of `ledgr-api-cache` is unchanged.
- *
- * Kept as plain string data so vite.config.ts can embed it in a RegExp
- * source (workbox serialises urlPattern with toString()).
+ * Kept as plain string data so `vite.config.ts` can embed it in a RegExp
+ * source (workbox serialises `urlPattern` with `toString()`).
  */
 export const FINANCIAL_REST_RESOURCE_PREFIXES: readonly string[] = [
   'rpc/', 'v_',
@@ -27,12 +23,58 @@ export const FINANCIAL_REST_RESOURCE_PREFIXES: readonly string[] = [
   'subscription_payments', 'tax_', 'audit_log',
 ];
 
-/** RegExp source for the path part AFTER `/rest/v1/`. */
-export const FINANCIAL_REST_PATH_SOURCE = `(?:${FINANCIAL_REST_RESOURCE_PREFIXES
-  .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+export const PHI_REST_RESOURCE_PREFIXES: readonly string[] = [
+  'bed_allocations',
+  'clinical_',
+  'contacts',
+  'dispensation_records',
+  'doctor_fee_',
+  'healthcare_appointments',
+  'hospital_',
+  'inpatient_',
+  'insurance_',
+  'lab_',
+  'medication_',
+  'patient',
+  'prescription',
+  'radiology_',
+];
+
+export const SAFE_REFERENCE_REST_RESOURCE_PREFIXES: readonly string[] = [
+  'branches',
+  'businesses',
+  'departments',
+  'healthcare_service_catalogue',
+  'inventory_locations',
+  'product_categories',
+  'products',
+  'profiles',
+];
+
+const escapePrefix = (p: string) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** RegExp source for the path part AFTER `/rest/v1/` that is strictly NetworkOnly. */
+export const FINANCIAL_REST_PATH_SOURCE = `(?:${[
+  ...FINANCIAL_REST_RESOURCE_PREFIXES,
+  ...PHI_REST_RESOURCE_PREFIXES,
+]
+  .map(escapePrefix)
   .join('|')})`;
 
-/** True when a REST resource path (after /rest/v1/) must never be SW-cached. */
+/** RegExp source for allowlisted non-PHI reference paths AFTER `/rest/v1/`. */
+export const SAFE_REFERENCE_REST_PATH_SOURCE = `(?:${SAFE_REFERENCE_REST_RESOURCE_PREFIXES
+  .map(escapePrefix)
+  .join('|')})(?:[/?]|$)`;
+
+/** True when a REST resource path (after /rest/v1/) is financial or PHI and must never be SW-cached. */
 export function isFinancialRestResource(resourcePath: string): boolean {
   return new RegExp(`^${FINANCIAL_REST_PATH_SOURCE}`).test(resourcePath);
+}
+
+/** True ONLY when a REST resource path (after /rest/v1/) is on the non-PHI reference allowlist. */
+export function isAllowlistedCacheableRestResource(resourcePath: string): boolean {
+  return (
+    !isFinancialRestResource(resourcePath) &&
+    new RegExp(`^${SAFE_REFERENCE_REST_PATH_SOURCE}`).test(resourcePath)
+  );
 }

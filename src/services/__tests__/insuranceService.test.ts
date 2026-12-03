@@ -223,6 +223,57 @@ describe('split-billing math', () => {
     expect(over.patientCopay).toBe(500);
     expect(under.patientCopay).toBe(0);
   });
+
+  it('maintains exact cent-level conservation in randomized multi-line split + copay cap trials (MON-01)', () => {
+    let seed = 0x517cc1b7;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    const categories = ['consultation', 'laboratory', 'medication', 'procedure', 'accommodation', 'other'] as const;
+    for (let t = 0; t < 150; t += 1) {
+      const lineCount = 1 + Math.floor(rand() * 10);
+      const items = Array.from({ length: lineCount }, (_, idx) => {
+        const category = categories[Math.floor(rand() * categories.length)];
+        const amount = Math.round((1 + rand() * 50_000) * 100) / 100;
+        const nights = 1 + Math.floor(rand() * 5);
+        return category === 'accommodation'
+          ? {
+              category,
+              description: `Line ${idx}`,
+              amount,
+              quantity: nights,
+              unitPrice: Math.round((amount / nights) * 100) / 100,
+            }
+          : { category, description: `Line ${idx}`, amount };
+      });
+
+      const copayPercent = Math.round(rand() * 10000) / 100;
+      const cap = Math.round((10 + rand() * 80_000) * 100) / 100;
+      const raw = calculateSplitBill(items, copayPercent, undefined, {
+        accommodationDailyCap: 15_000,
+        roomUpgradeChargeToPatient: rand() > 0.3,
+      });
+      const capped = applyCopayCap(raw, cap);
+
+      const lineGrossCents = capped.items.reduce((s, i) => s + Math.round(i.grossAmount * 100), 0);
+      const linePatientCents = capped.items.reduce((s, i) => s + Math.round(i.patientShare * 100), 0);
+      const lineInsurerCents = capped.items.reduce((s, i) => s + Math.round(i.insurerShare * 100), 0);
+
+      expect(lineGrossCents).toBe(Math.round(capped.totalGross * 100));
+      expect(linePatientCents).toBe(Math.round(capped.patientCopay * 100));
+      expect(lineInsurerCents).toBe(Math.round(capped.insurerClaim * 100));
+      expect(linePatientCents + lineInsurerCents).toBe(lineGrossCents);
+      for (const line of capped.items) {
+        expect(Math.round((line.patientShare + line.insurerShare) * 100)).toBe(
+          Math.round(line.grossAmount * 100),
+        );
+        expect(line.patientShare).toBeGreaterThanOrEqual(0);
+        expect(line.insurerShare).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
 });
 
 describe('claim numbering and directory', () => {
@@ -449,6 +500,37 @@ describe('claims lifecycle', () => {
     expect(update?.values).toMatchObject({
       settlement_journal_entry_id: 'journal-1',
       disallowance_amount: 500,
+    });
+  });
+
+  it('routes claim settlement through settle_insurance_claim RPC when invoice_id is linked', async () => {
+    ins.handlers.set('insurance_claims', () => ({
+      data: claim({ invoice_id: 'invoice-1' }),
+      error: null,
+    }));
+    ins.rpc = { data: { claim_id: CLAIM_ID, invoice_id: 'invoice-1', status: 'settled' }, error: null };
+
+    await settleInsuranceClaim(BUSINESS_ID, CLAIM_ID, {
+      settledAmount: 8_500,
+      remittanceReference: 'EFT-INV-1',
+      disallowanceReason: 'Tariff cap',
+      journal: {
+        receivableAccountId: 'account-ar',
+        depositAccountId: 'account-bank',
+        writeOffAccountId: 'account-writeoff',
+      },
+    });
+
+    expect(ins.rpcCalls).toHaveLength(1);
+    expect(ins.rpcCalls[0].name).toBe('settle_insurance_claim');
+    expect(ins.rpcCalls[0].args).toMatchObject({
+      p_business_id: BUSINESS_ID,
+      p_claim_id: CLAIM_ID,
+      p_settled_amount: 8_500,
+      p_remittance_reference: 'EFT-INV-1',
+      p_receivable_account_id: 'account-ar',
+      p_deposit_account_id: 'account-bank',
+      p_write_off_account_id: 'account-writeoff',
     });
   });
 

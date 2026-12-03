@@ -414,7 +414,14 @@ async function performUpdate(page: any, duringProbe?: () => Promise<any>): Promi
   } else {
     await page.reload({ waitUntil: 'load' });
   }
-  const after = await waitActiveDigest(page, digestSwB);
+  let after = await waitActiveDigest(page, digestSwB);
+  // Under full-gate CPU load, page.reload() may complete before swB finishes
+  // claiming navigation, leaving entryAssets on A even though swB is active.
+  // One extra load after swB is active reflects the true post-claim shell.
+  if (after.entryAssets.some((u: string) => u.includes(entryAssetA)) && !after.entryAssets.some((u: string) => u.includes(entryAssetB))) {
+    await page.reload({ waitUntil: 'load' });
+    after = await waitActiveDigest(page, digestSwB);
+  }
   // Post-navigation forensics on the now-stable page.
   const servedProbe = await go('served probe', ev(page, async () => {
     const digestOf = async (txt: string) => {

@@ -21,7 +21,6 @@
  */
 import Dexie from 'dexie';
 import { clearPersistedCache } from '@/lib/queryPersister';
-import { queryClient } from '@/lib/queryClient';
 import { createLogger } from '@/lib/logger';
 
 const log = createLogger('CacheWipe');
@@ -51,7 +50,7 @@ const SESSION_KEY_FAMILIES = ['ledgr_draft_', 'ledgr_chunk_recovery_'] as const;
  *  business-CACHE and append-only. */
 const LOCALSTORAGE_CACHE_KEYS: readonly string[] = [];
 
-export type WipeTrigger = 'signed-out' | 'user-switch' | 'forced';
+export type WipeTrigger = 'signed-out' | 'user-switch' | 'business-switch' | 'forced';
 
 export interface CacheWipeResult {
   trigger: WipeTrigger;
@@ -234,6 +233,18 @@ export async function wipeIdentityTransitionCaches(
 ): Promise<CacheWipeResult> {
   const storageKeysRemoved: string[] = [];
 
+  // 0. Clear in-memory React Query cache synchronously before any await so a
+  //    concurrent tenant switch cannot wipe freshly mounted Clinic B queries
+  //    after yielding to IndexedDB / Service Worker I/O.
+  let memoryCacheCleared = false;
+  try {
+    const { queryClient } = await import('@/lib/queryClient');
+    queryClient.clear();
+    memoryCacheCleared = true;
+  } catch (err) {
+    log.warn('In-memory query cache clear failed', { error: err });
+  }
+
   // 1. Persisted React Query business cache (IndexedDB `ledgr-rq-cache`).
   try {
     await clearPersistedCache();
@@ -275,16 +286,6 @@ export async function wipeIdentityTransitionCaches(
     }
   } catch {
     // storage blocked
-  }
-
-  // 4. In-memory React Query cache (logout previously only cleared the
-  //    persister; the mounted app keeps nothing from the outgoing identity).
-  let memoryCacheCleared = false;
-  try {
-    queryClient.clear();
-    memoryCacheCleared = true;
-  } catch (err) {
-    log.warn('In-memory query cache clear failed', { error: err });
   }
 
   const verifiedEmpty =

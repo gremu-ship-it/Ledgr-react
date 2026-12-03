@@ -400,7 +400,6 @@ jobs:
           OUT_MIGRATE: ${{ steps.migrate.outcome }}
           OUT_VERIFY: ${{ steps.verify_migration.outcome }}
           OUT_EDGE: ${{ steps.edge.outcome }}
-          OUT_CRON: ${{ steps.cron.outcome }}
           OUT_FRONTEND: ${{ steps.frontend.outcome }}
           OUT_FRONTEND_VERIFY: ${{ steps.frontend_verify.outcome }}
           OUT_CRON: ${{ steps.cron.outcome }}
@@ -751,7 +750,6 @@ jobs:
           OUT_MIGRATE: ${{ steps.migrate.outcome }}
           OUT_VERIFY: ${{ steps.verify_migration.outcome }}
           OUT_EDGE: ${{ steps.edge.outcome }}
-          OUT_CRON: ${{ steps.cron.outcome }}
           OUT_FRONTEND: ${{ steps.frontend.outcome }}
           OUT_FRONTEND_VERIFY: ${{ steps.frontend_verify.outcome }}
           OUT_CRON: ${{ steps.cron.outcome }}

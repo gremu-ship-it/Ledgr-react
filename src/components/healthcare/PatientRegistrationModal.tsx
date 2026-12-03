@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ErrorNotice, Field } from '@/components/healthcare/healthcareUi';
-import { savePatient, type BillingType, type PatientRecord } from '@/services/healthcareService';
+import { savePatient, updatePatient, type BillingType, type PatientRecord } from '@/services/healthcareService';
 
 const INPUT_CLASS =
   'mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
@@ -92,37 +92,46 @@ function TagInput({
 
 interface PatientRegistrationModalProps {
   businessId: string;
+  patient?: PatientRecord | null;
   onClose: () => void;
   onSaved: (patient: PatientRecord) => void;
 }
 
 /**
- * Patient registration. The MRN is allocated by the service immediately before
- * the insert, so the number shown after saving is the one stored on the row.
+ * Patient registration and demographic editing. The MRN is allocated on create
+ * and remains immutable during subsequent edits.
  */
 export function PatientRegistrationModal({
   businessId,
+  patient = null,
   onClose,
   onSaved,
 }: PatientRegistrationModalProps) {
   const { t } = useTranslation();
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
-  const [dateOfBirth, setDateOfBirth] = useState('');
-  const [gender, setGender] = useState<'' | 'male' | 'female' | 'other'>('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [address, setAddress] = useState('');
-  const [nationalId, setNationalId] = useState('');
-  const [bloodGroup, setBloodGroup] = useState('Unknown');
-  const [allergies, setAllergies] = useState<string[]>([]);
-  const [chronicConditions, setChronicConditions] = useState<string[]>([]);
-  const [emergencyName, setEmergencyName] = useState('');
-  const [emergencyPhone, setEmergencyPhone] = useState('');
-  const [billingType, setBillingType] = useState<BillingType>('cash');
-  const [insuranceProvider, setInsuranceProvider] = useState('');
-  const [insurancePolicyNumber, setInsurancePolicyNumber] = useState('');
-  const [insuranceMemberId, setInsuranceMemberId] = useState('');
+  const isEditing = Boolean(patient?.id);
+  const [firstName, setFirstName] = useState(patient?.first_name ?? '');
+  const [lastName, setLastName] = useState(patient?.last_name ?? '');
+  const [dateOfBirth, setDateOfBirth] = useState(patient?.date_of_birth ?? '');
+  const [gender, setGender] = useState<'' | 'male' | 'female' | 'other'>(
+    (patient?.gender as '' | 'male' | 'female' | 'other') ?? '',
+  );
+  const [phone, setPhone] = useState(patient?.phone ?? '');
+  const [email, setEmail] = useState(patient?.email ?? '');
+  const [address, setAddress] = useState(patient?.address ?? '');
+  const [nationalId, setNationalId] = useState(patient?.national_id ?? '');
+  const [bloodGroup, setBloodGroup] = useState(patient?.blood_group ?? 'Unknown');
+  const [allergies, setAllergies] = useState<string[]>(patient?.allergies ?? []);
+  const [chronicConditions, setChronicConditions] = useState<string[]>(
+    patient?.chronic_conditions ?? [],
+  );
+  const [emergencyName, setEmergencyName] = useState(patient?.emergency_contact_name ?? '');
+  const [emergencyPhone, setEmergencyPhone] = useState(patient?.emergency_contact_phone ?? '');
+  const [billingType, setBillingType] = useState<BillingType>(patient?.billing_type ?? 'cash');
+  const [insuranceProvider, setInsuranceProvider] = useState(patient?.insurance_provider ?? '');
+  const [insurancePolicyNumber, setInsurancePolicyNumber] = useState(
+    patient?.insurance_policy_number ?? '',
+  );
+  const [insuranceMemberId, setInsuranceMemberId] = useState(patient?.insurance_member_id ?? '');
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -141,9 +150,7 @@ export function PatientRegistrationModal({
 
     setIsSaving(true);
     try {
-      const saved = await savePatient({
-        business_id: businessId,
-        mrn: '',
+      const payload = {
         first_name: firstName,
         last_name: lastName,
         date_of_birth: dateOfBirth || null,
@@ -161,8 +168,16 @@ export function PatientRegistrationModal({
         insurance_provider: billingType === 'cash' ? null : insuranceProvider.trim() || null,
         insurance_policy_number: billingType === 'cash' ? null : insurancePolicyNumber.trim() || null,
         insurance_member_id: billingType === 'cash' ? null : insuranceMemberId.trim() || null,
-        status: 'active',
-      });
+      };
+      const saved =
+        isEditing && patient?.id
+          ? await updatePatient(businessId, patient.id, payload)
+          : await savePatient({
+              business_id: businessId,
+              mrn: '',
+              ...payload,
+              status: 'active',
+            });
       onSaved(saved);
     } catch (saveError) {
       setError(
@@ -189,9 +204,15 @@ export function PatientRegistrationModal({
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="patient-registration-title" className="text-lg font-semibold text-gray-900">
-              {t('healthcare.registration.title')}
+              {isEditing
+                ? t('healthcare.registration.editTitle')
+                : t('healthcare.registration.title')}
             </h2>
-            <p className="mt-1 text-sm text-gray-500">{t('healthcare.registration.subtitle')}</p>
+            <p className="mt-1 text-sm text-gray-500">
+              {isEditing && patient?.mrn
+                ? t('healthcare.registration.editSubtitle', { mrn: patient.mrn })
+                : t('healthcare.registration.subtitle')}
+            </p>
           </div>
           <button
             type="button"

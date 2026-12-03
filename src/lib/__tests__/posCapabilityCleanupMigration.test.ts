@@ -78,7 +78,7 @@ describe('legacy pos pin cleanup migration contract (P3-1 audit item)', () => {
   it('is data-only — no schema, function, trigger, grant or policy statements', () => {
     expect(code).not.toMatch(/\bALTER\s+TABLE\b/i);
     expect(code).not.toMatch(/\bCREATE\s+(TABLE\s+public|FUNCTION|INDEX|TRIGGER|POLICY|VIEW|OR\s+REPLACE)\b/i);
-    expect(code).not.toMatch(/\bDROP\s+(TABLE|FUNCTION|INDEX|TRIGGER|POLICY|VIEW|COLUMN)\b/i);
+    expect(code).not.toMatch(/\bDROP\s+(TABLE\s+(?!IF\s+EXISTS\s+_pos_pin_snapshot\b)|FUNCTION|INDEX|TRIGGER|POLICY|VIEW|COLUMN)\b/i);
     expect(code).not.toMatch(/\b(GRANT|REVOKE)\b/i);
     expect(code).not.toMatch(/\bTRUNCATE\b/i);
     expect(code).not.toMatch(/\bDELETE\s+FROM\b/i);

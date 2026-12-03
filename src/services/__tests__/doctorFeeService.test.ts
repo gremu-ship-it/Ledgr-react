@@ -199,6 +199,42 @@ describe('doctor commission math', () => {
       }),
     ).toBe(0);
   });
+
+  it('avoids floating-point drift on decimal shares and randomized earnings summaries (MON-01)', () => {
+    const pct = contract({
+      contract_type: 'percentage',
+      consultation_share_percent: 33.33,
+      lab_procedure_share_percent: 12.55,
+      pharmacy_share_percent: 7.77,
+    });
+    const earned = calculateDoctorCommission(pct, {
+      consultation: 199.99,
+      lab: 88.88,
+      radiology: 44.44,
+      procedure: 22.22,
+      pharmacy: 11.11,
+    });
+    expect(Number.isInteger(Math.round(earned * 100))).toBe(true);
+    expect(String(earned)).not.toMatch(/0000000|9999999/);
+
+    // 100 earnings of 10.01 -> exact 1001.00 (not 1000.9999999999999)
+    const rows = Array.from({ length: 100 }, (_, i) => ({
+      id: `e-${i}`,
+      business_id: BUSINESS_ID,
+      doctor_id: DOCTOR_ID,
+      visit_id: `v-${i}`,
+      consultation_amount: 0,
+      lab_amount: 0,
+      pharmacy_amount: 0,
+      radiology_amount: 0,
+      procedure_amount: 0,
+      accommodation_amount: 0,
+      earned_commission: 10.01,
+      status: 'pending' as const,
+      created_at: '',
+    }));
+    expect(summarizeEarnings(rows).pendingAmount).toBe(1001);
+  });
 });
 
 describe('contracts and accruals', () => {

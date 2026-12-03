@@ -167,33 +167,25 @@ test('the collision annotation names the file, the object and the fix', () => {
     fakeBin(dir, { pushOutput: COLLISION_OUTPUT });
     const { stdout } = run(dir);
     assert.match(stdout, /::error::.*20261028000000_construction_projects\.sql/s);
-    assert.match(stdout, /relation "projects" already existing \(SQLSTATE 42P07\)/);
-    assert.match(stdout, /not recorded in supabase_migrations\.schema_migrations/);
-    assert.match(stdout, /Not retrying: every attempt reproduces this identically\./);
-    assert.match(stdout, /IF NOT EXISTS/);
-    assert.match(stdout, /DEPLOYMENT\.md/);
+    assert.match(stdout, /relation "projects" already exists\. PostgreSQL reported SQLSTATE 42P07/);
+    assert.match(stdout, /not retrying this server error\./);
+    assert.match(stdout, /Do not drop, rename or mark the migration applied/);
+    assert.match(stdout, /public\.construction_projects/);
+    assert.match(stdout, /database-operations\.md/);
     // The database password must never reach a log line.
     assert.ok(!stdout.includes('test-password'), 'the database password leaked into the log');
   });
 });
 
-test('the collision report shows what the live object actually is', () => {
+test('the collision report summarizes the failure and refuses automatic history repair', () => {
   withTempDir((dir) => {
     fakeBin(dir, { pushOutput: COLLISION_OUTPUT });
     const { stdout, summary } = run(dir);
-    assert.match(stdout, /Live database forensics for the collision on relation "projects"/);
-    assert.match(stdout, /Columns \(13\): id uuid NOT NULL, business_id uuid NOT NULL/);
-    assert.match(stdout, /RLS enabled: true\s+policies: 1/);
-    assert.match(
-      stdout,
-      /Version 20261028000000 recorded in supabase_migrations\.schema_migrations: false/,
-    );
-    assert.match(stdout, /Remote migration head: 20261027000000/);
-    assert.match(stdout, /VERDICT: the object is live but its migration version is NOT recorded/);
-    assert.match(stdout, /supabase migration repair --status applied 20261028000000/);
-    assert.match(stdout, /ALTER TABLE public\.projects RENAME TO legacy_projects_pre_construction;/);
-    assert.match(stdout, /Most recent recorded versions on this project:/);
-    assert.match(summary, /### Migration collision forensics \(hsuhuvuxfuufrlejsatw\)/);
+    assert.match(stdout, /A same-named object exists, but its origin and schema equivalence are unconfirmed/);
+    assert.match(stdout, /Ownership and full schema equivalence still require review/);
+    assert.match(summary, /### supabase db push failed \(production\)/);
+    assert.match(summary, /relation "projects" already exists \(SQLSTATE 42P07\)/);
+    assert.match(summary, /Read-only inspection of the live object/);
   });
 });
 
@@ -203,7 +195,8 @@ test('a column collision is reported with its table and does not retry', () => {
     const run1 = run(dir);
     assert.equal(run1.status, 1);
     assert.equal(run1.calls.filter((line) => line.startsWith('db push')).length, 1);
-    assert.match(run1.stdout, /column "projects\.boq_locked_at" already existing \(SQLSTATE 42701\)/);
+    assert.match(run1.stdout, /column "boq_locked_at" of relation "projects" already exists/);
+    assert.match(run1.stdout, /SQLSTATE 42701/);
     assert.match(run1.stdout, /20261030000000_construction_project_boq\.sql/);
   });
 });
@@ -220,8 +213,8 @@ test('a transport failure still gets the full retry budget', () => {
     );
     assert.match(run1.stdout, /supabase db push failed after 3 attempts for production/);
     assert.ok(
-      !run1.stdout.includes('Live database forensics'),
-      'forensics belongs to collisions, not to transport failures',
+      !run1.stdout.includes('Read-only inspection of the live object'),
+      'forensics belongs to server schema errors, not to transport failures',
     );
   });
 });

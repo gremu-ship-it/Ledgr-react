@@ -15,7 +15,6 @@ import { supabase } from '@/lib/supabase';
 const PERSISTED_KEY_PREFIXES = [
   'expenses',
   'invoices',
-  'contacts',
   'products',
   'products_all',
   'accounts',
@@ -39,7 +38,6 @@ const PERSISTED_KEY_PREFIXES = [
   'brand',
   'business',
   'invoice',
-  'contact',
   'recent_totals',
 ] as const;
 

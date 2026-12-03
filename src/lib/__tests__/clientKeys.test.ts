@@ -100,4 +100,29 @@ describe('client_key writes', () => {
 
     expect(offenders).toEqual([]);
   });
+
+  it('never pass a template/compound string as clientKey to recordPayment', () => {
+    const offenders: string[] = [];
+
+    for (const file of sourceFiles(resolve(__dirname, '../../..', 'src'))) {
+      const content = readFileSync(file, 'utf8');
+      const lines = content.split('\n');
+      lines.forEach((line, index) => {
+        const trimmed = line.trim();
+        if (trimmed.startsWith('*') || trimmed.startsWith('//')) return;
+        if (!/\.recordPayment\s*\(/.test(line)) return;
+        // Inspect the trailing argument region after the payment object closes (`}, <clientKey>)`)
+        const windowText = lines.slice(index, Math.min(lines.length, index + 30)).join('\n');
+        const callEnd = windowText.indexOf(');');
+        const snippet = callEnd >= 0 ? windowText.slice(0, callEnd) : windowText;
+        const match = /\}(?:\s+as\s+[^,]+)?\s*,([\s\S]*)$/.exec(snippet);
+        const clientKeyArg = match ? match[1] : snippet;
+        if (/`[^`]*\$\{/.test(clientKeyArg) || /['"][^'"]*:\$\{/.test(clientKeyArg)) {
+          offenders.push(`${file.replace(resolve(__dirname, '../../..'), '')}:${index + 1}`);
+        }
+      });
+    }
+
+    expect(offenders).toEqual([]);
+  });
 });

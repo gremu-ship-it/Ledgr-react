@@ -469,21 +469,22 @@ export function usePermissions(): Permissions {
   const clinicalProfile = getClinicalRoleConfig(clinicalRole);
   const normalizedClinicalRole = clinicalProfile?.value ?? clinicalRole;
   const isClinicPrivileged = role === 'owner' || role === 'admin';
+  const isReadOnlyBaseRole = role === 'viewer' || role === 'auditor';
 
   const canReadClinicalNotes = clinicalProfile
-    ? clinicalProfile.canReadClinicalNotes
-    : ['owner', 'admin', 'accountant', 'auditor', 'manager', 'board_member'].includes(role);
+    ? clinicalProfile.canReadClinicalNotes && role !== 'auditor'
+    : ['owner', 'admin'].includes(role);
 
   const canWriteClinicalNotes = clinicalProfile
-    ? clinicalProfile.canWriteClinicalNotes
-    : ['owner', 'admin', 'accountant'].includes(role);
+    ? clinicalProfile.canWriteClinicalNotes && !isReadOnlyBaseRole
+    : ['owner', 'admin'].includes(role);
 
   if (clinicalProfile && !isClinicPrivileged) {
     return {
       ...base,
-      // Clinical practitioners/clerks must be able to save records in their
-      // assigned clinical stations even when paired with a conservative base role.
-      canWrite: true,
+      // Clinical practitioners/clerks can write in their assigned stations,
+      // EXCEPT read-only base roles (viewer / auditor) must never escalate to canWrite=true.
+      canWrite: isReadOnlyBaseRole ? false : true,
       canViewFinance: clinicalProfile.canViewFinance,
       canViewInventory: clinicalProfile.canViewInventory,
       canViewReports: clinicalProfile.canViewReports,

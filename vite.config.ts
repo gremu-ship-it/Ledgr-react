@@ -4,7 +4,10 @@ import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 import { VitePWA } from 'vite-plugin-pwa';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
-import { FINANCIAL_REST_PATH_SOURCE } from './src/lib/swApiCachePolicy';
+import {
+  FINANCIAL_REST_PATH_SOURCE,
+  SAFE_REFERENCE_REST_PATH_SOURCE,
+} from './src/lib/swApiCachePolicy';
 import { latestMigrationVersion } from './scripts/ci/migration-target.mjs';
 
 export default defineConfig(({ mode }) => {
@@ -124,16 +127,16 @@ export default defineConfig(({ mode }) => {
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         runtimeCaching: [
-          // IC 2026-09-25 P8: financial REST reads are NEVER served from (or
-          // stored in) the SW cache — first match wins, so this must precede
-          // the generic /rest/v1/ rule. See src/lib/swApiCachePolicy.ts.
+          // IC 2026-09-25 P8 & WP-03 (DEF-05): financial + healthcare PHI REST
+          // reads are NEVER served from or stored in the SW cache — first match
+          // wins, so this precedes the allowlist route.
           {
             urlPattern: supabaseUrlPattern(`/rest/v1/${FINANCIAL_REST_PATH_SOURCE}`),
             handler: 'NetworkOnly',
           },
           {
-            // Non-financial reference data only (products, contacts, …).
-            urlPattern: supabaseUrlPattern('/rest/v1/'),
+            // Explicit non-PHI reference data allowlist only (products, branches, …).
+            urlPattern: supabaseUrlPattern(`/rest/v1/${SAFE_REFERENCE_REST_PATH_SOURCE}`),
             handler: 'NetworkFirst',
             method: 'GET',
             options: {
@@ -145,6 +148,11 @@ export default defineConfig(({ mode }) => {
               },
               cacheableResponse: { statuses: [0, 200] },
             },
+          },
+          {
+            // Fail-closed catch-all: any non-allowlisted /rest/v1/ endpoint is NetworkOnly.
+            urlPattern: supabaseUrlPattern('/rest/v1/'),
+            handler: 'NetworkOnly',
           },
           {
             urlPattern: supabaseUrlPattern('/auth/v1/'),

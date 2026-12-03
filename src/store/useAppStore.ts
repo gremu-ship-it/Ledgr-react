@@ -6,6 +6,7 @@ import {
   clearPersistedCacheForIdentity,
   setActivePersistedCacheIdentity,
 } from '@/lib/queryPersister';
+import { wipeIdentityTransitionCaches } from '@/lib/cacheWipe';
 
 interface AppState {
   // ── Auth / session ──────────────────────────────────────────────
@@ -111,6 +112,7 @@ export const useAppStore = create<AppState>()(
           if (state.currentUser?.id) {
             void clearPersistedCacheForIdentity(state.currentUser.id, previousBusinessId);
           }
+          void wipeIdentityTransitionCaches('business-switch');
         }
         setActivePersistedCacheIdentity(state.currentUser?.id, nextBusinessId);
         set({ currentBusiness: membership });
@@ -124,11 +126,12 @@ export const useAppStore = create<AppState>()(
         if (!found || found.business.id === previousBusinessId) return;
 
         // Drop active tenant data synchronously before the new business scope
-        // can mount. Remove the matching persisted namespace as a second layer.
+        // can mount, and purge Workbox Cache Storage + IndexedDB (mirroring logout).
         clearQueryCacheImmediately();
         if (state.currentUser?.id && previousBusinessId) {
           void clearPersistedCacheForIdentity(state.currentUser.id, previousBusinessId);
         }
+        void wipeIdentityTransitionCaches('business-switch');
         setActivePersistedCacheIdentity(state.currentUser?.id, found.business.id);
         set({ currentBusiness: found });
       },
