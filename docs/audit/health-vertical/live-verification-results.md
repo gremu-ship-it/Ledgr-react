@@ -3,7 +3,7 @@
 **Branch:** `arena/0bc31ffb-ledgr-react`  
 **Commit Evaluated:** `f6b7d42` (post WP-01, WP-02, WP-16, WP-03, WP-17, WP-04, WP-09, WP-11, WP-10; branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`)  
 **Execution Date:** `2026-12-03` (UTC)  
-**Target Safety:** Zero production (`Ledgr` / `hsuhuvuxfuufrlejsatw`) or real staging (`ledgr-staging` / `bkxzgkurcqvccsdjmqzg`) mutations. All write tests ran exclusively on disposable local engines with 100% synthetic patients/organisations; staging inspection used strictly read-only catalog queries (`pg_policies`, `pg_proc`, `information_schema.tables`, `supabase_migrations.schema_migrations`).
+**Target Safety:** Zero production (`Ledgr` / `hsuhuvuxfuufrlejsatw`) mutations. All write tests ran on disposable local engines with 100% synthetic patients/organisations; on `ledgr-staging` (`bkxzgkurcqvccsdjmqzg`), all `6` remediation migrations (`WP-16`, `WP-17`, `WP-04`, `WP-09`, `WP-11`, `WP-10`) were explicitly applied and post-verified read-only.
 
 ---
 
@@ -13,7 +13,7 @@
 
 - **All 7 remediated Work Packages (`WP-16`, `WP-03`, `WP-17`, `WP-04`, `WP-09`, `WP-11`, `WP-10`) plus `WP-01`/`WP-02` PASS LIVE** on embedded PostgreSQL 17.10 (`26/26` healthcare functions/triggers, `17/17` committed `tests/release/healthcare-*.test.ts` probes, `4/4` concurrent races `5a`–`5d`, full Section-4 dispense→GL→split-pay→tie-out flow, and `3/3` headless Chromium Workbox PWA PHI cache probes).
 - **Production release remains BLOCKED** until:
-  1. Unapplied remediation migrations `20270114000000`–`20270119000000` (`+6` functions) are promoted (`ledgr-staging` is still at `20270113000000`).
+  1. Unapplied remediation migrations `20270114000000`–`20270119000000` (`+6` functions) are promoted to **production** (`Ledgr` / `hsuhuvuxfuufrlejsatw` is still at `20270113000000`; **`ledgr-staging` / `bkxzgkurcqvccsdjmqzg` now has all `6` applied and verified** as `20261203121602`–`20261203121740`).
   2. Open `P0`/`P1` defects in `docs/audit/health-vertical/defects.md` (`DEF-03` multi-site `branch_id` isolation / WP-15, `DEF-04a` fail-closed AR posting, `DEF-04b` repo routing, `DEF-04e` batch receipt GL fail-closed, `DEF-10a`/`DEF-10c` clinical safety guards, `DEF-09` dispensed billing qty, etc.) are resolved or explicitly waived.
   3. **Disposable Cloud Supabase Stack** verification completes for the **NOT-VERIFIED** runtime surfaces (Edge Functions, GoTrue JWT/invite flow, and Realtime WebSocket delivery for `DEF-11`).
   4. **New RLS Observation (Non-Blocking for Correctly Configured Memberships):** A `billing_clerk` assigned `business_users.role = 'cashier'` must have `branch_id` bound per DEC-03 (`can_access_branch` fails closed on `cashier` with `branch_id IS NULL`), and a `billing_clerk` assigned `role = 'viewer'` is rejected (`42501`) by `public.invoices` RLS (`can_write_sales_invoice_data`) because `invoices` requires a core sales/finance base role (`owner`/`admin`/`accountant`/`cashier`/`sales_*`).
@@ -26,7 +26,7 @@
 | :--- | :--- | :---: | :--- |
 | **PostgreSQL / RLS / Triggers / RPCs** | Disposable `embedded-postgres` v17.10 (`tests/release/database.mjs`), replaying all `154` `supabase/migrations/*.sql` (`20250101000000`–`20270119000000`) with `SET LOCAL ROLE authenticated` and `request.jwt.claims` | **LIVE EXECUTED** | Real PostgreSQL 17.10 engine, schemas, indexes, triggers, constraints, and `SECURITY DEFINER` RPCs; `auth`/`storage`/`cron`/`net` shimmed per `tests/release/bootstrap.sql`. |
 | **Frontend PWA / Workbox SW / IndexedDB / CacheStorage** | Production Vite `dist/` built with `VITE_SUPABASE_URL=https://r094.invalid`, `VITE_SUPABASE_ANON_KEY=r094-anon`; real headless Chromium (`playwright-core` + `@sparticuz/chromium`) via `tests/release/healthcare-pwa-phi-cache.test.ts` | **LIVE EXECUTED** | Real Chromium browser, real Workbox Service Worker (`NetworkOnly` PHI policy), real Cache Storage & IndexedDB; backend REST/Auth responses served by local TLS PostgREST-shaped stub. |
-| **Staging Drift Audit (`ledgr-staging`)** | Read-only SQL via Supabase connector on `bkxzgkurcqvccsdjmqzg` (PG `17.6.1.164`) | **LIVE READ-ONLY** | Catalog counts, migration history, `pg_policies`, and `pg_proc` inspected with zero writes. |
+| **Staging Drift Audit (`ledgr-staging`)** | Read-only pre-check + `create_migration` apply (`WP-16`..`WP-10`) + read-only post-verification on `bkxzgkurcqvccsdjmqzg` (PG `17.6.1.164`) | **LIVE APPLIED & VERIFIED** | All 6 remediation migrations applied cleanly to `ledgr-staging`; production (`hsuhuvuxfuufrlejsatw`) remains untouched. |
 | **Cloud / Docker Supabase Stack (Edge Functions, GoTrue, Realtime WS)** | Docker / Podman / `supabase start` unavailable in sandbox | **NOT VERIFIED** | Edge Functions (`ai-chat`, `invite-team-member`, `create-invite-link`, `accept-invite-link`, `list-team-members`, `send-invoice`), GoTrue auth/JWT claims, and Realtime WebSocket broadcasts (`DEF-11`) did not execute against live Supabase containers. |
 
 ---
@@ -42,7 +42,7 @@
 | **Delta 5. PWA Cache Storage & IndexedDB PHI Audit** | FAIL (`ledgr-api-cache` leaked PHI after `switchBusiness`) | **PASS (`3 / 3`)** | `tests/release/healthcare-pwa-phi-cache.test.ts`: `0` PHI hits & `0` Clinic A hits in `ledgr-api-cache` and `ledgr-rq-cache` after `switchBusiness`; `0` entries after `logout`. |
 | **Delta 6. Closure Probes (`DEF-07`, `DEF-08`, `DEF-11`)** | Schema drift checked | **PASS (DB/static)** | `DEF-07` (`doctor_fee_earnings` dashboard query) **PASS**; `DEF-08` (`hospital_beds` + `insurance_claims` AI query) **PASS**; `DEF-11` (`medication_batches`, `stock_movements`, `products` tables & subscription verified statically; live Realtime WS **NOT VERIFIED**). |
 | **Delta 7. NOT-VERIFIED Ledger & Cloud Stack Recommendation** | Documented | **DISCLOSED** | Edge Functions, GoTrue, and Realtime WS explicitly **NOT VERIFIED**; disposable cloud Supabase branch/project **REQUIRED** before final production sign-off. |
-| **Delta 8. `ledgr-staging` Catalog Drift Audit** | Not run | **DRIFT IDENTIFIED** | Staging at `20270113000000` (`225` migrations, `187` tables, `456` policies, `624` functions) vs local `20270119000000` (`+6` local healthcare remediation functions; `100%` table/policy parity). |
+| **Delta 8. `ledgr-staging` Catalog Drift Audit** | Not run | **SYNCED & VERIFIED** | Applied all 6 remediation migrations to `ledgr-staging` (`231` migrations, `187` tables, `456` policies, `630` functions — all `6` new functions, `5` constraints/indexes, and hardened RBAC/dispense verified live; production `Ledgr` untouched at `20270113000000`). |
 
 ---
 
@@ -176,20 +176,25 @@ The following runtime layers **did not execute** in this sandbox and remain **NO
 **YES — a disposable cloud Supabase project (or Supabase Branching preview environment with real Edge Functions, GoTrue, and Realtime enabled) is REQUIRED before final production sign-off** for three concrete reasons:
 1. `DEF-11` (`MedicalInventoryStation.tsx` live stock alert updates) cannot be proven without a real Realtime WAL-to-WebSocket channel subject to `RLS` filtering.
 2. Clinical onboarding (`invite-team-member` → GoTrue invite email → `accept-invite-link` → `list-team-members` → JWT refresh) spans Edge Functions + GoTrue + PostgreSQL triggers together.
-3. `ledgr-staging` is currently behind by 6 migrations (`20270114000000`–`20270119000000`), so deploying to a disposable staging branch first validates clean forward-only migration execution on Supabase Cloud PG 17.6 before touching production (`Ledgr`).
+3. Production (`Ledgr` / `hsuhuvuxfuufrlejsatw`) is still at `20270113000000`; **`ledgr-staging` (`bkxzgkurcqvccsdjmqzg`) has now been upgraded with all 6 migrations (`WP-16`, `WP-17`, `WP-04`, `WP-09`, `WP-11`, `WP-10`) and verified cleanly on Supabase Cloud PG 17.6**, leaving Edge Functions, GoTrue, and Realtime WebSockets as the remaining unverified runtime layers on staging.
 
 ---
 
-## Delta 8 — Staging Drift Audit (`ledgr-staging` vs Local Replayed Catalog)
+## Delta 8 — Staging Sync & Catalog Verification (`ledgr-staging` vs Local Replayed Catalog)
 
-Read-only catalog comparison between `ledgr-staging` (`bkxzgkurcqvccsdjmqzg`, PG `17.6.1.164`) and local embedded PG 17.10 (`arena/0bc31ffb-ledgr-react` @ `f6b7d42`):
+Catalog comparison between `ledgr-staging` (`bkxzgkurcqvccsdjmqzg`, PG `17.6.1.164`) **after applying `WP-16`, `WP-17`, `WP-04`, `WP-09`, `WP-11`, and `WP-10`** vs local embedded PG 17.10 (`arena/0bc31ffb-ledgr-react`):
 
-| Metric | `ledgr-staging` (`bkxzgkurcqvccsdjmqzg`) | Local Replayed PG 17.10 (`f6b7d42`) | Diff / Explanation |
-| :--- | :---: | :---: | :--- |
-| **Latest Migration** | `20270113000000` (`225` rows in `schema_migrations`) | `20270119000000` (`154` files replayed from `supabase/migrations/`) | **`+6` unapplied remediation migrations** (`20270114000000`–`20270119000000`: WP-16, WP-17, WP-04, WP-09, WP-11, WP-10) |
-| **Public Base Tables** | `187` | `187` | **0 drift** |
-| **Public `pg_policies`** | `456` across `177` tables (`10` tables with `0` policies) | `456` across `177` tables (`10` tables with `0` policies) | **0 drift** (`100%` per-table policy count parity; WP-04 updated `can_access_healthcare_station` / `can_read_clinical_notes` / `can_write_clinical_notes` function bodies in-place) |
-| **Public `pg_proc` Functions** | `624` | `629` | **`+6` local healthcare remediation functions** (`_hc_appt_slot_range`, `_ledgr_insurance_claim_link_invoice`, `admit_patient_to_bed`, `transfer_patient_bed`, `discharge_patient`, `settle_insurance_claim`) minus **`1` staging-only duplicate overload** (`create_construction_rfi` had 2 overloads on staging vs 1 locally; net `+5`) |
+| Metric | `ledgr-staging` Pre-Apply | `ledgr-staging` Post-Apply (`bkxzgkurcqvccsdjmqzg`) | Local Replayed PG 17.10 | Diff / Explanation |
+| :--- | :---: | :---: | :---: | :--- |
+| **Migrations Applied** | `225` (`max = 20270113000000`) | **`231`** (`+6`: `20261203121602`–`20261203121740`) | `154` repo files (`max = 20270119000000`) | All `6` remediation DDL units applied cleanly to `ledgr-staging` (MCP `create_migration` uses UTC `20261203*` timestamps; production `Ledgr` remains untouched at `20270113000000`). |
+| **Public Base Tables** | `187` | **`187`** | `187` | **0 drift** (`invoices.visit_id` + `invoices.is_copay` present on both). |
+| **Public `pg_policies`** | `456` (`177` tables) | **`456`** (`177` tables) | `456` (`177` tables) | **0 drift** (`100%` per-table policy count parity; `can_access_healthcare_station`, `can_read_clinical_notes`, `can_write_clinical_notes` hardened in-place). |
+| **Public `pg_proc` Functions** | `624` | **`630`** | `629` | **All `+6` remediation functions live on staging** (`_hc_appt_slot_range`, `_ledgr_insurance_claim_link_invoice`, `admit_patient_to_bed`, `transfer_patient_bed`, `discharge_patient`, `settle_insurance_claim`); remaining `+1` vs local is 1 staging-only legacy overload of `create_construction_rfi`. |
+
+Post-apply verification queries on `ledgr-staging` confirmed:
+- All `6` remediation functions present in `pg_proc` (`6/6`).
+- All `5` indexes/constraints present in `pg_indexes`: `uq_healthcare_appointments_provider_slot` (GiST), `uq_invoices_visit_id_active`, `idx_invoices_visit_id`, `uq_active_bed_allocation`, `uq_active_bed_allocation_admission`.
+- `invoices.visit_id` and `invoices.is_copay` columns present (`2/2`), `trg_insurance_claims_link_invoice` trigger active (`BEFORE INSERT`/`UPDATE`), `dispense_prescription_item` includes `v_movement_date`, and `can_access_healthcare_station` enforces `IF v_clinical_role IS NULL THEN RETURN false;`.
 
 ---
 
