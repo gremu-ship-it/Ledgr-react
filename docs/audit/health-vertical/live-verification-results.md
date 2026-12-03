@@ -2,7 +2,7 @@
 
 **Branch:** `arena/0bc31ffb-ledgr-react`  
 **Commit Evaluated:** `f6b7d42` (post WP-01, WP-02, WP-16, WP-03, WP-17, WP-04, WP-09, WP-11, WP-10; branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`; cloud read-only reconciliation updated at `12d88f3` in `docs/audit/health-vertical/cloud-verification-results.md`)  
-**Execution Date:** `2026-12-03` (UTC) / Cloud Inspection `2026-12-02` (UTC)  
+**Execution Date:** `2026-12-03` (UTC) / Staging Cloud Read-Only Inspection `2026-12-03` (UTC)  
 **Target Safety:** Zero production (`Ledgr` / `hsuhuvuxfuufrlejsatw`) mutations. All write tests ran on disposable local engines with 100% synthetic patients/organisations; on `ledgr-staging` (`bkxzgkurcqvccsdjmqzg`), all `6` remediation migrations (`WP-16`, `WP-17`, `WP-04`, `WP-09`, `WP-11`, `WP-10`) were explicitly applied and post-verified read-only.
 
 ---

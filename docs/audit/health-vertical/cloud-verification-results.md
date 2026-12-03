@@ -1,10 +1,10 @@
 # Health & Clinic Vertical — Staging Cloud Verification Results
 
 **Branch:** `arena/0bc31ffb-ledgr-react`  
-**HEAD Evaluated:** `12d88f3` (code gate @ `f6b7d42`, branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`)  
-**Execution Date:** `2026-12-02` (UTC)  
+**HEAD Evaluated:** `12d88f3` (code gate @ `f6b7d42`, branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`; amended `2026-12-03` UTC)  
+**Execution Date:** `2026-12-03` (UTC — authoritative `date -u` clock)  
 **Target Environment:** `ledgr-staging` (`bkxzgkurcqvccsdjmqzg`, PostgreSQL `17.6.1.164`)  
-**Production Safety:** Zero inspection or mutation queries run against production (`Ledgr` / `hsuhuvuxfuufrlejsatw`, which remains untouched at `20270113000000`).  
+**Production Safety:** Zero mutation queries run against production (`Ledgr` / `hsuhuvuxfuufrlejsatw`, which remains untouched at `20270113000000`; strictly read-only pre-flight inspection added in `2026-12-03` register sync for `HEALTHCARE` orgs, `supabase_realtime` publication, and GoTrue auth config).  
 **Write Hold Status:** **ACTIVE — ZERO STAGING WRITES PERFORMED IN THIS RUN.** `docs/audit/health-vertical/authorization.md` (who / scope / date) and shared-channel maintenance-window announcement are pending; per operator instruction (`hold_writes_until_details`), Step 0 `migration repair` and Steps 1–4 live write/network probes were **not** executed.
 
 ---

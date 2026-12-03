@@ -60,6 +60,9 @@ jobs:
       - name: Deployment workflow regression tests
         run: node --test tests/ci/*.test.mjs
 
+      - name: Excluded healthcare audit contract (fail-for-right-reason)
+        run: node scripts/ci/verify-excluded-audit-failures.mjs
+
       - name: Unit tests
         run: npm run test
 
