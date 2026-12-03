@@ -34,11 +34,12 @@
 | **DEF-15** | **P0** | WP-16 | `20270114000000` sets `stock_movements.movement_date` in `dispense_prescription_item`, locks `inventory_balances` `FOR UPDATE`, and posts atomic COGS GL entries. |
 | **DEF-16** | **P1** | WP-17 | `20270115000000` enforces clinical station authority on `next_specimen_barcode`, `next_claim_number`, and `next_admission_number`, revoking `PUBLIC`/`anon`. |
 | **DEF-17** | **P0** | WP-09 | `20270117000000` prevents concurrent appointment double-booking (GiST `uq_healthcare_appointments_provider_slot`) and duplicate active primary visit invoices (`uq_invoices_visit_id_active`). |
+| **MON-01** | **P1** | WP-13 | Exact integer minor-unit arithmetic (`money.ts`), `BigInt` scaled percentages, and Hamilton largest-remainder `applyCopayCap` allocation across `accommodation.ts`, `insuranceService.ts`, and `doctorFeeService.ts`, backed by deterministic randomized property tests. |
 
 ### Partially Remediated / Still Open (Release Blockers — SSOT v1.1)
 
 - **Open `P0` (`1` Remaining Item):** `DEF-03` (multi-site `branch_id` isolation `WP-15`; interim 2nd-branch guard + 9-arg `create_construction_rfi` drop `WP-18` shipped locally).
-- **Open / Blocked `P1`/`P2`:** `DEF-11` / `DEF-18a` (`WP-19a` idempotent `DO`-block `supabase_realtime` migration) / `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `ENV-SMTP-01` (`WP-19b` SMTP configured & tested on **staging AND prod**, canonical `site_url`), `DEF-19` (`WP-19a` `MEDICAL_TAX_RATE=0` jurisdiction review), `MON-01` (`WP-13` minor-unit allocation hardening), `DEF-10b` (signed consultation lock `WP-08b`).
+- **Open / Blocked `P1`/`P2`:** `DEF-11` / `DEF-18a` (`WP-19a` idempotent `DO`-block `supabase_realtime` migration) / `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `ENV-SMTP-01` (`WP-19b` SMTP configured & tested on **staging AND prod**, canonical `site_url`), `DEF-19` (`WP-19a` `MEDICAL_TAX_RATE=0` jurisdiction review), `DEF-10b` (signed consultation lock `WP-08b`).
 
 ---
 

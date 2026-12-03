@@ -34,9 +34,9 @@ Executed strictly **read-only** queries against production `Ledgr` (`hsuhuvuxfuu
 | :--- | :---: | :--- |
 | **`DEF-03`** | `WP-15` / `WP-18` | Zero `branch_id` isolation in healthcare tables/queries (`WP-15` open; `WP-18` interim 2nd-branch guard shipped locally in `BranchRepository` + `BranchesPage`, handling `Demo company Ltd`'s `6` pre-existing branches). |
 
-*(Closed locally in `WP-07`, `WP-08a`, `WP-05`, `WP-06`, `WP-12`, `WP-14`, & `WP-18`: `DEF-10a`, `DEF-10c`, `DEF-02b`, `DEF-10d`, `DEF-14`, `DEF-04a`, `DEF-04a-RPC`, `DEF-04b`, `DEF-04e`, `DEF-09`, `DEF-12` + `DEF-06a`/`06b`/`13`, `WP-18` interim guard + 9-arg RFI drop.)*
+*(Closed locally in `WP-07`, `WP-08a`, `WP-05`, `WP-06`, `WP-12`, `WP-13`, `WP-14`, & `WP-18`: `DEF-10a`, `DEF-10c`, `DEF-02b`, `DEF-10d`, `DEF-14`, `DEF-04a`, `DEF-04a-RPC`, `DEF-04b`, `DEF-04e`, `DEF-09`, `MON-01`, `DEF-12` + `DEF-06a`/`06b`/`13`, `WP-18` interim guard + 9-arg RFI drop.)*
 
-Additional `P1`/`P2` gaps in `defects.md`: `DEF-10b` (`WP-08b`), `DEF-11`/`DEF-18a` (`WP-19a` idempotent `DO`-block publication migration)/`DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `DEF-19` (`WP-19a` tax jurisdiction review), `ENV-SMTP-01` (`WP-19b` staging `site_url` → prod origin + SMTP configured & live-tested on **both staging and prod**), `MON-01` (`WP-13`), and `DEF-04d` legacy fallback removal (`WP-20` post-promotion).
+Additional `P1`/`P2` gaps in `defects.md`: `DEF-10b` (`WP-08b`), `DEF-11`/`DEF-18a` (`WP-19a` idempotent `DO`-block publication migration)/`DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `DEF-19` (`WP-19a` tax jurisdiction review), `ENV-SMTP-01` (`WP-19b` staging `site_url` → prod origin + SMTP configured & live-tested on **both staging and prod**), and `DEF-04d` legacy fallback removal (`WP-20` post-promotion).
 
 ---
 

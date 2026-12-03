@@ -21,7 +21,7 @@
 ## 1. Canonical Work-Package Manifest & Rubric Execution Order (Locked v1.1)
 
 **Local-Only Remediation Order (while `authorization.md` remains open; 1 WP per PR, red → green, live-gate acceptance):**  
-`WP-07` → `WP-08a` → `WP-05` → `WP-06` → `WP-14` → `WP-18` → `WP-12` → `WP-13` *(Next)* → `WP-15` *(decision-gated)* → *(after promotion)* `WP-20`
+`WP-07` → `WP-08a` → `WP-05` → `WP-06` → `WP-14` → `WP-18` → `WP-12` → `WP-13` → `WP-15` *(Next)* → *(after promotion)* `WP-20`
 
 | WP | Status | Defects / Scope | Primary Artifacts / Target |
 | :---: | :---: | :--- | :--- |
@@ -42,8 +42,8 @@
 | **WP-14** | **COMPLETE** *(Fixed Locally & PG 17.10)* | `DEF-12` (**P0** 24-table healthcare backup export + `verify-backup.sh` + live PG 17.10 restore parity drill + patient DSR export), `DEF-06b` (PHI-free WhatsApp/SMS links), `DEF-06a` (Cancel/Reschedule UI + active-status check-in guard), `DEF-13` (Patient Edit modal & `/healthcare` check-in route) | `dataBackupService.ts`, `verify-backup.sh`, `HealthcareWorkspacePage.tsx`, `telemedicineService.ts`, `PatientsPage.tsx`, `PatientRegistrationModal.tsx`, `healthcare-backup-restore-drill.test.ts` |
 | **WP-18** | **COMPLETE** *(Fixed Locally & PG 17.10)* | Interim `HEALTHCARE` 2nd-branch guard + Construction-co-signed 9-arg `create_construction_rfi` drop | `BranchRepository.ts` (`createWithLocation`/`createBranch`), `BranchesPage.tsx`, `20270123000000_drop_legacy_9arg_create_construction_rfi.sql` |
 | **WP-12** | **COMPLETE** *(Fixed Locally)* | `DEF-09` ONLY (bill `quantity_dispensed` + restore consultation-fee gating) | `healthcareService.ts` (`buildBillItems`, `resolveConsultationTariff`, `getPatientVisitBill`), `DEF-09` |
-| **WP-13** | **OPEN (#1 Next)** | `MON-01` ONLY (`RECON-01` minor-unit / `numeric` largest-remainder allocation + randomized property tests) | `insuranceService.ts`, `doctorFeeService.ts` |
-| **WP-15** | **OPEN (#9 Decision-Gated)** | `DEF-03` (Full multi-site `branch_id` isolation across healthcare schema/services/UI) | Migrations + `healthcareService.ts`, `inpatientService.ts`, `pharmacyService.ts` |
+| **WP-13** | **COMPLETE** *(Fixed Locally)* | `MON-01` ONLY (`RECON-01` integer minor-unit / `BigInt` largest-remainder allocation + randomized property tests) | `money.ts`, `accommodation.ts`, `insuranceService.ts`, `doctorFeeService.ts`, `money.test.ts` |
+| **WP-15** | **OPEN (#1 Next)** | `DEF-03` (Full multi-site `branch_id` isolation across healthcare schema/services/UI) | Migrations + `healthcareService.ts`, `inpatientService.ts`, `pharmacyService.ts` |
 | **WP-19a** | **OPEN** *(Agent)* | `DEF-18a` (Idempotent `DO`-block `supabase_realtime` publication migration for `medication_batches`, `stock_movements`, `products`) + `DEF-19` (`MEDICAL_TAX_RATE=0` decision-gated fix) | `supabase/migrations/` `DO $$ ... END $$;` migration |
 | **WP-19b** | **OPEN** *(Ops / Infra)* | `DEF-18b` (staging `realtime` service recovery), `ENV-SMTP-01` (SMTP configured & live-tested on **staging AND prod**, canonical `site_url` / `uri_allow_list`) | Supabase Cloud Dashboard / Auth & Infra config |
 | **WP-20** | **OPEN** *(Post-Promotion Cleanup)* | `DEF-04d` legacy non-atomic client fallback removal (`isRpcMissingError` path in `inpatientService.ts:670-975`) | `src/services/inpatientService.ts` (execute only after `20270118000000` is promoted and 72h hypercare completes) |
@@ -85,7 +85,7 @@
 | **DEF-18b** | **P1** | `OPEN` | **`WP-19b`** *(Ops)* | `ledgr-staging` `get_project_health` | Staging `realtime` service is `UNHEALTHY` (`"Service health check failed"`), blocking live WS testing for `DEF-11`. *(Prod `Ledgr` is `ACTIVE_HEALTHY`.)* |
 | **DEF-19** | **P1** *(Split from DEF-09)* | `OPEN` | **`WP-19a`** / Review | `healthcareService.ts:45,1583,1833` | Hardcoded `MEDICAL_TAX_RATE = 0` (`tax_code: 'vat_exempt'`) across all clinical + pharmacy/OTC lines pending Malawi/target jurisdiction review. |
 | **ENV-SMTP-01** | **P1** | `OPEN` | **`WP-19b`** *(Ops)* | `ledgr-staging` & `Ledgr` GoTrue `get_auth_config` | **Staging:** `site_url = "https://ledgr-react-prod.vercel.app"` (points to prod origin!), `smtp_host: null`, `mailer_autoconfirm: false`, `rate_limit_email_sent: 2`, `mailer_otp_length: 8`. **Prod Pre-Flight:** `site_url = "https://ledgr-react-gremu.vercel.app/"`, `smtp_host: null` (`2/hr` limit), `mailer_autoconfirm: false`, `mailer_otp_length: 6`. **Hard promotion prerequisite:** custom SMTP configured and live-tested on **both staging and prod**. |
-| **MON-01** | **P1** | `OPEN` | `WP-13` | `insuranceService.ts:42-55,107-240`, `doctorFeeService.ts:32-45,122-151`, `RECON-01:152` | Floating-point drift (`30000.000000000004` raw sum in `RECON-01:152`). Harden in `WP-13` using integer minor units (or DB `numeric`) + largest-remainder allocation + randomized property tests. |
+| **MON-01** | **P1** | `FIXED` | `WP-13` | `money.ts`, `accommodation.ts`, `insuranceService.ts`, `doctorFeeService.ts` | Exact integer minor-unit arithmetic (`toMinorUnits`, `fromMinorUnits`, `percentOfMinorUnits` via `BigInt`), Hamilton largest-remainder `allocateLargestRemainderMinorUnits` in `applyCopayCap`, and 400+ randomized property tests (`money.test.ts`, `insuranceService.test.ts`, `doctorFeeService.test.ts`). |
 
 ---
 
