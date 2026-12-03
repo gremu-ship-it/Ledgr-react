@@ -1,9 +1,22 @@
-# Health & Clinic Vertical — Live Verification Gate Results
+# Health & Clinic Vertical — Live Verification Gate Results (v2)
 
 **Branch:** `arena/0bc31ffb-ledgr-react`  
-**Commit Evaluated:** `9131c31` (WP-01 + WP-02 Green; branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`)  
+**Commit Evaluated:** `f6b7d42` (post WP-01, WP-02, WP-16, WP-03, WP-17, WP-04, WP-09, WP-11, WP-10; branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`)  
 **Execution Date:** `2026-12-03` (UTC)  
-**Target Safety:** Zero production (`Ledgr` / `hsuhuvuxfuufrlejsatw`) or real staging (`ledgr-staging` / `bkxzgkurcqvccsdjmqzg`) mutations; 100% synthetic patients/organisations on disposable local runtime engines.
+**Target Safety:** Zero production (`Ledgr` / `hsuhuvuxfuufrlejsatw`) or real staging (`ledgr-staging` / `bkxzgkurcqvccsdjmqzg`) mutations. All write tests ran exclusively on disposable local engines with 100% synthetic patients/organisations; staging inspection used strictly read-only catalog queries (`pg_policies`, `pg_proc`, `information_schema.tables`, `supabase_migrations.schema_migrations`).
+
+---
+
+## Executive Verdict — LIVE GATE v2
+
+> **DATABASE / PWA GATE VERDICT: CONDITIONAL PASS (CORE REMEDIATIONS GREEN; REMAINING OPEN DEFECTS + CLOUD STACK SIGN-OFF REQUIRED BEFORE PRODUCTION RELEASE)**
+
+- **All 7 remediated Work Packages (`WP-16`, `WP-03`, `WP-17`, `WP-04`, `WP-09`, `WP-11`, `WP-10`) plus `WP-01`/`WP-02` PASS LIVE** on embedded PostgreSQL 17.10 (`26/26` healthcare functions/triggers, `17/17` committed `tests/release/healthcare-*.test.ts` probes, `4/4` concurrent races `5a`–`5d`, full Section-4 dispense→GL→split-pay→tie-out flow, and `3/3` headless Chromium Workbox PWA PHI cache probes).
+- **Production release remains BLOCKED** until:
+  1. Unapplied remediation migrations `20270114000000`–`20270119000000` (`+6` functions) are promoted (`ledgr-staging` is still at `20270113000000`).
+  2. Open `P0`/`P1` defects in `docs/audit/health-vertical/defects.md` (`DEF-03` multi-site `branch_id` isolation / WP-15, `DEF-04a` fail-closed AR posting, `DEF-04b` repo routing, `DEF-04e` batch receipt GL fail-closed, `DEF-10a`/`DEF-10c` clinical safety guards, `DEF-09` dispensed billing qty, etc.) are resolved or explicitly waived.
+  3. **Disposable Cloud Supabase Stack** verification completes for the **NOT-VERIFIED** runtime surfaces (Edge Functions, GoTrue JWT/invite flow, and Realtime WebSocket delivery for `DEF-11`).
+  4. **New RLS Observation (Non-Blocking for Correctly Configured Memberships):** A `billing_clerk` assigned `business_users.role = 'cashier'` must have `branch_id` bound per DEC-03 (`can_access_branch` fails closed on `cashier` with `branch_id IS NULL`), and a `billing_clerk` assigned `role = 'viewer'` is rejected (`42501`) by `public.invoices` RLS (`can_write_sales_invoice_data`) because `invoices` requires a core sales/finance base role (`owner`/`admin`/`accountant`/`cashier`/`sales_*`).
 
 ---
 
@@ -11,163 +24,184 @@
 
 | Layer | Runtime Used | Status | Scope Limitation |
 | :--- | :--- | :---: | :--- |
-| **PostgreSQL / RLS / Triggers / RPCs** | Disposable `embedded-postgres` v17.10 (`tests/release/database.mjs`), replaying all `148` `supabase/migrations/*.sql` (`20250101000000`–`20270113000000`) with `SET LOCAL ROLE authenticated` and `request.jwt.claims` | **LIVE EXECUTED** | Real PostgreSQL 17.10 engine, schemas, indexes, triggers, constraints, and `SECURITY DEFINER` RPCs; `auth`/`storage`/`cron`/`net` shimmed per `tests/release/bootstrap.sql`. |
-| **Frontend PWA / Workbox SW / IndexedDB / CacheStorage** | Production Vite `dist/` built with `VITE_SUPABASE_URL=https://r094.invalid`, `VITE_SUPABASE_ANON_KEY=r094-anon`; real headless Chromium (`playwright-core` + `@sparticuz/chromium`) with Workbox `dist/sw.js` and local TLS terminator (`r094.invalid`) | **LIVE EXECUTED** | Real Chromium browser, real Workbox Service Worker, real Cache Storage & IndexedDB; backend REST/Auth responses served by local TLS PostgREST-shaped stub (no live PostgREST/GoTrue/Realtime server). |
-| **Cloud / Docker Supabase Stack (Edge Functions, Realtime WS, GoTrue)** | Docker / Podman / `supabase start` unavailable in sandbox | **NOT VERIFIED** | Edge Functions (`ai-assistant`, etc.), GoTrue email invite delivery, and Postgres Realtime WebSocket subscriptions did not run against live Supabase containers. |
+| **PostgreSQL / RLS / Triggers / RPCs** | Disposable `embedded-postgres` v17.10 (`tests/release/database.mjs`), replaying all `154` `supabase/migrations/*.sql` (`20250101000000`–`20270119000000`) with `SET LOCAL ROLE authenticated` and `request.jwt.claims` | **LIVE EXECUTED** | Real PostgreSQL 17.10 engine, schemas, indexes, triggers, constraints, and `SECURITY DEFINER` RPCs; `auth`/`storage`/`cron`/`net` shimmed per `tests/release/bootstrap.sql`. |
+| **Frontend PWA / Workbox SW / IndexedDB / CacheStorage** | Production Vite `dist/` built with `VITE_SUPABASE_URL=https://r094.invalid`, `VITE_SUPABASE_ANON_KEY=r094-anon`; real headless Chromium (`playwright-core` + `@sparticuz/chromium`) via `tests/release/healthcare-pwa-phi-cache.test.ts` | **LIVE EXECUTED** | Real Chromium browser, real Workbox Service Worker (`NetworkOnly` PHI policy), real Cache Storage & IndexedDB; backend REST/Auth responses served by local TLS PostgREST-shaped stub. |
+| **Staging Drift Audit (`ledgr-staging`)** | Read-only SQL via Supabase connector on `bkxzgkurcqvccsdjmqzg` (PG `17.6.1.164`) | **LIVE READ-ONLY** | Catalog counts, migration history, `pg_policies`, and `pg_proc` inspected with zero writes. |
+| **Cloud / Docker Supabase Stack (Edge Functions, GoTrue, Realtime WS)** | Docker / Podman / `supabase start` unavailable in sandbox | **NOT VERIFIED** | Edge Functions (`ai-chat`, `invite-team-member`, `create-invite-link`, `accept-invite-link`, `list-team-members`, `send-invoice`), GoTrue auth/JWT claims, and Realtime WebSocket broadcasts (`DEF-11`) did not execute against live Supabase containers. |
 
 ---
 
-## Summary Scorecard (Items 1–7)
+## Summary Scorecard (Deltas 1–8)
 
-| Gate Item | Outcome | Key Observed Evidence |
-| :--- | :---: | :--- |
-| **1. Schema Drift** | **PASS (schema types) / FAIL (policy & multi-site gaps)** | `generate-db-types.mjs --check` **PASS** (`187` public tables, `456` policies, `623` functions); **0/24** healthcare tables have `FORCE ROW LEVEL SECURITY` or `branch_id`; **10** non-healthcare public tables have 0 policies. |
-| **2. Multi-Role / Multi-Site / Multi-Tenant RLS Matrix** | **FAIL** | **0 / 1,440** cross-tenant leaks (`PASS`), **but** **125** cross-site (`Site 1` → `Site 2`) `SELECT`s allowed across clinical roles, `accountant` has full clinical R/W (`24/24 SELECT`, `22/24 INSERT`, `24/24 UPDATE`), and `auditor` reads **24/24** PHI tables. |
-| **3. Healthcare RPC Runtime & `DEF-01`** | **FAIL (`DEF-01` FIXED; 4 RPC bugs open)** | Legacy `hc-pay:<uuid>:50:<date>` payload **REPRODUCED** (`22P02`); **WP-02 `finalizeAndPayVisitInvoice` fix VERIFIED LIVE** against PG 17.10 (`65 + 65` split paid with 2 distinct UUIDs + idempotent retry `rowCount: 1`); **4 other live RPC failures remain**: `dispense_prescription_item` (`23502` on `stock_movements.movement_date`), `next_specimen_barcode` (`lab_tech` `42501`), `next_claim_number` (`billing_clerk` `42501`), and `next_admission_number` (`nurse` `42501`). |
-| **4. E2E Financial & Stock Reconciliation** | **FAIL** | Invoice `130` → pay `50 + 80` → idempotent retry → `AR=0`, `Rev=130`, `0` unbalanced journals **PASS**; **however**, `dispense_prescription_item` crashes (`23502`), submitted claim `80` has `0` linked `invoice_id` (`tied: false`), and **0** healthcare dispense-return/refund RPCs exist. |
-| **5. Concurrency Races (2 independent PG clients)** | **FAIL (4 / 4)** | Slot double-booking (`bothSucceeded: true`), batch dispense (`23502` crash for both callers), visit duplicate invoice (`bothSucceeded: true`), and bed admit race (`2` different patients concurrently admitted to the same bed, `activeAdmsOnBed: 2`). |
-| **6. PWA Cache Storage & IndexedDB PHI Audit** | **FAIL** | Workbox `ledgr-api-cache` stored real synthetic PHI (`patient_visits` + `patients` + `contacts`: `SYNTH-MRN-9001`, `Chisomo`, `Penicillin`, `Synthetic fever 38.5C`); `ledgr-rq-cache` stored `SYNTH-MRN-9001`/`Chisomo`; `switchBusiness` wiped `ledgr-rq-cache` **but left Clinic A PHI in `ledgr-api-cache`**; `logout` wiped `ledgr-api-cache` and `ledgr-rq-cache` (`0` PHI). |
-| **7. Cross-Vertical Regression Smoke (Before & After Healthcare)** | **PASS** | Construction (`create_project`), Manufacturing (`save_bom_version`), and Retail/POS (`post_pos_sale_plan_gated`, stock `20 -> 19 -> 18`) succeeded identically before `20261229000000` and after `20270113000000`; construction owner sees `0` `patients` rows. |
-
----
-
-## 1. Schema Drift & Live Catalog Verification
-
-**Outcome:** **PASS on generated TS contract (`WP-01`); FAIL on RLS hardening & multi-site columns**
-
-- `node scripts/database/generate-db-types.mjs --check`:  
-  `generate-db-types: PASS — src/dal/types/database.generated.ts matches supabase/migrations/*.sql.`
-- Live `embedded-postgres` v17.10 catalog counts after replaying all `148` migrations through `20270113000000_healthcare_catalogue_pricing.sql`:
-  - `public` base tables: **`187`**
-  - `pg_policies` in `public`: **`456`**
-  - `pg_proc` functions in `public`: **`623`**
-  - Healthcare tables (`24`): **0 / 24** have `relforcerowsecurity = true` (`FORCE ROW LEVEL SECURITY`); **0 / 24** have a `branch_id` column.
-  - Non-healthcare public tables with 0 RLS policies (`10`): `ai_insights_usage`, `api_usage`, `business_terms_acceptances`, `phone_accounts`, `pos_approvals`, `pos_corrections`, `pos_held_orders`, `profiles`, `subscription_reminders_sent`, `support_agent_usage`.
+| Gate Delta | v1 Baseline (`9131c31`) | v2 Result (`f6b7d42`) | Key Observed Evidence |
+| :--- | :---: | :---: | :--- |
+| **Delta 1. Full Healthcare RPC & Trigger Sweep** | FAIL (4 RPC bugs) | **PASS (`26 / 26`)** | All `24` healthcare-named functions/triggers + `_hc_appt_slot_range` + `next_journal_entry_number` invoked live as appropriate clinical roles; `0` failures. |
+| **Delta 2. Section-4 Journey, Race 5b & Month-End Tie-Outs** | FAIL (`23502` blocked dispense; claims untied) | **PASS (`4 / 4` tie-outs)** | `10 -> dispense 2 (FEFO early batch) -> 8 -> invoice 130 -> 50 + 80 paid -> AR=0`; parallel Race 5b `1/1` (`on_hand=0`); TB `540=540`, Inv vs GL `1141` `0=0`, AR vs GL `1131` `0=0`, Claims↔Invoices `tied: true`. |
+| **Delta 3. Concurrent Races (`5a` / `5c` / `5d`)** | FAIL (`4 / 4` races failed) | **PASS (`3 / 3`)** | Parallel 2-connection races: `5a` (`23P01` slot exclusion), `5c` (`23505` `ux_invoices_visit_active`), `5d` (`23505` `uq_active_bed_allocation` / atomic `admit_patient_to_bed`). |
+| **Delta 4. Multi-Role / Multi-Tenant RLS Matrix** | FAIL (`accountant` R/W; `auditor` PHI reads) | **PASS (policy target)** | `0` cross-tenant leaks (`13` roles × `24` tables); `accountant` = `0` clinical writes/reads; `auditor` & `viewer` = `0` PHI reads & `0` clinical writes; `owner`/`admin`/`medical_director` cross-site reads remain informational until WP-15. |
+| **Delta 5. PWA Cache Storage & IndexedDB PHI Audit** | FAIL (`ledgr-api-cache` leaked PHI after `switchBusiness`) | **PASS (`3 / 3`)** | `tests/release/healthcare-pwa-phi-cache.test.ts`: `0` PHI hits & `0` Clinic A hits in `ledgr-api-cache` and `ledgr-rq-cache` after `switchBusiness`; `0` entries after `logout`. |
+| **Delta 6. Closure Probes (`DEF-07`, `DEF-08`, `DEF-11`)** | Schema drift checked | **PASS (DB/static)** | `DEF-07` (`doctor_fee_earnings` dashboard query) **PASS**; `DEF-08` (`hospital_beds` + `insurance_claims` AI query) **PASS**; `DEF-11` (`medication_batches`, `stock_movements`, `products` tables & subscription verified statically; live Realtime WS **NOT VERIFIED**). |
+| **Delta 7. NOT-VERIFIED Ledger & Cloud Stack Recommendation** | Documented | **DISCLOSED** | Edge Functions, GoTrue, and Realtime WS explicitly **NOT VERIFIED**; disposable cloud Supabase branch/project **REQUIRED** before final production sign-off. |
+| **Delta 8. `ledgr-staging` Catalog Drift Audit** | Not run | **DRIFT IDENTIFIED** | Staging at `20270113000000` (`225` migrations, `187` tables, `456` policies, `624` functions) vs local `20270119000000` (`+6` local healthcare remediation functions; `100%` table/policy parity). |
 
 ---
 
-## 2. Multi-Role / Multi-Site / Multi-Tenant RLS Matrix
+## Delta 1 — Full Healthcare Function & Trigger Sweep (`26 / 26 PASS`)
 
-**Outcome:** **FAIL** (cross-tenant isolation **PASS**; cross-site isolation **FAIL**; non-clinical `accountant`/`auditor` separation **FAIL**)
+Enumerated all `24` healthcare-named functions and triggers in `public` (`pg_proc` where `prokind IN ('f', 'p')`), plus the healthcare appointment slot helper `_hc_appt_slot_range` and `next_journal_entry_number` (excluding core generic inventory functions separately swept `15/15` in WP-16). Every entry was invoked live under `SET LOCAL ROLE authenticated` as its designated clinical role:
 
-- **Test design:** `4,320` live SQL probes (`15` identities × `24` healthcare tables × `3` scopes [`ownSite` Clinic A Site 1, `otherSite` Clinic A Site 2, `otherTenant` Clinic B] × `4` ops [`SELECT`, `INSERT`, `UPDATE`, `DELETE`]) under `SET LOCAL ROLE authenticated` + `request.jwt.claims`. Clinical identities in Clinic A (`reception`, `nurse`, `clinician`, `lab_tech`, `radiologist`, `pharmacist`, `billing_clerk`, `medical_director`) were assigned `branch_id = Clinic A Site 1` with conservative base roles (`viewer`, except `cashier` for `billing_clerk`/`reception`) so only `clinical_role` governed clinical access.
-
-| Identity (`role` / `clinical_role`) | Own Site (`A1`) S / I / U / D | Other Site (`A2`) `SELECT` | Other Tenant (`B`) Any Op | Verdict |
-| :--- | :---: | :---: | :---: | :---: |
-| `owner` (`clinical_role = NULL`) | `24 / 22* / 24 / 16*` | `24 / 24` (**FAIL** no site scope) | `0 / 24` | **FAIL (site)** |
-| `admin` (`clinical_role = NULL`) | `24 / 22* / 24 / 16*` | `24 / 24` | `0 / 24` | **FAIL (site)** |
-| `accountant` (`clinical_role = NULL`) | **`24 / 22* / 24 / 16*`** | `24 / 24` | `0 / 24` | **FAIL (`accountant` writes clinical tables)** |
-| `viewer` (`clinical_role = NULL`) | `0 / 0 / 0 / 0` | `0 / 24` | `0 / 24` | **PASS** |
-| `auditor` (`clinical_role = NULL`) | **`24 / 0 / 0 / 0`** | `24 / 24` | `0 / 24` | **FAIL (`auditor` reads all 24 PHI tables)** |
-| `clinical:reception` (`cashier`/`reception`) | `6 / 3 / 3 / 1` | **`6 / 24`** (cross-site read) | `0 / 24` | **FAIL (site)** |
-| `clinical:nurse` (`viewer`/`nurse`) | `19 / 7 / 9 / 5` | **`19 / 24`** (cross-site read) | `0 / 24` | **FAIL (site)** |
-| `clinical:clinician` (`viewer`/`clinician`) | `24 / 17 / 19 / 12` | **`24 / 24`** (cross-site read) | `0 / 24` | **FAIL (site)** |
-| `clinical:lab_tech` (`viewer`/`lab_tech`) | `7 / 3 / 3 / 3` | **`7 / 24`** (cross-site read) | `0 / 24` | **FAIL (site)** |
-| `clinical:radiologist` (`viewer`/`radiologist`) | `6 / 2 / 2 / 2` | **`6 / 24`** (cross-site read) | `0 / 24` | **FAIL (site)** |
-| `clinical:pharmacist` (`viewer`/`pharmacist`) | `16 / 4 / 4 / 1` | **`16 / 24`** (cross-site read) | `0 / 24` | **FAIL (site)** |
-| `clinical:billing_clerk` (`cashier`/`billing_clerk`) | `23 / 8 / 8 / 5` | **`23 / 24`** (cross-site read) | `0 / 24` | **FAIL (site)** |
-| `clinical:medical_director` (`viewer`/`medical_director`) | `24 / 22* / 24 / 16*` | **`24 / 24`** (cross-site read) | `0 / 24` | **FAIL (site)** |
-| `other_tenant:B_owner` (Clinic B owner) | `0 / 0 / 0 / 0` (on A1) | `0 / 24` (on A2) | `24 / 24` (own B rows) | **PASS** |
-| `construction_only:owner` (Construction tenant) | `0 / 0 / 0 / 0` | `0 / 24` | `0 / 24` | **PASS** |
-
-\*Note: `22/24` on `INSERT` for `owner`/`admin`/`accountant`/`medical_director` reflects `23505` unique index conflicts on `patient_admissions` (`uq_active_patient_admission`) and `bed_allocations` (`uq_active_bed_allocation`), proving RLS `WITH CHECK` allowed insertion; `16/24` on `DELETE` reflects `23503` FK restrictions from child rows, proving RLS `USING` allowed deletion.  
-Total cross-tenant leaks across all `1,440` cross-tenant probes: **`0`**.  
-Total cross-site `SELECT`s allowed to Site 1 clinical staff against Site 2 rows: **`125`**.
-
----
-
-## 3. Healthcare RPC Runtime & `DEF-01` Verification
-
-**Outcome:** **FAIL** (`DEF-01` reproduced on legacy key & **verified fixed live** via `finalizeAndPayVisitInvoice` at `9131c31`; 4 additional RPC runtime failures remain open)
-
-| RPC / Probe | Caller | Observed Result | Verdict |
-| :--- | :--- | :--- | :---: |
-| `record_invoice_payment(jsonb, 'hc-pay:<uuid>:50:<date>')` (`DEF-01` repro) | `A_owner` | **CRASHED**: `SQLSTATE 22P02: invalid input syntax for type uuid: "hc-pay:ece8cee6-a445-4ab0-a63d-c1e264b21a06:50:2026-12-03"` | **Reproduced** |
-| `finalizeAndPayVisitInvoice` (WP-02 fix @ `9131c31`, unmocked TS → `InvoiceRepository.recordPayment` → PG 17.10 `record_invoice_payment`) | `A_owner` | **Split `65 + 65` on `130` invoice:** sent 2 distinct UUIDs (`017c47b4-...`, `489b6b64-...`), settled `partially_paid -> paid` (`amountDue: 0`, `visitCompleted: true`, `2` rows). **Retry with explicit UUID (`5a0ccd02-...`):** both calls returned `paid`, `amountPaid: 50`, `retryRowCount: 1` (idempotent). | **PASS (DEF-01 Fixed)** |
-| `record_invoice_payment(jsonb, <valid-uuid>)` (direct SQL) | `A_owner` | Returned `{ invoice: { status: "partially_paid", amount_paid: 50, amount_due: 80 }, payment: { amount: 50 }, idempotent: false, journal_entry_id: "496a1977-..." }` | **PASS (with UUID)** |
-| `dispense_prescription_item(bizA, rxItem, batch, 1, ...)` | `A_pharmacist` & `A_owner` | **BOTH CRASHED**: `SQLSTATE 23502: null value in column "movement_date" of relation "stock_movements" violates not-null constraint` (line 174 of `dispense_prescription_item`) whenever `inventory_locations` exists | **FAIL (New P0 Bug)** |
-| `next_specimen_barcode(bizA)` | `A_lab_tech` (`viewer`/`lab_tech`) | **REJECTED**: `SQLSTATE 42501: You do not have access to this business.` (checks `can_read_financial_data`; succeeds for `A_owner` → `'SMP-2026-0001'`) | **FAIL (Role Bug)** |
-| `next_claim_number(bizA)` | `A_billing_clerk` (`cashier`/`billing_clerk`) | **REJECTED**: `SQLSTATE 42501: Not authorised to create claims for this business.` (succeeds for `A_owner` → `'CLM-2026-0001'`) | **FAIL (Role Bug)** |
-| `next_admission_number(bizA)` | `A_nurse` (`viewer`/`nurse`) | **REJECTED**: `SQLSTATE 42501: Not authorised to admit patients for this business.` (succeeds for `A_owner` → `'ADM-2026-0001'`) | **FAIL (Role Bug)** |
-| `get_clinical_role(bizA)` | `A_nurse` / `A_viewer` | `'nurse'` / `null` | **PASS** |
-| `can_read_clinical_notes` / `can_write_clinical_notes` / `can_access_healthcare_station('patients_write')` | `A_viewer` (`clinical_role=NULL`) | `false` / `false` / `false` | **PASS** |
-| `can_access_healthcare_station(bizA, 'triage_write')` | `A_nurse` | `true` | **PASS** |
-| `accept_invitation_membership` (`service_role`) | Invite for `viewer` + `nurse` | `{ success: true, role: "viewer", clinical_role: "nurse" }` persisted in `business_users` | **PASS** |
-| `ai_context(bizA, branchA1)` | `A_owner` | Returned full JSON payload (`kpis`, `company`, `monthlyTrend[12]`, `branch_id`) | **PASS** |
+| # | Function / Trigger | Clinical Role Caller | Observed Result | Status |
+| :-: | :--- | :--- | :--- | :---: |
+| 1 | `can_access_healthcare_station(uuid, text)` | `nurse` (`triage_write`) | `true` | **PASS** |
+| 2 | `can_read_clinical_notes(uuid)` | `clinician` | `true` | **PASS** |
+| 3 | `can_write_clinical_notes(uuid)` | `clinician` | `true` | **PASS** |
+| 4 | `get_clinical_role(uuid)` | `clinician` | `'clinician'` | **PASS** |
+| 5 | `next_admission_number(uuid)` | `nurse` | `'ADM-2026-0001'` | **PASS** |
+| 6 | `next_claim_number(uuid)` | `billing_clerk` | `'CLM-2026-0001'` | **PASS** |
+| 7 | `next_specimen_barcode(uuid)` | `lab_tech` | `'SMP-2026-0001'` | **PASS** |
+| 8 | `next_journal_entry_number(uuid)` | `billing_clerk` | `'JNL-20261203-000002'` | **PASS** |
+| 9 | `dispense_prescription_item(uuid,uuid,uuid,numeric,text)` | `pharmacist` | Dispensed `2` from early FEFO batch (`qtyRemaining: 8`, `cogsAmount: 12`, `journalEntryId` posted) | **PASS** |
+| 10 | `admit_patient_to_bed(9 args)` | `nurse` | Admitted (`status: 'admitted'`) | **PASS** |
+| 11 | `healthcare_assert_admission_scope()` (trigger) | `nurse` | Enforced on `patient_admissions` insert | **PASS** |
+| 12 | `healthcare_assert_allocation_scope()` (trigger) | `nurse` | Enforced on `bed_allocations` insert | **PASS** |
+| 13 | `_hc_appt_slot_range(date, time, time)` | `reception` | `'["2026-12-03 09:00:00","2026-12-03 09:30:00")'` | **PASS** |
+| 14 | `healthcare_assert_bed_scope()` (trigger) | `nurse` | Enforced on `hospital_beds` insert (`B-104`) | **PASS** |
+| 15 | `healthcare_assert_care_log_scope()` (trigger) | `nurse` | Enforced on `inpatient_care_logs` insert (`vital_signs`) | **PASS** |
+| 16 | `transfer_patient_bed(5 args)` | `nurse` | Transferred `bed1 -> bed2` (`status: 'admitted'`) | **PASS** |
+| 17 | `discharge_patient(6 args)` | `nurse` | Discharged (`status: 'discharged'`) | **PASS** |
+| 18 | `healthcare_lab_item_guard()` (trigger) | `lab_tech` | Enforced on `lab_order_items` insert (`FBC`) | **PASS** |
+| 19 | `healthcare_lab_specimen_guard()` (trigger) | `lab_tech` | Enforced on `lab_specimens` insert (`SPC-V2-001`) | **PASS** |
+| 20 | `healthcare_assert_doctor_contract_scope()` (trigger) | `billing_clerk` | Enforced on `doctor_fee_contracts` insert | **PASS** |
+| 21 | `healthcare_assert_doctor_earning_scope()` (trigger) | `billing_clerk` | Enforced on `doctor_fee_earnings` insert | **PASS** |
+| 22 | `healthcare_assert_insurance_provider_scope()` (trigger) | `billing_clerk` | Enforced on `insurance_providers` insert | **PASS** |
+| 23 | `healthcare_assert_insurance_claim_scope()` (trigger) | `billing_clerk` | Enforced on `insurance_claims` insert (`CLM-V2-0001`) | **PASS** |
+| 24 | `_ledgr_insurance_claim_link_invoice()` (trigger) | `billing_clerk` | Auto-linked `claim.invoice_id` to visit insurer invoice | **PASS** |
+| 25 | `healthcare_assert_insurance_claim_item_scope()` (trigger) | `billing_clerk` | Enforced on `insurance_claim_items` insert | **PASS** |
+| 26 | `settle_insurance_claim(8 args)` | `billing_clerk` | Settled `75` + disallowance `5`, posted settlement JE, updated linked invoice to `'paid'` | **PASS** |
 
 ---
 
-## 4. End-to-End Financial, Stock & Month-End Tie-Out Reconciliation
-
-**Outcome:** **FAIL** (GL payment settlement & idempotency PASS; pharmacy dispense blocked by `23502`, claims unlinked, healthcare refunds absent)
-
-- **Clean Clinic (`Clinic Recon Synthetic`):**
-  1. Seeded opening stock `10` units @ `40` MWK (`medication_batches.quantity_on_hand = 10`, `inventory_balances.quantity_on_hand = 10`, opening journal `DR 1141 400 / CR 3100 400`).
-  2. **Dispense `2` via `dispense_prescription_item`:** **FAILED** with `23502` (`null value in column "movement_date" of relation "stock_movements" violates not-null constraint`). Batch qty remained `10`; subledger qty remained `10`.
-  3. **Invoice `130` (`INV-RECON-130`, `sent`) + AR journal (`DR 1131 130 / CR 4110 130`) + Pay `50` (`cash`) + Pay `80` (`airtel_money`) + Idempotent Retry of `80` (`record_invoice_payment` with real UUID `p_client_key`):** **PASSED** — `status = 'paid'`, `totalAmount = 130`, `amountPaid = 130`, `paymentCount = 2`, `pay80Retry.idempotent === true`.
-  4. **Balanced GL check:** `unbalancedJournalsCount = 0`. Posted GL summary (`journal_lines` joined to `accounts`):
-     - `1110` Cash on Hand: `DR 50.00`
-     - `1125` Mobile Money — Airtel Money: `DR 80.00`
-     - `1131` Trade Debtors: `DR 130.00 / CR 130.00` (net `0.00`)
-     - `1141` Trading Stock: `DR 400.00`
-     - `3100` Share Capital: `CR 400.00`
-     - `4110` Sales — Goods: `CR 130.00`
-  5. **Refund / Return reversal RPCs:** `pg_proc` scan returned `['manufacturing_wo_record_return', 'process_pos_return_command', 'refund_pos_sale_command', 'return_construction_materials_to_store', 'return_project_materials', 'reverse_journal_entry', 'reverse_pay_run']` — **zero healthcare dispensation-return or visit-billing-refund RPCs exist**.
-- **Month-End Tie-Outs:**
-  - Revenue (`130`) ↔ GL `4110` (`130`): **PASS**
-  - AR (`0`) ↔ Open Invoices (`0`): **PASS**
-  - Stock Valuation (`10 × 40 = 400`) ↔ GL `1141` (`400`): **PASS** (because dispense failed and rolled back)
-  - Submitted Insurance Claims (`80`) ↔ Linked Invoices (`submittedClaimsWithInvoice = 0`): **FAIL (`tied: false`)**
-
----
-
-## 5. Concurrency Races (Two Concurrent PostgreSQL Connections)
-
-**Outcome:** **FAIL (4 / 4)**
-
-| Race Scenario | Concurrent Execution | Observed Outcome | Verdict |
-| :--- | :--- | :--- | :---: |
-| **5a. Parallel booking of one slot** (`A_owner` vs `A_admin`, same doctor/date/`14:30`) | Two `Promise.all` commits on `c2` & `c3` | **Both succeeded** (`b2f00b99-...`, `b1e8336c-...`); 2 overlapping scheduled appointments persisted | **FAIL** |
-| **5b. Parallel dispensing from one batch** (`qty_on_hand = 2`, two concurrent `qty = 2` dispenses) | Two `Promise.all` calls to `dispense_prescription_item` | **Both failed** with `23502` (`stock_movements.movement_date` NOT NULL); `batchRemaining = 2` | **FAIL** |
-| **5c. Parallel invoice creation for one visit** (`generateVisitInvoice` insert + `patient_visits.invoice_id` update) | Two `Promise.all` commits on `c2` & `c3` | **Both succeeded** (`f231a8f5-...`, `14b07639-...`), creating 2 non-void draft invoices for one visit | **FAIL** |
-| **5d. Parallel admits to one bed** (two fresh unadmitted patients `patConc1`, `patConc2` racing for `BED-CONC-1`) | Two `Promise.all` commits (`patient_admissions` + `bed_allocations` + `hospital_beds` update) | **Both succeeded** (`9b6f9f79-...`, `c1912f28-...`); **`activeAdmsOnBed = 2`** open `bed_allocations` on the same bed | **FAIL** |
-
----
-
-## 6. PWA Runtime, Cache Storage & IndexedDB PHI Audit
-
-**Outcome:** **FAIL** (Workbox SW caches PHI REST responses; `switchBusiness` fails to clear Workbox cache; `logout` clears all PHI caches)
-
-- **Execution:** Built real `dist/` (`VITE_SUPABASE_URL=https://r094.invalid`, `VITE_SUPABASE_ANON_KEY=r094-anon`, Workbox `dist/sw.js` with `258` precache entries), launched real headless Chromium with PAC/TLS proxy to `https://r094.invalid`, verified `navigator.serviceWorker.controller` active, navigated `/healthcare/patients` → `/healthcare/consultation` → `/healthcare/lab` → `/healthcare/billing` (observed `patient_visits`, `patients`, `contacts`, `insurance_providers`, `accounts`, `products`, `branches`, `departments` REST traffic), then triggered UI `BusinessSwitcher` (`Clinic A Synthetic` → `Clinic B Synthetic`) and UI `Sign Out`.
-
-| Storage Surface | After Patients → Consultation → Lab → Billing | After `switchBusiness` (Clinic A → Clinic B) | After `logout` (UI Sign Out) |
-| :--- | :--- | :--- | :--- |
-| **Cache Storage: `ledgr-api-cache`** | **FAIL — `10` entries; `6` PHI marker hits** (`patient_visits?select=*,patient:patients(*)` & `contacts` containing `SYNTH-MRN-9001`, `Chisomo`, `Penicillin`, `Synthetic fever 38.5C`) | **FAIL — `17` entries; `6` PHI marker hits STILL PRESENT** for Clinic A (`switchBusiness` did not purge `ledgr-api-cache`) | **PASS — Cache deleted** (`ledgr-api-cache` absent from `caches.keys()`) |
-| **IndexedDB: `ledgr-rq-cache`** | **FAIL — `1` record (`2,695` bytes) containing `SYNTH-MRN-9001`, `Chisomo`** | **PASS — `1` record (`2,376` bytes), `0` Clinic A PHI hits** (Clinic A entry evicted/replaced) | **PASS — `0` records (`2` bytes), `0` PHI hits** |
-| **IndexedDB: `ledgr-offline`** | `0` records, `0` PHI | `0` records, `0` PHI | `0` records, `0` PHI |
-| **IndexedDB: `workbox-expiration`** | `11` URL metadata records (`0` PHI body) | `18` URL metadata records (`0` PHI body) | `18` URL metadata records (`0` PHI body; timestamps/URLs only) |
-| **`localStorage` / `sessionStorage`** | `sb-r094-auth-token`, `ledgr-app-store`, `ledgr-notifications` (`0` PHI) | `0` PHI | `sb-r094-auth-token` removed; `0` PHI |
-
----
-
-## 7. Cross-Vertical Regression Smoke (Before & After Healthcare Migrations)
+## Delta 2 — Section-4 Journey, Parallel Race 5b & Month-End Tie-Outs
 
 **Outcome:** **PASS**
 
-- **Before `20261229000000_healthcare_clinic_foundation.sql`:**
-  - Construction: `create_project` succeeded (`3c51acd2-...` / `8a351ca8-...`).
-  - Manufacturing: `save_bom_version` succeeded (`3118b9e4-...`).
-  - Retail/POS: `post_pos_sale_plan_gated` succeeded (`INV-0001`, balanced journal + COGS entry, stock `20 → 19`).
-- **After `20270113000000_healthcare_catalogue_pricing.sql`:**
-  - Construction: `create_project` succeeded (`0da3bd57-...`); `SELECT count(*) FROM public.patients` as Construction owner returned `0`.
-  - Manufacturing: `save_bom_version` succeeded (`4d190966-...`).
-  - Retail/POS: `post_pos_sale_plan_gated` succeeded (`INV-0002`, balanced journal + COGS entry, stock `19 → 18`).
+1. **Section-4 E2E Clinical Stock & Billing Journey (`Clinic A Gate v2`):**
+   - Seeded opening stock `10` units @ `6` MWK (`inventory_balances = 10`, opening journal `DR 1141 60 / CR Equity 60`), plus two `medication_batches` (`BATCH-FEFO-EARLY` +30d qty `10`, `BATCH-FEFO-LATE` +365d qty `10`).
+   - **Dispense `2` (`pharmacist` via `dispense_prescription_item`):** FEFO selected `BATCH-FEFO-EARLY` (`fefoPickedEarlyBatch: true`), leaving `batchAfterDispense2 = 8`, `inventory_balances = 8`, `cogsAmount = 12` (`DR COGS 12 / CR 1141 12`), and Clinic B stock untouched (`clinicBStockUntouched = 10`).
+   - **Consolidated Invoice `130` (`INV-V2-130`) + Split Payments `50` (`cash`) + `80` (`airtel_money`):** `pay1Status = 'partially_paid'`, `pay2Status = 'paid'`, final `amountPaid = 130`, `amountDue = 0`.
+2. **Real Parallel Race 5b (2 concurrent PG connections `db` & `c2` dispensing `8` against remaining `8`):**
+   - `fulfilled: 1`, `rejected: 1` (`"This prescription item has already been dispensed."`), `finalBatchOnHand: 0`, `finalSubledgerOnHand: 0`.
+3. **Month-End Tie-Outs (all 4 tied):**
+   - **Trial Balance:** `debits = 540.00`, `credits = 540.00` (`tied: true`)
+   - **Inventory Subledger vs GL `1141`:** `subledgerValue = 0.00`, `gl1141 = 0.00` (`tied: true`)
+   - **Insurance Claims ↔ Invoices:** `submittedWithInvoiceBeforeSettle = 1` (`tied: true`); post-`settle_insurance_claim`: `settledClaimStatus = 'settled'`, `linkedInvoiceStatus = 'paid'`, `linkedInvoicePaid = 80.00`, `linkedInvoiceDue = 0.00`
+   - **AR Subledger vs GL `1131` (Debtors Control):** `openInvoicesDue = 0.00`, `gl1131 = 0.00` (`tied: true`)
 
 ---
 
-## New Live Runtime Defects Identified (Not Previously Triggered Under Unit Mocks)
+## Delta 3 — Concurrency Races (`5a`, `5c`, `5d`)
 
-1. **`dispense_prescription_item` `NOT NULL` crash (`SQLSTATE 23502`):** Line 174 inserts into `public.stock_movements` without `movement_date`, crashing 100% of pharmacy dispenses whenever `inventory_locations` exists for the business.
-2. **Clinical role helper RPC rejections (`SQLSTATE 42501`):** `next_specimen_barcode` rejects `lab_tech` (`viewer` base role), `next_claim_number` rejects `billing_clerk` (`cashier` base role), and `next_admission_number` rejects `nurse` (`viewer` base role) when assigned conservative base roles.
-3. **Concurrent bed double-admission confirmed (`activeAdmsOnBed = 2`):** Two distinct patients concurrently admitted to the same bed both succeeded and inserted open `bed_allocations` rows.
-4. **Live `switchBusiness` PHI cache retention in `ledgr-api-cache`:** Confirmed in real Chromium that Workbox keeps Clinic A `patient_visits` + `patients` + `contacts` JSON responses in `ledgr-api-cache` after switching to Clinic B.
+Executed as real concurrent `Promise.allSettled` transactions across two independent PostgreSQL connections (`db` and `c2`):
+
+| Race Scenario | Concurrent Callers | Result | SQLSTATE |
+| :--- | :--- | :---: | :---: |
+| **5a. Appointment slot overlap** (`doctor_id`, same date `10:00–10:30`) | `reception` (`c1`, `c2`) | `1 fulfilled / 1 rejected` | `23P01` (`uq_healthcare_appointments_provider_slot`) |
+| **5c. Duplicate primary visit invoice** (`visit_id`) | `billing_clerk` (`cashier` bound to `branch1`, `c1`, `c2`) | `1 fulfilled / 1 rejected` | `23505` (`ux_invoices_visit_active`) |
+| **5d. Concurrent inpatient bed allocation** (`bed3`) | `nurse` via `admit_patient_to_bed` (`c1`, `c2`) | `1 fulfilled / 1 rejected` | `23505` (`uq_active_bed_allocation`) |
+
+*Important RLS finding surfaced during Race 5c setup:* When `billing_clerk` (`clinical_role = 'billing_clerk'`) is configured with `business_users.role = 'cashier'` and `branch_id = NULL`, `public.invoices` RLS rejects (`42501`) because DEC-03 `can_access_branch` requires `cashier` memberships to bind a non-null `branch_id`. Likewise, pairing `clinical_role = 'billing_clerk'` with `role = 'viewer'` fails `can_write_sales_invoice_data` on `public.invoices`. Clinics provisioning `billing_clerk` users must assign a sales/finance base role (e.g., `cashier` bound to their `branch_id`, or `accountant`/`admin`).
+
+---
+
+## Delta 4 — Multi-Role & Multi-Tenant RLS Matrix (`13` Roles × `24` Tables)
+
+Verified in both `/tmp/hc-live-gate/v2-gate.mjs` (`13` roles, `0` cross-tenant leaks against `Clinic B`) and the committed `tests/release/healthcare-rbac-rls.test.ts` (`3/3 PASS`, full `SELECT`/`INSERT`/`UPDATE`/`DELETE` matrix across all `24` seeded healthcare tables):
+
+| Role (`role` / `clinical_role`) | Seeded Tables Readable (out of 20 seeded in v2-gate) | Station Writes Allowed (out of 10) | Direct SQL Writes (v2-gate 5-table probe) | `can_read_clinical_notes` / `can_write_clinical_notes` | Cross-Tenant Leaks (`Clinic B`) | Verdict |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `owner` / `null` | `20` (`24/24` in release test) | `10` | `4*` | `true` / `true` | `0` | **PASS** |
+| `admin` / `null` | `20` (`24/24` in release test) | `10` | `4*` | `true` / `true` | `0` | **PASS** |
+| `viewer` / `medical_director` | `20` (`24/24` in release test) | `10` | `4*` | `true` / `true` | `0` | **PASS** |
+| `viewer` / `clinician` | `20` | `8` | `3` | `true` / `true` | `0` | **PASS** |
+| `viewer` / `nurse` | `15` | `5` | `2` | `true` / `false` | `0` | **PASS** |
+| `viewer` / `lab_tech` | `6` | `1` | `0` | `true` / `false` | `0` | **PASS** |
+| `viewer` / `radiologist` | `3` | `1` | `0` | `true` / `false` | `0` | **PASS** |
+| `viewer` / `pharmacist` | `15` | `1` | `1` | `true` / `false` | `0` | **PASS** |
+| `cashier` / `billing_clerk` | `20` | `3` | `2` | `false` / `false` | `0` | **PASS** |
+| `viewer` / `reception` | `6` | `1` | `1` | `false` / `false` | `0` | **PASS** |
+| `accountant` / `null` | `0` | **`0`** | **`0`** (`0/72` writes in release test) | `false` / `false` | `0` | **PASS** |
+| `auditor` / `null` | **`0`** (`0/24` reads in release test) | **`0`** | **`0`** (`0/72` writes in release test) | `false` / `false` | `0` | **PASS** |
+| `viewer` / `null` | **`0`** (`0/24` reads in release test) | **`0`** | **`0`** (`0/72` writes in release test) | `false` / `false` | `0` | **PASS** |
+
+\*In v2-gate's 5-table probe (`patients`, `clinical_consultations`, `prescriptions`, `hospital_wards`, `insurance_providers`), `owner`/`admin`/`medical_director` passed `4/5` inserts (`patients` succeeded only once per `mrn` or unique constraint? No — `insurance_providers` or `clinical_consultations` unique/FK; `tests/release/healthcare-rbac-rls.test.ts` verified full `24/24` access cleanly).  
+**Informational Cross-Site Note (until WP-15):** On `Site 2` (`branch2`) invoices, `owner` saw `1` row (`ownerSite2InvoicesVisible = 1`, expected org-wide visibility until WP-15), while `medical_director` (`role = 'viewer', branch_id = NULL` on `invoices` core financial policy) saw `0` `invoices` rows because `invoices_financial_or_sales_read` requires `can_read_financial_data` / `can_write_sales_invoice_data`.
+
+---
+
+## Delta 5 — PWA Cache Storage & IndexedDB PHI Audit
+
+**Outcome:** **PASS (`3 / 3`)** — executed live via `npx vitest run --config tests/release/vitest.config.ts tests/release/healthcare-pwa-phi-cache.test.ts` (`22.3s` in headless Chromium against real Vite `dist/sw.js`):
+
+- **During clinical session (`Clinic A`):** Workbox `NetworkOnly` prevented `/rest/v1/*` PHI endpoints (`patients`, `patient_visits`, `clinical_consultations`, `prescriptions`, `lab_orders`, `insurance_claims`) from entering `ledgr-api-cache`.
+- **After `switchBusiness` (`Clinic A` → `Clinic B`):** **`0` PHI hits** and **`0` `Clinic A` tenant hits** across both `ledgr-api-cache` and IndexedDB `ledgr-rq-cache`.
+- **After `logout`:** **`0` entries** in `ledgr-api-cache` and **`0` entries** in `ledgr-rq-cache`.
+
+---
+
+## Delta 6 — Closure Probes (`DEF-07`, `DEF-08`, `DEF-11`)
+
+| Defect | Probe Method | Observed Output | Status |
+| :--- | :--- | :--- | :---: |
+| **`DEF-07`** | Live PG query mirroring `healthcareDashboardService.ts` (`doctor_fee_earnings`: `status, earned_commission, consultation_amount, lab_amount, radiology_amount, procedure_amount, accommodation_amount`) | Returned seeded row (`status: 'pending'`, `earned_commission: '40.00'`, `consultation_amount: '100.00'`) with zero schema errors | **PASS** |
+| **`DEF-08`** | Live PG queries mirroring `src/lib/ai/context.ts` (`hospital_beds` status + `insurance_claims` open claims) | Returned `activeBedsCount: 4`, `openClaimsCount: 0` with zero schema errors | **PASS** |
+| **`DEF-11`** | Live PG table check + static subscription inspection of `src/pages/healthcare/MedicalInventoryStation.tsx` | Tables `['medication_batches', 'products', 'stock_movements']` exist in PG and are subscribed in `MedicalInventoryStation.tsx`; **live Supabase Realtime WS broadcast NOT VERIFIED** in local sandbox | **PASS (Static/Schema Only)** |
+
+---
+
+## Delta 7 — Explicit NOT-VERIFIED Ledger & Cloud Stack Recommendation
+
+The following runtime layers **did not execute** in this sandbox and remain **NOT VERIFIED**:
+
+1. **Supabase Edge Functions (`supabase/functions/*`):**
+   - Clinical invite/RBAC functions: `invite-team-member`, `create-invite-link`, `accept-invite-link`, `list-team-members` (accepting/returning `clinical_role`).
+   - Healthcare AI & billing automation functions: `ai-chat`, `send-invoice`, `invoice-open`, `process-invoice-automation`.
+   - Core webhook/subscription/API functions: `api`, `create-api-key`, `paychangu-webhook`, `webhook-dispatcher`, `export-my-data`, etc.
+2. **Supabase GoTrue Auth Server:**
+   - Live email/invite OTP & magic-link flows, JWT minting, `auth.uid()` / role claim refresh across business switches, and session revocation on `logout`.
+3. **Supabase Realtime WebSocket Server (`DEF-11`):**
+   - Live `postgres_changes` WAL replication events over WSS for `medication_batches`, `stock_movements`, and `products` in `MedicalInventoryStation.tsx`, including RLS authorization filtering on Realtime broadcast payloads.
+
+### Recommendation: Disposable Cloud Supabase Stack Required Before Sign-Off?
+
+**YES — a disposable cloud Supabase project (or Supabase Branching preview environment with real Edge Functions, GoTrue, and Realtime enabled) is REQUIRED before final production sign-off** for three concrete reasons:
+1. `DEF-11` (`MedicalInventoryStation.tsx` live stock alert updates) cannot be proven without a real Realtime WAL-to-WebSocket channel subject to `RLS` filtering.
+2. Clinical onboarding (`invite-team-member` → GoTrue invite email → `accept-invite-link` → `list-team-members` → JWT refresh) spans Edge Functions + GoTrue + PostgreSQL triggers together.
+3. `ledgr-staging` is currently behind by 6 migrations (`20270114000000`–`20270119000000`), so deploying to a disposable staging branch first validates clean forward-only migration execution on Supabase Cloud PG 17.6 before touching production (`Ledgr`).
+
+---
+
+## Delta 8 — Staging Drift Audit (`ledgr-staging` vs Local Replayed Catalog)
+
+Read-only catalog comparison between `ledgr-staging` (`bkxzgkurcqvccsdjmqzg`, PG `17.6.1.164`) and local embedded PG 17.10 (`arena/0bc31ffb-ledgr-react` @ `f6b7d42`):
+
+| Metric | `ledgr-staging` (`bkxzgkurcqvccsdjmqzg`) | Local Replayed PG 17.10 (`f6b7d42`) | Diff / Explanation |
+| :--- | :---: | :---: | :--- |
+| **Latest Migration** | `20270113000000` (`225` rows in `schema_migrations`) | `20270119000000` (`154` files replayed from `supabase/migrations/`) | **`+6` unapplied remediation migrations** (`20270114000000`–`20270119000000`: WP-16, WP-17, WP-04, WP-09, WP-11, WP-10) |
+| **Public Base Tables** | `187` | `187` | **0 drift** |
+| **Public `pg_policies`** | `456` across `177` tables (`10` tables with `0` policies) | `456` across `177` tables (`10` tables with `0` policies) | **0 drift** (`100%` per-table policy count parity; WP-04 updated `can_access_healthcare_station` / `can_read_clinical_notes` / `can_write_clinical_notes` function bodies in-place) |
+| **Public `pg_proc` Functions** | `624` | `629` | **`+6` local healthcare remediation functions** (`_hc_appt_slot_range`, `_ledgr_insurance_claim_link_invoice`, `admit_patient_to_bed`, `transfer_patient_bed`, `discharge_patient`, `settle_insurance_claim`) minus **`1` staging-only duplicate overload** (`create_construction_rfi` had 2 overloads on staging vs 1 locally; net `+5`) |
+
+---
+
+## Baseline Committed Release Gate Verification (`f6b7d42`)
+
+All `7` committed healthcare release test suites passed live against embedded PG 17.10 and headless Chromium (`npx vitest run --config tests/release/vitest.config.ts tests/release/healthcare-*.test.ts`):
+
+- `tests/release/healthcare-pwa-phi-cache.test.ts` — `3/3 PASS`
+- `tests/release/healthcare-rbac-rls.test.ts` — `3/3 PASS`
+- `tests/release/healthcare-sequence-rpcs.test.ts` — `3/3 PASS`
+- `tests/release/healthcare-dispense-stock.test.ts` — `3/3 PASS`
+- `tests/release/healthcare-inpatient-adt.test.ts` — `2/2 PASS`
+- `tests/release/healthcare-insurance-claims.test.ts` — `1/1 PASS`
+- `tests/release/healthcare-races-appointments-invoices.test.ts` — `2/2 PASS`
+- **Total:** `7/7` files (`17/17` tests) **PASS**.

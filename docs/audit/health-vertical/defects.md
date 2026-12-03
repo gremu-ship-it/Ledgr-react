@@ -1,8 +1,8 @@
 # Health & Clinic Vertical — Defect & Remediation Register (`DEF-01` – `DEF-17`)
 
 **Branch:** `arena/0bc31ffb-ledgr-react` (from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`)  
-**Verification Scope:** Static audit + embedded PostgreSQL 17.10 migration replay (`tests/release/database.mjs`, both default and `LEDGR_R13_LIVE_UUID_SHAPE=1`) + real headless Chromium PWA runtime (`tests/release/healthcare-pwa-phi-cache.test.ts`).  
-**Live Non-Local Environments:** Zero mutations performed against production (`Ledgr`) or staging (`ledgr-staging`). Edge Functions, GoTrue email delivery, and Realtime WebSocket events remain **NOT VERIFIED** in the sandbox.
+**Verification Scope:** Static audit + Live Gate v2 (`f6b7d42`) on embedded PostgreSQL 17.10 migration replay (`tests/release/database.mjs`, both default and `LEDGR_R13_LIVE_UUID_SHAPE=1`) + real headless Chromium PWA runtime (`tests/release/healthcare-pwa-phi-cache.test.ts`) + read-only staging catalog inspection (`ledgr-staging` / `bkxzgkurcqvccsdjmqzg` @ `20270113000000`).  
+**Live Non-Local Environments:** Zero mutations performed against production (`Ledgr`) or staging (`ledgr-staging`). Staging lags local HEAD by `6` migrations (`20270114000000`–`20270119000000`). Edge Functions, GoTrue email delivery, and Realtime WebSocket events remain **NOT VERIFIED** in the sandbox (disposable cloud Supabase stack required before final sign-off).
 
 ---
 
@@ -37,14 +37,14 @@
 | **DEF-05** | **P0** | **FIXED & VERIFIED** | Workbox `NetworkOnly` applied to PHI `/rest/v1/*` GETs; `switchBusiness` & logout wipe `ledgr-api-cache` and `ledgr-rq-cache` (`healthcare-pwa-phi-cache.test.ts` 3/3 in live Chromium). |
 | **DEF-06a** | **P1** | **PARTIAL (Drift & Slot Race Fixed; Cancel/Reschedule UI Open)** | `chief_complaint` drift fixed (WP-01); GiST slot exclusion `uq_healthcare_appointments_provider_slot` prevents concurrent double-booking (WP-09); Cancel/Reschedule UI controls remain open (`DEF-06a`). |
 | **DEF-06b** | **P1** | **OPEN** | Outbound WhatsApp/SMS reminder URLs still include patient name/visit details (`DEF-06b`). |
-| **DEF-07** | **P1** | **CLOSED (confirmed by WP-01)** | `healthcareDashboardService.ts` aligned to `earned_commission` and `'paid'` status under typed `Database` client (`DEF-07`). |
-| **DEF-08** | **P1** | **CLOSED (confirmed by WP-01)** | `src/lib/ai/context.ts` aligned to `hospital_beds`, `approved_amount`, and valid claim statuses under typed `Database` client (`DEF-08`). |
+| **DEF-07** | **P1** | **CLOSED (verified live in Gate v2)** | `healthcareDashboardService.ts` aligned to `earned_commission` and `'paid'` status under typed `Database` client (`DEF-07`); Live Gate v2 query against PG 17.10 returned valid rows with zero schema errors. |
+| **DEF-08** | **P1** | **CLOSED (verified live in Gate v2)** | `src/lib/ai/context.ts` aligned to `hospital_beds`, `approved_amount`, and valid claim statuses under typed `Database` client (`DEF-08`); Live Gate v2 query against PG 17.10 returned valid bed/claim counts with zero schema errors. |
 | **DEF-09** | **P1** | **OPEN** | `buildBillItems` bills prescribed quantity rather than `quantity_dispensed` (`DEF-09`). |
 | **DEF-10a** | **P0** | **OPEN** | Allergy / drug-interaction confirmation override missing in `ConsultationRoomPage.tsx` (`DEF-10a`). |
 | **DEF-10b** | **P1** | **OPEN** | Signed consultation lock & immutable addendum workflow (`DEF-10b`). |
 | **DEF-10c** | **P0** | **OPEN** | `recordLabResult` verified-result overwrite guard (`DEF-10c`). |
 | **DEF-10d** | **P1** | **OPEN** | Clinical `trg_audit_*` audit triggers (`DEF-10d`). |
-| **DEF-11** | **P1** | **PENDING REALTIME VERIFICATION** | `MedicalInventoryStation.tsx` updated in WP-01 to subscribe to `['medication_batches', 'stock_movements', 'products']` (`DEF-11` passes); live Supabase Realtime WebSocket delivery remains unverified in the local sandbox. |
+| **DEF-11** | **P1** | **PENDING REALTIME VERIFICATION** | `MedicalInventoryStation.tsx` updated in WP-01 to subscribe to `['medication_batches', 'stock_movements', 'products']` (`DEF-11` passes); Live Gate v2 confirmed all 3 tables in PG 17.10, while live Supabase Realtime WebSocket delivery remains **NOT VERIFIED** pending disposable cloud stack. |
 | **DEF-12** | **P1** | **OPEN** | `dataBackupService.ts` healthcare table export coverage (`DEF-12`). |
 | **DEF-13** | **P1** | **OPEN** | Patient Edit modal (`updatePatient`) and reception check-in redirect (`DEF-13`). |
 | **DEF-14** | **P2** | **OPEN (Audit Confirmed Below)** | `FORCE ROW LEVEL SECURITY` baseline on core PHI tables (`DEF-14`). |
@@ -70,3 +70,11 @@ Live query against embedded PostgreSQL 17.10 (`pg_class` + `pg_policies` after a
 | `profiles` | `true` | `false` | `0` |
 | `subscription_reminders_sent` | `true` | `false` | `0` |
 | `support_agent_usage` | `true` | `false` | `0` |
+
+---
+
+## 4. Live Gate v2 Verification & Operational Findings (`f6b7d42`)
+
+- **Live Gate v2 Verdict (`docs/audit/health-vertical/live-verification-results.md`):** **CONDITIONAL PASS** on embedded PostgreSQL 17.10 + headless Chromium PWA (`26/26` healthcare functions/triggers, `17/17` committed `tests/release/healthcare-*.test.ts` probes, `4/4` concurrent races `5a`–`5d`, `4/4` month-end tie-outs, `0` cross-tenant leaks across `13` roles × `24` tables, `0` `accountant` writes, `0` `auditor`/`viewer` PHI reads, `0` PWA PHI entries after `switchBusiness` and `logout`).
+- **New Operational Constraint Observed (`billing_clerk` + `public.invoices` RLS):** `public.invoices` RLS (`can_write_sales_invoice_data`) and `record_invoice_payment` (`can_write_sales_data` + `can_access_branch`) govern invoice creation and settlement by `business_users.role`, not `clinical_role`. A `billing_clerk` assigned `role = 'cashier'` with `branch_id IS NULL` fails `42501` under DEC-03 branch confinement (`can_access_branch` requires non-null `branch_id` for `cashier`), and a `billing_clerk` assigned `role = 'viewer'` fails `42501` on `invoices`. Provisioned clinic billing clerks require a branch-bound `cashier` (or `accountant`/`admin`) base role alongside `clinical_role = 'billing_clerk'`.
+- **Staging Drift & Cloud Gap:** `ledgr-staging` (`bkxzgkurcqvccsdjmqzg`) is at migration `20270113000000` (`624` functions, `456` policies, `187` tables) and lags local HEAD (`20270119000000`, `629` functions) by the `6` remediation migrations (`WP-16`, `WP-17`, `WP-04`, `WP-09`, `WP-11`, `WP-10`). Edge Functions, GoTrue, and Realtime WebSocket (`DEF-11`) remain **NOT VERIFIED** until validated on a disposable cloud Supabase stack.
