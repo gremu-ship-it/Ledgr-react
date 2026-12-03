@@ -17,9 +17,11 @@
 
 import { supabase } from '@/lib/supabase';
 import { repos } from '@/lib/repositories';
+import { deriveClientKey, isUuid } from '@/lib/clientKeys';
 import type { InsertDto, UpdateDto } from '@/dal/types/database';
 import { accrueDoctorEarnings } from '@/services/doctorFeeService';
 import { createInvoiceReceivableEntry } from '@/services/journalService';
+import { newSaveClientKey } from '@/services/quickSaveService';
 import {
   getVisitBedStayCharges,
   toAccommodationBillItems,
@@ -1898,6 +1900,8 @@ export interface FinalizeAndPayVisitInvoiceInput {
   bankAccountId?: string | null;
   createdBy?: string | null;
   markVisitCompleted?: boolean;
+  /** Caller-supplied UUID idempotency key (reused on retry, rotated on success). */
+  clientKey?: string;
 }
 
 /**
@@ -1953,6 +1957,10 @@ export async function finalizeAndPayVisitInvoice(
   const paymentDate = input.paymentDate ?? new Date().toISOString().slice(0, 10);
   const resolvedMethod: 'cash' | 'bank_transfer' | 'cheque' | 'airtel_money' | 'tnm_mpamba' | 'card' | 'other' =
     input.paymentMethod === 'mobile_money' ? 'airtel_money' : input.paymentMethod;
+  const rawKey = input.clientKey?.trim();
+  const clientKey = rawKey
+    ? (isUuid(rawKey) ? rawKey : deriveClientKey(rawKey, 0))
+    : newSaveClientKey();
   const paymentResult = await repos.invoice.recordPayment(
     {
       business_id: input.businessId,
@@ -1972,7 +1980,7 @@ export async function finalizeAndPayVisitInvoice(
       bank_account_id: input.bankAccountId ?? null,
       created_by: input.createdBy ?? null,
     },
-    `hc-pay:${input.invoiceId}:${amount}:${paymentDate}`,
+    clientKey,
   );
 
   const updatedStatus = String(paymentResult.invoice.status ?? 'paid');

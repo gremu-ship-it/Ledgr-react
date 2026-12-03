@@ -87,7 +87,14 @@ vi.mock('@/lib/supabase', () => {
 
 const { reserveInvoiceNumber, recordInvoicePayment } = vi.hoisted(() => ({
   reserveInvoiceNumber: vi.fn(async () => 'INV-0042'),
-  recordInvoicePayment: vi.fn(async () => ({
+  recordInvoicePayment: vi.fn<
+    (payment: unknown, clientKey?: string) => Promise<{
+      payment: { id: string; invoice_id: string; amount: number };
+      invoice: { id: string; status: string; amount_paid: number; amount_due: number };
+      journalEntryId: string;
+      idempotent: boolean;
+    }>
+  >(async () => ({
     payment: { id: 'pay-1', invoice_id: 'inv-1', amount: 50 },
     invoice: { id: 'inv-1', status: 'partially_paid', amount_paid: 50, amount_due: 80 },
     journalEntryId: 'je-1',

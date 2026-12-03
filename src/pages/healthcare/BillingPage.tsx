@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -22,6 +22,7 @@ import { SplitBillingCard } from '@/components/healthcare/SplitBillingCard';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
 import { repos } from '@/lib/repositories';
+import { newSaveClientKey } from '@/services/quickSaveService';
 import {
   createInvoiceForVisit,
   finalizeAndPayVisitInvoice,
@@ -90,6 +91,7 @@ export function BillingPage() {
   const [isPaying, setIsPaying] = useState(false);
   const [paymentDone, setPaymentDone] = useState<{ invoiceNumber: string; amount: number; completed: boolean } | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const paymentClientKeyRef = useRef<string>(newSaveClientKey());
 
   // Insurance split-billing state. `null` means "use the payer default", so a
   // business that has not customised the co-pay still gets the provider rate.
@@ -462,8 +464,14 @@ export function BillingPage() {
     return null;
   }, [bill, createdCopayInvoice, createdInvoice, isInsuranceBill, patientCopayAmount, selectedVisit, t]);
 
+  const payableInvoiceId = payableTarget?.invoiceId ?? null;
+  const payableAmount = payableTarget?.amount ?? null;
+  useEffect(() => {
+    paymentClientKeyRef.current = newSaveClientKey();
+  }, [visitId, payableInvoiceId, payableAmount]);
+
   const handleFinalizeAndPay = async () => {
-    if (!businessId || !visitId || !payableTarget) return;
+    if (!businessId || !visitId || !payableTarget || isPaying) return;
     setPaymentError(null);
     setIsPaying(true);
     try {
@@ -476,7 +484,9 @@ export function BillingPage() {
         paymentMethod,
         reference: paymentReference.trim() || null,
         markVisitCompleted: payableTarget.markVisitCompleted,
+        clientKey: paymentClientKeyRef.current,
       });
+      paymentClientKeyRef.current = newSaveClientKey();
       setPaymentDone({
         invoiceNumber: payableTarget.invoiceNumber,
         amount: res.amountPaid,
