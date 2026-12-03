@@ -8,7 +8,7 @@
 
 ## 1. Changelog (from `docs/audit/health-vertical/defects.md` v1.1 Transitions)
 
-### Remediated & Verified Locally (`WP-01`..`WP-06`, `WP-07`, `WP-08a`, `WP-09`..`WP-11`, `WP-14`, `WP-16`, `WP-17`)
+### Remediated & Verified Locally (`WP-01`..`WP-06`, `WP-07`, `WP-08a`, `WP-09`..`WP-12`, `WP-14`, `WP-16`..`WP-18`)
 
 | Defect | Sev | WP | Change Summary |
 | :--- | :-: | :---: | :--- |
@@ -24,6 +24,7 @@
 | **DEF-06a / DEF-06b** | **P1** | WP-01/09/14 | `triage_notes` drift (`WP-01`), GiST slot race (`WP-09`), Cancel/Reschedule UI + `checkInAppointment` status guard (`WP-14`), and PHI-free WhatsApp/SMS reminder & telemedicine invite links (`WP-14`). |
 | **DEF-07** | **P1** | WP-01 | `healthcareDashboardService.ts` aligned to `doctor_fee_earnings.earned_commission` and `'paid'` status under regenerated `Database` types. |
 | **DEF-08** | **P1** | WP-01 | `src/lib/ai/context.ts` aligned to `hospital_beds`, `approved_amount`, and valid claim statuses. |
+| **DEF-09** | **P1** | WP-12 | `buildBillItems` bills strictly `quantity_dispensed > 0` (omitting un-dispensed prescriptions) and gates off consultation lines when `consultationFee <= 0`; `resolveConsultationTariff` honours explicit `0` tariffs; `getPatientVisitBill` gates non-consultation visit types and `includeConsultation: false`. |
 | **DEF-10a** | **P0** | WP-07 | `ConsultationRoomPage.tsx` enforces signature-locked allergy & drug-interaction confirmation checkboxes + mandatory clinical override reason; `assertPrescriptionSafetyConfirmed` & `saveVisitPrescription` block unconfirmed overrides and persist `[Safety Override Confirmed]` onto `prescriptions.notes`. |
 | **DEF-10c** | **P0** | WP-07 | `recordLabResult` (`labService.ts`) refuses overwriting verified `lab_order_items` (`existing?.verified_at`, stored `verified_at`, and `.is('verified_at', null)` atomic guard); `LabStation.tsx` and `EnterLabResultModal.tsx` lock verified items from editing. |
 | **DEF-10d** | **P1** | WP-08a | `20270120000000` attaches PHI-redacted hash-chained `trg_audit_*` triggers across 11 core clinical tables, verified live via `verify_audit_chain`. |
@@ -37,7 +38,7 @@
 ### Partially Remediated / Still Open (Release Blockers — SSOT v1.1)
 
 - **Open `P0` (`1` Remaining Item):** `DEF-03` (multi-site `branch_id` isolation `WP-15`; interim 2nd-branch guard + 9-arg `create_construction_rfi` drop `WP-18` shipped locally).
-- **Open / Blocked `P1`/`P2`:** `DEF-11` / `DEF-18a` (`WP-19a` idempotent `DO`-block `supabase_realtime` migration) / `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `ENV-SMTP-01` (`WP-19b` SMTP configured & tested on **staging AND prod**, canonical `site_url`), `DEF-19` (`WP-19a` `MEDICAL_TAX_RATE=0` jurisdiction review), `MON-01` (`WP-13` minor-unit allocation hardening), `DEF-09` (`WP-12` dispensed qty billing & consultation-fee gating), `DEF-10b` (signed consultation lock `WP-08b`).
+- **Open / Blocked `P1`/`P2`:** `DEF-11` / `DEF-18a` (`WP-19a` idempotent `DO`-block `supabase_realtime` migration) / `DEF-18b` (`WP-19b` staging `realtime` `UNHEALTHY`), `ENV-SMTP-01` (`WP-19b` SMTP configured & tested on **staging AND prod**, canonical `site_url`), `DEF-19` (`WP-19a` `MEDICAL_TAX_RATE=0` jurisdiction review), `MON-01` (`WP-13` minor-unit allocation hardening), `DEF-10b` (signed consultation lock `WP-08b`).
 
 ---
 

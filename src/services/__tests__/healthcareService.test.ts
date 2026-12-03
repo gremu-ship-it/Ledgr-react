@@ -303,6 +303,8 @@ describe('patient bill calculation', () => {
               frequency: 'TDS',
               duration_days: 5,
               quantity: 2,
+              quantity_dispensed: 2,
+              is_dispensed: true,
               unit_price: 1500,
             },
           ],
@@ -439,8 +441,20 @@ describe('patient bill calculation', () => {
       consultationFee: 15_000,
       labItems: [{ test_name: 'Urinalysis', unit_price: '5000.50' }],
       prescriptionItems: [
-        { medication_name: 'Paracetamol', dosage: '1g', quantity: '3', unit_price: '250.25' },
-        { medication_name: 'ORS', dosage: null, quantity: null, unit_price: null },
+        {
+          medication_name: 'Paracetamol',
+          dosage: '1g',
+          quantity: '3',
+          quantity_dispensed: '3',
+          unit_price: '250.25',
+        },
+        {
+          medication_name: 'ORS',
+          dosage: null,
+          quantity: null,
+          quantity_dispensed: 0,
+          unit_price: null,
+        },
       ],
     });
 
@@ -448,10 +462,8 @@ describe('patient bill calculation', () => {
       'consultation',
       'laboratory',
       'pharmacy',
-      'pharmacy',
     ]);
     expect(items[2]).toMatchObject({ quantity: 3, unitPrice: 250.25, total: 750.75 });
-    expect(items[3]).toMatchObject({ quantity: 1, unitPrice: 0, total: 0 });
     expect(computeBillTotals(items)).toEqual({
       subtotal: 20_751.25,
       tax: 0,
@@ -1043,5 +1055,85 @@ describe('WP-14 patient update & appointment reschedule/check-in guards', () => 
     ).rejects.toThrow(/Cannot check in an appointment with status "cancelled"/i);
   });
 });
+
+describe('WP-12 (DEF-09): dispensed-quantity pharmacy billing & consultation-fee gating', () => {
+  it('excludes un-dispensed prescriptions and bills only quantity_dispensed (including fractional quantities)', () => {
+    const items = buildBillItems({
+      consultationFee: 0,
+      prescriptionItems: [
+        { medication_name: 'Amoxicillin 500mg', dosage: '500mg', quantity: 20, quantity_dispensed: 0, unit_price: 500 },
+        { medication_name: 'Ibuprofen 400mg', dosage: '400mg', quantity: 10, unit_price: 200 },
+        { medication_name: 'Paracetamol Syrup', dosage: '120mg/5ml', quantity: 5, quantity_dispensed: 2.5, unit_price: 100 },
+      ],
+    });
+
+    expect(items).toHaveLength(1);
+    expect(items.some((i) => i.category === 'consultation')).toBe(false);
+    expect(items[0]).toMatchObject({
+      category: 'pharmacy',
+      quantity: 2.5,
+      unitPrice: 100,
+      total: 250,
+    });
+  });
+
+  it('honours an explicit zero consultation tariff from catalogue without falling back to CONSULTATION_FEE', async () => {
+    const { resolveConsultationTariff } = await import('../healthcareService');
+    hc.handlers.set('products', () => ({
+      data: [
+        {
+          id: 'svc-followup-free',
+          name: 'Follow-Up Review',
+          sale_price: 0,
+          unit_price: 0,
+          healthcare_item_type: 'service',
+          is_active: true,
+          department_id: 'dept-opd',
+        },
+      ],
+      error: null,
+    }));
+
+    const tariff = await resolveConsultationTariff(BUSINESS_ID, 'follow_up');
+    expect(tariff.fee).toBe(0);
+    expect(tariff.label).toBe('Follow-Up Review');
+  });
+
+  it('omits consultation line in getPatientVisitBill when gated off (consultationFee: 0, includeConsultation: false, or pharmacy_only)', async () => {
+    hc.handlers.set('patient_visits', () => ({
+      data: visitRow({ visit_type: 'pharmacy_only' }),
+      error: null,
+    }));
+    hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
+    hc.handlers.set('prescriptions', () => ({
+      data: [
+        {
+          id: 'rx-1',
+          status: 'partially_dispensed',
+          items: [
+            { id: 'rxi-1', medication_name: 'Amoxicillin', quantity: 10, quantity_dispensed: 0, unit_price: 500 },
+            { id: 'rxi-2', medication_name: 'Paracetamol', quantity: 10, quantity_dispensed: 4, unit_price: 100 },
+          ],
+        },
+      ],
+      error: null,
+    }));
+
+    const pharmacyOnlyBill = await getPatientVisitBill(VISIT_ID);
+    expect(pharmacyOnlyBill.items).toHaveLength(1);
+    expect(pharmacyOnlyBill.items[0].category).toBe('pharmacy');
+    expect(pharmacyOnlyBill.total).toBe(400);
+
+    hc.handlers.set('patient_visits', () => ({ data: visitRow({ visit_type: 'outpatient' }), error: null }));
+    const explicitlyGated = await getPatientVisitBill(VISIT_ID, { includeConsultation: false });
+    expect(explicitlyGated.items.some((i) => i.category === 'consultation')).toBe(false);
+    expect(explicitlyGated.total).toBe(400);
+
+    const zeroFeeGated = await getPatientVisitBill(VISIT_ID, { consultationFee: 0 });
+    expect(zeroFeeGated.items.some((i) => i.category === 'consultation')).toBe(false);
+    expect(zeroFeeGated.total).toBe(400);
+  });
+});
+
 
 

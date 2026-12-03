@@ -21,7 +21,7 @@
 ## 1. Canonical Work-Package Manifest & Rubric Execution Order (Locked v1.1)
 
 **Local-Only Remediation Order (while `authorization.md` remains open; 1 WP per PR, red → green, live-gate acceptance):**  
-`WP-07` → `WP-08a` → `WP-05` → `WP-06` → `WP-14` → `WP-18` → `WP-12` *(Next)* → `WP-13` → `WP-15` *(decision-gated)* → *(after promotion)* `WP-20`
+`WP-07` → `WP-08a` → `WP-05` → `WP-06` → `WP-14` → `WP-18` → `WP-12` → `WP-13` *(Next)* → `WP-15` *(decision-gated)* → *(after promotion)* `WP-20`
 
 | WP | Status | Defects / Scope | Primary Artifacts / Target |
 | :---: | :---: | :--- | :--- |
@@ -41,8 +41,8 @@
 | **WP-06** | **COMPLETE** *(Fixed Locally & PG 17.10)* | `DEF-04e` (atomic `receive_medication_batch` RPC + fail-closed `createMedicationBatch` stock/GL sync) | `20270122000000_healthcare_atomic_receive_medication_batch.sql`, `pharmacyService.ts`, `healthcare-dispense-stock.test.ts` (`4/4` PASS both shapes) |
 | **WP-14** | **COMPLETE** *(Fixed Locally & PG 17.10)* | `DEF-12` (**P0** 24-table healthcare backup export + `verify-backup.sh` + live PG 17.10 restore parity drill + patient DSR export), `DEF-06b` (PHI-free WhatsApp/SMS links), `DEF-06a` (Cancel/Reschedule UI + active-status check-in guard), `DEF-13` (Patient Edit modal & `/healthcare` check-in route) | `dataBackupService.ts`, `verify-backup.sh`, `HealthcareWorkspacePage.tsx`, `telemedicineService.ts`, `PatientsPage.tsx`, `PatientRegistrationModal.tsx`, `healthcare-backup-restore-drill.test.ts` |
 | **WP-18** | **COMPLETE** *(Fixed Locally & PG 17.10)* | Interim `HEALTHCARE` 2nd-branch guard + Construction-co-signed 9-arg `create_construction_rfi` drop | `BranchRepository.ts` (`createWithLocation`/`createBranch`), `BranchesPage.tsx`, `20270123000000_drop_legacy_9arg_create_construction_rfi.sql` |
-| **WP-12** | **OPEN (#1 Next)** | `DEF-09` ONLY (bill `quantity_dispensed` + restore consultation-fee gating) | `healthcareService.ts` (`buildBillItems`, `getPatientVisitBill`) |
-| **WP-13** | **OPEN (#8 Next)** | `MON-01` ONLY (`RECON-01` minor-unit / `numeric` largest-remainder allocation + randomized property tests) | `insuranceService.ts`, `doctorFeeService.ts` |
+| **WP-12** | **COMPLETE** *(Fixed Locally)* | `DEF-09` ONLY (bill `quantity_dispensed` + restore consultation-fee gating) | `healthcareService.ts` (`buildBillItems`, `resolveConsultationTariff`, `getPatientVisitBill`), `DEF-09` |
+| **WP-13** | **OPEN (#1 Next)** | `MON-01` ONLY (`RECON-01` minor-unit / `numeric` largest-remainder allocation + randomized property tests) | `insuranceService.ts`, `doctorFeeService.ts` |
 | **WP-15** | **OPEN (#9 Decision-Gated)** | `DEF-03` (Full multi-site `branch_id` isolation across healthcare schema/services/UI) | Migrations + `healthcareService.ts`, `inpatientService.ts`, `pharmacyService.ts` |
 | **WP-19a** | **OPEN** *(Agent)* | `DEF-18a` (Idempotent `DO`-block `supabase_realtime` publication migration for `medication_batches`, `stock_movements`, `products`) + `DEF-19` (`MEDICAL_TAX_RATE=0` decision-gated fix) | `supabase/migrations/` `DO $$ ... END $$;` migration |
 | **WP-19b** | **OPEN** *(Ops / Infra)* | `DEF-18b` (staging `realtime` service recovery), `ENV-SMTP-01` (SMTP configured & live-tested on **staging AND prod**, canonical `site_url` / `uri_allow_list`) | Supabase Cloud Dashboard / Auth & Infra config |
@@ -69,7 +69,7 @@
 | **DEF-06b** | **P1** | `FIXED` | `WP-14` | `HealthcareWorkspacePage.tsx`, `telemedicineService.ts` | Outbound `wa.me` / `sms:` reminder & telemedicine invite links omit patient name, MRN, and clinical appointment slot details. |
 | **DEF-07** | **P1** | `VERIFIED-LIVE` | `WP-01` | `healthcareDashboardService.ts:225,447` | Aligned to `doctor_fee_earnings.earned_commission` and `'paid'` status (Gate v2 PASS). |
 | **DEF-08** | **P1** | `VERIFIED-LIVE` | `WP-01` | `src/lib/ai/context.ts:116-165` | Aligned to `hospital_beds`, `insurance_claims.approved_amount`, and valid statuses (Gate v2 PASS). |
-| **DEF-09** | **P1** | `OPEN` | `WP-12` | `healthcareService.ts:682-769,1466-1583` | `buildBillItems` bills prescribed `rx.quantity` instead of `quantity_dispensed` **AND** lacks consultation-fee gating (`buildBillItems:685-693` appends consultation line even when `consultationFee <= 0`; `getPatientVisitBill:1509` defaults to `CONSULTATION_FEE`). *(Tax split to `DEF-19`.)* |
+| **DEF-09** | **P1** | `FIXED` | `WP-12` | `healthcareService.ts`, `DEF-09` | `buildBillItems` bills strictly `quantity_dispensed > 0` (omitting un-dispensed rows) and gates off the consultation line when `consultationFee <= 0`; `resolveConsultationTariff` honours explicit `0` tariffs; `getPatientVisitBill` supports `includeConsultation: false` and non-consultation `visit_type`s. *(Tax split to `DEF-19`.)* |
 | **DEF-10a** | **P0** | `FIXED` | `WP-07` | `ConsultationRoomPage.tsx:680-780,820-900`, `healthcareService.ts` | `ConsultationEditor` enforces signature-locked allergy & drug-interaction confirmation checkboxes + mandatory clinical override reason; `assertPrescriptionSafetyConfirmed` & `saveVisitPrescription` block unconfirmed/unjustified overrides and persist `[Safety Override Confirmed]` onto `prescriptions.notes`. |
 | **DEF-10b** | **P1** | `OPEN` | `WP-08b` | `healthcareService.ts:1026-1067`, `ConsultationRoomPage.tsx`, `20261229000000` | `clinical_consultations` lacks `draft`/`signed` lock columns or immutable addendum workflow. |
 | **DEF-10c** | **P0** | `FIXED` | `WP-07` | `labService.ts:401-495`, `EnterLabResultModal.tsx`, `LabStation.tsx` | `recordLabResult` rejects verified `lab_order_items` (`existing?.verified_at`, stored `verified_at`, and `.is('verified_at', null)` atomic guard); `LabStation.tsx` and `EnterLabResultModal.tsx` lock verified items from editing. |
@@ -92,7 +92,7 @@
 ## 3. Test ↔ Defect Matrix & CI Contract Enforcement
 
 - **Default Suite (`vitest.config.ts` / `npm test`):** `382/382` files (`src/**/*.test.ts(x)` + `16` green fixed-defect audit specs: `DEF-01`, `DEF-02`, `DEF-04a`, `DEF-04b`, `DEF-04c`, `DEF-04d`, `DEF-04e`, `DEF-05`, `DEF-07`, `DEF-08`, `DEF-10a`, `DEF-10c`, `DEF-10d`, `DEF-11`, `DEF-14`, `RECON-01`).
-- **Excluded Audit Contract CI Step (`.github/workflows/ci.yml` → `node scripts/ci/verify-excluded-audit-failures.mjs`):** Asserts all `7` remaining excluded red-by-default specs (`DEF-03`, `DEF-06a`, `DEF-06b`, `DEF-09`, `DEF-10b`, `DEF-12`, `DEF-13`) fail strictly on their expected defect assertion (`7/7 PASS`).
+- **Excluded Audit Contract CI Step (`.github/workflows/ci.yml` → `node scripts/ci/verify-excluded-audit-failures.mjs`):** Asserts all `2` remaining excluded red-by-default specs (`DEF-03`, `DEF-10b`) fail strictly on their expected defect assertion (`2/2 PASS`).
 - **Live Embedded PG 17.10 & Chromium Release Suite (`tests/release/healthcare-*.test.ts`):** `7/7` files (`22/22` tests) **PASS** on both default and `LEDGR_R13_LIVE_UUID_SHAPE=1` shapes.
 
 *(Full per-file mapping preserved identically from `v1.0`: `DEF-02b` keeps `DEF-02.rbac-escalation-and-rls.test.ts` in the excluded fail-for-right-reason contract until `WP-08a` closes the `patient_visits` `triage_write` trigger.)*

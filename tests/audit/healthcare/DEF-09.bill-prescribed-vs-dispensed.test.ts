@@ -26,7 +26,7 @@ describe('DEF-09: buildBillItems must bill quantity_dispensed (not prescribed qu
     });
 
     const total = items.reduce((sum, item) => sum + item.total, 0);
-    // FAILS against current code: bills prescribed rx.quantity (20*500 + 10*100 = 11,000) instead of 400
+    expect(items.some((item) => item.category === 'consultation')).toBe(false);
     expect(total).toBe(400);
   });
 });

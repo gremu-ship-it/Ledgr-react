@@ -39,6 +39,7 @@ export default defineConfig({
       'tests/audit/healthcare/DEF-06b.phi-in-reminder-urls.test.ts',
       'tests/audit/healthcare/DEF-07.dashboard-commission-schema-drift.test.ts',
       'tests/audit/healthcare/DEF-08.ai-context-schema-drift.test.ts',
+      'tests/audit/healthcare/DEF-09.bill-prescribed-vs-dispensed.test.ts',
       'tests/audit/healthcare/DEF-10a.consultation-allergy-non-blocking.test.ts',
       'tests/audit/healthcare/DEF-10c.verified-lab-overwrite.test.ts',
       'tests/audit/healthcare/DEF-10d.missing-clinical-audit-triggers.test.ts',

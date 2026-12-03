@@ -25,15 +25,6 @@ const EXPECTED_EXCLUDED_FAILURES = [
     ],
   },
   {
-    file: 'DEF-09.bill-prescribed-vs-dispensed.test.ts',
-    expectedFailures: [
-      {
-        titleIncludes: 'bills only quantity_dispensed',
-        errorMatches: /AssertionError: expected 11000 to be 400/,
-      },
-    ],
-  },
-  {
     file: 'DEF-10b.consultation-signed-note-immutability.test.ts',
     expectedFailures: [
       {

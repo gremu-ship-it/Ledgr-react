@@ -49,7 +49,7 @@
 | **G5. Realtime Publication & Health (`WP-19a/19b`)** | Commit idempotent `DO`-block `supabase_realtime` migration (`DEF-18a`) + restore staging `realtime` `ACTIVE_HEALTHY` (`DEF-18b`) + re-check prod | **Staging `UNHEALTHY` / `0` pub rows** | **YES** |
 | **G6. Prompt D Cloud Checks** | Execute live HTTPS/WSS/browser checks for 8 Edge Functions, GoTrue, Realtime (`DEF-11`), & staging PWA smoke | **`NOT VERIFIED`** | **YES** |
 | **G7. `WP-18` Overload + Prod Sweep** | Drop 9-arg `create_construction_rfi` via Construction-co-signed migration + Step 0b config-vs-repo sweep clean | **PARTIAL (`20270123000000` + 2nd-branch guard committed locally; Step 0b prod sweep pending)** | **YES** |
-| **G8. Full Verify + `WP-12`/`WP-13`/`DEF-19`** | `npm run verify` (`default` + `LEDGR_R13_LIVE_UUID_SHAPE=1`) + `verify-excluded-audit-failures.mjs`; `WP-12`, `WP-13`, `DEF-19` closed/signed off | **PARTIAL** | **YES** |
+| **G8. Full Verify + `WP-12`/`WP-13`/`DEF-19`** | `npm run verify` (`default` + `LEDGR_R13_LIVE_UUID_SHAPE=1`) + `verify-excluded-audit-failures.mjs`; `WP-12`, `WP-13`, `DEF-19` closed/signed off | **PARTIAL (`WP-12` closed locally; `WP-13`, `DEF-19` open)** | **YES** |
 | **G9. Human Sign-Off** | `docs/audit/health-vertical/sign-off.md` signed by engineering, clinical safety, finance, and release owner | **MISSING** | **YES** |
 
 ---

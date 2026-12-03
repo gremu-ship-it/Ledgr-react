@@ -65,7 +65,7 @@ describe('RECON-01: Worked E2E Reconciliation, Org Switching & Vertical Isolatio
     const items = buildBillItems({
       consultationFee: 100,
       prescriptionItems: [
-        { medication_name: 'Consumable Item', dosage: '1 unit', quantity: 2, unit_price: 15 },
+        { medication_name: 'Consumable Item', dosage: '1 unit', quantity: 2, quantity_dispensed: 2, unit_price: 15 },
       ],
     });
     const totals = computeBillTotals(items);
@@ -126,7 +126,7 @@ describe('RECON-01: Worked E2E Reconciliation, Org Switching & Vertical Isolatio
       labItems: [{ test_name: 'FBC', unit_price: 8000 }],
       radiologyItems: [{ procedure_name: 'Chest X-Ray', modality: 'xray', unit_price: 20000 }],
       procedureItems: [{ procedure_name: 'IV Cannulation', unit_price: 12000 }],
-      prescriptionItems: [{ medication_name: 'Amoxicillin 500mg', dosage: '500mg', quantity: 20, unit_price: 500 }],
+      prescriptionItems: [{ medication_name: 'Amoxicillin 500mg', dosage: '500mg', quantity: 20, quantity_dispensed: 20, unit_price: 500 }],
       bedStayItems: stayItems,
     });
     expect(computeBillTotals(billItems).total).toBe(155000);

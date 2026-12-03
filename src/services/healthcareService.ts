@@ -721,6 +721,8 @@ export interface BillBuildInput {
     medication_name: string;
     dosage?: string | null;
     quantity?: number | string | null;
+    quantity_dispensed?: number | string | null;
+    is_dispensed?: boolean | null;
     unit_price?: number | string | null;
   }>;
   /** Inpatient bed-stay lines, one per ward in a transfer chain. */
@@ -728,20 +730,23 @@ export interface BillBuildInput {
 }
 
 /**
- * Build the itemized bill for a visit. Consultation is always billed once;
- * every lab test and every prescribed line is added at its recorded price.
+ * Build the itemized bill for a visit. Consultation is billed when
+ * `consultationFee > 0`, labs/radiology/procedures at their recorded price,
+ * and pharmacy items strictly for `quantity_dispensed > 0`.
  */
 export function buildBillItems(input: BillBuildInput): BillItem[] {
   const items: BillItem[] = [];
 
   const consultationFee = roundMoney(toNumber(input.consultationFee ?? CONSULTATION_FEE));
-  items.push({
-    description: 'Medical Consultation & Clinical Assessment',
-    category: 'consultation',
-    quantity: 1,
-    unitPrice: consultationFee,
-    total: consultationFee,
-  });
+  if (consultationFee > 0) {
+    items.push({
+      description: 'Medical Consultation & Clinical Assessment',
+      category: 'consultation',
+      quantity: 1,
+      unitPrice: consultationFee,
+      total: consultationFee,
+    });
+  }
 
   const triageFee = roundMoney(toNumber(input.triageFee ?? 0));
   if (triageFee > 0) {
@@ -789,7 +794,9 @@ export function buildBillItems(input: BillBuildInput): BillItem[] {
   }
 
   for (const rx of input.prescriptionItems ?? []) {
-    const quantity = Math.max(1, Math.trunc(toNumber(rx.quantity, 1)));
+    const dispensedQty = toNumber(rx.quantity_dispensed, 0);
+    if (dispensedQty <= 0) continue;
+    const quantity = roundMoney(dispensedQty);
     const price = roundMoney(toNumber(rx.unit_price));
     const dosage = rx.dosage ? ` (${rx.dosage})` : '';
     items.push({
@@ -1517,9 +1524,14 @@ export async function resolveConsultationTariff(
       return { fee: CONSULTATION_FEE, label: 'Medical Consultation & Clinical Assessment', departmentId: null };
     }
 
-    const price = roundMoney(toNumber(matchByType.sale_price ?? matchByType.unit_price, CONSULTATION_FEE));
+    const rawPrice = matchByType.sale_price ?? matchByType.unit_price;
+    const hasConfiguredPrice =
+      rawPrice !== null && rawPrice !== undefined && String(rawPrice).trim() !== '';
+    const parsedPrice = hasConfiguredPrice
+      ? roundMoney(toNumber(rawPrice, CONSULTATION_FEE))
+      : CONSULTATION_FEE;
     return {
-      fee: price > 0 ? price : CONSULTATION_FEE,
+      fee: parsedPrice >= 0 ? parsedPrice : CONSULTATION_FEE,
       label: String(matchByType.name ?? 'Medical Consultation & Clinical Assessment'),
       departmentId: matchByType.department_id ? String(matchByType.department_id) : null,
     };
@@ -1600,10 +1612,18 @@ export async function searchMedications(
 
 // ── Billing ─────────────────────────────────────────────────────────────────
 
+const NON_CONSULTATION_VISIT_TYPES = new Set([
+  'pharmacy_only',
+  'lab_only',
+  'radiology_only',
+  'walk_in_pharmacy',
+  'walk_in_lab',
+]);
+
 /** Compile the itemized bill for a patient visit (consultation + lab + radiology + procedure + Rx + accommodation). */
 export async function getPatientVisitBill(
   visitId: string,
-  options?: { consultationFee?: number; consultationLabel?: string },
+  options?: { consultationFee?: number; consultationLabel?: string; includeConsultation?: boolean },
 ): Promise<PatientBillSummary> {
   const { data: visit, error: visitError } = await db
     .from('patient_visits')
@@ -1616,6 +1636,9 @@ export async function getPatientVisitBill(
 
   const typedVisit = visit as unknown as PatientVisit;
   const patient = typedVisit.patient ?? null;
+  const consultGatedOff =
+    options?.includeConsultation === false ||
+    NON_CONSULTATION_VISIT_TYPES.has((typedVisit.visit_type ?? '').toLowerCase());
 
   const [
     { data: labOrders, error: labError },
@@ -1644,13 +1667,19 @@ export async function getPatientVisitBill(
       .select('*')
       .eq('visit_id', visitId)
       .neq('status', 'cancelled'),
-    options?.consultationFee !== undefined
+    consultGatedOff
       ? Promise.resolve({
-          fee: options.consultationFee,
-          label: options.consultationLabel ?? 'Medical Consultation & Clinical Assessment',
+          fee: 0,
+          label: 'Medical Consultation & Clinical Assessment',
           departmentId: null,
         })
-      : resolveConsultationTariff(typedVisit.business_id, typedVisit.visit_type),
+      : options?.consultationFee !== undefined
+        ? Promise.resolve({
+            fee: options.consultationFee,
+            label: options.consultationLabel ?? 'Medical Consultation & Clinical Assessment',
+            departmentId: null,
+          })
+        : resolveConsultationTariff(typedVisit.business_id, typedVisit.visit_type),
   ]);
 
   if (labError) throw labError;

@@ -65,7 +65,7 @@
 ## 3. Data & Money Flows (Current Status)
 
 1. **Clinical Encounter -> Invoice -> Payment -> GL:**
-   - `getPatientVisitBill` (`healthcareService.ts:1466`) still bills prescribed `rx.quantity` and lacks consultation-fee gating (`DEF-09`, `WP-12`), and `MEDICAL_TAX_RATE = 0` (`45`) is hardcoded (`DEF-19`, `WP-19a`).
+   - `getPatientVisitBill` (`healthcareService.ts:1470`) bills strictly `quantity_dispensed > 0` and gates consultation fees (`DEF-09`, fixed in `WP-12`), while `MEDICAL_TAX_RATE = 0` (`45`) remains hardcoded pending jurisdiction review (`DEF-19`, `WP-19a`).
    - `createInvoiceForVisit` (`healthcareService.ts:1724-1840`) pre-checks `bill.invoiceId` and Postgres enforces `uq_invoices_visit_id_active` (`20270117000000`), **but** still writes directly (`DEF-04b` repo routing `WP-05`) with `branch_id = null` (`DEF-03`).
    - `finalizeVisitInvoice` (`1918-1961`) still swallows AR GL errors (`DEF-04a` + `DEF-04a-RPC`, `WP-05`), while `finalizeAndPayVisitInvoice` (`1963-2002`) passes valid UUID `p_client_key` values (`DEF-01` fixed).
 2. **Pharmacy Receipt & Dispense -> Inventory Subledger & GL:**
