@@ -250,6 +250,10 @@ trap 'rm -f "${push_output}"' EXIT
 drift_repaired=0
 attempt=1
 max_attempts=3
+# Backoff per attempt (seconds, multiplied by the attempt number). Overridable
+# because tests/ci/migration-collision.test.mjs executes this script for real,
+# and a 60s sleep there is a minute of CI proving nothing.
+retry_wait="${SUPABASE_PUSH_RETRY_WAIT:-20}"
 while :; do
   set +e
   supabase db push --password "${SUPABASE_DB_PASSWORD}" --include-all 2>&1 \
@@ -385,6 +389,39 @@ while :; do
     continue
   fi
 
+  # Object-collision check: the database already carries an object this
+  # migration declares (relation, index, column, policy, constraint, function or
+  # schema). Deterministic — objects do not vanish between attempts, so every
+  # retry reproduces the identical error. On 2026-10-18 production burned its
+  # whole retry budget that way on `relation "projects" already exists` (42P07):
+  # the Phase A objects were live while version 20261028000000 was not recorded,
+  # because they had reached the database outside `supabase db push`. Report what
+  # the live object actually is — the only evidence that separates "this
+  # migration's own objects, applied by hand" (make the file converge, re-run)
+  # from "a foreign object owns the name" (an owner decision) — and stop.
+  if grep -qE 'already exists \(SQLSTATE (42P07|42710|42701|42723|42P06)\)' "${push_output}"; then
+    collision_state="$(grep -oE 'SQLSTATE (42P07|42710|42701|42723|42P06)' "${push_output}" | head -n 1 | awk '{print $2}')"
+    collision_file="$(grep -oE 'Applying migration [0-9]{8,14}_[A-Za-z0-9_.]+\.sql' "${push_output}" | tail -n 1 | awk '{print $3}')"
+    collision_version="${collision_file%%_*}"
+    if grep -qE 'column "[^"]+" of relation "[^"]+" already exists' "${push_output}"; then
+      collision_kind="column"
+      collision_name="$(grep -oE 'column "[^"]+" of relation "[^"]+"' "${push_output}" \
+        | head -n 1 | sed -E 's/column "([^"]+)" of relation "([^"]+)"/\2.\1/')"
+    else
+      collision_kind="$(grep -oE '[a-z]+ "[^"]+" already exists' "${push_output}" | head -n 1 | awk '{print $1}')"
+      collision_name="$(grep -oE '[a-z]+ "[^"]+" already exists' "${push_output}" \
+        | head -n 1 | sed -E 's/^[a-z]+ "([^"]+)" already exists$/\1/')"
+    fi
+    collision_kind="${collision_kind:-object}"
+    echo "::error::supabase db push for ${label} stopped in ${collision_file:-<unknown migration>} on ${collision_kind} \"${collision_name:-<unknown>}\" already existing (SQLSTATE ${collision_state:-unknown}). Version ${collision_version:-<unknown>} is not recorded in supabase_migrations.schema_migrations, so the object reached this database outside 'supabase db push' (a SQL-editor/psql application commits what it runs and records no version). Not retrying: every attempt reproduces this identically."
+    echo "::error::Fix the MIGRATION, not the retry budget: make ${collision_file:-the failing file} converge on the objects already present (CREATE TABLE/INDEX IF NOT EXISTS, DROP POLICY/TRIGGER IF EXISTS, CREATE OR REPLACE FUNCTION, ADD COLUMN IF NOT EXISTS) behind a guard that refuses a foreign shape, then re-run. See DEPLOYMENT.md -> relation \"...\" already exists (SQLSTATE 42P07)."
+    if [[ -n "${collision_name:-}" ]]; then
+      bash "${repo_root}/scripts/ci/migration-conflict-forensics.sh" \
+        "${collision_kind}" "${collision_name##*.}" "${collision_file}" "${collision_version}" || true
+    fi
+    exit 1
+  fi
+
   if ((attempt >= max_attempts)); then
     # A transient/unknown failure survived the retry budget. Preserve the
     # evidence without inventing a SQLSTATE or assuming a specific root cause.
@@ -392,8 +429,8 @@ while :; do
       "supabase db push failed after ${max_attempts} attempts for ${label} (project status: ${project_status:-unknown}); transient or unclassified failure. Inspect the captured error context."
     exit 1
   fi
-  echo "supabase db push failed (attempt ${attempt}/${max_attempts}) — retrying in $((attempt * 20))s ..."
-  sleep $((attempt * 20))
+  echo "supabase db push failed (attempt ${attempt}/${max_attempts}) — retrying in $((attempt * retry_wait))s ..."
+  sleep $((attempt * retry_wait))
   attempt=$((attempt + 1))
 done
 

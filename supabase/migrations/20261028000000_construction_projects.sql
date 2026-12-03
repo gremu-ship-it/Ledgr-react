@@ -1,3 +1,4 @@
+-- ============================================================================
 -- Phase A: project dimension. Existing procurement commands, guards and grants
 -- remain authoritative. No stock, accounting, BOQ or billing logic is added.
 -- The legacy production schema may already own public.projects. Adopt that
@@ -867,3 +868,85 @@ BEGIN
   OR position('construction_procurement_capabilities_for' IN (SELECT pg_get_expr(polqual,polrelid) FROM pg_policy WHERE polname='projects_member_grants'))=0 THEN
   RAISE EXCEPTION 'Project authorization or state machine weakened'; END IF;
 END $verify$;
+
+-- Convergence proof. Whether this file BUILT these objects or ADOPTED them from
+-- a hand application that never recorded version 20261028000000, the declared
+-- shape must be complete when the file ends. Anything missing is reported in one
+-- message naming every gap, so a half-applied database fails here instead of
+-- surfacing later as an RPC error nobody can attribute to this migration.
+DO $converged$
+DECLARE
+  v_object  text;
+  v_missing text := NULL;
+  v_checks  integer;
+BEGIN
+  FOREACH v_object IN ARRAY ARRAY[
+      'projects_business_status','projects_business','project_status_log_project',
+      'construction_po_project','construction_issue_project','construction_return_project',
+      'inventory_location_project'] LOOP
+    IF to_regclass('public.'||v_object) IS NULL THEN
+      v_missing := coalesce(v_missing||'; ','')||'index '||v_object;
+    END IF;
+  END LOOP;
+
+  FOREACH v_object IN ARRAY ARRAY[
+      'project_po_tag','project_issue_tag','project_return_tag','project_location_guard'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger tr WHERE tr.tgname = v_object AND NOT tr.tgisinternal) THEN
+      v_missing := coalesce(v_missing||'; ','')||'trigger '||v_object;
+    END IF;
+  END LOOP;
+
+  FOREACH v_object IN ARRAY ARRAY[
+      'public._ledgr_project_next_status(text)',
+      'public.create_project(uuid,text,text,numeric,numeric,numeric,date,date)',
+      'public.update_project(uuid,text,text,numeric,numeric,numeric,date,date)',
+      'public.transition_project_status(uuid,text,text)',
+      'public.link_site_to_project(uuid,uuid)',
+      'public.unlink_site_from_project(uuid)',
+      'public.get_project_cost_summary(uuid)',
+      'public._ledgr_project_procurement_tag()',
+      'public.create_project_purchase_order(jsonb,uuid,uuid)',
+      'public.issue_project_materials(jsonb,uuid,uuid)',
+      'public.return_project_materials(jsonb,uuid,uuid)',
+      'public._ledgr_project_location_guard()'] LOOP
+    IF to_regprocedure(v_object) IS NULL THEN
+      v_missing := coalesce(v_missing||'; ','')||'function '||v_object;
+    END IF;
+  END LOOP;
+
+  -- Primary key, the audit FK and the four additive procurement dimensions.
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint c
+                  WHERE c.conrelid='public.projects'::regclass AND c.contype='p') THEN
+    v_missing := coalesce(v_missing||'; ','')||'primary key on public.projects';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint c
+                  WHERE c.conrelid='public.project_status_log'::regclass AND c.contype='f'
+                    AND c.confrelid='public.projects'::regclass) THEN
+    v_missing := coalesce(v_missing||'; ','')||'project_status_log.project_id reference to public.projects';
+  END IF;
+  FOREACH v_object IN ARRAY ARRAY[
+      'construction_purchase_orders','construction_material_issues',
+      'construction_material_returns','inventory_locations'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute a
+                    WHERE a.attrelid=('public.'||v_object)::regclass AND a.attname='project_id'
+                      AND a.attnum>0 AND NOT a.attisdropped)
+       OR NOT EXISTS (SELECT 1 FROM pg_constraint c
+                       WHERE c.conrelid=('public.'||v_object)::regclass AND c.contype='f'
+                         AND c.confrelid='public.projects'::regclass) THEN
+      v_missing := coalesce(v_missing||'; ','')||v_object||'.project_id reference to public.projects';
+    END IF;
+  END LOOP;
+
+  -- The six declared CHECK contracts on public.projects.
+  SELECT count(*) INTO v_checks
+    FROM pg_constraint c
+   WHERE c.conrelid='public.projects'::regclass AND c.contype='c';
+  IF v_checks < 6 THEN
+    v_missing := coalesce(v_missing||'; ','')||format('%s of 6 CHECK constraints on public.projects', 6 - v_checks);
+  END IF;
+
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION 'Phase A project dimension is incomplete after convergence — missing: %. Re-run the deploy once the gap is understood; nothing in this migration drops or rewrites data.', v_missing
+      USING ERRCODE = 'P0001';
+  END IF;
+END $converged$;
