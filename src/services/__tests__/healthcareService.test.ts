@@ -6,6 +6,7 @@ import {
   computeBillTotals,
   createInvoiceForVisit,
   describeAllergyWarnings,
+  finalizeAndPayVisitInvoice,
   findAllergyWarnings,
   formatMrn,
   generateNextMrn,
@@ -84,14 +85,23 @@ vi.mock('@/lib/supabase', () => {
   return { supabase: { from: makeBuilder } };
 });
 
-const { reserveInvoiceNumber } = vi.hoisted(() => ({
+const { reserveInvoiceNumber, recordInvoicePayment } = vi.hoisted(() => ({
   reserveInvoiceNumber: vi.fn(async () => 'INV-0042'),
+  recordInvoicePayment: vi.fn(async () => ({
+    payment: { id: 'pay-1', invoice_id: 'inv-1', amount: 50 },
+    invoice: { id: 'inv-1', status: 'partially_paid', amount_paid: 50, amount_due: 80 },
+    journalEntryId: 'je-1',
+    idempotent: false,
+  })),
 }));
 
 vi.mock('@/lib/repositories', () => ({
   repos: {
     business: {
       reserveNextInvoiceNumber: reserveInvoiceNumber,
+    },
+    invoice: {
+      recordPayment: recordInvoicePayment,
     },
   },
 }));
@@ -722,5 +732,84 @@ describe('vital sign red flags & clinical safety helpers', () => {
     const catalogueRes = await resolveConsultationTariff(BUSINESS_ID, 'in_person');
     expect(catalogueRes.fee).toBe(22_500);
     expect(catalogueRes.departmentId).toBe('dept-opd');
+  });
+});
+
+describe('finalizeAndPayVisitInvoice idempotency key (DEF-01)', () => {
+  beforeEach(() => {
+    recordInvoicePayment.mockClear();
+  });
+
+  it('passes a valid UUID clientKey and mints distinct UUIDs for equal-amount split payments', async () => {
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    hc.handlers.set('invoices', () => ({
+      data: {
+        id: '44444444-4444-4444-8444-444444444444',
+        business_id: BUSINESS_ID,
+        invoice_number: 'INV-0042',
+        status: 'sent',
+        total_amount: 130,
+        amount_paid: 0,
+        amount_due: 130,
+        department_id: null,
+      },
+      error: null,
+    }));
+
+    await finalizeAndPayVisitInvoice({
+      businessId: BUSINESS_ID,
+      visitId: VISIT_ID,
+      invoiceId: '44444444-4444-4444-8444-444444444444',
+      amount: 50,
+      currency: 'MWK',
+      paymentMethod: 'cash',
+      paymentDate: '2026-12-03',
+    });
+    await finalizeAndPayVisitInvoice({
+      businessId: BUSINESS_ID,
+      visitId: VISIT_ID,
+      invoiceId: '44444444-4444-4444-8444-444444444444',
+      amount: 50,
+      currency: 'MWK',
+      paymentMethod: 'cash',
+      paymentDate: '2026-12-03',
+    });
+
+    expect(recordInvoicePayment).toHaveBeenCalledTimes(2);
+    const key1 = recordInvoicePayment.mock.calls[0]?.[1];
+    const key2 = recordInvoicePayment.mock.calls[1]?.[1];
+    expect(String(key1)).toMatch(UUID_RE);
+    expect(String(key2)).toMatch(UUID_RE);
+    expect(key1).not.toBe(key2);
+  });
+
+  it('preserves an explicit UUID clientKey across double-submit retries', async () => {
+    hc.handlers.set('invoices', () => ({
+      data: {
+        id: '44444444-4444-4444-8444-444444444444',
+        business_id: BUSINESS_ID,
+        invoice_number: 'INV-0042',
+        status: 'sent',
+        total_amount: 130,
+        amount_paid: 0,
+        amount_due: 130,
+        department_id: null,
+      },
+      error: null,
+    }));
+    const retryKey = '55555555-5555-4555-8555-555555555555';
+
+    await finalizeAndPayVisitInvoice({
+      businessId: BUSINESS_ID,
+      visitId: VISIT_ID,
+      invoiceId: '44444444-4444-4444-8444-444444444444',
+      amount: 50,
+      currency: 'MWK',
+      paymentMethod: 'cash',
+      paymentDate: '2026-12-03',
+      clientKey: retryKey,
+    });
+
+    expect(recordInvoicePayment.mock.calls[0]?.[1]).toBe(retryKey);
   });
 });
