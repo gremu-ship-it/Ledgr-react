@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { BusinessMembership } from '@/types';
 import type { Database, Row } from '../types/database';
 import { BaseRepository } from './BaseRepository';
 import { NotFoundError, toRepositoryError } from '../errors/RepositoryError';
@@ -168,6 +169,40 @@ export class BusinessRepository extends BaseRepository<'businesses'> {
     if (error) throw toRepositoryError('businesses', error);
   }
 
+  /**
+   * One-time, idempotent Manufacturing bootstrap: the production branch, its
+   * three typed stores (Raw Materials Store, Production Floor, Finished Goods
+   * Store) and the manufacturing.bom.manage grant for the nominated owner. Safe
+   * to call again; a second call inserts nothing.
+   */
+  async provisionManufacturingDefaults(businessId: string, ownerUserId: string): Promise<void> {
+    const client = this.client as unknown as {
+      rpc: (
+        fn: 'provision_manufacturing_defaults',
+        args: { p_business_id: string; p_owner_user_id: string },
+      ) => Promise<{ error: { message?: string } | null }>;
+    };
+    const { error } = await client.rpc('provision_manufacturing_defaults', {
+      p_business_id: businessId,
+      p_owner_user_id: ownerUserId,
+    });
+    if (error) throw toRepositoryError('businesses', error);
+  }
+
+  /** Idempotently provisions the Manufacturing-only WIP Inventory account. */
+  async provisionManufacturingCoaAccounts(businessId: string): Promise<void> {
+    const client = this.client as unknown as {
+      rpc: (
+        fn: 'provision_manufacturing_coa_accounts',
+        args: { p_business_id: string },
+      ) => Promise<{ error: { message?: string } | null }>;
+    };
+    const { error } = await client.rpc('provision_manufacturing_coa_accounts', {
+      p_business_id: businessId,
+    });
+    if (error) throw toRepositoryError('businesses', error);
+  }
+
   /** Idempotently provisions the Construction-only Retention Receivable account. */
   async provisionConstructionCoaAccounts(businessId: string): Promise<void> {
     const client = this.client as unknown as {
@@ -213,11 +248,12 @@ export class BusinessRepository extends BaseRepository<'businesses'> {
    * and filters deleted/inactive businesses DB-side to avoid RLS circular
    * dependency issues where only id+name were previously selected.
    */
-  async findMembershipsWithRole(userId: string) {
-    const { data, error } = await this.client
+  async findMembershipsWithRole(userId: string): Promise<BusinessMembership[]> {
+    let { data, error } = await this.client
       .from('business_users')
       .select(`
         role,
+        clinical_role,
         is_active,
         business:businesses!inner (
           *
@@ -228,20 +264,43 @@ export class BusinessRepository extends BaseRepository<'businesses'> {
       .eq('businesses.is_active', true)
       .is('businesses.deleted_at', null);
 
+    // Graceful fallback if deployed against a DB predating migration 20270112000000
+    if (error && (error.code === '42703' || String(error.message ?? '').includes('clinical_role'))) {
+      const retry = await this.client
+        .from('business_users')
+        .select(`
+          role,
+          is_active,
+          business:businesses!inner (
+            *
+          )
+        `)
+        .eq('user_id', userId)
+        .eq('is_active', true)
+        .eq('businesses.is_active', true)
+        .is('businesses.deleted_at', null);
+      data = retry.data as typeof data;
+      error = retry.error;
+    }
+
     if (error) {
       throw toRepositoryError('business_users', error);
     }
 
-    type MembershipRow = { role: string; business: Row<'businesses'> | Row<'businesses'>[] };
+    type MembershipRow = {
+      role: string;
+      clinical_role?: string | null;
+      business: Row<'businesses'> | Row<'businesses'>[];
+    };
     const memberships = (data ?? [])
       .map((row: MembershipRow) => {
         const business = Array.isArray(row.business) ? row.business[0] : row.business;
-        return { role: row.role, business };
+        return { role: row.role, clinical_role: row.clinical_role ?? null, business };
       })
-      .filter((m): m is { role: string; business: Row<'businesses'> } =>
+      .filter((m): m is { role: string; clinical_role: string | null; business: Row<'businesses'> } =>
         Boolean(m.business?.id && m.business.name),
       );
 
-    return memberships;
+    return memberships as unknown as BusinessMembership[];
   }
 }

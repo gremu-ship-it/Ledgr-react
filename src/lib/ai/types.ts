@@ -159,6 +159,17 @@ export interface AiCompany {
   financial_year_start: string | null;
 }
 
+export interface AiHealthcareMetrics {
+  active_queue_count: number;
+  occupied_beds: number;
+  total_beds: number;
+  bed_occupancy_pct: number;
+  expiring_pharmacy_stock_value: number;
+  open_hmo_claims_count: number;
+  open_hmo_claims_amount: number;
+  upcoming_appointments_today: number;
+}
+
 /** The whole `ai_context(business_id)` payload. */
 export interface AiData {
   generated_at: string;
@@ -172,6 +183,7 @@ export interface AiData {
   anomalies: AiAnomaly[];
   upcomingReceivables: AiUpcomingReceivable[];
   upcomingPayables: AiUpcomingPayable[];
+  healthcare?: AiHealthcareMetrics | null;
 }
 
 // ── Forecast ─────────────────────────────────────────────────────────────────

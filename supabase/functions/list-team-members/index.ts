@@ -80,10 +80,10 @@ serve(async (req) => {
       });
     }
 
-    // Fetch business_users (include invitation expiry so owners can purge expired roles)
+    // Fetch business_users (include invitation expiry & clinical_role)
     const { data: members, error: membersErr } = await admin
       .from('business_users')
-      .select('id, user_id, role, is_active, invited_at, accepted_at, invitation_token, invitation_expires_at, created_at')
+      .select('id, user_id, role, clinical_role, is_active, invited_at, accepted_at, invitation_token, invitation_expires_at, created_at')
       .eq('business_id', businessId)
       .order('created_at', { ascending: true });
 
@@ -98,6 +98,7 @@ serve(async (req) => {
       id: string;
       user_id: string;
       role: string;
+      clinical_role?: string | null;
       is_active: boolean;
       invited_at: string | null;
       accepted_at: string | null;
@@ -167,6 +168,7 @@ serve(async (req) => {
       id: m.id,
       user_id: m.user_id,
       role: m.role,
+      clinical_role: m.clinical_role ?? null,
       is_active: m.is_active,
       invited_at: m.invited_at,
       accepted_at: m.accepted_at,

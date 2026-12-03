@@ -7,6 +7,7 @@ import { realSupabase } from '@/lib/supabase';
 import { deductStockAndPostCogs } from '@/services/inventoryJournalService';
 import { usageService } from '@/lib/billing/UsageService';
 import { webhookService } from '@/services/webhook/WebhookService';
+import { setDemoMode } from '@/lib/demo/mode';
 import type { PosCartItem } from '@/types/pos';
 import type { QueuePayloadFor } from '@/offline/payloads';
 import { missingPostPosSale } from './helpers/postPosSaleStub';
@@ -129,11 +130,11 @@ describe('POS sale posting integrity', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    setDemoMode(true);
     storedInvoiceOverrides = {};
 
-    // `next_journal_entry_number` answers with a number; post_pos_sale is stubbed
-    // as not-yet-migrated so this suite keeps testing the client-side path
-    // (its fallback) rather than the RPC.
+    // This suite exercises the explicit demo materializer. Production checkout
+    // remains plan-gated and fails closed when the RPC is unavailable.
     vi.spyOn(realSupabase, 'rpc').mockImplementation(
       missingPostPosSale(() => ({ data: 'JNL-20260919-000001', error: null })) as never,
     );
@@ -343,6 +344,74 @@ describe('POS sale posting integrity', () => {
     expect(lineFor(entry, 'acc-1131', false)?.amount_base).toBe(90);
     expect(lineFor(entry, 'acc-rev', true)?.amount_base).toBe(100);
     expect(lineFor(entry, 'acc-retention', false)?.amount_base).toBe(10);
+  });
+
+  it('splits receivable revenue credits by line-level department_id for multi-ward clinic invoices', async () => {
+    const clinicInvoice = {
+      id: 'clinic-invoice-1',
+      invoice_type: 'invoice',
+      invoice_number: 'INV-CLINIC-001',
+      issue_date: '2026-12-01',
+      currency: 'MWK',
+      original_currency: 'MWK',
+      exchange_rate: 1,
+      functional_amount: 65_000,
+      subtotal: 65_000,
+      discount_amount: 0,
+      vat_amount: 0,
+      total_amount: 65_000,
+      revenue_account_id: 'acc-rev',
+      department_id: null,
+    } as never;
+    vi.spyOn(repos.invoice, 'findByIdWithLines').mockResolvedValue({
+      invoice: clinicInvoice,
+      lines: [
+        {
+          account_id: 'acc-rev',
+          department_id: 'dept-opd',
+          description: 'Medical Consultation',
+          line_subtotal: 15_000,
+          line_total: 15_000,
+          tax_amount: 0,
+        },
+        {
+          account_id: 'acc-rev',
+          department_id: 'dept-labour-ward',
+          description: 'Bed stay: Labour Ward - Bed 1',
+          line_subtotal: 50_000,
+          line_total: 50_000,
+          tax_amount: 0,
+        },
+      ],
+    } as never);
+
+    await createInvoiceReceivableEntry('biz-1', clinicInvoice);
+
+    const call = vi.mocked(repos.journal.createBalancedEntry).mock.calls[0]!;
+    const entry = {
+      header: call[0],
+      lines: call[1] as unknown as Array<{
+        account_id: string;
+        is_debit: boolean;
+        amount_base: number;
+        department_id?: string | null;
+      }>,
+    };
+
+    expect(entry.lines).toHaveLength(3);
+    expect(entry.lines[0]).toMatchObject({ account_id: 'acc-1131', is_debit: true, amount_base: 65_000 });
+    expect(entry.lines[1]).toMatchObject({
+      account_id: 'acc-rev',
+      is_debit: false,
+      amount_base: 15_000,
+      department_id: 'dept-opd',
+    });
+    expect(entry.lines[2]).toMatchObject({
+      account_id: 'acc-rev',
+      is_debit: false,
+      amount_base: 50_000,
+      department_id: 'dept-labour-ward',
+    });
   });
 
   it('posts a credit sale as a receivable, with no cash line and no receipt', async () => {

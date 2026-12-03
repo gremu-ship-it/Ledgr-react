@@ -159,8 +159,10 @@ export async function postKeyedEntry(
 
   try {
     const { entry } = await repos.journal.createBalancedEntry(dto, lines);
-    await repos.journal.post(entry.id, null);
-    return entry;
+    // `post` returns the refreshed row: `createBalancedEntry` now always writes a
+    // draft (the command decides the status), so the inserted row alone would
+    // hand callers a stale `status: 'draft'` for an entry already on the books.
+    return await repos.journal.post(entry.id, null);
   } catch (err) {
     // Two attempts raced past the lookup; the unique index rejected the
     // duplicate. Resume whichever one landed first.
@@ -186,8 +188,7 @@ export async function postKeyedEntry(
       const unkeyed = { ...dto };
       delete unkeyed.posting_key;
       const { entry } = await repos.journal.createBalancedEntry(unkeyed, lines);
-      await repos.journal.post(entry.id, null);
-      return entry;
+      return await repos.journal.post(entry.id, null);
     }
 
     throw err;
@@ -632,6 +633,87 @@ export async function createInvoiceReceivableEntry(
         });
       }
       usedProjectLineAccounts = true;
+    }
+  }
+
+  // Cost/revenue centre split: when an invoice has line-level department_id
+  // tags (e.g. a clinic visit combining OPD consultation, Lab, Pharmacy, and
+  // Labour Ward accommodation) and no header discount, credit revenue per
+  // (account_id, department_id) so each ward/department P&L receives its share.
+  if (!usedProjectLineAccounts && discountAmount <= 0.005) {
+    const lineLookup = await repos.invoice
+      .findByIdWithLines(invoice.id)
+      .catch(() => ({ invoice, lines: [] as Row<'invoice_lines'>[] }));
+    const invoiceLines = lineLookup.lines ?? [];
+    const hasLineDepartments = invoiceLines.some((line) => Boolean(line.department_id));
+    if (hasLineDepartments) {
+      const grouped = new Map<
+        string,
+        { accountId: string; deptId: string | null; amount: number; descriptions: string[] }
+      >();
+      let lineSum = 0;
+      for (const line of invoiceLines) {
+        const accountId = line.account_id ?? revenue.id;
+        const deptId = line.department_id ?? departmentId ?? null;
+        const rawLineAmt = Number(
+          line.line_subtotal ?? (Number(line.line_total) - Number(line.tax_amount)),
+        );
+        const lineAmount = Math.abs(rawLineAmt);
+        if (!Number.isFinite(lineAmount) || lineAmount <= 0.005) continue;
+        lineSum += lineAmount;
+        const key = `${accountId}:${deptId ?? ''}`;
+        const bucket = grouped.get(key) ?? {
+          accountId,
+          deptId,
+          amount: 0,
+          descriptions: [],
+        };
+        bucket.amount += lineAmount;
+        if (line.description && !bucket.descriptions.includes(line.description)) {
+          bucket.descriptions.push(line.description);
+        }
+        grouped.set(key, bucket);
+      }
+
+      if (grouped.size > 0 && Math.abs(lineSum - subtotal) <= 0.02) {
+        lines.push({
+          line_number:   1,
+          account_id:    debtors.id,
+          description:   `${documentLabel} — receivable`,
+          is_debit:      !isCreditNote,
+          amount:        Math.abs(Number(invoice.total_amount)),
+          amount_base:   totalFunctional,
+          currency,
+          exchange_rate: exchangeRate,
+          tax_code:      'none',
+          tax_amount:    0,
+          reconciled:    false,
+          branch_id:     branchId ?? null,
+          department_id: departmentId ?? null,
+        });
+
+        let lineNumber = 2;
+        for (const bucket of grouped.values()) {
+          const amount = Math.round((bucket.amount + Number.EPSILON) * 100) / 100;
+          if (amount <= 0.005) continue;
+          lines.push({
+            line_number:   lineNumber++,
+            account_id:    bucket.accountId,
+            description:   `${documentLabel} — ${bucket.descriptions[0] || 'revenue'}`,
+            is_debit:      isCreditNote,
+            amount,
+            amount_base:   Math.round((amount * exchangeRate + Number.EPSILON) * 100) / 100,
+            currency,
+            exchange_rate: exchangeRate,
+            tax_code:      'none',
+            tax_amount:    0,
+            reconciled:    false,
+            branch_id:     branchId ?? null,
+            department_id: bucket.deptId,
+          });
+        }
+        usedProjectLineAccounts = true;
+      }
     }
   }
 

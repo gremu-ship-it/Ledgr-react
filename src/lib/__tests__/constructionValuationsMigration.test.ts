@@ -27,9 +27,6 @@ describe('construction valuation migration contract', () => {
       'project_valuation_lines',
       'project_retention_ledger',
     ]) {
-      // Guarded: `db push` re-applies a file whose version the remote history
-      // does not record, which is exactly what production did on 2026-10-18
-      // (SQLSTATE 42P07). An unguarded CREATE TABLE turns that into an outage.
       expect(sql).toContain(`CREATE TABLE IF NOT EXISTS public.${table}`);
       expect(sql).toContain(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`);
       expect(sql).toContain(`${table}_member_grants`);

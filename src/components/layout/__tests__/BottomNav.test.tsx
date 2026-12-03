@@ -88,7 +88,7 @@ describe('mobile bottom navigation', () => {
     state.role = 'owner';
     renderNav();
     const paths = tabPaths();
-    expect(paths).toEqual(['/dashboard', '/income', '/products', '/reports']);
+    expect(paths).toEqual(['/dashboard', '/income', '/products', '/reports/trial-balance']);
   });
 
   it('gives a cashier a POS tab and hides back-office tabs', () => {
@@ -106,7 +106,7 @@ describe('mobile bottom navigation', () => {
     expect(paths).toContain('/income');
     expect(paths).not.toContain('/dashboard');
     expect(paths).not.toContain('/products');
-    expect(paths).not.toContain('/reports');
+    expect(paths).not.toContain('/reports/trial-balance');
   });
 
   it('hides POS and stock tabs for a service-only profile when the org layer is enabled', () => {
@@ -184,25 +184,25 @@ describe('mobile bottom navigation', () => {
   it('falls back to the unfiltered list before the role has loaded', () => {
     state.hasBusiness = false;
     renderNav();
-    expect(tabPaths()).toEqual(['/dashboard', '/income', '/products', '/reports']);
+    expect(tabPaths()).toEqual(['/dashboard', '/income', '/products', '/reports/trial-balance']);
   });
 
   // The bar keeps its own item lists instead of reading NAV_SECTIONS, so it
-  // resolves the construction vocabulary through the shared table. `t` is
+  // resolves the PROJECT_BASED vocabulary through the shared table. `t` is
   // mocked to return the key, which is what makes the swap observable here.
-  it('reads Site Stores and Material Transfers in the More menu for a construction business', () => {
+  it('reads Site Stores and Materials Transfer in the More menu for PROJECT_BASED businesses', () => {
     vi.stubEnv('VITE_FEATURE_CAPABILITY_ORG_LAYER', 'true');
     state.role = 'owner';
     state.organisationProfile = {
       organisation_type: 'FOR_PROFIT',
-      operating_models: ['CONSTRUCTION'],
+      operating_models: ['RETAIL', 'PROJECT_BASED'],
     };
     renderNav();
 
     fireEvent.click(screen.getByRole('button', { name: 'common.more' }));
 
     expect(screen.getByText('navigation.items.siteStores')).toBeTruthy();
-    expect(screen.getByText('navigation.items.materialTransfers')).toBeTruthy();
+    expect(screen.getByText('navigation.items.materialTransfer')).toBeTruthy();
     expect(screen.queryByText('navigation.items.warehouse')).toBeNull();
     expect(screen.queryByText('navigation.items.transfers')).toBeNull();
   });
@@ -222,6 +222,19 @@ describe('mobile bottom navigation', () => {
     expect(screen.getByText('navigation.items.transfers')).toBeTruthy();
     expect(screen.queryByText('navigation.items.siteStores')).toBeNull();
     expect(screen.queryByText('navigation.items.materialTransfers')).toBeNull();
+  });
+
+  it('keeps POS hidden when a non-retail capability override tries to expose it', () => {
+    vi.stubEnv('VITE_FEATURE_CAPABILITY_ORG_LAYER', 'true');
+    state.role = 'cashier';
+    state.organisationProfile = {
+      organisation_type: 'FOR_PROFIT',
+      operating_models: ['CONSTRUCTION'],
+      capability_overrides: { pos: true },
+    };
+    renderNav();
+
+    expect(tabPaths()).not.toContain('/pos');
   });
 
   it('drops the POS tab for a construction till role, whose profile has no pos capability', () => {

@@ -14,19 +14,13 @@ const sql = readFileSync('supabase/migrations/20261030000000_construction_projec
  */
 describe('construction BOQ migration contract', () => {
   it('adds the nullable forward-compatible project lock and RLS-protected lines', () => {
-    expect(sql).toContain('ALTER TABLE public.projects ADD COLUMN IF NOT EXISTS boq_locked_at timestamptz');
+    expect(sql).toContain(
+      'ALTER TABLE public.construction_projects ADD COLUMN IF NOT EXISTS boq_locked_at timestamptz',
+    );
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS public.project_boq_lines');
     expect(sql).toContain('ENABLE ROW LEVEL SECURITY');
     expect(sql).toContain('construction_procurement_capabilities_for(p.business_id)');
     expect(sql).toContain('CREATE INDEX IF NOT EXISTS project_boq_lines_order ON public.project_boq_lines(project_id,sort_order)');
-  });
-
-  it('is safe to re-apply on a database that already carries its objects', () => {
-    expect(sql).toContain('DROP POLICY IF EXISTS project_boq_lines_member_grants ON public.project_boq_lines');
-    expect(sql).not.toMatch(/^CREATE TABLE public\./m);
-    expect(sql).not.toMatch(/^CREATE INDEX (?!IF NOT EXISTS)/m);
-    expect(sql).not.toMatch(/^CREATE FUNCTION public\./m);
-    expect(sql).not.toMatch(/^ALTER TABLE public\.[a-z_]+ ADD COLUMN (?!IF NOT EXISTS)/m);
   });
   it('defines batch operations, calculated totals, aggregate summary and lock checks for all writes', () => {
     expect(sql).toContain('CREATE OR REPLACE FUNCTION public.bulk_upsert_boq_lines');

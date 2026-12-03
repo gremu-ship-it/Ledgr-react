@@ -31,6 +31,8 @@ const mock = vi.hoisted(() => ({
     getBoqLines: vi.fn(),
     getBoqSummary: vi.fn(),
     bulkUpsertBoqLines: vi.fn(),
+    listBoqVersions: vi.fn(),
+    getBoqVersion: vi.fn(),
     getValuationHistory: vi.fn(),
     getRetentionSummary: vi.fn(),
     createValuation: vi.fn(),
@@ -43,6 +45,10 @@ const mock = vi.hoisted(() => ({
     findPurchaseOrders: vi.fn(),
     findMaterialIssues: vi.fn(),
     findSites: vi.fn(),
+    updateSite: vi.fn(),
+  },
+  branch: {
+    findByBusiness: vi.fn(),
   },
 }));
 vi.mock('@/lib/repositories', () => ({ repos: mock }));
@@ -61,6 +67,11 @@ vi.mock('../../ConstructionReturnsSection', () => ({
     <div data-testid="project-returns">{projectId}</div>
   ),
 }));
+vi.mock('@/components/construction/ProjectSubcontracts', () => ({
+  ProjectSubcontracts: ({ businessId, projectId, currency }: { businessId: string; projectId: string; currency: string }) => (
+    <div data-testid="project-subcontracts">{businessId}:{projectId}:{currency}</div>
+  ),
+}));
 import { ProjectsSection } from '../ProjectsSection';
 import { ProjectForm } from '../ProjectForm';
 import { validateProject } from '@/lib/construction/projectValidation';
@@ -71,6 +82,7 @@ const project: Project = {
   business_id: 'b1',
   name: 'Hospital',
   client_name: 'City Council',
+  client_id: null,
   status: 'tender',
   contract_sum: 1000,
   retention_pct: 10,
@@ -146,6 +158,7 @@ beforeEach(() => {
   mock.projects.getById.mockResolvedValue(detail());
   mock.projects.getBoqLines.mockResolvedValue([]);
   mock.projects.getBoqSummary.mockResolvedValue({ total_boq_value: 0, contract_sum: 1000, variance: 1000, line_count: 0, is_locked: false });
+  mock.projects.listBoqVersions.mockResolvedValue([]);
   mock.projects.getValuationHistory.mockResolvedValue({ valuations: [], retention_entries: [] });
   mock.projects.getRetentionSummary.mockResolvedValue({ total_withheld: 0, total_released: 0, balance_held: 0, retention_pct: 10, can_release: false });
   mock.projects.createValuation.mockResolvedValue(valuationDocument());
@@ -161,6 +174,8 @@ beforeEach(() => {
   mock.construction.findPurchaseOrders.mockResolvedValue([]);
   mock.construction.findMaterialIssues.mockResolvedValue([]);
   mock.construction.findSites.mockResolvedValue([]);
+  mock.construction.updateSite.mockResolvedValue({});
+  mock.branch.findByBusiness.mockResolvedValue([{ id: 'br1', name: 'Main Branch' }]);
 });
 afterEach(cleanup);
 describe('construction project list', () => {
@@ -231,6 +246,8 @@ describe('construction project list', () => {
     expect(mock.projects.create).toHaveBeenCalledWith('b1', {
       name: 'Hospital',
       client_name: 'City Council',
+      // P2-3: non-construction profile → text input path → no client link.
+      client_id: null,
       contract_sum: 1000,
       retention_pct: 10,
       budget: 0,
@@ -290,15 +307,27 @@ describe('project detail', () => {
     expect(screen.getByText('350')).toBeTruthy();
     expect(screen.getByText('Number of sites')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'BOQ' }));
-    expect(await screen.findByText('Add your first BOQ line to define the schedule of values for this project.')).toBeTruthy();
+    expect(await screen.findByText('Create a BOQ version to define the project\'s scope, quantities, and costs.')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Valuations' }));
     expect(
       await screen.findByText('No progress valuations have been created for this project.'),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Procurement' }));
-    for (const id of ['project-orders', 'project-issues', 'project-returns'])
-      expect(screen.getByTestId(id).textContent).toBe('p1');
+    expect(screen.getByTestId('project-orders').textContent).toBe('p1');
+    expect(screen.getByRole('tab', { name: 'Receipts' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Bill matching' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Materials' }));
+    expect(screen.getByTestId('project-issues').textContent).toBe('p1');
+    fireEvent.click(screen.getByRole('tab', { name: 'Returns' }));
+    expect(screen.getByTestId('project-returns').textContent).toBe('p1');
   });
+  it('shows subcontract agreements within the existing project detail workspace', async () => {
+    mount(<ProjectDetail businessId="b1" projectId="p1" capabilities={grants} />);
+    await screen.findByText('Hospital');
+    fireEvent.click(screen.getByRole('tab', { name: 'Subcontracts' }));
+    expect((await screen.findByTestId('project-subcontracts')).textContent).toBe('b1:p1:MWK');
+  });
+
   it.each([
     ['tender', 'Activate Project', 'active'],
     ['active', 'Mark Practical Completion', 'practical_completion'],
@@ -441,7 +470,7 @@ describe('project detail', () => {
       notes: null,
     })));
     fireEvent.click(screen.getByRole('tab', { name: 'BOQ' }));
-    expect(await screen.findByText('This BOQ is locked because a valuation has been created. To make changes, contact your project administrator.')).toBeTruthy();
+    expect(await screen.findByText('This BOQ is locked because a progress valuation has been created. Versions and BOQ lines can no longer be changed.')).toBeTruthy();
   });
   it('requires a correction reason for negative period values before saving', async () => {
     mock.projects.getById.mockResolvedValue(detail('active'));
@@ -531,5 +560,103 @@ describe('project detail', () => {
     await screen.findByText('Manual retention release is available at practical completion or later.');
     expect(screen.queryByRole('button', { name: 'Create release invoice' })).toBeNull();
     expect(mock.projects.releaseRetention).not.toHaveBeenCalled();
+  });
+});
+
+describe('project detail procurement sites (P2-4)', () => {
+  function procurementSite(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 'site-1',
+      business_id: 'b1',
+      branch_id: 'br1',
+      location_id: 'linked',
+      site_code: 'SITE-001',
+      site_name: 'Hospital Main Gate',
+      project_id: 'p1',
+      project_ref: 'Hospital',
+      is_active: true,
+      created_at: '2026-11-08T00:00:00Z',
+      ...overrides,
+    };
+  }
+
+  async function openSitesTab(capabilities: string[] = grants) {
+    mount(
+      <ProjectDetail businessId="b1" projectId="p1" capabilities={capabilities} />,
+    );
+    await screen.findByText('Hospital');
+    fireEvent.click(screen.getByRole('tab', { name: 'Sites' }));
+  }
+
+  it('lists FK-linked procurement sites with branch, location and status', async () => {
+    mock.construction.findSites.mockResolvedValue([procurementSite()]);
+    await openSitesTab();
+    expect(await screen.findByText('Hospital Main Gate')).toBeTruthy();
+    expect(screen.getByText('Procurement sites')).toBeTruthy();
+    expect(screen.getByText('(SITE-001)')).toBeTruthy();
+    expect(screen.getByText('Main Branch · Site One')).toBeTruthy();
+    expect(screen.getByText('Active')).toBeTruthy();
+    expect(
+      screen.queryByText('No procurement sites linked to this project.'),
+    ).toBeNull();
+  });
+
+  it('links an unlinked site through the update RPC using the project name as reference', async () => {
+    mock.projects.locations.mockResolvedValue([]);
+    mock.construction.findSites.mockResolvedValue([
+      procurementSite({
+        id: 'site-2',
+        project_id: null,
+        site_code: 'SITE-002',
+        site_name: 'Annex Gate',
+      }),
+    ]);
+    await openSitesTab();
+    const picker = await screen.findByLabelText('Link procurement site');
+    fireEvent.change(picker, { target: { value: 'site-2' } });
+    fireEvent.click(screen.getByText('Link to project'));
+    await waitFor(() =>
+      expect(mock.construction.updateSite).toHaveBeenCalledWith('site-2', {
+        projectId: 'p1',
+        projectRef: 'Hospital',
+      }),
+    );
+  });
+
+  it('unlinks a site by writing an explicit null project id', async () => {
+    mock.construction.findSites.mockResolvedValue([procurementSite()]);
+    await openSitesTab();
+    fireEvent.click(await screen.findByText('Unlink project'));
+    await waitFor(() =>
+      expect(mock.construction.updateSite).toHaveBeenCalledWith('site-1', {
+        projectId: null,
+      }),
+    );
+  });
+
+  it('shows the empty state for a project without FK-linked sites', async () => {
+    mock.construction.findSites.mockResolvedValue([
+      procurementSite({ id: 'site-9', project_id: 'p2', site_name: 'Other' }),
+    ]);
+    await openSitesTab();
+    expect(
+      await screen.findByText('No procurement sites linked to this project.'),
+    ).toBeTruthy();
+  });
+
+  it('hides procurement link controls without the manage capability', async () => {
+    mock.construction.findSites.mockResolvedValue([
+      procurementSite(),
+      procurementSite({
+        id: 'site-2',
+        project_id: null,
+        site_code: 'SITE-002',
+        site_name: 'Annex Gate',
+      }),
+    ]);
+    await openSitesTab([]);
+    expect(await screen.findByText('Hospital Main Gate')).toBeTruthy();
+    expect(screen.queryByText('Unlink project')).toBeNull();
+    expect(screen.queryByLabelText('Link procurement site')).toBeNull();
   });
 });

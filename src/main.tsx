@@ -1,19 +1,17 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { Analytics } from '@vercel/analytics/react';
 import { SpeedInsights } from '@vercel/speed-insights/react';
 import * as Sentry from '@sentry/react';
 import { supabase } from '@/lib/supabase';
 import { attemptChunkRecovery, clearChunkRecovery } from '@/lib/chunkRecovery';
 import { initErrorCapture } from '@/lib/errorCapture';
-import { queryClient } from '@/lib/queryClient';
-import { persistOptions } from '@/lib/queryPersister';
 import { wipeIdentityTransitionCaches } from '@/lib/cacheWipe';
 import './index.css';
 import './i18n';
 import App from './App.tsx';
 import { registerLedgrServiceWorker } from '@/offline/registerServiceWorker';
+import { registerServiceWorker } from './registerServiceWorker';
 import { isDemoMode } from '@/lib/demo/mode';
 import { loadDemoClient } from '@/lib/demo/loader';
 
@@ -33,6 +31,7 @@ if (typeof window !== 'undefined') {
   // Register early so Workbox can precache the app shell and begin managing
   // updates. The wrapper also exposes registration lifecycle events to React.
   registerLedgrServiceWorker();
+  registerServiceWorker();
 }
 
 // --- Sentry (frontend) ------------------------------------------------------
@@ -67,12 +66,10 @@ if (SENTRY_DSN) {
 function startApp() {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
-        <App />
-        {/* Vercel Web Analytics + Speed Insights (Core Web Vitals) */}
-        <Analytics />
-        <SpeedInsights />
-      </PersistQueryClientProvider>
+      <App />
+      {/* Vercel Web Analytics + Speed Insights (Core Web Vitals) */}
+      <Analytics />
+      <SpeedInsights />
     </StrictMode>,
   );
 

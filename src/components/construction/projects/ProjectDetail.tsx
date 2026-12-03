@@ -14,18 +14,20 @@ import {
   FIELD_CLASS,
   LoadingBlock,
   SectionCard,
+  StatusPill,
 } from '../constructionUi';
-import { ConstructionPurchaseOrdersSection } from '../ConstructionPurchaseOrdersSection';
-import { ConstructionMaterialIssuesSection } from '../ConstructionMaterialIssuesSection';
-import { ConstructionReturnsSection } from '../ConstructionReturnsSection';
+import { ProjectProcurementSection, ProjectMaterialsSection } from './ProjectProcurementSection';
 import { ProjectForm, PROJECT_BUTTON } from './ProjectForm';
+import { ClientPicker } from './ClientPicker';
 import { ProjectStatusBadge } from './ProjectsSection';
-import { ProjectBoqEditor } from './ProjectBoqEditor';
+import { ProjectBoqVersionEditor } from './ProjectBoqVersionEditor';
 import { ProjectValuationsPanel } from './ProjectValuationsPanel';
 import { ProjectPnlOverview } from './ProjectPnlOverview';
+import { ProjectSubcontracts } from '@/components/construction/ProjectSubcontracts';
+import { useAppStore } from '@/store/useAppStore';
 
 const k = 'construction.projects';
-const TABS = ['overview', 'sites', 'procurement', 'boq', 'valuations'] as const;
+const TABS = ['overview', 'sites', 'procurement', 'materials', 'subcontracts', 'boq', 'valuations'] as const;
 export function ProjectDetail({
   businessId,
   projectId,
@@ -61,9 +63,13 @@ function ProjectDetailContent({
   const { t } = useTranslation();
   const location = useLocation();
   const cache = useQueryClient();
+  const currency = useAppStore((state) => state.currentBusiness?.business?.base_currency?.trim().toUpperCase() || 'MWK');
   const [tab, setTab] = useState<(typeof TABS)[number]>('overview');
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [linking, setLinking] = useState(false);
+  const [linkClientId, setLinkClientId] = useState<string | null>(null);
+  const [linkClientName, setLinkClientName] = useState('');
   const [reason, setReason] = useState('');
   const [notice, setNotice] = useState(
     location.state?.projectCreated ? t(`${k}.created`) : '',
@@ -80,6 +86,26 @@ function ProjectDetailContent({
       void cache.invalidateQueries({ queryKey: ['construction'] });
     },
   });
+  // P2-3: linking a client is a normal update — the RPC validates the
+  // contact against the project's business and caches its name.
+  const linkClient = useMutation({
+    mutationFn: () =>
+      repos.projects.update(project.id, {
+        name: project.name,
+        client_name: linkClientName,
+        client_id: linkClientId,
+        contract_sum: project.contract_sum,
+        retention_pct: project.retention_pct,
+        budget: project.budget,
+        start_date: project.start_date,
+        end_date: project.end_date,
+      }),
+    onSuccess: () => {
+      setLinking(false);
+      setNotice(t(`${k}.updated`));
+      void cache.invalidateQueries({ queryKey: ['construction'] });
+    },
+  });
   return (
     <div className="space-y-4">
       <Link
@@ -91,10 +117,42 @@ function ProjectDetailContent({
       {notice && <ProjectToast message={notice} onClose={dismissNotice} />}
       <SectionCard
         title={project.name}
-        description={project.client_name}
+        description={
+          project.client_id ? (
+            // P2-3: a linked client jumps to its Contacts context.
+            <Link
+              className="font-medium text-brand-700 underline hover:text-brand-800"
+              to={`/contacts?search=${encodeURIComponent(project.client_name)}`}
+              data-testid="project-client-link"
+            >
+              {project.client_name}
+            </Link>
+          ) : (
+            <span data-testid="project-client-unlinked">
+              {project.client_name}
+              <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                {t('construction.clients.unlinked')}
+              </span>
+            </span>
+          )
+        }
         actions={
           <>
             <ProjectStatusBadge status={project.status} />
+            {!project.client_id && (
+              <button
+                className={PROJECT_BUTTON}
+                disabled={!canManage}
+                data-testid="project-link-client"
+                onClick={() => {
+                  setLinkClientId(null);
+                  setLinkClientName(project.client_name);
+                  setLinking(true);
+                }}
+              >
+                {t('construction.clients.linkClient')}
+              </button>
+            )}
             <button
               className={PROJECT_BUTTON}
               disabled={!canManage}
@@ -141,31 +199,29 @@ function ProjectDetailContent({
             <ProjectSites
               businessId={project.business_id}
               projectId={project.id}
+              projectName={project.name}
               canManage={canManage}
               onNotice={setNotice}
             />
           )}
-          {tab === 'procurement' && (
-            <div className="space-y-5">
-              <p className="text-sm text-gray-600">{t(`${k}.tagHint`)}</p>
-              <ConstructionPurchaseOrdersSection
-                businessId={project.business_id}
-                capabilities={capabilities}
-                projectId={project.id}
-              />
-              <ConstructionMaterialIssuesSection
-                businessId={project.business_id}
-                capabilities={capabilities}
-                projectId={project.id}
-              />
-              <ConstructionReturnsSection
-                businessId={project.business_id}
-                capabilities={capabilities}
-                projectId={project.id}
-              />
-            </div>
+          {tab === 'procurement' ? (
+            <ProjectProcurementSection
+              businessId={project.business_id}
+              projectId={project.id}
+              capabilities={capabilities}
+            />
+          ) : null}
+          {tab === 'materials' ? (
+            <ProjectMaterialsSection
+              businessId={project.business_id}
+              projectId={project.id}
+              capabilities={capabilities}
+            />
+          ) : null}
+          {tab === 'subcontracts' && (
+            <ProjectSubcontracts businessId={project.business_id} projectId={project.id} currency={currency} />
           )}
-          {tab === 'boq' && <ProjectBoqEditor project={project} canManage={canManage} onNotice={setNotice} />}
+          {tab === 'boq' && <ProjectBoqVersionEditor project={project} canManage={canManage} currency={currency} onNotice={setNotice} />}
           {tab === 'valuations' && (
             <ProjectValuationsPanel
               project={project}
@@ -186,6 +242,53 @@ function ProjectDetailContent({
             void cache.invalidateQueries({ queryKey: ['construction'] });
           }}
         />
+      )}
+      {linking && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="link-client-title"
+        >
+          <div
+            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6"
+            data-testid="link-client-dialog"
+          >
+            <h2 id="link-client-title" className="font-semibold">
+              {t('construction.clients.linkClient')}
+            </h2>
+            <ClientPicker
+              businessId={project.business_id}
+              value={linkClientId}
+              clientName={linkClientName}
+              disabled={linkClient.isPending}
+              onChange={(id, name) => {
+                setLinkClientId(id);
+                setLinkClientName(name);
+              }}
+            />
+            {linkClient.isError && (
+              <ErrorBanner message={linkClient.error.message} />
+            )}
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                disabled={linkClient.isPending}
+                onClick={() => setLinking(false)}
+              >
+                {t(`${k}.cancel`)}
+              </button>
+              <button
+                className={PROJECT_BUTTON}
+                disabled={!linkClientId || linkClient.isPending}
+                data-testid="link-client-save"
+                onClick={() => linkClient.mutate()}
+              >
+                {t('common.save')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {confirming && (
         <div
@@ -243,26 +346,30 @@ function ProjectDetailContent({
 function ProjectSites({
   businessId,
   projectId,
+  projectName,
   canManage,
   onNotice,
 }: {
   businessId: string;
   projectId: string;
+  projectName: string;
   canManage: boolean;
   onNotice: (notice: string) => void;
 }) {
   const { t } = useTranslation();
   const cache = useQueryClient();
+  const [linkSiteId, setLinkSiteId] = useState('');
   const query = useQuery({
     queryKey: ['construction', 'project-sites', businessId, projectId],
     queryFn: async () => {
-      const [locations, orders, issues, sites] = await Promise.all([
+      const [locations, orders, issues, sites, branches] = await Promise.all([
         repos.projects.locations(businessId),
         repos.construction.findPurchaseOrders(businessId, projectId),
         repos.construction.findMaterialIssues(businessId, projectId),
         repos.construction.findSites(businessId),
+        repos.branch.findByBusiness(businessId),
       ]);
-      return { locations, orders, issues, sites };
+      return { locations, orders, issues, sites, branches };
     },
   });
   const mutation = useMutation({
@@ -275,10 +382,46 @@ function ProjectSites({
       void cache.invalidateQueries({ queryKey: ['construction'] });
     },
   });
+  // Procurement-site linkage (P2-4): authoritative FK writes go through the
+  // update_construction_procurement_site lifecycle RPC, never a table write.
+  const siteMutation = useMutation({
+    mutationFn: ({
+      siteId,
+      projectId: nextProjectId,
+      projectRef,
+    }: {
+      siteId: string;
+      projectId: string | null;
+      projectRef?: string;
+    }) =>
+      repos.construction.updateSite(siteId, {
+        projectId: nextProjectId,
+        ...(projectRef !== undefined ? { projectRef } : {}),
+      }),
+    onSuccess: (_, variables) => {
+      setLinkSiteId('');
+      onNotice(
+        variables.projectId
+          ? t('construction.sites.siteLinked')
+          : t('construction.sites.siteUnlinked'),
+      );
+      void cache.invalidateQueries({ queryKey: ['construction'] });
+    },
+  });
   if (query.isLoading) return <LoadingBlock label={t(`${k}.loading`)} />;
   if (query.isError) return <ErrorBanner message={query.error.message} />;
   if (!query.data) return null;
-  const { locations, orders, issues, sites } = query.data;
+  const { locations, orders, issues, sites, branches } = query.data;
+  const branchesById = new Map(branches.map((branch) => [branch.id, branch]));
+  const locationsById = new Map(
+    locations.map((location) => [location.id, location]),
+  );
+  const linkedProcurementSites = sites.filter(
+    (site) => site.project_id === projectId,
+  );
+  const unlinkedProcurementSites = sites.filter(
+    (site) => site.project_id === null,
+  );
   const act = (id: string, unlink: boolean) => {
     const hasActivity =
       issues.some((issue) => issue.location_id === id) ||
@@ -296,6 +439,9 @@ function ProjectSites({
   return (
     <div className="space-y-5">
       {mutation.isError && <ErrorBanner message={mutation.error.message} />}
+      {siteMutation.isError && (
+        <ErrorBanner message={siteMutation.error.message} />
+      )}
       {[true, false].map((linked) => {
         const rows = locations.filter((site) =>
           linked ? site.project_id === projectId : site.project_id === null,
@@ -328,6 +474,95 @@ function ProjectSites({
           </section>
         );
       })}
+      {/* Procurement sites (P2-4): linked through the authoritative
+          construction_procurement_sites.project_id FK, independent from the
+          inventory-location lists above. */}
+      <section>
+        <h3 className="mb-3 font-medium">
+          {t('construction.sites.procurementSites')}
+        </h3>
+        {!linkedProcurementSites.length && (
+          <p className="text-sm text-gray-500">
+            {t('construction.sites.noProcurementSites')}
+          </p>
+        )}
+        <ul>
+          {linkedProcurementSites.map((site) => (
+            <li
+              className="flex items-center justify-between border-b py-3"
+              key={site.id}
+            >
+              <span className="text-sm">
+                {site.site_name}{' '}
+                <span className="font-mono text-xs text-gray-500">
+                  ({site.site_code})
+                </span>
+                <span className="block text-xs text-gray-500">
+                  {branchesById.get(site.branch_id)?.name ?? '—'} ·{' '}
+                  {locationsById.get(site.location_id)?.name ?? '—'}
+                </span>
+              </span>
+              <span className="flex items-center gap-2">
+                <StatusPill
+                  label={
+                    site.is_active
+                      ? t('construction.sites.active')
+                      : t('construction.sites.inactive')
+                  }
+                  className={
+                    site.is_active
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-slate-100 text-slate-700'
+                  }
+                />
+                {canManage ? (
+                  <button
+                    className={PROJECT_BUTTON}
+                    disabled={siteMutation.isPending}
+                    onClick={() =>
+                      siteMutation.mutate({ siteId: site.id, projectId: null })
+                    }
+                  >
+                    {t('construction.sites.unlinkProject')}
+                  </button>
+                ) : null}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {canManage && unlinkedProcurementSites.length ? (
+          <div className="mt-3 flex items-center gap-2">
+            <select
+              aria-label={t('construction.sites.linkProcurementSite')}
+              value={linkSiteId}
+              onChange={(event) => setLinkSiteId(event.target.value)}
+              className={FIELD_CLASS}
+            >
+              <option value="">
+                {t('construction.sites.linkProcurementSite')}
+              </option>
+              {unlinkedProcurementSites.map((site) => (
+                <option key={site.id} value={site.id}>
+                  {site.site_name} ({site.site_code})
+                </option>
+              ))}
+            </select>
+            <button
+              className={PROJECT_BUTTON}
+              disabled={!linkSiteId || siteMutation.isPending}
+              onClick={() =>
+                siteMutation.mutate({
+                  siteId: linkSiteId,
+                  projectId,
+                  projectRef: projectName,
+                })
+              }
+            >
+              {t(`${k}.link`)}
+            </button>
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }

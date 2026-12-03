@@ -2,7 +2,19 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Row, InsertDto } from '../types/database';
 import { fetchAllRows } from '@/lib/paginateQuery';
 import { BaseRepository } from './BaseRepository';
-import { UnsupportedOperationError, toRepositoryError } from '../errors/RepositoryError';
+import { UnsupportedOperationError, ValidationError, toRepositoryError } from '../errors/RepositoryError';
+
+export interface DashboardStockBalance {
+  id: string;
+  quantity_on_hand: number;
+  quantity_reserved: number;
+  quantity_available: number | null;
+  products: {
+    name: string;
+    sku: string | null;
+    reorder_level: number | null;
+  } | null;
+}
 
 export interface BalanceWithProduct {
   id: string;
@@ -67,6 +79,38 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
     return data ?? [];
   }
 
+  /**
+   * Idempotently create/update a DEMO-prefixed product through the inventory
+   * DAL. Restricting the helper to the seeder namespace prevents it becoming
+   * an alternate general product-edit path.
+   */
+  async upsertDemoProduct(
+    product: Omit<InsertDto<'products'>, 'id' | 'created_at'>,
+  ): Promise<Row<'products'>> {
+    const businessId = product.business_id;
+    const sku = product.sku?.trim();
+    if (!businessId || !sku?.startsWith('DEMO-')) {
+      throw new ValidationError('products', 'Demo product SKUs must use the DEMO- prefix.');
+    }
+
+    const { data: existing, error: readError } = await this.client.from('products')
+      .select('*').eq('business_id', businessId).eq('sku', sku).limit(1).maybeSingle();
+    if (readError) throw toRepositoryError('products', readError);
+
+    if (existing) {
+      const { data, error } = await this.client.from('products')
+        .update(product as never).eq('business_id', businessId).eq('id', existing.id)
+        .select('*').single();
+      if (error) throw toRepositoryError('products', error);
+      return data as Row<'products'>;
+    }
+
+    const { data, error } = await this.client.from('products')
+      .insert(product as never).select('*').single();
+    if (error) throw toRepositoryError('products', error);
+    return data as Row<'products'>;
+  }
+
   async findBalance(
     businessId: string,
     productId: string,
@@ -107,6 +151,18 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
       .eq('location_id', locationId);
     if (error) throw toRepositoryError('inventory_balances', error);
     return data ?? [];
+  }
+
+  /** Small, fully paginated projection for the dashboard's low-stock check. */
+  async findDashboardStockBalances(businessId: string): Promise<DashboardStockBalance[]> {
+    const query = this.client.from('inventory_balances')
+      .select('id,quantity_on_hand,quantity_reserved,quantity_available,products(name,sku,reorder_level)')
+      .eq('business_id', businessId);
+    try {
+      return await fetchAllRows<DashboardStockBalance>(query);
+    } catch (error) {
+      throw toRepositoryError('inventory_balances', error);
+    }
   }
 
   /**
@@ -178,6 +234,22 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
       }
     }
 
+    const existingSourceMovement = await this.findMovementBySourceIdentity(movement);
+    if (existingSourceMovement) {
+      const balance = await this.findBalance(
+        movement.business_id!,
+        movement.product_id!,
+        movement.location_id!,
+      );
+      if (!balance) {
+        throw toRepositoryError('inventory_balances', {
+          message: `inventory_balances not found for product ${movement.product_id}`,
+          code: 'LEDGR001',
+        });
+      }
+      return { movement: existingSourceMovement, balance };
+    }
+
     const movementRow: InsertDto<'stock_movements'> = clientKey
       ? ({ ...movement, client_key: clientKey } as InsertDto<'stock_movements'>)
       : movement;
@@ -187,7 +259,22 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
       .insert(movementRow as never)
       .select('*')
       .single();
-    if (movementError) throw toRepositoryError('stock_movements', movementError);
+
+    // The database trigger is the race-safe backstop: concurrent duplicate
+    // inserts cause the later row to be skipped. Re-read that row rather than
+    // treating PostgREST's empty single-row response as a stock write failure.
+    if (movementError) {
+      const racedDuplicate = await this.findMovementBySourceIdentity(movement);
+      if (racedDuplicate && movementError.code === 'PGRST116') {
+        const balance = await this.findBalance(
+          movement.business_id!,
+          movement.product_id!,
+          movement.location_id!,
+        );
+        if (balance) return { movement: racedDuplicate, balance };
+      }
+      throw toRepositoryError('stock_movements', movementError);
+    }
 
     const balance = await this.findBalance(
       movement.business_id!,
@@ -201,6 +288,71 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
       });
     }
     return { movement: createdMovement, balance };
+  }
+
+  /** Look up a movement identity used by document-backed sale/purchase writes. */
+  private async findMovementBySourceIdentity(
+    movement: Partial<InsertDto<'stock_movements'>>,
+  ): Promise<Row<'stock_movements'> | null> {
+    if (!movement.business_id || !movement.source_type || !movement.source_id
+      || !movement.product_id || !movement.location_id
+      || !['sale', 'purchase'].includes(String(movement.movement_type))) return null;
+    const { data, error } = await this.client
+      .from('stock_movements')
+      .select('*')
+      .eq('business_id', movement.business_id)
+      .eq('source_type', movement.source_type)
+      .eq('source_id', movement.source_id)
+      .eq('product_id', movement.product_id)
+      .eq('location_id', movement.location_id)
+      .limit(1);
+    if (error) throw toRepositoryError('stock_movements', error);
+    return data?.[0] ?? null;
+  }
+
+  /** Filter already-recorded identities from a movement batch before insert. */
+  private async filterExistingSourceMovements(
+    movements: InsertDto<'stock_movements'>[],
+  ): Promise<InsertDto<'stock_movements'>[]> {
+    const sourceGroups = new Map<string, InsertDto<'stock_movements'>[]>();
+    for (const movement of movements) {
+      if (!movement.business_id || !movement.source_type || !movement.source_id
+        || !['sale', 'purchase'].includes(String(movement.movement_type))) continue;
+      const groupKey = JSON.stringify([movement.business_id, movement.source_type, movement.source_id]);
+      sourceGroups.set(groupKey, [...(sourceGroups.get(groupKey) ?? []), movement]);
+    }
+
+    const existingIdentities = new Set<string>();
+    for (const group of sourceGroups.values()) {
+      const first = group[0];
+      const { data, error } = await this.client
+        .from('stock_movements')
+        .select('product_id, location_id')
+        .eq('business_id', first.business_id!)
+        .eq('source_type', first.source_type!)
+        .eq('source_id', first.source_id!)
+        .in('product_id', [...new Set(group.map((movement) => movement.product_id!))])
+        .in('location_id', [...new Set(group.map((movement) => movement.location_id!))]);
+      if (error) throw toRepositoryError('stock_movements', error);
+      for (const row of data ?? []) {
+        existingIdentities.add(JSON.stringify([
+          first.business_id, first.source_type, first.source_id, row.product_id, row.location_id,
+        ]));
+      }
+    }
+
+    const seenInBatch = new Set<string>();
+    return movements.filter((movement) => {
+      if (!movement.business_id || !movement.source_type || !movement.source_id
+        || !movement.product_id || !movement.location_id) return true;
+      const identity = JSON.stringify([
+        movement.business_id, movement.source_type, movement.source_id,
+        movement.product_id, movement.location_id,
+      ]);
+      if (existingIdentities.has(identity) || seenInBatch.has(identity)) return false;
+      seenInBatch.add(identity);
+      return true;
+    });
   }
 
   /** Idempotency lookup: find a stock movement previously recorded under a client_key. */
@@ -255,8 +407,10 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
 
       const alreadyRecorded = new Set((existing ?? []).map((row) => row.client_key));
       toInsert = movements.filter((m) => !m.client_key || !alreadyRecorded.has(m.client_key));
-      if (toInsert.length === 0) return [];
     }
+
+    toInsert = await this.filterExistingSourceMovements(toInsert);
+    if (toInsert.length === 0) return [];
 
     const query = this.client.from('stock_movements');
     const { data, error } = keys.length > 0
@@ -315,6 +469,24 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
    * journal.
    */
   async recordInventoryJournalMovement(input: InventoryJournalMovementInput): Promise<InventoryJournalMovementResult> {
+    if (input.kind === 'adjustment' && !input.reference?.trim() && !input.notes?.trim()) {
+      throw new ValidationError(
+        'stock_movements',
+        'inventory-adjustment-reason-required',
+        undefined,
+        { includeResource: false },
+      );
+    }
+    const lineTotals = new Map<string, { quantity: number; totalCost: number }>();
+    for (const line of input.lines) {
+      const quantity = Math.abs(Number(line.quantity));
+      const unitCost = Number(line.unitCost) || 0;
+      const current = lineTotals.get(line.productId) ?? { quantity: 0, totalCost: 0 };
+      current.quantity += quantity;
+      current.totalCost += quantity * unitCost;
+      lineTotals.set(line.productId, current);
+    }
+
     const { data, error } = await (this.client as unknown as {
       rpc: (fn: 'record_inventory_journal_movement', args: { p_payload: Record<string, unknown> }) =>
         Promise<{ data: InventoryJournalMovementResult | null; error: { code?: string; message?: string } | null }>;
@@ -328,7 +500,11 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
         movement_type: input.movementType ?? null,
         reference: input.reference ?? null,
         notes: input.notes ?? null,
-        lines: input.lines.map((l) => ({ product_id: l.productId, quantity: Math.abs(Number(l.quantity)), unit_cost: Number(l.unitCost) || 0 })),
+        lines: [...lineTotals].map(([productId, total]) => ({
+          product_id: productId,
+          quantity: total.quantity,
+          unit_cost: total.quantity ? total.totalCost / total.quantity : 0,
+        })),
       },
     });
     if (error) throw toRepositoryError('stock_movements', error);
@@ -549,6 +725,37 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
       .eq('business_id', businessId);
     if (error) throw toRepositoryError('v_reorder_alerts', error);
     return data ?? [];
+  }
+
+  /** Complete organisation-wide dashboard stock summary. Pagination avoids PostgREST's row cap. */
+  async getDashboardSummary(businessId: string): Promise<{
+    stockValue: number;
+    lowStockCount: number;
+    stockoutCount: number;
+    trackedBalanceCount: number;
+  }> {
+    type BalanceSummaryRow = {
+      id: string;
+      quantity_on_hand: number;
+      quantity_reserved: number;
+      average_cost: number;
+      products: { reorder_level: number | null; track_inventory: boolean; is_active: boolean; deleted_at: string | null } | null;
+    };
+    const rows = await fetchAllRows<BalanceSummaryRow>(
+      this.client.from('inventory_balances')
+        .select('id, quantity_on_hand, quantity_reserved, average_cost, products!inner(reorder_level, track_inventory, is_active, deleted_at)')
+        .eq('business_id', businessId),
+    );
+    const tracked = rows.filter((row) => row.products?.track_inventory && row.products.is_active && !row.products.deleted_at);
+    return tracked.reduce((summary, row) => {
+      const available = Number(row.quantity_on_hand ?? 0) - Number(row.quantity_reserved ?? 0);
+      const reorderLevel = row.products?.reorder_level;
+      summary.stockValue += Number(row.quantity_on_hand ?? 0) * Number(row.average_cost ?? 0);
+      summary.trackedBalanceCount += 1;
+      if (reorderLevel !== null && reorderLevel !== undefined && available <= Number(reorderLevel)) summary.lowStockCount += 1;
+      if (available <= 0) summary.stockoutCount += 1;
+      return summary;
+    }, { stockValue: 0, lowStockCount: 0, stockoutCount: 0, trackedBalanceCount: 0 });
   }
 
   /**

@@ -89,6 +89,45 @@ const ROLE_ALIASES: Record<string, string> = {
   staff: 'accountant',
 };
 
+const ALLOWED_CLINICAL_ROLES = new Set([
+  'reception',
+  'nurse',
+  'clinician',
+  'lab_tech',
+  'radiologist',
+  'pharmacist',
+  'billing_clerk',
+  'medical_director',
+]);
+
+const CLINICAL_ROLE_ALIASES: Record<string, string> = {
+  doctor: 'clinician',
+  physician: 'clinician',
+  md: 'clinician',
+  triage_nurse: 'nurse',
+  triage: 'nurse',
+  receptionist: 'reception',
+  front_desk: 'reception',
+  lab_technician: 'lab_tech',
+  laboratory: 'lab_tech',
+  radiology_tech: 'radiologist',
+  pharmacy: 'pharmacist',
+  hmo_clerk: 'billing_clerk',
+  insurance_clerk: 'billing_clerk',
+};
+
+function normalizeClinicalRole(input: unknown): { ok: boolean; value: string | null } {
+  if (input === undefined || input === null || String(input).trim() === '') {
+    return { ok: true, value: null };
+  }
+  const normalized = String(input).trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const mapped = CLINICAL_ROLE_ALIASES[normalized] ?? normalized;
+  if (ALLOWED_CLINICAL_ROLES.has(mapped)) {
+    return { ok: true, value: mapped };
+  }
+  return { ok: false, value: null };
+}
+
 function normalizeRole(input: string): string | null {
   const lower = (input || '').trim().toLowerCase();
   const mapped = ROLE_ALIASES[lower] ?? lower;
@@ -299,6 +338,7 @@ serve(async (req) => {
       email?: string;
       phone?: string;
       role?: string;
+      clinical_role?: string | null;
       full_name?: string;
       reset_password?: boolean;
     };
@@ -314,8 +354,22 @@ serve(async (req) => {
     const businessId = (body.business_id || '').trim();
     const rawPhone = (body.phone || '').trim();
     const rawRole = (body.role || '').trim();
+    const clinicalRoleParsed = normalizeClinicalRole(body.clinical_role);
     const fullName = (body.full_name || '').trim();
     const wantsPasswordReset = body.reset_password === true;
+
+    if (!clinicalRoleParsed.ok) {
+      return new Response(
+        JSON.stringify({
+          error: `Invalid clinical_role '${body.clinical_role}'. Allowed: ${Array.from(ALLOWED_CLINICAL_ROLES).join(', ')}`,
+        }),
+        {
+          status: 400,
+          headers: { ...corsHeadersForRequest(_req), 'Content-Type': 'application/json' },
+        },
+      );
+    }
+    const clinicalRole = clinicalRoleParsed.value;
 
     if (!businessId) {
       return new Response(JSON.stringify({ error: 'business_id is required' }), {
@@ -700,6 +754,7 @@ serve(async (req) => {
           .from('business_users')
           .update({
             role,
+            clinical_role: clinicalRole,
             is_active: true,
             invited_by: callerId,
             invited_at: now,
@@ -720,12 +775,13 @@ serve(async (req) => {
         return new Response(
           JSON.stringify({
             success: true,
-            message: `${identity} has been re-added to the business as ${role}.`,
+            message: `${identity} has been re-added to the business as ${clinicalRole ? `${clinicalRole} (${role})` : role}.`,
             member: {
               user_id: targetUser.id,
               email: publicEmail,
               phone: publicPhone,
               role,
+              clinical_role: clinicalRole,
               business_id: businessId,
               reactivated: true,
             },
@@ -747,6 +803,7 @@ serve(async (req) => {
         business_id: businessId,
         user_id: targetUser.id,
         role,
+        clinical_role: clinicalRole,
         is_active: true,
         invited_by: callerId,
         invited_at: now,
@@ -790,7 +847,7 @@ serve(async (req) => {
     return new Response(
       JSON.stringify({
         success: true,
-        message: `${identity} has been added to the business as ${role}.`,
+        message: `${identity} has been added to the business as ${clinicalRole ? `${clinicalRole} (${role})` : role}.`,
         member: {
           id: inserted?.id,
           user_id: targetUser.id,
@@ -798,6 +855,7 @@ serve(async (req) => {
           phone: publicPhone,
           full_name: profile?.full_name ?? null,
           role,
+          clinical_role: clinicalRole,
           business_id: businessId,
         },
         // Returned once — see the note on the reactivation branch above.

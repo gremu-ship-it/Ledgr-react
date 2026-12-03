@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { repos } from '@/lib/repositories';
 import { FinancialStatementRepository } from '@/dal/repositories/FinancialStatementRepository';
 import type { EquityRollForwardLine } from '@/dal/repositories/FinancialStatementRepository';
@@ -11,6 +11,9 @@ import { exportReportAsPDF, exportReportAsXBRL } from '@/lib/reportExports';
 import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { businessRowToBranding } from '@/lib/documents/types';
 import type { Row } from '@/dal/types/database';
+import { ReportExportButtons } from './ReportExportButtons';
+import { downloadFile, generateCSV, reportFilename } from '@/lib/reports/export';
+import { printElementRef } from '@/services/reportPrintService';
 
 function formatAccounting(amount: number, formatCurrency: (value: number) => string): string {
   const formatted = formatCurrency(Math.abs(amount));
@@ -32,6 +35,7 @@ interface Props {
   periodStart: string;
   periodEnd: string;
   businessName?: string;
+  standalone?: boolean;
 }
 
 function EquityRow({ row, formatCurrency }: { row: EquityRollForwardLine; formatCurrency: (value: number) => string }) {
@@ -50,7 +54,7 @@ function EquityRow({ row, formatCurrency }: { row: EquityRollForwardLine; format
   );
 }
 
-export function StatementOfChangesInEquity({ businessId, periodStart, periodEnd }: Props) {
+export function StatementOfChangesInEquity({ businessId, periodStart, periodEnd, standalone = false }: Props) {
   const { t } = useTranslation();
   const format = useLocaleFormat();
   const [notes, setNotes] = useState('');
@@ -65,6 +69,8 @@ export function StatementOfChangesInEquity({ businessId, periodStart, periodEnd 
 
   const formatMwk = (value: number) => format.currency(value, 'MWK');
   const periodLabel = t('reports.period', { start: format.date(periodStart), end: format.date(periodEnd) });
+  // Printed from the report card itself: same figures, same sections.
+  const reportContentRef = useRef<HTMLDivElement>(null);
   const businessBranding = brandBusiness
     ? businessRowToBranding(brandBusiness as Row<'businesses'>)
     : { name: brandName || 'Business', logoUrl: logoUrl || null, brandColor: brandColor || null, baseCurrency: 'MWK' };
@@ -132,6 +138,43 @@ export function StatementOfChangesInEquity({ businessId, periodStart, periodEnd 
     });
   };
 
+  const handleExportCSV = () => {
+    if (!soce) return;
+    const headers = [
+      t('reports.shared.accountName'),
+      t('reports.opening'),
+      t('reports.netProfit'),
+      t('reports.contributions'),
+      t('reports.drawingsDividends'),
+      t('reports.other'),
+      t('reports.closing'),
+    ];
+    const lines = [soce.shareCapital, soce.retainedEarnings, soce.reserves];
+    const rows: (string | number | null)[][] = lines.map((line) => [
+      line.label,
+      line.openingBalance,
+      line.netProfitAllocation,
+      line.contributions,
+      line.drawingsOrDividends,
+      line.otherMovements,
+      line.closingBalance,
+    ]);
+    rows.push([
+      t('reports.totalEquity'),
+      soce.totalOpeningEquity,
+      null,
+      null,
+      null,
+      null,
+      soce.totalClosingEquity,
+    ]);
+    downloadFile(
+      generateCSV(headers, rows),
+      reportFilename('changes-in-equity', periodStart, periodEnd),
+      'text/csv;charset=utf-8',
+    );
+  };
+
   const handleExportXBRL = () => {
     if (!soce) return;
     exportReportAsXBRL({
@@ -162,15 +205,27 @@ export function StatementOfChangesInEquity({ businessId, periodStart, periodEnd 
   }
 
   return (
-    <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
-      <ReportHeader
-        title={t('reports.statementOfChangesInEquity')}
-        subtitle={`${periodLabel} · ${t('reports.currencyNote', { currency: 'MWK' })}`}
-        notes={notes}
-        onNotesChange={setNotes}
-        onExportPDF={handleExportPDF}
-        onExportXBRL={handleExportXBRL}
-      />
+    <div ref={reportContentRef} className="overflow-x-auto rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+      {standalone ? (
+        <ReportExportButtons
+          onExportCSV={handleExportCSV}
+          onExportPDF={() => printElementRef(reportContentRef.current, {
+            title: t('reports.statementOfChangesInEquity'),
+            subtitle: periodLabel,
+            companyName: brandName,
+            orientation: 'landscape',
+          })}
+        />
+      ) : (
+        <ReportHeader
+          title={t('reports.statementOfChangesInEquity')}
+          subtitle={`${periodLabel} · ${t('reports.currencyNote', { currency: 'MWK' })}`}
+          notes={notes}
+          onNotesChange={setNotes}
+          onExportPDF={handleExportPDF}
+          onExportXBRL={handleExportXBRL}
+        />
+      )}
 
       {!soce.reconciles && (
         <div className="mb-4 flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">

@@ -186,7 +186,13 @@ export class FinancialStatementRepository extends BaseRepository<'accounts'> {
    */
   private async computeBalances(
     businessId: string,
-    options: { asOfDate?: string; dateFrom?: string; dateTo?: string; includeOpeningBalances: boolean },
+    options: {
+      asOfDate?: string;
+      dateFrom?: string;
+      dateTo?: string;
+      includeOpeningBalances: boolean;
+      excludeReversalPairs?: boolean;
+    },
   ): Promise<AccountBalance[]> {
     const accounts = await this.client
       .from('accounts')
@@ -200,10 +206,20 @@ export class FinancialStatementRepository extends BaseRepository<'accounts'> {
 
     let query = this.client
       .from('journal_lines')
-      .select('account_id, is_debit, amount_base, journal_entries!inner(entry_date, status, business_id)')
+      .select('account_id, is_debit, amount_base, journal_entries!inner(entry_date, status, business_id, reversal_of)')
       .eq('business_id', businessId)
       .eq('journal_entries.business_id', businessId)
       .in('journal_entries.status', ['posted', 'reversed']);
+
+    // Period-performance reports exclude both sides of a reversal pair: the
+    // original is marked `reversed`, while its mirror has `reversal_of` set.
+    // Keep the default inclusive behavior for point-in-time balances, which
+    // must continue to reflect the complete posted ledger.
+    if (options.excludeReversalPairs) {
+      query = query
+        .neq('journal_entries.status', 'reversed')
+        .is('journal_entries.reversal_of', null);
+    }
 
     if (options.asOfDate) {
       query = query.lte('journal_entries.entry_date', options.asOfDate);
@@ -674,6 +690,7 @@ export class FinancialStatementRepository extends BaseRepository<'accounts'> {
       dateFrom: periodStart,
       dateTo: periodEnd,
       includeOpeningBalances: false,
+      excludeReversalPairs: true,
     });
 
     const comparativeBalances = (comparativePeriodStart && comparativePeriodEnd)
@@ -681,6 +698,7 @@ export class FinancialStatementRepository extends BaseRepository<'accounts'> {
           dateFrom: comparativePeriodStart,
           dateTo: comparativePeriodEnd,
           includeOpeningBalances: false,
+          excludeReversalPairs: true,
         })
       : null;
 
@@ -998,6 +1016,14 @@ export class FinancialStatementRepository extends BaseRepository<'accounts'> {
    */
   async getCashPosition(businessId: string, asOfDate: string): Promise<number> {
     return this.getCashAndEquivalentsBalance(businessId, asOfDate);
+  }
+
+  /** Posted-ledger balance for bank-designated accounts only. */
+  async getBankCashPosition(businessId: string, asOfDate: string): Promise<number> {
+    const balances = await this.computeBalances(businessId, { asOfDate, includeOpeningBalances: true });
+    return balances
+      .filter((balance) => balance.account.account_type === 'asset' && balance.account.is_bank_account)
+      .reduce((sum, balance) => sum + balance.balance, 0);
   }
 
   /**

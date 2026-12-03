@@ -7,12 +7,14 @@ import { createLogger } from '@/lib/logger';
 
 const log = createLogger('AcceptInvitationPage');
 import { useAppStore } from '@/store/useAppStore';
+import { getClinicalRoleConfig } from '@/lib/healthcare/roles';
 
 type PageState = 'loading' | 'success' | 'error' | 'needs_login';
 
 interface AcceptResult {
   business_id: string;
   role: string;
+  clinical_role?: string | null;
   business_name: string;
 }
 
@@ -86,6 +88,7 @@ export function AcceptInvitationPage() {
       setResult({
         business_id: response.business_id || '',
         role: response.role || 'member',
+        clinical_role: response.clinical_role ?? null,
         business_name: response.business_name || t('invite.theBusiness'),
       });
       setTimeout(() => navigate('/dashboard', { replace: true }), 1500);
@@ -109,6 +112,7 @@ export function AcceptInvitationPage() {
     const accepted: AcceptResult = {
       business_id: response.business_id || '',
       role: response.role || 'member',
+      clinical_role: response.clinical_role ?? null,
       business_name: response.business_name || t('invite.theBusiness'),
     };
     setResult(accepted);
@@ -116,7 +120,7 @@ export function AcceptInvitationPage() {
 
     const { data: memberships } = await supabase
       .from('business_users')
-      .select('role, business:businesses!inner(*)')
+      .select('role, clinical_role, business:businesses!inner(*)')
       .eq('user_id', currentUser!.id)
       .eq('is_active', true)
       .eq('businesses.is_active', true)
@@ -125,13 +129,18 @@ export function AcceptInvitationPage() {
     if (memberships) {
       type JoinRow = {
         role: string;
+        clinical_role?: string | null;
         business: Record<string, unknown> | Record<string, unknown>[] | null;
       };
       const mapped = (memberships as unknown as JoinRow[])
         .map((row) => {
           const business = Array.isArray(row.business) ? row.business[0] : row.business;
           if (!business) return null;
-          return { business, role: row.role } as unknown as Parameters<typeof setBusinesses>[0][number];
+          return {
+            business,
+            role: row.role,
+            clinical_role: row.clinical_role ?? null,
+          } as unknown as Parameters<typeof setBusinesses>[0][number];
         })
         .filter((m): m is NonNullable<typeof m> => m !== null);
 
@@ -141,7 +150,8 @@ export function AcceptInvitationPage() {
       if (newBiz) setCurrentBusiness(newBiz);
     }
 
-    setTimeout(() => navigate('/dashboard', { replace: true }), 2500);
+    const acceptedClinical = getClinicalRoleConfig(accepted.clinical_role);
+    setTimeout(() => navigate(acceptedClinical?.homePath ?? '/dashboard', { replace: true }), 2500);
   }, [currentUser, navigate, setBusinesses, setCurrentBusiness, t]);
 
   useEffect(() => {
@@ -215,7 +225,12 @@ export function AcceptInvitationPage() {
           {t('invite.welcomeTitle', { business: result?.business_name ?? t('invite.theBusiness') })}
         </h1>
         <p className="mt-2 text-sm text-gray-500">
-          {t('invite.joinedAs', { role: result?.role?.replace('_', ' ') ?? t('invite.member') })}
+          {t('invite.joinedAs', {
+            role:
+              getClinicalRoleConfig(result?.clinical_role)?.label ??
+              result?.role?.replace('_', ' ') ??
+              t('invite.member'),
+          })}
         </p>
       </div>
     </div>
