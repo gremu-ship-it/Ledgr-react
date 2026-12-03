@@ -131,7 +131,8 @@ export function ConsultationRoomPage() {
 
   const businessId = useAppStore((state) => state.currentBusiness?.business?.id ?? null);
   const doctorId = useAppStore((state) => state.currentUser?.id ?? null);
-  const { canWrite } = usePermissions();
+  const { canWrite, canWriteClinicalNotes } = usePermissions();
+  const canEditClinical = canWrite && (canWriteClinicalNotes ?? canWrite);
   const [triageVisit, setTriageVisit] = useState<PatientVisit | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
@@ -274,7 +275,7 @@ export function ConsultationRoomPage() {
             <Button
               className="mt-4"
               isLoading={startingVisit}
-              disabled={!canWrite}
+              disabled={!canEditClinical}
               onClick={() => void startVisit(patient)}
             >
               <Stethoscope className="h-4 w-4" aria-hidden />
@@ -469,7 +470,7 @@ export function ConsultationRoomPage() {
             size="sm"
             onClick={() => void handleMarkReviewed()}
             isLoading={reviewingResults}
-            disabled={!canWrite}
+            disabled={!canEditClinical}
           >
             {t('healthcare.review.markReviewed')}
           </Button>
@@ -483,7 +484,7 @@ export function ConsultationRoomPage() {
           consultation={consultationQuery.data ?? null}
           prescriptions={prescriptionsQuery.data ?? []}
           labOrders={labOrdersQuery.data ?? []}
-          canWrite={canWrite}
+          canWrite={canEditClinical}
           onRecordVitals={() => setTriageVisit(visit)}
           onSaved={async (message) => {
             setStatusMessage(message);
@@ -517,7 +518,7 @@ export function ConsultationRoomPage() {
         businessId={businessId}
         visit={visit}
         doctorId={doctorId}
-        canWrite={canWrite}
+        canWrite={canEditClinical}
         onSaved={async (message) => {
           setStatusMessage(message);
           await invalidateVisit();

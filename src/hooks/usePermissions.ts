@@ -1,5 +1,6 @@
 import { useAppStore } from '@/store/useAppStore';
 import type { OrganisationCapability } from '@/lib/capabilities/profile';
+import { getClinicalRoleConfig, normalizeClinicalRole } from '@/lib/healthcare/roles';
 
 /**
  * All permission booleans derived from the current user's role
@@ -465,55 +466,45 @@ export function usePermissions(): Permissions {
 
   if (base.isGuest) return GUEST;
 
-  const canReadClinicalNotes = clinicalRole
-    ? ['clinician', 'nurse', 'medical_director', 'pharmacist', 'lab_tech', 'radiologist'].includes(clinicalRole)
+  const clinicalProfile = getClinicalRoleConfig(clinicalRole);
+  const normalizedClinicalRole = clinicalProfile?.value ?? clinicalRole;
+  const isClinicPrivileged = role === 'owner' || role === 'admin';
+
+  const canReadClinicalNotes = clinicalProfile
+    ? clinicalProfile.canReadClinicalNotes
     : ['owner', 'admin', 'accountant', 'auditor', 'manager', 'board_member'].includes(role);
 
-  const canWriteClinicalNotes = clinicalRole
-    ? ['clinician', 'medical_director'].includes(clinicalRole)
+  const canWriteClinicalNotes = clinicalProfile
+    ? clinicalProfile.canWriteClinicalNotes
     : ['owner', 'admin', 'accountant'].includes(role);
+
+  if (clinicalProfile && !isClinicPrivileged) {
+    return {
+      ...base,
+      // Clinical practitioners/clerks must be able to save records in their
+      // assigned clinical stations even when paired with a conservative base role.
+      canWrite: true,
+      canViewFinance: clinicalProfile.canViewFinance,
+      canViewInventory: clinicalProfile.canViewInventory,
+      canViewReports: clinicalProfile.canViewReports,
+      canViewPayroll: false,
+      canWritePayroll: false,
+      canDelete: false,
+      canManageUsers: false,
+      canManageBilling: false,
+      clinicalRole: normalizedClinicalRole,
+      canReadClinicalNotes,
+      canWriteClinicalNotes,
+    };
+  }
 
   return {
     ...base,
-    clinicalRole,
+    clinicalRole: normalizedClinicalRole,
     canReadClinicalNotes,
     canWriteClinicalNotes,
   };
 }
-
-const HEALTHCARE_STATION_ALLOWLIST: Readonly<Record<string, readonly string[]>> = {
-  reception: ['/healthcare', '/healthcare/patients'],
-  nurse: ['/healthcare', '/healthcare/patients', '/healthcare/triage', '/healthcare/wards', '/healthcare/admissions'],
-  clinician: [
-    '/healthcare',
-    '/healthcare/patients',
-    '/healthcare/triage',
-    '/healthcare/consultation',
-    '/healthcare/telemedicine',
-    '/healthcare/radiology',
-    '/healthcare/lab',
-    '/healthcare/wards',
-    '/healthcare/admissions',
-  ],
-  lab_tech: ['/healthcare', '/healthcare/patients', '/healthcare/lab'],
-  radiologist: ['/healthcare', '/healthcare/patients', '/healthcare/radiology'],
-  pharmacist: [
-    '/healthcare',
-    '/healthcare/patients',
-    '/healthcare/pharmacy',
-    '/healthcare/catalogue',
-    '/healthcare/inventory',
-  ],
-  billing_clerk: [
-    '/healthcare',
-    '/healthcare/patients',
-    '/healthcare/billing',
-    '/healthcare/insurance',
-    '/healthcare/doctor-fees',
-    '/healthcare/catalogue',
-    '/healthcare/inventory',
-  ],
-};
 
 export function isHealthcarePathAllowedForRole(
   role: string | null,
@@ -521,9 +512,11 @@ export function isHealthcarePathAllowedForRole(
   clinicalRole?: string | null,
 ): boolean {
   if (!role) return false;
-  if (role === 'owner' || role === 'admin' || clinicalRole === 'medical_director') return true;
-  if (clinicalRole && clinicalRole in HEALTHCARE_STATION_ALLOWLIST) {
-    return HEALTHCARE_STATION_ALLOWLIST[clinicalRole].includes(path);
+  const normalized = normalizeClinicalRole(clinicalRole);
+  if (role === 'owner' || role === 'admin' || normalized === 'medical_director') return true;
+  const profile = getClinicalRoleConfig(normalized);
+  if (profile) {
+    return profile.allowedStations.includes(path);
   }
   return false;
 }
@@ -546,15 +539,27 @@ export function isPathAllowedForRole(
     || path.startsWith('/bank-reconciliation/statements/')
     || path.startsWith('/bank-reconciliation/reconcile/');
 
-  // When a granular clinical_role is assigned, enforce focused healthcare station visibility
-  // for non-owner/non-admin staff so Reception only sees Front Desk/Patients, Lab Tech sees Lab, etc.
-  if (
-    isHealthcareRoute &&
-    clinicalRole &&
-    role !== 'owner' &&
-    role !== 'admin'
-  ) {
-    return isHealthcarePathAllowedForRole(role, path, clinicalRole);
+  // When a granular clinical_role is assigned to non-owner/non-admin staff,
+  // isolate access to their assigned healthcare stations + workspace home + support.
+  const clinicalProfile = getClinicalRoleConfig(clinicalRole);
+  if (clinicalProfile && role !== 'owner' && role !== 'admin') {
+    if (isHealthcareRoute) {
+      return isHealthcarePathAllowedForRole(role, path, clinicalProfile.value);
+    }
+    if (path === '/dashboard') return true;
+    if (clinicalProfile.value === 'billing_clerk') {
+      return ['/invoices', '/contacts'].includes(path);
+    }
+    if (clinicalProfile.value === 'medical_director') {
+      return (
+        path === '/reports' ||
+        path.startsWith('/reports/') ||
+        ['/invoices', '/contacts', '/cash-forecast'].includes(path)
+      );
+    }
+    // Doctors, nurses, reception, lab techs, radiologists, and pharmacists stay
+    // focused inside the clinic workspace — no payroll, GL, tax, or settings.
+    return false;
   }
 
   switch (role) {
@@ -664,7 +669,13 @@ export function isPathAllowedForRole(
 export function getHomePathForRole(
   role: string | null,
   isOrgCapabilityEnabled?: (capability: OrganisationCapability) => boolean,
+  clinicalRole?: string | null,
 ): string {
+  const clinicalProfile = getClinicalRoleConfig(clinicalRole);
+  if (clinicalProfile && role && role !== 'owner' && role !== 'admin') {
+    return clinicalProfile.homePath;
+  }
+
   const roleHome = roleHomePath(role);
 
   if (
