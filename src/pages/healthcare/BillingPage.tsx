@@ -26,6 +26,7 @@ import { newSaveClientKey } from '@/services/quickSaveService';
 import {
   createInvoiceForVisit,
   finalizeAndPayVisitInvoice,
+  finalizeVisitInvoice,
   getPatientVisitBill,
   listOpenVisits,
   type BillItem,
@@ -374,6 +375,7 @@ export function BillingPage() {
         dueInDays: selectedProvider.credit_period_days,
         invoiceLines: insurerInvoiceLines,
       });
+      await finalizeVisitInvoice(businessId, invoice.invoiceId);
       setCreatedInvoice(invoice);
 
       let copayInv: CreatedInvoice | null = null;

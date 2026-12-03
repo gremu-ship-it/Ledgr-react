@@ -15297,6 +15297,10 @@ export type Database = {
         Args: { p_user_email_or_id: string; p_business_ids: string[] | null; p_role?: string; p_revoke_others?: boolean }
         Returns: { out_business_id: string; out_business_name: string; out_role: string; out_action: string }[]
       }
+      settle_insurance_claim: {
+        Args: { p_business_id: string | null; p_claim_id: string | null; p_settled_amount: number | null; p_remittance_reference: string | null; p_disallowance_reason?: string | null; p_receivable_account_id?: string | null; p_deposit_account_id?: string | null; p_write_off_account_id?: string | null }
+        Returns: Json
+      }
       start_approval_workflow: {
         Args: { p_business_id: string; p_document_type: string; p_document_id: string }
         Returns: Json

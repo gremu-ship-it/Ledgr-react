@@ -1912,6 +1912,50 @@ export interface FinalizeAndPayVisitInvoiceInput {
 }
 
 /**
+ * Finalize a draft healthcare invoice out of `draft` into `sent` and post
+ * its AR journal entry (`Dr Accounts Receivable / Cr Revenue`).
+ */
+export async function finalizeVisitInvoice(
+  businessId: string,
+  invoiceId: string,
+): Promise<Record<string, unknown>> {
+  const { data: invoiceRow, error: fetchError } = await db
+    .from('invoices')
+    .select('*')
+    .eq('id', invoiceId)
+    .eq('business_id', businessId)
+    .single();
+  if (fetchError) throw fetchError;
+  if (!invoiceRow) throw new Error('Invoice not found.');
+
+  let activeInvoice = invoiceRow as Record<string, unknown>;
+  if (activeInvoice.status === 'draft') {
+    const { data: sentInvoice, error: sentError } = await db
+      .from('invoices')
+      .update({ status: 'sent', updated_at: new Date().toISOString() })
+      .eq('id', invoiceId)
+      .eq('business_id', businessId)
+      .select('*')
+      .single();
+    if (sentError) throw sentError;
+    activeInvoice = (sentInvoice as Record<string, unknown>) ?? activeInvoice;
+
+    try {
+      await createInvoiceReceivableEntry(
+        businessId,
+        activeInvoice as unknown as Parameters<typeof createInvoiceReceivableEntry>[1],
+        null,
+        (activeInvoice.department_id as string | null) ?? null,
+      );
+    } catch (glErr) {
+      console.warn('Invoice AR posting deferred:', glErr);
+    }
+  }
+
+  return activeInvoice;
+}
+
+/**
  * Finalize a draft healthcare invoice (posting Dr AR / Cr Revenue), record
  * payment atomically via `record_invoice_payment`, and advance the patient
  * visit to `completed` when settled.
@@ -1928,38 +1972,7 @@ export async function finalizeAndPayVisitInvoice(
   const amount = roundMoney(toNumber(input.amount));
   if (amount <= 0) throw new Error('Payment amount must be greater than zero.');
 
-  const { data: invoiceRow, error: fetchError } = await db
-    .from('invoices')
-    .select('*')
-    .eq('id', input.invoiceId)
-    .eq('business_id', input.businessId)
-    .single();
-  if (fetchError) throw fetchError;
-  if (!invoiceRow) throw new Error('Invoice not found.');
-
-  let activeInvoice = invoiceRow as Record<string, unknown>;
-  if (activeInvoice.status === 'draft') {
-    const { data: sentInvoice, error: sentError } = await db
-      .from('invoices')
-      .update({ status: 'sent', updated_at: new Date().toISOString() })
-      .eq('id', input.invoiceId)
-      .eq('business_id', input.businessId)
-      .select('*')
-      .single();
-    if (sentError) throw sentError;
-    activeInvoice = (sentInvoice as Record<string, unknown>) ?? activeInvoice;
-
-    try {
-      await createInvoiceReceivableEntry(
-        input.businessId,
-        activeInvoice as unknown as Parameters<typeof createInvoiceReceivableEntry>[1],
-        null,
-        (activeInvoice.department_id as string | null) ?? null,
-      );
-    } catch (glErr) {
-      console.warn('Invoice AR posting deferred:', glErr);
-    }
-  }
+  await finalizeVisitInvoice(input.businessId, input.invoiceId);
 
   const paymentDate = input.paymentDate ?? new Date().toISOString().slice(0, 10);
   const resolvedMethod: 'cash' | 'bank_transfer' | 'cheque' | 'airtel_money' | 'tnm_mpamba' | 'card' | 'other' =

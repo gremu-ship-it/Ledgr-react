@@ -452,6 +452,37 @@ describe('claims lifecycle', () => {
     });
   });
 
+  it('routes claim settlement through settle_insurance_claim RPC when invoice_id is linked', async () => {
+    ins.handlers.set('insurance_claims', () => ({
+      data: claim({ invoice_id: 'invoice-1' }),
+      error: null,
+    }));
+    ins.rpc = { data: { claim_id: CLAIM_ID, invoice_id: 'invoice-1', status: 'settled' }, error: null };
+
+    await settleInsuranceClaim(BUSINESS_ID, CLAIM_ID, {
+      settledAmount: 8_500,
+      remittanceReference: 'EFT-INV-1',
+      disallowanceReason: 'Tariff cap',
+      journal: {
+        receivableAccountId: 'account-ar',
+        depositAccountId: 'account-bank',
+        writeOffAccountId: 'account-writeoff',
+      },
+    });
+
+    expect(ins.rpcCalls).toHaveLength(1);
+    expect(ins.rpcCalls[0].name).toBe('settle_insurance_claim');
+    expect(ins.rpcCalls[0].args).toMatchObject({
+      p_business_id: BUSINESS_ID,
+      p_claim_id: CLAIM_ID,
+      p_settled_amount: 8_500,
+      p_remittance_reference: 'EFT-INV-1',
+      p_receivable_account_id: 'account-ar',
+      p_deposit_account_id: 'account-bank',
+      p_write_off_account_id: 'account-writeoff',
+    });
+  });
+
   it('refuses an overpayment before posting anything', async () => {
     ins.handlers.set('insurance_claims', () => ({ data: claim(), error: null }));
     await expect(

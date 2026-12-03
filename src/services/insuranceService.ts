@@ -751,6 +751,28 @@ export async function settleInsuranceClaim(
       : null;
   const journal = payload.journal ?? fallbackJournal;
 
+  if (row.invoice_id) {
+    const { error: rpcError } = await db.rpc('settle_insurance_claim', {
+      p_business_id: businessId,
+      p_claim_id: claimId,
+      p_settled_amount: settledAmount,
+      p_remittance_reference: payload.remittanceReference.trim(),
+      p_disallowance_reason:
+        disallowance > 0 ? payload.disallowanceReason ?? undefined : undefined,
+      p_receivable_account_id: journal?.receivableAccountId ?? undefined,
+      p_deposit_account_id: journal?.depositAccountId ?? undefined,
+      p_write_off_account_id: journal?.writeOffAccountId ?? undefined,
+    });
+    if (!rpcError) return;
+    const code = (rpcError as { code?: string })?.code ?? '';
+    const message = (rpcError as { message?: string })?.message ?? '';
+    const isMissingRpc =
+      code === '42883' ||
+      code === 'PGRST202' ||
+      message.includes('settle_insurance_claim');
+    if (!isMissingRpc) throw rpcError;
+  }
+
   let journalId: string | null = null;
   if (journal) {
     journalId = await postClaimSettlementJournal(
@@ -784,6 +806,42 @@ export async function settleInsuranceClaim(
     .eq('business_id', businessId);
 
   if (error) throw error;
+
+  if (row.invoice_id) {
+    const { data: linkedInvoice, error: invFetchError } = await db
+      .from('invoices')
+      .select('id, total_amount, amount_paid, status')
+      .eq('id', row.invoice_id)
+      .eq('business_id', businessId)
+      .single();
+    if (!invFetchError && linkedInvoice) {
+      const totalAmount = toMoney(linkedInvoice.total_amount);
+      const existingPaid = toMoney(linkedInvoice.amount_paid);
+      const nextPaid = Math.min(
+        totalAmount,
+        toMoney(existingPaid + settledAmount + Math.max(0, disallowance)),
+      );
+      const nextDue = Math.max(0, toMoney(totalAmount - nextPaid));
+      const nextStatus =
+        nextDue <= 0 && totalAmount > 0
+          ? 'paid'
+          : nextPaid > 0
+            ? 'partially_paid'
+            : linkedInvoice.status;
+
+      const { error: invUpdateError } = await db
+        .from('invoices')
+        .update({
+          amount_paid: nextPaid,
+          amount_due: nextDue,
+          status: nextStatus,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', row.invoice_id)
+        .eq('business_id', businessId);
+      if (invUpdateError) throw invUpdateError;
+    }
+  }
 }
 
 /** CSV headers exactly as remittance clerks and HMO portals expect them. */
