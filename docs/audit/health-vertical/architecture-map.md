@@ -1,6 +1,6 @@
 # Health & Clinic Vertical — Architecture & Boundary Map
 
-**Branch / Commit:** `arena/0bc31ffb-ledgr-react` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`
+**As-Of Branch / Date:** `arena/0bc31ffb-ledgr-react` @ `2026-12-02` UTC (Live Gate v2 @ `f6b7d42`, Staging Cloud Inspection @ `1fcbbc3`)
 
 ---
 
@@ -34,36 +34,42 @@
           └───────────────┬────────────────┘    └──────────▲────────────────────┘
                           │                                │
                           └──────── Handoff Bridges ───────┘
-                            1. Pharmacy Dispense RPC ──► stock_movements + COGS GL
-                            2. Visit / Split Billing ──► invoices + AR/Settlement GL (BROKEN: DEF-01/04a/04b/04c)
-                            3. HMO Settlement ─────────► post_financial_journal (NO invoice sync: DEF-04c)
-                            4. Doctor Accrual/Payout ──► post_financial_journal (Dashboard broken: DEF-07)
-                            5. Campus vs Cost Centre ──► departments ONLY; branches MISSING (DEF-03)
+                            1. Pharmacy Dispense RPC ──► FIXED (WP-16 / 20270114000000)
+                               Batch Receipt Sync ─────► BROKEN (DEF-04e swallowed error)
+                            2. Visit Payment UUID ─────► FIXED (WP-02 / DEF-01)
+                               AR GL / Invoice Repo ───► PARTIAL (DEF-04a/04b open; Race 5c fixed WP-09)
+                            3. HMO Settlement & Claims ► FIXED (WP-10 / 20270119000000; MON-01 WP-13)
+                            4. Inpatient ADT RPCs ─────► FIXED (WP-11 / 20270118000000)
+                            5. Dashboards & AI Context ► FIXED (WP-01 / DEF-07 & DEF-08)
+                            6. Realtime Stock Alerts ──► BLOCKED ON CLOUD (DEF-18: 0 pub tables)
+                            7. Campus vs Cost Centre ──► departments ONLY; branches MISSING (DEF-03)
 ```
 
 ---
 
-## 2. Capability & Navigation Isolation Rules
+## 2. Capability, Role & DEC-03 Branch Boundaries
 
-- **Capability Profile (`src/lib/capabilities/profile.ts`):**
-  - `HEALTHCARE`: `['sales', 'services', 'pos']` -> **`construction: false`**, **`manufacturing: false`**, **`inventory: false`**.
-  - **Consequence:** A pure clinic org never sees `/construction/*`, `/manufacturing/*`, or retail `/warehouse` / `/transfers`. Clinic inventory is served exclusively through `/healthcare/inventory` (`requiredOperatingModels: ['HEALTHCARE']`).
-- **Clinical Role Routing (`src/lib/healthcare/roles.ts` + `src/hooks/usePermissions.ts`):**
+- **Capability Profile (`src/lib/capabilities/profile.ts:97`):**
+  - `HEALTHCARE`: `['sales', 'services', 'pos']` -> `construction: false`, `manufacturing: false`, `inventory: false`.
+  - Pure clinics never expose `/construction/*`, `/manufacturing/*`, or retail `/warehouse` / `/transfers`; clinic inventory is served via `/healthcare/inventory`.
+- **Clinical RBAC (`src/hooks/usePermissions.ts:471-505` + `20270116000000`):**
   - `owner`, `admin`, and `medical_director` access all 15 `/healthcare/*` stations.
-  - Sub-roles (`reception`, `nurse`, `clinician`, `lab_tech`, `radiologist`, `pharmacist`, `billing_clerk`) are restricted to their station allowlists via `isHealthcarePathAllowedForRole`.
-  - **Defect (`DEF-02`):** `usePermissions.ts:484-499` overrides `canWrite = true` for any non-owner/admin holding a `clinical_role`, breaking read-only base roles (`viewer`, `auditor`).
+  - `viewer` and `auditor` base roles stay strictly read-only (`canWrite: false`) and have `0` PHI reads / `0` clinical writes in Postgres (`DEF-02` fixed WP-04).
+  - Non-clinical `accountant` (`clinical_role IS NULL`) has `0` clinical writes and `0` PHI reads.
+- **DEC-03 `billing_clerk` Boundary:**
+  - `public.invoices` RLS (`can_write_sales_invoice_data`) and `record_invoice_payment` (`can_write_sales_data` + `can_access_branch`) evaluate `business_users.role`, not `clinical_role`. A `billing_clerk` paired with `role = 'cashier'` and `branch_id IS NULL` is rejected (`42501`), and `role = 'viewer'` is rejected on `invoices`. Provisioned clinic billing clerks require a branch-bound `cashier` (or `accountant`/`admin`) base role.
 
 ---
 
-## 3. Data & Money Flows (Where Boundaries Break)
+## 3. Data & Money Flows (Current Status)
 
 1. **Clinical Encounter -> Invoice -> Payment -> GL:**
-   - `getPatientVisitBill` aggregates consultation fee, lab, radiology, procedures, prescriptions (**bug: uses `rx.quantity`, not `quantity_dispensed` — `DEF-09`**), and inpatient stays.
-   - `createInvoiceForVisit` directly inserts `invoices` + `invoice_lines` (bypasses `InvoiceRepository.createWithLines`, omits `visit.invoice_id` guard, omits `branch_id`, hardcodes `vat_exempt` — **`DEF-03`, `DEF-04b`**).
-   - `finalizeAndPayVisitInvoice` updates `invoices.status = 'sent'`, swallows AR GL posting errors (`DEF-04a`), and calls `record_invoice_payment` with non-UUID string `hc-pay:...` (**crash `22P02` — `DEF-01`**).
+   - `getPatientVisitBill` (`healthcareService.ts:1466`) still uses prescribed `rx.quantity` (`DEF-09`) and `MEDICAL_TAX_RATE = 0` (`45`).
+   - `createInvoiceForVisit` (`healthcareService.ts:1724-1840`) pre-checks `bill.invoiceId` and Postgres enforces `uq_invoices_visit_id_active` (`20270117000000`), **but** still writes directly (`DEF-04b` repo routing open) with `branch_id = null` (`DEF-03`).
+   - `finalizeVisitInvoice` (`1918-1961`) still swallows AR GL errors (`DEF-04a`), while `finalizeAndPayVisitInvoice` (`1963-2002`) passes valid UUID `p_client_key` values (`DEF-01` fixed).
 2. **Pharmacy Receipt & Dispense -> Inventory Subledger & GL:**
-   - `dispense_prescription_item` RPC (`20270112000000`) atomically locks `prescription_items` + `medication_batches`, enforces FEFO & expiry, inserts `dispensation_records`, inserts `stock_movements`, and writes COGS journal via `postPharmacyDispenseCogs`.
-   - `receiveMedicationBatch` runs `syncBatchReceiptToStockAndGl` asynchronously and swallows failures (`DEF-04e`).
-3. **Branches vs Departments (`20270111000000`):**
-   - `20270111000000` models clinical cost centres (`departments.centre_type` + `hospital_wards.department_id` + `invoice_lines.department_id`) while explicitly reserving `branches` for physical campuses.
-   - However, **zero** healthcare tables carry `branch_id` (`DEF-03`), isolating neither operations nor branch revenue across multi-site clinics.
+   - `dispense_prescription_item` (`20270114000000`) sets `movement_date`, locks `inventory_balances` `FOR UPDATE`, enforces FEFO & expiry, and posts balanced COGS GL (`DEF-15` fixed).
+   - `createMedicationBatch` (`pharmacyService.ts:261`) still swallows `syncBatchReceiptToStockAndGl` errors (`DEF-04e`).
+   - `MedicalInventoryStation.tsx:95-97` subscribes to `['medication_batches', 'stock_movements', 'products']`, **but** `supabase_realtime` publication has `0` tables (`DEF-18`).
+3. **Inpatient ADT & HMO Claims:**
+   - `admit_patient_to_bed`, `transfer_patient_bed`, `discharge_patient` (`20270118000000`) and `settle_insurance_claim` + `trg_insurance_claims_link_invoice` (`20270119000000`) execute atomically in PostgreSQL (`DEF-04d`, `DEF-04c` fixed). Float rounding in `applyCopayCap` / `calculateDoctorCommission` is scheduled for minor-unit / largest-remainder hardening (`MON-01`, **WP-13**).

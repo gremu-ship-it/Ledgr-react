@@ -25,8 +25,8 @@
 
 ### Partially Remediated / Still Open (Release Blockers)
 
-- **Open `P0`:** `DEF-03` (multi-site `branch_id` isolation), `DEF-04a` (fail-closed AR posting), `DEF-04b` (`repos.invoice.createWithLines` routing — DB guard shipped, repo routing open), `DEF-04e` (batch receipt GL fail-closed), `DEF-10a` (allergy/interaction override confirmation), `DEF-10c` (verified lab result overwrite guard).
-- **Open / Blocked `P1`/`P2`:** `DEF-11` (blocked on `0` tables in `supabase_realtime` + staging `realtime` `UNHEALTHY`), `DEF-06a` (cancel/reschedule UI), `DEF-06b` (outbound WhatsApp/SMS reminder PHI), `DEF-09` (dispensed qty billing), `DEF-10b` (signed consultation lock), `DEF-10d` (clinical audit triggers), `DEF-12` (backup export), `DEF-13` (patient edit & check-in redirect), `DEF-14` (`FORCE ROW LEVEL SECURITY`).
+- **Open `P0`:** `DEF-03` (multi-site `branch_id` isolation; interim 2nd-branch block not yet shipped), `DEF-04a` (fail-closed AR posting), `DEF-04b` (`repos.invoice.createWithLines` routing — DB guard shipped, repo routing open), `DEF-04e` (batch receipt GL fail-closed), `DEF-10a` (allergy/interaction override confirmation), `DEF-10c` (verified lab result overwrite guard), **`DEF-12` (reverted `P1 → P0`: healthcare backup export omitted + zero restore drill evidence)**.
+- **Open / Blocked `P1`/`P2`:** `DEF-11` / `DEF-18` (blocked on `0` tables in `supabase_realtime` + staging `realtime` `UNHEALTHY`), `ENV-SMTP-01` (staging `smtp_host: null` / prod `site_url`), `MON-01` (`WP-13` minor-unit allocation hardening), `DEF-06a` (cancel/reschedule UI), `DEF-06b` (outbound WhatsApp/SMS reminder PHI), `DEF-09` (dispensed qty billing & tax), `DEF-10b` (signed consultation lock), `DEF-10d` (clinical audit triggers), `DEF-13` (patient edit & check-in redirect), `DEF-14` (`FORCE ROW LEVEL SECURITY`; `10` zero-policy tables reconciled & `0` `TRUNCATE` grants verified).
 
 ---
 

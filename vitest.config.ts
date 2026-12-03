@@ -24,7 +24,18 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    include: [
+      'src/**/*.test.ts',
+      'src/**/*.test.tsx',
+      'tests/audit/healthcare/DEF-01.record-invoice-payment-uuid.test.ts',
+      'tests/audit/healthcare/DEF-04c.insurance-draft-and-settlement-sync.test.ts',
+      'tests/audit/healthcare/DEF-04d.non-atomic-inpatient-adt.test.ts',
+      'tests/audit/healthcare/DEF-05.sw-phi-cache-policy.test.ts',
+      'tests/audit/healthcare/DEF-07.dashboard-commission-schema-drift.test.ts',
+      'tests/audit/healthcare/DEF-08.ai-context-schema-drift.test.ts',
+      'tests/audit/healthcare/DEF-11.medical-inventory-realtime-table.test.ts',
+      'tests/audit/healthcare/RECON-01.worked-reconciliation-and-vertical-isolation.test.ts',
+    ],
     globals: false,
   },
 });

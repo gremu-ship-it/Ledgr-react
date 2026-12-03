@@ -5,8 +5,8 @@
 **Target Production Project:** `Ledgr` (`hsuhuvuxfuufrlejsatw`) — **UNTOUCHED (`20270113000000`)**
 
 > **Hard Entry Gates (ALL 3 MUST BE GREEN BEFORE STEP 0 RUNS):**
-> 1. **Every §3 / `P0` blocker closed (or formally waived):** **FAIL** (`DEF-03`, `DEF-04a`, `DEF-04b` repo routing, `DEF-04e`, `DEF-10a`, `DEF-10c` OPEN/PARTIAL; plus `DEF-11` blocked on cloud config and `DEF-06a`/`DEF-06b`/`DEF-09`/`DEF-10b`/`DEF-10d`/`DEF-12`/`DEF-13`/`DEF-14` open).
-> 2. **Prompt D (`docs/audit/health-vertical/cloud-verification-results.md`) green:** **FAIL / NOT VERIFIED** (staging `migration repair` held pending `authorization.md`, Edge Functions / GoTrue / staging fast gate `NOT VERIFIED`, `DEF-11` Realtime `FAIL` with `0` tables in `supabase_realtime` and staging `realtime` `UNHEALTHY`).
+> 1. **Every §3 / `P0` blocker closed (or formally waived):** **FAIL** (`DEF-03`, `DEF-04a`, `DEF-04b` repo routing, `DEF-04e`, `DEF-10a`, `DEF-10c`, **`DEF-12` (reverted `P1 → P0`)** OPEN/PARTIAL; plus `DEF-11` blocked by **`DEF-18`** on cloud config and `DEF-06a`/`DEF-06b`/`DEF-09`/`DEF-10b`/`DEF-10d`/`DEF-13`/`DEF-14`/`ENV-SMTP-01`/`MON-01` open).
+> 2. **Prompt D (`docs/audit/health-vertical/cloud-verification-results.md`) green:** **FAIL / NOT VERIFIED** (staging `migration repair` held pending `authorization.md`, Edge Functions / GoTrue (`ENV-SMTP-01`) / staging fast gate `NOT VERIFIED`, `DEF-11`/`DEF-18` Realtime `FAIL` with `0` tables in `supabase_realtime` and staging `realtime` `UNHEALTHY`).
 > 3. **Human sign-off recorded in `docs/audit/health-vertical/sign-off.md`:** **MISSING** (`sign-off.md` does not exist).
 
 ---
@@ -15,12 +15,11 @@
 
 - [ ] **0a. Production `HEALTHCARE` tenant check:** Run strictly read-only against `Ledgr` (`hsuhuvuxfuufrlejsatw`):
   ```sql
-  SELECT b.id, b.name, bom.operating_models
+  SELECT b.id, b.name, b.operating_models
   FROM public.businesses b
-  JOIN public.business_operating_models bom ON bom.business_id = b.id
-  WHERE 'HEALTHCARE' = ANY(bom.operating_models);
+  WHERE 'HEALTHCARE' = ANY(b.operating_models);
   ```
-  - **Stop rule:** If `row_count > 0`, **STOP immediately** — open defects (`DEF-03`, `DEF-04a`, `DEF-04e`, `DEF-10a`, `DEF-10c`, `DEF-11`, etc.) are live production incidents; decide hotfix vs disabling `HEALTHCARE` feature flag before proceeding.
+  - **Stop rule:** If `row_count > 0`, **STOP immediately** — open defects (`DEF-03`, `DEF-04a`, `DEF-04e`, `DEF-10a`, `DEF-10c`, `DEF-12`, `DEF-11`/`DEF-18`, etc.) are live production incidents; decide hotfix vs disabling `HEALTHCARE` feature flag before proceeding.
 - [ ] **0b. Production catalog baseline check:** Confirm `hsuhuvuxfuufrlejsatw` matches `main` (`20270113000000` / `225` migrations) via counts (`tables`, `pg_policies`, `pg_proc`) and spot-diff against `ledgr-staging` (`bkxzgkurcqvccsdjmqzg`) before `db push`.
 - [ ] **0c. Production backup & test restore:** Verify a fresh automated/manual backup on `hsuhuvuxfuufrlejsatw` AND complete a verified test restore into an isolated scratch project/branch.
 
