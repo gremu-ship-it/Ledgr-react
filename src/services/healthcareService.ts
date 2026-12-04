@@ -2244,7 +2244,8 @@ async function attachCostCentresToBillItems(
  * visit to it. Medical lines are VAT exempt, so tax fields stay at zero.
  *
  * A patient is not an AR customer, so the caller chooses the payer contact
- * (the patient's customer record, an insurer, or a corporate account).
+ * (an insurer, a corporate account, or a customer contact created for the
+ * patient under Contacts — patients are never contacts; see HEALTH-004).
  */
 export async function createInvoiceForVisit(input: {
   businessId: string;

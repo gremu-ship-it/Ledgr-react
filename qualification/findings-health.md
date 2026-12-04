@@ -146,7 +146,7 @@ conflicting lines succeeds only through the trusted service_role path (which the
 
 **6. Local-harness reproduction (embedded PG 17.10, full migration build, Demo-Health shape: healthcare business, owner + `billing_clerk`, 7 patients, 0 branches, 0 contacts).** 8/8 checks: owner picker query **0 rows**; billing-clerk picker query **0 rows**; both roles read all **7** patients (RLS fine); after inserting ONE customer contact, **both** roles see it (policy fine); customer/active/not-deleted filters behave; zero branches, no branch predicate in the query. Scratch harness deleted after the run — no product code, policy, or migration touched.
 
-**7. Classification: LINKAGE GAP** (missing feature present since the picker's introduction in `ff836b5`; not a regression; not by design — the hint text promises patients). Severity **P2**: on any org with 0 contacts the healthcare billing form cannot invoice anyone (hard `contact_id` gate); workaround exists (manually create a customer contact named after the patient in `/contacts`). Register row: **HEALTH-004 | P2 | OPEN — diagnosed; product decision pending.**
+**7. Classification: LINKAGE GAP** (missing feature present since the picker's introduction in `ff836b5`; not a regression; not by design — the hint text promises patients). Severity **P2**: on any org with 0 contacts the healthcare billing form cannot invoice anyone (hard `contact_id` gate); workaround exists (manually create a customer contact named after the patient in `/contacts`). Register row: **HEALTH-004 | P2 | CLOSED (by design, Option C copy fix, 2026-12-04) — see decision addendum below.**
 
 **Product decision needed — options and who would see patient names under each:**
 - **A. Auto-provision a contact per patient at registration** (+ `contacts.patient_id` link). Patient names become contacts → visible to **every active business member** (owner, admins, accountants, cashiers, supervisors…) in `/contacts`, invoice pickers, reports, and AI context — i.e. to roles that healthcare RLS currently keeps away from the `patients` table. Widest exposure; simplest.
@@ -154,3 +154,16 @@ conflicting lines succeeds only through the trusted service_role path (which the
 - **C. Treat as by-design + fix the copy.** Re-word the hint to "insurer or corporate account — create a customer contact for each patient under Contacts first"; optionally surface the 2 existing `insurance_providers` rows in the insurer picker. **No new name exposure to anyone**; billing keeps its manual-contact step.
 
 **Recommendation for the principal:** C short-term (copy fix, zero privacy surface), A or B as the real product decision — the choice is exactly "who may see patient names outside the clinical circle."
+
+**Decision addendum (2026-12-04, principal): Option C adopted.** Patients staying out of the picker is
+**by design**; the misleading promise is removed in copy. Applied: (1) `healthcare.billing.invoiceCustomerHint`
+re-worded — "An insurer or corporate account. Patients are not listed here — create a customer contact for
+each patient under Contacts first."; (2) `healthcare.insurance.billing.contactHint` extended — "…Create the
+insurer's customer contact under Contacts first."; (3) `createInvoiceForVisit` docstring in
+`healthcareService.ts` corrected to match (it previously repeated the "patient's customer record" promise).
+Other locales (fr/ny/pt/sw) do not carry these keys — en-only change, `translationCoverage` 2/2 green,
+`tsc -b` clean. **Deferred, not implemented:** the optional surfacing of `insurance_providers` in the
+insurer picker — `invoices.contact_id` is a NOT NULL FK to `contacts`, so listing insurers would require
+provisioning contact rows at selection time (Option-B territory); left for a separate product decision.
+Options A (auto-provision a contact per patient) and B (billing-page merge with patient linkage) remain
+open future decisions; nothing in C prevents either later. Register row updated to CLOSED (by design).
