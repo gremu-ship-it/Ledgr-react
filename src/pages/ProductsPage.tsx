@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, Trash2, Pencil, AlertCircle, CheckCircle,
-  Package, BarChart3, ArrowUpDown, X, Search, Upload, Barcode,
+  Package, BarChart3, ArrowUpDown, X, Search, Upload, Barcode, AlertTriangle,
 } from 'lucide-react';
 import { formatMwkDetailed } from '@/lib/formatters';
 import { useAppStore } from '@/store/useAppStore';
@@ -25,6 +25,15 @@ import { useInventoryPageLabels } from '@/hooks/useInventoryPageLabels';
 import { PullToRefreshIndicator } from '@/components/mobile/PullToRefreshIndicator';
 import { SwipeableRow } from '@/components/mobile/SwipeableRow';
 import { EmptyState, InventoryEmptyState } from '@/components/ui/EmptyState';
+import {
+  PRODUCT_TYPE_FILTER_ORDER,
+  PRODUCT_TYPE_LABELS,
+  canonicaliseProductType,
+  productTypeLabel,
+  toSelectableProductType,
+  type ProductTypeValue,
+} from '@/lib/products/productTypes';
+import { invalidateProductCaches } from '@/lib/products/productQueryKeys';
 
 // ── Formatters ────────────────────────────────────────────────────────────────
 
@@ -41,7 +50,13 @@ interface ProductForm {
   name: string;
   sku: string;
   description: string;
-  product_type: 'product' | 'service';
+  /**
+   * Every value the `products_product_type_check` constraint admits, not just
+   * `'product' | 'service'`. Typing this narrowly is what let the form silently
+   * rewrite a `raw_material` row to `'product'` on save: the `<select>` had no
+   * option for the stored value, so the browser fell back to the first one.
+   */
+  product_type: ProductTypeValue;
   unit_of_measure: string;
   sale_price: string;
   purchase_price: string;
@@ -68,7 +83,7 @@ interface MovementForm {
 }
 
 const EMPTY_PRODUCT: ProductForm = {
-  name: '', sku: '', description: '', product_type: 'product',
+  name: '', sku: '', description: '', product_type: 'trading_good',
   unit_of_measure: '', sale_price: '', purchase_price: '',
   track_inventory: false, reorder_level: '', reorder_quantity: '',
   inventory_account_id: '', cogs_account_id: '',
@@ -94,6 +109,28 @@ function Alert({ type, message }: { type: 'success' | 'error'; message: string }
   );
 }
 
+/**
+ * Colour per product type.
+ *
+ * Raw materials and finished goods used to fall into the same blue "Product"
+ * pill as trading goods, so the one distinction that matters on this page —
+ * what you buy versus what production makes — was invisible.
+ */
+function productTypeBadgeClass(productType: string | null | undefined): string {
+  switch (canonicaliseProductType(productType)) {
+    case 'raw_material':
+      return 'bg-amber-50 text-amber-700';
+    case 'finished_good':
+      return 'bg-emerald-50 text-emerald-700';
+    case 'wip':
+      return 'bg-orange-50 text-orange-700';
+    case 'service':
+      return 'bg-purple-50 text-purple-700';
+    default:
+      return 'bg-blue-50 text-blue-700';
+  }
+}
+
 // ── Product Modal ─────────────────────────────────────────────────────────────
 
 function ProductModal({
@@ -110,7 +147,12 @@ function ProductModal({
       name: existing.name ?? '',
       sku: existing.sku ?? '',
       description: existing.description ?? '',
-      product_type: (existing.product_type as 'product' | 'service') ?? 'product',
+      // A genuine raw material / finished good / wip round-trips untouched, so
+      // opening the modal cannot reclassify it. Only the legacy aliases collapse
+      // — they are exact synonyms of trading_good, and they have no `<option>`
+      // of their own, so leaving them literal would make the select show the
+      // wrong type while the form still held the old value.
+      product_type: toSelectableProductType(existing.product_type),
       unit_of_measure: existing.unit_of_measure ?? '',
       sale_price: String(existing.sale_price ?? ''),
       purchase_price: String(existing.purchase_price ?? ''),
@@ -147,19 +189,29 @@ function ProductModal({
       const salePrice = parseFloat(form.sale_price);
       if (isNaN(salePrice) || salePrice < 0) throw new Error('Enter a valid sale price');
 
+      // Persist the canonical type. Legacy aliases (`product`, `goods`,
+      // `inventory`) collapse onto `trading_good` here so re-saving an old row
+      // upgrades it rather than perpetuating the drift; a genuine raw material
+      // or finished good passes through untouched.
+      const productType = canonicaliseProductType(form.product_type);
+
       const payload: InsertDto<'products'> = {
         business_id: businessId,
         name: form.name.trim(),
         sku: form.sku || null,
         description: form.description || null,
-        product_type: form.product_type,
+        product_type: productType,
         unit_of_measure: form.unit_of_measure || null,
         sale_price: salePrice,
         purchase_price: parseFloat(form.purchase_price) || 0,
         currency: 'MWK',
         sales_tax_code: 'vat_standard',
         purchase_tax_code: 'vat_standard',
-        track_inventory: form.product_type === 'product' ? form.track_inventory : false,
+        // Only a service is untracked. Raw materials and finished goods are
+        // held in stock exactly like trading goods, and gating on the literal
+        // 'product' meant a raw material could never be tracked — so its
+        // purchase was expensed instead of capitalised.
+        track_inventory: form.product_type === 'service' ? false : form.track_inventory,
         reorder_level: form.reorder_level ? parseFloat(form.reorder_level) : null,
         reorder_quantity: form.reorder_quantity ? parseFloat(form.reorder_quantity) : null,
         // null = fall back to the chart-of-accounts defaults (1141 / 5100).
@@ -182,8 +234,13 @@ function ProductModal({
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['products'] });
-      setAlert({ type: 'success', message: existing ? 'Product updated.' : 'Product added.' });
+      // Every catalogue-derived list, not just this page's. A create here used
+      // to invalidate only ['products'], leaving the supplier-bill and invoice
+      // pickers (['products_all'], ['products_trackable'], the mobile keys)
+      // serving a cached list — so a newly added raw material was genuinely
+      // absent from the bill's item dropdown until the cache expired.
+      invalidateProductCaches(queryClient);
+      setAlert({ type: 'success', message: existing ? 'Item updated.' : 'Item added.' });
       // Brief success flash, but close promptly — the save itself is a single
       // insert, so holding the modal for a full second made recording a
       // product feel much slower than it is.
@@ -196,7 +253,7 @@ function ProductModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div className="w-full max-w-xl rounded-2xl bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-          <h2 className="text-base font-semibold text-gray-900">{existing ? 'Edit Product' : 'Add Product / Service'}</h2>
+          <h2 className="text-base font-semibold text-gray-900">{existing ? 'Edit Item' : 'Add Item'}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
         </div>
 
@@ -212,16 +269,33 @@ function ProductModal({
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Type</label>
-              <select value={form.product_type} onChange={(e) => set('product_type', e.target.value)}
+              <label htmlFor="product_type" className="mb-1 block text-sm font-medium text-gray-700">Type</label>
+              <select id="product_type" value={form.product_type}
+                onChange={(e) => set('product_type', e.target.value)}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500">
-                <option value="product">Physical Product</option>
+                {/* The four physical types the constraint accepts. 'Trading Good'
+                    is what "Physical Product" always meant; raw materials and
+                    finished goods are what this screen previously could not
+                    create at all, even though the purchasing and manufacturing
+                    screens depend on them. */}
+                <option value="trading_good">{PRODUCT_TYPE_LABELS.trading_good} — bought and sold as-is</option>
+                <option value="raw_material">{PRODUCT_TYPE_LABELS.raw_material} — consumed in production</option>
+                <option value="finished_good">{PRODUCT_TYPE_LABELS.finished_good} — produced for sale</option>
+                {/* WIP is produced by a production run, never typed in, but an
+                    existing row must still round-trip rather than be rewritten. */}
+                {form.product_type === 'wip' && (
+                  <option value="wip">{PRODUCT_TYPE_LABELS.wip}</option>
+                )}
                 {(servicesEnabled || form.product_type === 'service') && (
                   <option value="service" disabled={!servicesEnabled}>
                     {servicesEnabled ? 'Service' : 'Service (not enabled)'}
                   </option>
                 )}
               </select>
+              <p className="mt-1 text-xs text-gray-500">
+                Raw materials are what you buy from suppliers; finished goods are what production
+                makes from them. Both appear on supplier bills.
+              </p>
             </div>
 
             <div>
@@ -260,13 +334,17 @@ function ProductModal({
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
             </div>
 
-            {form.product_type === 'product' && (
+            {/* Every physical type is stockable. Gating this on the literal
+                'product' value hid the inventory + cost-of-sales accounts for
+                raw materials and finished goods, which are the types that most
+                need them. */}
+            {form.product_type !== 'service' && (
               <>
                 <div className="col-span-2 flex items-center gap-2">
                   <input type="checkbox" id="track_inventory" checked={form.track_inventory}
                     onChange={(e) => set('track_inventory', e.target.checked)}
                     className="h-4 w-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500" />
-                  <label htmlFor="track_inventory" className="text-sm text-gray-700">Track inventory for this product</label>
+                  <label htmlFor="track_inventory" className="text-sm text-gray-700">Track inventory for this item</label>
                 </div>
 
                 {form.track_inventory && (
@@ -341,7 +419,7 @@ function ProductModal({
           </button>
           <button onClick={() => mutation.mutate()} disabled={mutation.isPending}
             className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-60 transition-colors">
-            {mutation.isPending ? 'Saving…' : existing ? 'Save Changes' : 'Add Product'}
+            {mutation.isPending ? 'Saving…' : existing ? 'Save Changes' : 'Add Item'}
           </button>
         </div>
       </div>
@@ -391,20 +469,34 @@ function ProductsTab({ businessId, initialSearch, businessName }: {
   const [editing, setEditing] = useState<Row<'products'> | undefined>();
   const [deleting, setDeleting] = useState<Row<'products'> | undefined>();
   const [isLabelModalOpen, setIsLabelModalOpen] = useState(false);
+  /** Product-type filter. `'all'` shows everything, which is the default. */
+  const [typeFilter, setTypeFilter] = useState<'all' | ProductTypeValue>('all');
+  /** Include archived (inactive) rows in the list. */
+  const [showInactive, setShowInactive] = useState(false);
 
   const onRefresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ['products', businessId] });
   };
   const { containerRef, pullDistance, isRefreshing, progress } = usePullToRefresh({ onRefresh, disabled: !isMobile });
 
+  /**
+   * The catalogue list.
+   *
+   * Archived rows are fetched too, and hidden in `filtered` unless the user asks
+   * for them. Previously the query itself filtered them out, so a deactivated
+   * raw material vanished from this page with no way to find it again — and
+   * because `findAllProducts` did the same, it disappeared from the bill picker
+   * too, with nothing on screen explaining why.
+   */
   const { data: products = [], isLoading } = useQuery({
-    queryKey: ['products', businessId],
+    queryKey: ['products', businessId, showInactive ? 'with-inactive' : 'active'],
     queryFn: async () => {
-      const { data, error } = await repos.inventory['client']
+      const base = repos.inventory['client']
         .from('products')
         .select('*')
-        .eq('business_id', businessId)
-        .eq('is_active', true)
+        .eq('business_id', businessId);
+      const scoped = showInactive ? base : base.eq('is_active', true);
+      const { data, error } = await scoped
         .is('deleted_at', null)
         .order('name', { ascending: true });
       if (error) throw new Error(error.message);
@@ -422,15 +514,47 @@ function ProductsTab({ businessId, initialSearch, businessName }: {
       if (error) throw new Error(error.message);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['products'] });
+      invalidateProductCaches(queryClient);
       setDeleting(undefined);
     },
   });
 
-  const filtered = (products as Row<'products'>[]).filter((p) =>
-    p.name.toLowerCase().includes(search.toLowerCase()) ||
-    (p.sku ?? '').toLowerCase().includes(search.toLowerCase()),
-  );
+  const filtered = (products as Row<'products'>[])
+    .filter((p) => showInactive || p.is_active !== false)
+    .filter((p) => typeFilter === 'all' || canonicaliseProductType(p.product_type) === typeFilter)
+    .filter((p) =>
+      p.name.toLowerCase().includes(search.toLowerCase()) ||
+      (p.sku ?? '').toLowerCase().includes(search.toLowerCase()) ||
+      (p.description ?? '').toLowerCase().includes(search.toLowerCase()),
+    );
+
+  /** Counts per type for the filter chips — computed from the unfiltered list. */
+  const typeCounts = useMemo(() => {
+    const counts = new Map<ProductTypeValue, number>();
+    for (const p of products as Row<'products'>[]) {
+      if (!showInactive && p.is_active === false) continue;
+      const type = canonicaliseProductType(p.product_type);
+      counts.set(type, (counts.get(type) ?? 0) + 1);
+    }
+    return counts;
+  }, [products, showInactive]);
+
+  /**
+   * Duplicate names, surfaced rather than silently tolerated.
+   *
+   * Live tenants have rows such as three "Concrete Block (Hollow 200mm)" entries
+   * with different prices and stock settings. On a bill picker they are
+   * indistinguishable, so the user picks one at random and the stock or GL
+   * posting lands wherever that row's accounts point.
+   */
+  const duplicateNames = useMemo(() => {
+    const seen = new Map<string, number>();
+    for (const p of filtered) {
+      const key = p.name.trim().toLowerCase();
+      seen.set(key, (seen.get(key) ?? 0) + 1);
+    }
+    return new Set([...seen.entries()].filter(([, n]) => n > 1).map(([name]) => name));
+  }, [filtered]);
 
   const labelProducts = useMemo<BarcodeLabelProduct[]>(
     () => (products as Row<'products'>[]).map((product) => ({
@@ -470,10 +594,67 @@ function ProductsTab({ businessId, initialSearch, businessName }: {
             onClick={() => { setEditing(undefined); setShowModal(true); }}
             className="flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-600 active:scale-95 transition-all shadow-sm"
           >
-            <Plus className="h-4 w-4" />{isMobile ? 'Add' : 'Add Product'}
+            <Plus className="h-4 w-4" />{isMobile ? 'Add' : 'Add Item'}
           </button>
         </div>
       </div>
+
+      {/* Type filter + archived toggle. Without these, a raw material was only
+          findable by scrolling one long mixed list, and an archived one was not
+          findable at all. */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setTypeFilter('all')}
+          aria-pressed={typeFilter === 'all'}
+          className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+            typeFilter === 'all'
+              ? 'border-brand-500 bg-brand-50 text-brand-700'
+              : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
+          }`}
+        >
+          All ({isLoading ? (products as Row<'products'>[]).length : filtered.length})
+        </button>
+        {PRODUCT_TYPE_FILTER_ORDER
+          .filter((type) => (typeCounts.get(type) ?? 0) > 0)
+          .map((type) => (
+            <button
+              key={type}
+              type="button"
+              onClick={() => setTypeFilter(typeFilter === type ? 'all' : type)}
+              aria-pressed={typeFilter === type}
+              className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                typeFilter === type
+                  ? 'border-brand-500 bg-brand-50 text-brand-700'
+                  : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
+              }`}
+            >
+              {PRODUCT_TYPE_LABELS[type]} ({typeCounts.get(type)})
+            </button>
+          ))}
+        <label className="ml-auto flex items-center gap-1.5 text-xs text-gray-600">
+          <input
+            type="checkbox"
+            checked={showInactive}
+            onChange={(e) => setShowInactive(e.target.checked)}
+            className="h-3.5 w-3.5 rounded border-gray-300 text-brand-500 focus:ring-brand-500"
+          />
+          Show archived
+        </label>
+      </div>
+
+      {duplicateNames.size > 0 && (
+        <div className="mb-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span>
+            {duplicateNames.size === 1
+              ? `1 item name is duplicated (${[...duplicateNames][0]}).`
+              : `${duplicateNames.size} item names are duplicated.`}{' '}
+            Duplicates are indistinguishable on supplier bills and invoices — open each one and
+            either archive the obsolete copy or make the names unique with a size, grade or SKU.
+          </span>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="space-y-3">{[...Array(5)].map((_, i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-gray-100" />)}</div>
@@ -487,7 +668,16 @@ function ProductsTab({ businessId, initialSearch, businessName }: {
             variant="search"
           />
         ) : (
-          <InventoryEmptyState onAction={() => { setEditing(undefined); setShowModal(true); }} />
+          <>
+            <InventoryEmptyState onAction={() => { setEditing(undefined); setShowModal(true); }} />
+            {/* A supplier bill can only offer what exists here, and several
+                tenants have an entirely empty catalogue while assuming their
+                "direct materials" are stored somewhere else. */}
+            <p className="mx-auto mt-4 max-w-md text-center text-xs text-gray-500">
+              Raw materials, finished goods and trading goods all live here. A supplier bill can
+              only offer items you have added to this catalogue.
+            </p>
+          </>
         )
       ) : isMobile ? (
         <div className="space-y-3">
@@ -506,8 +696,8 @@ function ProductsTab({ businessId, initialSearch, businessName }: {
                     {p.sku && <p className="text-[11px] font-mono text-gray-500">{p.sku}</p>}
                     {p.description && <p className="mt-1 line-clamp-2 text-xs text-gray-500">{p.description}</p>}
                   </div>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${p.product_type === 'service' ? 'bg-purple-50 text-purple-700' : 'bg-blue-50 text-blue-700'}`}>
-                    {p.product_type}
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${productTypeBadgeClass(p.product_type)}`}>
+                    {productTypeLabel(p.product_type)}
                   </span>
                 </div>
                 <div className="mt-3 flex items-center justify-between">
@@ -541,8 +731,8 @@ function ProductsTab({ businessId, initialSearch, businessName }: {
                       {p.description && <div className="text-xs text-gray-600 truncate max-w-xs">{p.description}</div>}
                     </td>
                     <td className={`hidden sm:table-cell ${tdClass}`}>
-                      <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${p.product_type === 'service' ? 'bg-purple-50 text-purple-700' : 'bg-blue-50 text-blue-700'}`}>
-                        {p.product_type === 'service' ? 'Service' : 'Product'}
+                      <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${productTypeBadgeClass(p.product_type)}`}>
+                        {productTypeLabel(p.product_type)}
                       </span>
                     </td>
                     <td className={`hidden sm:table-cell ${tdClass} text-gray-500`}>{p.sku ?? '—'}</td>
@@ -1108,6 +1298,9 @@ export function ProductsPage() {
           await importValidatedRows(businessId, 'products', rows);
           await queryClient.invalidateQueries({ queryKey: ['products', businessId] });
           await queryClient.invalidateQueries({ queryKey: ['balances', businessId] });
+          // An import can add raw materials and finished goods too; the
+          // purchasing pickers must see them immediately.
+          invalidateProductCaches(queryClient);
         }}
       />
     </div>

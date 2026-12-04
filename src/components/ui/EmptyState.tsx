@@ -197,9 +197,9 @@ export function InventoryEmptyState({ onAction }: { onAction?: () => void }) {
   return (
     <EmptyState
       icon={Package}
-      title="No products yet"
-      description="Add your first product to start tracking inventory, sales, and stock levels across branches."
-      actionLabel="Add Product"
+      title="No items yet"
+      description="Add your first item — a raw material you buy, a finished good you make, or a trading good you resell. Bills, invoices and stock levels all draw on this catalogue."
+      actionLabel="Add Item"
       onAction={onAction}
       variant="inventory"
     />

@@ -33,6 +33,10 @@ import {
   SuccessBanner,
 } from '@/components/construction/constructionUi';
 import { ConstructionDeliveryNoteForm } from '@/components/construction/ConstructionDeliveryNoteForm';
+import {
+  compareProductsForPicker,
+  groupProductsByType,
+} from '@/lib/products/productTypes';
 import { ConstructionGoodsReceiptForm } from '@/components/construction/ConstructionGoodsReceiptForm';
 import { ApprovalBanner } from '@/components/approvals/ApprovalBanner';
 
@@ -276,7 +280,15 @@ function CreatePurchaseOrderForm({
   projectId?: string;
   sites: Array<{ id: string; site_code: string; site_name: string; project_ref: string }>;
   suppliers: Array<{ id: string; name: string }>;
-  products: Array<{ id: string; name: string; unit_of_measure?: string | null }>;
+  products: Array<{
+    id: string;
+    name: string;
+    unit_of_measure?: string | null;
+    product_type?: string | null;
+    sku?: string | null;
+    description?: string | null;
+    track_inventory?: boolean | null;
+  }>;
   baseCurrency: string;
   onCreated: (poId: string, number: string) => void;
 }) {
@@ -394,10 +406,20 @@ function CreatePurchaseOrderForm({
                   className={FIELD_CLASS}
                 >
                   <option value="">{t('construction.procurement.purchaseOrders.selectProduct')}</option>
-                  {products.map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {entry.name}
-                    </option>
+                  {/* Grouped by type, and searchable above, because this is the
+                      screen where a site buys direct materials. A flat list of
+                      every catalogue row gave no way to tell a raw material from
+                      a service. */}
+                  {groupProductsByType(
+                    [...products].sort(compareProductsForPicker),
+                  ).map((group) => (
+                    <optgroup key={group.type} label={group.label}>
+                      {group.products.map((entry) => (
+                        <option key={entry.id} value={entry.id}>
+                          {entry.sku ? `${entry.name} — ${entry.sku}` : entry.name}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </Field>

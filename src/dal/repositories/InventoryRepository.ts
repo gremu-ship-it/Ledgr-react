@@ -769,14 +769,26 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
       .eq('business_id', businessId)
       .eq('is_active', true)
       .eq('track_inventory', true)
+      .is('deleted_at', null)
       .order('name', { ascending: true });
     if (error) throw toRepositoryError('products', error);
     return data ?? [];
   }
 
   /**
-   * Fetch all active products (including non-tracked) for a business.
-   * Used by TransfersPage when transferring any product.
+   * Fetch every live product for a business — trading goods, raw materials,
+   * work in progress, finished goods and services alike.
+   *
+   * This is the picker source for supplier bills and expenses, which is why it
+   * must NOT filter on `product_type`: a raw material is the single most common
+   * thing a user buys, and an earlier version of the purchasing flow only ever
+   * showed end products. Type grouping belongs to the UI (see
+   * `@/lib/products/productTypes`), not to this query.
+   *
+   * Soft-deleted rows are excluded. `ProductsPage` deletes by setting
+   * `deleted_at` AND `is_active = false`, but other paths (and direct edits)
+   * can set `deleted_at` alone; without this filter a deleted product stayed
+   * selectable on every bill and invoice forever.
    */
   async findAllProducts(businessId: string): Promise<Row<'products'>[]> {
     const { data, error } = await this.client
@@ -784,6 +796,7 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
       .select('*')
       .eq('business_id', businessId)
       .eq('is_active', true)
+      .is('deleted_at', null)
       .order('name', { ascending: true });
     if (error) throw toRepositoryError('products', error);
     return data ?? [];
