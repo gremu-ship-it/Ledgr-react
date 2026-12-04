@@ -19,6 +19,7 @@ import {
   StageBadge,
 } from '@/components/healthcare/healthcareUi';
 import { SplitBillingCard } from '@/components/healthcare/SplitBillingCard';
+import { ContactModal } from '@/components/contacts/ContactModal';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
 import { repos } from '@/lib/repositories';
@@ -80,6 +81,8 @@ export function BillingPage() {
 
   const [contactId, setContactId] = useState('');
   const [copayContactId, setCopayContactId] = useState('');
+  // HEALTH-004 Tier-1: inline customer-contact creation from the payer picker.
+  const [showCustomerModal, setShowCustomerModal] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [createdInvoice, setCreatedInvoice] = useState<CreatedInvoice | null>(null);
   const [createdCopayInvoice, setCreatedCopayInvoice] = useState<CreatedInvoice | null>(null);
@@ -162,6 +165,20 @@ export function BillingPage() {
       null,
     [matchedProvider, providerId, providers],
   );
+
+  // HEALTH-004 Tier-1: prefill for inline customer-contact creation from the
+  // payer picker. Patient-derived contacts follow the "First Last (MRN)"
+  // convention so AR staff can disambiguate same-name patients; insurer
+  // contacts use the provider name as registered.
+  const customerContactPrefill = useMemo(() => {
+    if (isInsuranceBill) {
+      return (selectedProvider?.name ?? bill?.insuranceProvider ?? '').trim();
+    }
+    const patient = selectedVisit?.patient ?? null;
+    if (!patient) return '';
+    const name = patientDisplayName(patient);
+    return patient.mrn ? `${name} (${patient.mrn})` : name;
+  }, [bill?.insuranceProvider, isInsuranceBill, selectedProvider?.name, selectedVisit?.patient]);
 
   const effectiveCopayPercent = useMemo(() => {
     if (copayPercent !== null && copayPercent.trim() !== '') {
@@ -925,6 +942,20 @@ export function BillingPage() {
                       : t('healthcare.billing.invoiceCustomerHint')}
                   </span>
                 </label>
+                {canWrite && !contactsQuery.isLoading && (contactsQuery.data ?? []).length === 0 ? (
+                  <div className="flex w-full flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
+                    <span className="min-w-[200px] flex-1 text-xs text-amber-800">
+                      {t('healthcare.billing.noCustomerContacts')}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => setShowCustomerModal(true)}
+                    >
+                      {t('healthcare.billing.createCustomerContact')}
+                    </Button>
+                  </div>
+                ) : null}
                 {isInsuranceBill && splitBreakdown && splitBreakdown.patientCopay > 0 ? (
                   <label className="min-w-[240px] flex-1">
                     <span className="text-xs font-semibold text-gray-600">
@@ -1053,6 +1084,19 @@ export function BillingPage() {
           )}
         </div>
       )}
+      {showCustomerModal && businessId ? (
+        <ContactModal
+          contactType="customer"
+          businessId={businessId}
+          defaultName={customerContactPrefill}
+          onClose={() => setShowCustomerModal(false)}
+          onCreated={(contact) => {
+            setContactId(contact.id);
+            void queryClient.invalidateQueries({ queryKey: ['contacts'] });
+            setShowCustomerModal(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

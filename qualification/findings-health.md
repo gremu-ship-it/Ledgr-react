@@ -167,3 +167,37 @@ insurer picker — `invoices.contact_id` is a NOT NULL FK to `contacts`, so list
 provisioning contact rows at selection time (Option-B territory); left for a separate product decision.
 Options A (auto-provision a contact per patient) and B (billing-page merge with patient linkage) remain
 open future decisions; nothing in C prevents either later. Register row updated to CLOSED (by design).
+
+**Enhancement addendum (2026-12-04, principal: "choose the best recommendation" → Tier 1 + Tier 3):**
+the Option-C copy fix is complemented by bounded improvements; A/B remain deferred product decisions
+and this row stays CLOSED (by design). Implemented on this branch:
+
+- **Tier-1 UI (BillingPage):** when the payer picker's contact list is empty and the user can write,
+  an amber CTA row offers **Create customer contact**, opening the shared `ContactModal` inline with a
+  prefill — `First Last (MRN)` for the selected visit's patient (the disambiguation convention), or the
+  provider/bill insurer name in insurance mode. On create the contact is selected immediately and
+  `['contacts']` is invalidated. New en keys `healthcare.billing.noCustomerContacts` /
+  `createCustomerContact` (en-only; other locales lack the block).
+- **Tier-1 insurer surfacing (migration `20270130000000_insurance_provider_contact_link.sql`,
+  structural only):** `insurance_providers.contact_id → contacts(id) ON DELETE SET NULL` + partial
+  unique index `uq_insurance_providers_contact_id`. `insuranceService.createInsuranceProvider`
+  provisions a `customer` contact and links it; `updateInsuranceProvider` syncs the linked contact's
+  name/active flag (so `setInsuranceProviderActive` deactivates the AR contact too); unlinked legacy
+  providers are left alone. Typed via the `PatchedTables.insurance_providers` overlay and
+  `InsuranceProvider.contact_id`.
+- **Tier-3 demo backfill:** `scripts/demo/seed_healthcare_payer_contacts.sql` (idempotent; no deletes;
+  the only UPDATE is the guarded `contact_id IS NULL` link) creates one `First Last (MRN)` customer
+  contact per patient and links one contact per unlinked provider, reusing same-named contacts.
+  `run-seed.mjs` gained `--sql=<file>` (plain filenames only, `scripts/demo/`-scoped) and accepts a
+  HEALTHCARE business for custom seeds; README documents usage. **Prod application is the principal's:**
+  migration `20270130000000` (after `20270129000000`), then
+  `DATABASE_URL=... node scripts/demo/run-seed.mjs 9fcd8091-5e25-4fed-bad6-609d47ebfdde --sql=seed_healthcare_payer_contacts.sql --allow-remote`
+  (expected first run: "7 patient contact(s) created, 2 provider(s) linked"; re-run: all zeros).
+- **Verification:** embedded-PG 17.10 harness 10/10 (column/FK/index shape; seed creates, is
+  idempotent, incremental, unique index refuses double-link, same-name reuse — scratch deleted);
+  `insuranceService` unit 23/23 (4 new: provisioning+link, rename sync, deactivate sync, unlinked
+  no-op); full unit suite **394 files / 2772 tests green** — this also **fixed a pre-existing RED**:
+  `manufacturingFoundationMigration.test.ts` head-allowlist had not been re-registered since
+  `20270127000000` (guard `20270129000000` + staged `20270128000150/000200` were missing; all four
+  plus `20270130000000` now registered); release specs `database.test.ts` +
+  `healthcare-insurance-claims.test.ts` 44 passed / 13 skipped; `tsc -b` clean; translationCoverage 2/2.

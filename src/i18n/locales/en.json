@@ -6100,6 +6100,8 @@
       "invoiceHint": "Creates a draft accounts-receivable invoice for the selected payer.",
       "invoiceCustomer": "Invoice customer / payer",
       "invoiceCustomerHint": "An insurer or corporate account. Patients are not listed here — create a customer contact for each patient under Contacts first.",
+      "noCustomerContacts": "No customer contacts yet — invoices can only be issued to a customer contact.",
+      "createCustomerContact": "Create customer contact",
       "selectCustomer": "Select a customer",
       "createInvoice": "Create invoice",
       "creatingInvoice": "Creating…",

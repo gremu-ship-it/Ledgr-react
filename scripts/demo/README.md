@@ -72,3 +72,30 @@ drifted.
 - 6d retention reconciliation
 
 See `DEMO_SEED_REPORT.md` for the full execution report, schema mapping and findings.
+
+## Healthcare payer-contact seed (HEALTH-004)
+
+`seed_healthcare_payer_contacts.sql` provisions the AR contacts a healthcare demo clinic needs so the
+billing form is usable: the billing picker lists `contacts` only (patients and insurers are not
+contacts by design — see `qualification/findings-health.md` HEALTH-004, Option C).
+
+What it does (idempotent; no deletes):
+
+1. Creates one `customer` contact per patient named `First Last (MRN)` — the same convention the
+   billing page's inline-create prefill uses. Skips patients whose contact name already exists.
+2. Creates one `customer` contact per unlinked `insurance_providers` row and records it in
+   `insurance_providers.contact_id` (reusing a same-named contact when one exists). The only
+   `UPDATE` the seed makes is that guarded link.
+
+Usage (same runner as the construction/manufacturing seed):
+
+```bash
+# local
+node scripts/demo/run-seed.mjs <business-id> --sql=seed_healthcare_payer_contacts.sql
+
+# hosted — requires DATABASE_URL and the explicit remote flag
+DATABASE_URL=... node scripts/demo/run-seed.mjs <business-id> --sql=seed_healthcare_payer_contacts.sql --allow-remote
+```
+
+Example (production demo org): business `Demo Health` = `9fcd8091-5e25-4fed-bad6-609d47ebfdde`.
+Re-running is a no-op ("0 patient contact(s) created, 0 provider(s) linked").

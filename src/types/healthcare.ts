@@ -535,6 +535,12 @@ export interface InsuranceProvider {
   receivable_account_id?: string | null;
   settlement_account_id?: string | null;
   write_off_account_id?: string | null;
+  /**
+   * AR contact (public.contacts, contact_type 'customer') that payer invoices
+   * are issued to — HEALTH-004 Tier-1 link (20270130000000 migration).
+   * Provisioned by insuranceService on create; NULL until linked (legacy rows).
+   */
+  contact_id?: string | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
