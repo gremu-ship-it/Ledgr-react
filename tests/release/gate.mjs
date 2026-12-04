@@ -11,6 +11,7 @@ export const suites = {
   'construction-projects.test.ts': 'construction-projects.json',
   'construction-project-audit-ownership.test.ts': 'construction-project-audit-ownership.json',
   'construction-project-existing-chain.test.ts': 'construction-project-existing-chain.json',
+  'construction-nv09-journey.test.ts': 'construction-nv09-journey.json',
   'cash-forecast.test.ts': 'cash-forecast.json',
   'construction-multilevel-boq.test.ts': 'construction-multilevel-boq.json',
   'construction-project-namespace.test.ts': 'construction-project-namespace.json',
