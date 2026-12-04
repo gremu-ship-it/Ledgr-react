@@ -40,7 +40,9 @@ describe('manufacturing foundation migration contract', () => {
     // engine, manufacturing costing, and the healthcare clinic foundation.
     // 20270105000000 restores the manufacturing dashboard capability contract
     // after reconciling the production-only 20261125161314 hotfix; 20270106000000
-    // adds payroll branch attribution.
+    // adds payroll branch attribution. 20270127000000 restores the stock-transfer
+    // dispatch closing UPDATE after 20270107000000 wrote to a dispatched_by column
+    // that stock_transfers has never had.
     // Keep the migration head list below aligned with both lines.
     expect([
       '20261224000003',
@@ -125,6 +127,7 @@ describe('manufacturing foundation migration contract', () => {
       '20270124000000',
       '20270125000000',
       '20270126000000',
+      '20270127000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);
