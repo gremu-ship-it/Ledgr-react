@@ -65,6 +65,19 @@ Per the principal's round-3 directive item 3: one plain-language paragraph per f
 
 **HEALTH-003 — DEF-19 tax policy (WP-19a, `0d31b32`, migration `20270126000000`, `src/lib/healthcare/tax.ts`).** What was implemented: healthcare billing now has a configurable tax policy instead of a hardcoded 0%. The migration added `healthcare_tax_mode` (default `'exempt'`) and `healthcare_taxable_categories` columns on `public.businesses`; `tax.ts` resolves rates accordingly — in the default exempt mode `MEDICAL_TAX_RATE = 0` is preserved (the Malawi MRA statutory exemption for medical services), while a clinic that needs it can switch to resolving rates through `tax_configurations` + `products.sales_tax_code` (e.g. taxable OTC pharmacy/device lines). On main: **yes** — on `origin/main`, **not behind a feature flag**; the mode is a per-business **database column** with a conservative `exempt` default, i.e. configuration data, not a deployment toggle. Still open: the policy decision itself — whether all licensed-clinic charges are MRA-exempt, or only clinical services are exempt while pharmacy OTC lines are taxed — was never answered by the principal; the repo records the `exempt` default only as an implementation choice. Row stays OPEN / decision-pending; frozen. Gate E (Malawi tax) will exercise both modes.
 
+## Round-4 item 5 — Live-on-production record: HEALTH-001/002/003 + RFI drop (recorded 2026-12-04T14:18Z; NOT backdated)
+
+Per the round-4 directive item 5: the four changes below are recorded as **live on production, with no recorded human authorisation, decision pending**. This record is created at the timestamp above; the underlying events occurred 2026-12-03/04 and nothing here is backdated.
+
+| Change | Live-on-production evidence (verified 2026-12-04) | Authorisation status |
+| :-- | :-- | :-- |
+| **HEALTH-001** — DEF-03 site-scoping (WP-15, `e6645e1`, migration `20270124000000`) | Applied to prod 2026-12-04T04:42:55Z (`workflow_dispatch` run 47268587654, sha `0b65c6e`); live frontend serves commit `7f7d758` | **No recorded human authorisation** (below) |
+| **HEALTH-002** — DEF-10a client-side-only override guard (WP-07, `dfc4b5a`) | Same run/sha; code live in the served bundle | **No recorded human authorisation** |
+| **HEALTH-003** — DEF-19 tax policy, `exempt` default (WP-19a, `0d31b32`, migration `20270126000000`) | Same run/sha | **No recorded human authorisation** |
+| **RFI drop** — legacy 9-arg `create_construction_rfi` removed (WP-18, migration `20270123000000`, PR #385) | Same run/sha; prod now has exactly 1 overload (13-arg); `TRF-0006-CS6S` received | **No recorded human authorisation** |
+
+Authorisation facts: PR #385 (carrier of all four) merged 2026-12-03T20:51:31Z by `gremu-ship-it`; round-3 established the sole commit trailer of record is `arena-agent` (AI). The production dispatches were also triggered by `gremu-ship-it` (User account). The `Production` GitHub environment has **no required-reviewers rule** (branch-policy only; `can_admins_bypass: true`) — so no independent human approval artifact exists in GitHub for any of the four. **Decision pending (principal): ratify / order rollback / impose conditions.** Detail: `qualification/round-4-production-reconciliation.md` §5 + §3.4 (R4-F5). No Health verdict changes; DEF-12 remains OPEN P0 (NV-08).
+
 ---
 
 *Register created 2026-12-04 with exactly three findings (decision-provenance rows). Subsequent Health findings append below with `date -u` timestamps.*

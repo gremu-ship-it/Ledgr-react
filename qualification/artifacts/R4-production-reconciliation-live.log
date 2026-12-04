@@ -1,0 +1,106 @@
+# R4 — Production reconciliation: live-evidence transcript (round 4)
+
+Recorded: 2026-12-04T14:18Z (`date -u`). Evidence gathered live 2026-12-04 (UTC) in the round-4 session.
+Provenance: **transcribed from live tool sessions** — Supabase MCP connector (`execute_query`, `get_project_health`), GitHub CLI (`gh run/api/pr`), Vercel connector (`list_projects`), `fetch_page` (public `version.json` endpoints), and in-repo `git`/`grep`. Queries are reproduced compactly and are re-runnable as-is; results are as returned by the live systems. Read-only: every SQL below is a catalog/aggregate SELECT. No row contents were read (the single `TRF-0006-CS6S` probe returned status columns of one known incident row).
+
+Projects: prod `hsuhuvuxfuufrlejsatw` · staging `bkxzgkurcqvccsdjmqzg` · org `yratayngikcvulivzvym`.
+
+---
+
+## A. Migration ledger state (both clouds)
+
+`SELECT count(*) FROM supabase_migrations.schema_migrations` → **prod 239, staging 239**.
+Columns: `version, statements, name, created_by, idempotency_key, rollback` — **no timestamp column**; `created_by` **NULL for every row** (verified for all 239 and spot-verified per-row for the 14 in scope):
+
+`SELECT version, name, created_by FROM supabase_migrations.schema_migrations WHERE version >= '20270114000000' ORDER BY version` → identical 14 rows on prod and staging (`20270114000000 fix_dispense_stock_movement_date` … `20270127000000 fix_dispatch_transfer_dispatched_by`), `created_by = null` throughout.
+
+December-window reconciliation: `SELECT string_agg(version...) WHERE version >= '20261201000000' AND version < '20270114000000'` → **52 versions, identical on both clouds** (`20261201000000`…`20261231000000` incl. `20261208000001`, `20261210000001`, `20261224000001`–`000005`, `20261225000001`–`000002`). Earlier-session scoped query `WHERE version LIKE '2025%' OR '2026%'` → 213 rows, latest `20261231000000` — consistent: 213 + 12 (`20270102`–`20270113`) + 14 (`20270114`–`27`) = 239. The interim "staging contradiction" was query scope, not a data change.
+
+Repo file check: `ls supabase/migrations/ | awk -F'_' '$1 >= 20261201000000'` → **66 files**, matching the 66 ledger versions (52 + 14) **1:1** on names and versions. The `20261204000000`–`20261231000000` future-dated series are real repo files committed by `260c7b8` (2026-12-03T19:12Z, "fix(ci): restore branch tree and fix nightly workflow + release test typecheck"); `bcd08e1` (2026-12-04T05:06:17Z) added `20270127000000`. `git log --diff-filter=D` shows `63547cc` (2026-12-03) had deleted the 13 files `20270114`–`20270126` before `260c7b8` restored them; both are ancestors of `main`.
+
+## B. Deploy-run timeline (GitHub `Deploy` workflow)
+
+`gh run list --workflow=deploy.yml` + `gh run view <id> --json createdAt,headSha,event,jobs`:
+
+| run | createdAt | event | sha | jobs |
+| :-- | :-- | :-- | :-- | :-- |
+| 47200422980 | 2026-12-03T20:51:36Z | push (PR #385 merge) | `ab6e826` | deploy-staging **failure** — failed step: "Link & migrate staging database"; deploy-production skipped |
+| 47268587654 | 2026-12-04T04:42:55Z | workflow_dispatch | `0b65c6e` | **deploy-production success**; staging skipped |
+| 47274559182 | 2026-12-04T05:32:02Z | workflow_dispatch | `0b65c6e` | deploy-production success |
+| 47276909064 | 2026-12-04T05:51:16Z | push (PR #387 merge) | `6d9cac5` | deploy-staging success |
+| 47282190507 | 2026-12-04T06:33:03Z | push (PR #388 merge) | `7c6731d` | deploy-staging success |
+| 47302757534 | 2026-12-04T09:02:04Z | push (PR #389 merge) | `7f7d758` | deploy-staging success |
+| 47304338693 | 2026-12-04T09:12:21Z | workflow_dispatch | `7f7d758` | **deploy-production success** |
+
+`0b65c6e` = PR #386 merge: `git merge-base --is-ancestor` → contains `260c7b8` (20270114–26), **lacks** `bcd08e1` (20270127). ⇒ prod got 20270114–26 at 04:42Z; 20270127 only at 09:12Z. Staging got all 14 at 05:51Z (`db push` applies everything pending; the 20:51Z attempt had failed at migrate).
+
+Dispatch actors: `gh api .../actions/runs/<id>` → `triggering_actor=gremu-ship-it` for all three production dispatches. `gh api users/gremu-ship-it` → **type=User** (not an org → no org audit log; `orgs/gremu-ship-it/audit-log` → 404). PR merges #385–#389: `merged_by=gremu-ship-it` in every case.
+
+Step-log retrieval failed: `gh run view 47200422980 --log-failed` → `failed to get run log: Get "https://results-receiver.actions.githubusercontent.com/...": EOF` — results host outside sandbox egress allowlist. **Cause of the PR #385 migrate-step failure is unrecorded; not retried.**
+
+`deploy.yml` (read): push-to-main → deploy-staging only; production job gated on `workflow_dispatch(environment=production)` or `v*` tag; migrate steps run `bash scripts/ci/supabase-link-and-push.sh` (staging line 205, production line 564); DB migrates before frontend; production env block `environment: name: Production`.
+`scripts/ci/supabase-link-and-push.sh` header (read): `supabase link` + `db push` (each migration own transaction; recorded versions skipped); **drift repair**: remote-only versions marked `reverted` + one re-push (opt-out `SUPABASE_MIGRATION_AUTO_REPAIR=0`); documents the 2026-09-25 direct-push precedent.
+
+## C. Environment protection (Production)
+
+`gh api repos/gremu-ship-it/Ledgr-react/environments` + `.../environments/Production` → `protection_rules: [{type: branch_policy}]`; `deployment_branch_policy: {protected_branches: false, custom_branch_policies: true}`; `can_admins_bypass: true`; created/updated 2026-06-26. **No `required_reviewers` rule exists** → deploy.yml's claimed manual-approval gate is not in force (R4-F5).
+
+## D. Production service health
+
+`get_project_health(prod, all services)` → **8/8 ACTIVE_HEALTHY** (auth GoTrue v2.199.0, db, db_postgres_user, pooler, realtime, rest, storage, pg_bouncer). Realtime inner info at probe time: `healthy: true, db_connected: false, replication_connected: false` (single snapshot; consistent with NV-03; observation only).
+
+## E. Functional probes (prod, aggregate)
+
+* `SELECT count(*) FROM pg_proc WHERE proname='create_construction_rfi'` (public) → **1** (13-arg; 9-arg dropped by `20270123000000`).
+* `SELECT count(*) FROM construction_rfis` → **0**.
+* `SELECT status, count(*) FROM stock_transfers GROUP BY status` → `approved=6, received=90`; all 6 approved have `dispatched_at IS NULL`; oldest approved `created_at` = 2026-09-24T17:55:17Z (pre-incident backlog).
+* `SELECT transfer_number, status, dispatched_at IS NULL FROM stock_transfers WHERE transfer_number='TRF-0006-CS6S'` → `received`, undispatched=false ⇒ round-3 stuck transfer **resolved**.
+
+## F. Deployed frontend identity (item 2)
+
+`fetch_page https://ledgr-react.vercel.app/version.json` → `{"commit":"7f7d75811e1b41168df7239847a710dafb2e66af","migrationTarget":"20270127000000","builtAt":"2026-12-04T09:16:47.816Z","mode":"production"}`.
+`fetch_page https://ledgr-react-prod.vercel.app/version.json` → same commit/target, `builtAt":"2026-12-04T09:05:18.294Z"`.
+Repo at that commit: only RFI call site `src/dal/repositories/ConstructionRfiRepository.ts:103` — named-arg RPC with the 13 parameters `p_business_id … p_drawing_reference`; `20270123000000` drops the 9-arg overload (`DROP FUNCTION IF EXISTS public.create_construction_rfi(uuid,uuid,uuid,text,text,text,text,date,text)`); test `src/lib/__tests__/constructionRfiExtensionMigration.test.ts` asserts the drop. ⇒ deployed frontend cannot call the 9-arg signature (bundle-level string grep not performed; source-level proof exact).
+
+## G. Prod-only tables census (item 3 — 15 tables)
+
+Diff of `pg_class` public tables (relkind r/p) prod vs staging → **prod-only: exactly 15** (staging-only: none; counts prod 202 / staging 187 in this query's scope). Per-table exact `count(*)`, `information_schema.table_privileges` (anon/authenticated), `information_schema.columns` (names only — no row contents), `relowner`, `relrowsecurity`, `relforcerowsecurity`, policy counts/quals — full table in round-4 doc §3.1. Key results: rows 0 except `inpatient_admissions`=1, `inpatient_daily_rounds`=1; owner=postgres ×15; RLS on ×15, forced off ×15; anon+authenticated `SELECT,INSERT,UPDATE,DELETE,REFERENCES,TRIGGER` on 11 of 15; no anon/auth grants + 0 policies on `audit_20260927_sent_to_paid`, `partner_staff`, `subscriptions`, `usage_counters`; PHI tables' single policy `tenant_isolation_*` ALL/PERMISSIVE qual `((business_id = COALESCE(jwt→business_id)) OR (auth.uid() IS NOT NULL))` ⇒ broken tenant isolation for any authenticated user (R4-F3).
+Repo provenance: case-insensitive `CREATE TABLE` grep for all 15 names → **NOT-IN-REPO ×15**; `src/` references → **0 ×15** (dead schema).
+
+## H. Prod-only SECURITY DEFINER functions (item 3)
+
+SD-name diff prod vs staging → **prod-only: 6** (`_ledgr_source_id_type`, `can_write_ledger_directly`, `find_user_by_email`, `handle_new_user`, `log_table_change`, `rls_auto_enable`); staging-only: none. Definitions read via `pg_get_functiondef` (key lines in round-4 doc §3.2): `find_user_by_email` = anon-executable `auth.users` email→uuid lookup (R4-F1); `log_table_change` = hash-chained `audit_log` INSERT, **proconfig NULL (search_path unpinned)** (R4-F2); `rls_auto_enable` = `ensure_rls` event trigger enabling RLS on every public CREATE TABLE (prod-only); `handle_new_user` = `on_auth_user_created` trigger on `auth.users` (prod-only; staging has no auth.users trigger).
+proconfig/privileges: `_ledgr_source_id_type` search_path=public, anon EXEC **false**; other five anon EXEC **true**.
+Overload arithmetic: multi-overload SD names prod = 10, staging = 5 → prod-only extras `create_project` (8-arg), `update_project` (8-arg), `log_manual_audit_event` (uuid-resource_id), `run_ai_anomaly_scan` (1-arg), `seed_new_business` (uuid). 6 names + 5 overloads = **+11 = 388 vs 377** (matches round-3 counts). Repo provenance: `20261107000000:176/201` DROPs the 8-arg create/update_project (staging lacks them; **prod retains → content drift, R4-F4**); `20260815000000:714` drops text-id `log_manual_audit_event` (uuid variant not in repo); `20261214000000` creates only 2-arg `run_ai_anomaly_scan` (1-arg not in repo); `20260815000000:156-157` jsonb-only `seed_new_business` (uuid variant not in repo).
+
+## I. Prod-only trigger functions / event triggers
+
+Non-internal trigger inventory (prod 114 distinct fns / staging 105): prod-only `log_table_change` (16 triggers: accounts, business_users, businesses, employees, expenses ×2, fixed_assets, invoices ×2, journal_entries ×2, journal_lines, payroll_employee_lines, payroll_runs ×2, tax_configurations), `handle_new_user` (1), `prevent_audit_log_modification`, `prevent_base_currency_change`, `prevent_posted_line_edit`, `prevent_stock_movement_modification`, `fn_check_no_drafts_before_closing`, `fn_check_period_not_locked`, `check_journal_balance`, `check_period_open` (1 each). Staging-only: `sync_invoice_amount_due` (1; prod 0 — verified; **in-band**: `20260817000000_phase10_amount_due_trigger.sql` → reverse drift R4-F6, Addendum O). In-band pair verified present in BOTH: `enforce_budget_lifecycle`, `enforce_draft_budget_line` (`20261205000000`), `set_employee_hire_date_from_start_date` (`20261206000000`), `calculate_boq_item_amount`. Event triggers: prod 7 (6 standard + **`ensure_rls`→`rls_auto_enable`**); staging 6 (standard only). `set_updated_at` count 45 (prod) vs 29 (staging), +16 unattributed (observation).
+
+## J. Realtime publication (item 4)
+
+`pg_publication_tables` + `pg_class.relreplident`, both clouds → identical 7 tables, all `d` (DEFAULT): lab_orders, medication_batches, patient_visits, prescriptions, products, radiology_orders, stock_movements. (Query iterations: `pt.qual` and `pub.relreplident` do not exist on this engine — final form joins `pg_class` on `relname` + `relnamespace='public'::regnamespace`.)
+Dependent screens (repo grep): `useHealthcareRealtime` call sites — HealthcarePlatformDashboard.tsx:187 (default patient_visits), LabStation.tsx:81 (lab_orders+patient_visits), MedicalInventoryStation.tsx:95 (medication_batches/stock_movements/products — unaffected), PharmacyStation.tsx:73 (prescriptions+patient_visits), RadiologyStation.tsx:91 (radiology_orders+patient_visits), TelemedicineStation.tsx:63, TriageStation.tsx:105 (patient_visits); direct channel HealthcareWorkspacePage.tsx:279 (patient_visits; 20 s poll fallback per source comment).
+
+## K. Prepared migration (item 4 — NOT APPLIED)
+
+`qualification/prepared-migrations/20270128000000_remove_phi_tables_from_realtime_publication.sql` — idempotent DO block: for each of patient_visits/prescriptions/lab_orders/radiology_orders, `ALTER PUBLICATION supabase_realtime DROP TABLE public.<t>` if present (NOTICE-skip otherwise) + `NOTIFY pgrst, 'reload schema'`. Placed outside `supabase/migrations/` so no Deploy/db-push run can auto-apply it; move into the push path = release-owner action. **No publication change was executed on either cloud this session.**
+
+## L. Repo hygiene (item 6)
+
+`.gitignore` env block → `.env`, `.env.*`, `!**/.env.example` (closes K1-F02; tracked env files remain only `.env.example`, `server/.env.example` — `git ls-files | grep -iE '(^|/)\.env'`). `.github/workflows/secret-scan.yml` — gitleaks-action pinned by SHA `e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e` (v3.0.0, verified via `gh api repos/gitleaks/gitleaks-action/git/ref/tags/v3.0.0`), `GITLEAKS_VERSION: 8.30.1` (verified via `gh api repos/gitleaks/gitleaks/releases/latest`), `fetch-depth: 0`, triggers push-main/PR/weekly-Mon-03:17Z/dispatch, repo public (no license needed), GH013-safe (no token-shaped literals in the workflow). Baseline expectation: K1 `878b099` full-history manual scan over 1158 commits GREEN. gitleaks binary still unobtainable in sandbox (asset host outside egress; not retried).
+
+## M. Connector write-posture statement (item 1)
+
+Supabase connector tool surface (full list re-verified): `execute_query` "Supports DDL (CREATE TABLE, ALTER) and DML (SELECT, INSERT, UPDATE, DELETE)"; `create_migration` "Create **and execute** a database migration … Rolls back on failure" → **the connector can write to production and staging**. Connector DB role: `postgres`, `rolsuper=false`, `rolbypassrls=true` (round-3). **Nothing was applied through it in this session** (catalog/aggregate SELECTs only) and **no evidence it applied anything historically** (`created_by` NULL across all 239 rows; application timeline matches CI runs exactly).
+
+## N. Limitations (not retried)
+
+* Actions step-level logs: results-receiver host outside egress (`EOF` on download).
+* Platform error logs: no connector log tool; Sentry not connected.
+* Reviewer identities: no required-reviewers rule exists; user account (no org audit log).
+* *(none outstanding — Addendum O resolved post-draft.)*
+
+## O. Addendum — `sync_invoice_amount_due` provenance (resolved post-draft)
+
+Repo grep `supabase/migrations/` for `sync_invoice_amount_due` → **`20260817000000_phase10_amount_due_trigger.sql` (IN-BAND)**. The object exists on staging but is **absent from prod** despite identical 239/239 ledgers ⇒ **R4-F6, reverse content drift**: the in-band function/trigger was either dropped out-of-band on prod, or prod's applied content diverges from the repo file (same class as R4-F4, opposite direction). Routed to human decision; read-only session — nothing altered.
