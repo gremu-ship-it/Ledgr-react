@@ -1,0 +1,18 @@
+== K1 JWT canary (planted in CLONE ONLY, removed after) — 2026-12-04T10:04:47Z
+warning: --depth is ignored in local clones; use file:// instead.
+clone created: /tmp/k1-canary-clone
+
+== planted JWT (fake, disclosed): ==
+export FAKE_SERVICE_ROLE_JWT=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJLMS1DQU5BUlktRE8tTk9ULVVTRSIsInJvbGUiOiJzZXJ2aWNlX3JvbGUiLCJpc3MiOiJzeW50aGV0aWMtdmFsaWRhdGlvbi1jYW5hcnkiLCJyZWYiOiJGQUtFIn0.Q2FOQVJZLU5PVC1BIFJFQUwtU0lHTkFUVVJF
+
+== detection run: battery P1 pattern over clone history ==
+a7ecff36fea074825684ad4504e60974081c4f35:K1-CANARY-FAKE-JWT.txt:export FAKE_SERVICE_ROLE_JWT=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJLMS1DQU5BUlktRE8tTk9ULVVTRSIsInJvbGUiOiJzZXJ2aWNlX3JvbGUiLCJpc3MiOiJzeW50aGV0aWMtdmFsaWRhdGlvbi1jYW5hcnkiLCJyZWYiOiJGQUtFIn0.Q2FOQVJZLU5PVC1BIFJFQUwtU0lHTkFUVVJF
+DETECTED: YES (canary flagged)
+== canary cleanup — 2026-12-04T10:05:37Z
+clone removed: /tmp/k1-canary-clone gone
+raw battery temp files removed (detections preserved in K1-02..K1-06 artifacts)
+
+== real-repo pollution check ==
+?? qualification/artifacts/K1-06-canary.log
+0
+  no canary file at repo root: CLEAN

@@ -1,0 +1,64 @@
+# =============================================================================
+# gitleaks configuration — Ledgr-react release qualification, Gate K
+# =============================================================================
+# Status: COMMITTED CONFIG, EXECUTION PENDING.
+# The approved scanner (gitleaks, chosen over trufflehog for offline
+# reproducibility) could NOT be installed in the qualification sandbox:
+#   - GitHub release binaries redirect to objects.githubusercontent.com,
+#     which is outside the sandbox's egress allow-list
+#   - no Go toolchain for `go install`
+#   - the npm `gitleaks` package (v1.0.0) is an unrelated 2020 project
+#     (github.com/ycjcl868/gitleaks) — vetted and REJECTED, never installed
+#   - PyPI has no gitleaks
+# The immediate manual-grep fallback the release owner directed was executed
+# instead — see gate-k.md (K1) and artifacts K1-02..K1-06. This config exists
+# so the scan is reproducible once gitleaks is available in CI or on a host
+# with release-asset access; it encodes the allowlist knowledge established by
+# the manual battery.
+#
+# Extend the default ruleset; add no new rule families until K1 is re-run.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = >
+  Ledgered by the K1 manual battery (2026-12-04, artifacts K1-02..K1-06).
+  Every entry below was adjudicated FALSE POSITIVE with evidence; none is a
+  live credential. Do not add entries without a battery-equivalent adjudication
+  and an artifact reference.
+
+# Connection-string passwords are placeholders or env-var expansions:
+# "postgres:password", "throwaway:throwaway" (test), "postgres:${STAGING_DB_PASSWORD}".
+# All 6,162 historical DSN matches were verified against this exact set.
+regexes = [
+  # postgres://user:password style
+  '''postgres(ql)?:[a-z_]+:password@''',
+  '''postgres(ql)?:throwaway:throwaway@''',
+  '''postgres(ql)?:\$\{[A-Z_]+\}@''',
+  '''postgres(ql)?:\$\{?[A-Z_]*PASSWORD\}?@''',
+  # Supabase docs-style localhost examples
+  '''postgres:postgres@localhost''',
+]
+
+# Test fixtures adjudicated in K1-04/K1-05 (paths + the exact synthetic values):
+#   src/**/__tests__/**, tests/**, *.test.*  → mock tokens/passwords:
+#     'fake-password', 'fake-db-password', 'fake-management-token',
+#     'r13-synthetic-{cron,webhook,payment,ai}', 'sk-ant-synthetic',
+#     'sbp_test_token', 'test-cron-secret-0123456789', 'test-management-api-token',
+#     'Sup3r-Secret-Pass', 'Kp7mQx2nRt4w', 'Np4?xKd7Qm2z' (mock invoke payloads)
+#   .github/workflows/deploy.yml + backup-verify.yml → only ${{ secrets.* }}
+#     and shell variable expansions ($PROD_SUPABASE_DB_PASSWORD), never literals
+#   supabase/config.toml → env(...) indirection only
+#   scripts/verify-backup.sh → ${SOURCE_DB_PASSWORD:-} expansion only
+paths = [
+  '''(^|/)package-lock\.json$''',
+  '''(^|/)website/package-lock\.json$''',
+  '''(^|/)src/i18n/locales/.*\.json$''',
+  '''(^|/)docs/database/''',
+  '''(^|/)qualification/artifacts/''',
+]
+
+# The lockfile hits are base64-encoded integrity hashes that false-match the
+# JWT-shape pattern; locale JSONs are UI strings ("Show password"). Both were
+# enumerated in the K1 battery.

@@ -1,0 +1,28 @@
+== P9 locale sampling (en.json) — 2026-12-04T10:04:23Z
+ "Confirm new password",
+ "Confirm password",
+ "Create New API Key",
+ "Forgot password?",
+ "Hide password",
+ "New password",
+  unique locale contents: 12
+
+== P9 remaining test paths ==
+### src/pages/settings/__tests__/TeamManagementPagePhoneInvite.test.tsx
+ { phone: '+265991234567', temporary_password: 'Kp7mQx2nRt4w' },
+### src/pages/settings/__tests__/TeamManagementPagePhoneErrors.test.tsx
+ { phone: '+265991234567', temporary_password: 'Np4?xKd7Qm2z' },
+### src/components/auth/__tests__/ResendConfirmation.test.tsx
+
+
+== temporary_password fixture context (edgeFunctionErrors.test.ts @ HEAD) ==
+168-describe('invokeFunction', () => {
+169-  it('passes the body through and returns the parsed payload', async () => {
+170-    invoke.mockResolvedValue({
+171:      data: { success: true, login: { phone: '+265991234567', temporary_password: 'Kp7mQx2nRt4w' } },
+172-      error: null,
+173-    });
+
+== P10: every .env-ish path ever in history ==
+.env.example
+server/.env.example
