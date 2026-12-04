@@ -1,0 +1,17 @@
+== embedded-PG census refinement — 2026-12-04T06:59:57Z
+{
+  "byKind": [
+    {
+      "relkind": "r",
+      "n": 188
+    },
+    {
+      "relkind": "v",
+      "n": 25
+    }
+  ],
+  "rPlusP": 188,
+  "forceRls": 25,
+  "rlsEnabled": 188
+}
+exit=0

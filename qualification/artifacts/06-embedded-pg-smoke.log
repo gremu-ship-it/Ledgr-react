@@ -1,0 +1,13 @@
+== embedded-PG smoke — 2026-12-04T06:59:50Z
+{
+  "engine": "PostgreSQL 17.10 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit",
+  "publicTables": 188,
+  "publicPolicies": 458,
+  "publicFunctions": 640,
+  "migrationsReplayed": 239,
+  "firstMigration": "20250101000000_base_schema.sql",
+  "lastMigration": "20270127000000_fix_dispatch_transfer_dispatched_by.sql",
+  "platformSubstitutions": 3,
+  "elapsedMs": 2330
+}
+exit=0 — 2026-12-04T06:59:53Z

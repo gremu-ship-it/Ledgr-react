@@ -1,0 +1,27 @@
+== npm run build — 2026-12-04T06:52:56Z
+dist/assets/SettingsPage-Ccjr7YOK.js                        186.72 kB │ gzip:  42.97 kB
+dist/assets/repositories-M4sWvGaj.js                        197.98 kB │ gzip:  43.46 kB
+dist/assets/vendor-react-B45u5CAO.js                        214.51 kB │ gzip:  68.90 kB
+dist/assets/ConstructionWorkspacePage-d7IDa3EA.js           250.04 kB │ gzip:  44.18 kB
+dist/assets/vendor-data-DmOXAsCf.js                         338.94 kB │ gzip:  94.79 kB
+dist/assets/vendor-charts-ZqXjLVa1.js                       374.45 kB │ gzip: 101.05 kB
+dist/assets/i18n-BGZiqE-Y.js                                389.42 kB │ gzip: 115.08 kB
+dist/assets/index-Bv06XkSw.js                               406.86 kB │ gzip: 108.17 kB
+dist/assets/vendor-CIxp_JIH.js                              924.52 kB │ gzip: 283.97 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 800 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[33m[INEFFECTIVE_DYNAMIC_IMPORT] [0msrc/lib/repositories.ts is dynamically imported by src/services/voidStockReversal.ts but also statically imported by src/components/AddContactModal.tsx, src/components/approvals/ApprovalBanner.tsx, src/components/billing/BillingTab.tsx, src/components/construction/ConstructionBillMatchingSection.tsx, src/components/construction/ConstructionDeliveryNoteForm.tsx, ..., dynamic import will not move module into another chunk.
+
+✓ built in 2.54s
+
+PWA v1.3.0
+mode      generateSW
+precache  263 entries (6220.93 KiB)
+files generated
+  dist/sw.js
+  dist/workbox-8b1f5376.js
+pipestatus=0

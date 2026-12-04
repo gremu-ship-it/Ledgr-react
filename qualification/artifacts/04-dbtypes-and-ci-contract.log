@@ -1,0 +1,7 @@
+== generate-db-types --check — 2026-12-04T06:59:16Z
+generate-db-types: PASS — src/dal/types/database.generated.ts matches supabase/migrations/*.sql.
+exit=0
+
+== verify-excluded-audit-failures — 2026-12-04T06:59:19Z
+All 23/23 healthcare audit specs are promoted and enabled in vitest.config.ts (0 excluded specs remain).
+exit=0

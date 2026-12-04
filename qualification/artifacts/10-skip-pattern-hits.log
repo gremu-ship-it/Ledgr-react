@@ -1,0 +1,17 @@
+== skip/todo-pattern hits with file context — 2026-12-04T07:10:22Z
+scripts/ci/verify-excluded-audit-failures.mjs: +    process.exit(1);
+scripts/ci/verify-excluded-audit-failures.mjs: +    process.exit(1);
+scripts/ci/verify-excluded-audit-failures.mjs: +  process.exit(0);
+scripts/ci/verify-excluded-audit-failures.mjs: +    process.exit(1);
+scripts/ci/verify-excluded-audit-failures.mjs: +    process.exit(1);
+scripts/ci/verify-frontend-version.sh: +  try { j = JSON.parse(d); } catch { process.exit(1); }
+scripts/ci/verify-frontend-version.sh: +  if (!j || typeof j !== "object" || Array.isArray(j)) process.exit(1);
+scripts/database/generate-db-types.mjs: +    process.exit(1);
+scripts/database/generate-db-types.mjs: +    process.exit(1);
+scripts/demo/local-postgres.mjs: +const stop = async () => { try { await pg.stop(); } catch {} process.exit(0); };
+scripts/demo/run-seed.mjs: +  process.exit(2);
+src/lib/__tests__/deployFrontendGate.test.ts: +describe.skipIf(!posix)('apply-cron-jobs.sh: blocks any placeholder or missing/inactive managed pg_cron job', () => {
+src/lib/__tests__/deployFrontendGate.test.ts: +describe.skipIf(!posix)('verify-frontend-version.sh: waits out alias propagation', () => {
+tests/database/construction_projects_convergence.test.js: +  process.exit(failures === 0 ? 0 : 1);
+tests/database/construction_projects_convergence.test.js: +  process.exit(1);
+--- end (empty above = no weakening) ---

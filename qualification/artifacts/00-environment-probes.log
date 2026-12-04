@@ -1,0 +1,17 @@
+# Phase 0 probes — 2026-12-04T06:51:01Z
+node: v22.22.3
+npm: 10.9.8
+migration files: 239 (max: 20270127000000)
+@sparticuz/chromium: 138.0.2
+al2023.tar.br
+chromium.br
+fonts.tar.br
+playwright-core: 1.49.1
+gitleaks: ABSENT
+trufflehog: ABSENT
+axe: 0
+lighthouse: ABSENT
+supabase CLI: ABSENT
+docker: ABSENT
+target commit: 7c6731d67296026b2bb4908defbe2ef90bf193fd
+branch: arena/863f6b60-ledgr-react

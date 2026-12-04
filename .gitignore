@@ -39,3 +39,6 @@ dev-dist/
 
 # IC 2026-09-25 P9: release manifest written by scripts/ci/release-manifest.mjs (uploaded as a CI artifact)
 artifacts/release/
+
+# Release-qualification engagement: artifacts are deliverables — track despite global *.log rule
+!qualification/artifacts/**

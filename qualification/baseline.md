@@ -7,7 +7,7 @@
 | **Target** | branch `arena/863f6b60-ledgr-react` @ `7c6731d67296026b2bb4908defbe2ef90bf193fd` (HEAD of `main`, merge of PR #388) |
 | **Working tree** | clean at start (`git status --porcelain` empty); qualification artifacts added under `qualification/` only |
 | **Register of record** | `docs/audit/health-vertical/defects.md` v1.1 (locked SSOT) — As-Of header: `arena/0bc31ffb-ledgr-react` branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`, generated 2026-12-03T13:55Z |
-| **Phase 0 verdict** | **RED — baseline NOT certified.** 6 of 7 checks PASS; register verification FAILS on drift (hard rule: any register drift = FAIL before testing starts). Awaiting adjudication (§5). No Gate A work has begun. |
+| **Phase 0 verdict** | **GREEN — baseline CERTIFIED** (2026-12-04T07:11Z). All 7 checks PASS. The §5 register-drift FAIL was **adjudicated by the engagement principal** ("verify the delta mechanically, absorb whatever it actually contains, then re-anchor and re-lock"); the delta was mechanically verified additive & status-neutral, the register re-anchored to `7c6731d` as **v1.2 (LOCKED)**, and the stale counts absorbed. See **Addendum A**. Gate A may proceed. |
 
 ---
 
@@ -83,7 +83,9 @@ From the live embedded-PG replay of all 239 migrations at `7c6731d` (artifacts `
 2. Repo migrations `20270120000000`–`20270127000000` (8 files) are **not yet on staging**; production `Ledgr` sits at `20270113000000`. Gate C/I must state this asymmetry explicitly.
 3. The register's "187 tables" Gate C scope is superseded: audit scope at target = **188 tables**.
 
-## 5. Register verification — **FAIL (drift)**
+## 5. Register verification — initial **FAIL (drift)** → **RESOLVED via re-anchor**
+
+> **Resolution (2026-12-04T07:11Z):** The engagement principal adjudicated this FAIL with the instruction *"verify the delta mechanically, absorb whatever it actually contains, then re-anchor and re-lock."* I mechanically verified the `90dd6332..7c6731d6` delta is **additive and status-neutral** (68 commits, 0 files removed, no test weakening, no defect-status change, WP-19b/WP-20 still open), absorbed the stale facts, and **re-anchored + re-locked the register as `v1.2` @ `7c6731d`**. Full evidence: `qualification/artifacts/08`–`18` and `qualification/artifacts/17-delta-verification-verdict.md`. The original FAIL assessment is preserved below for the audit trail. **This check now PASSES.**
 
 | | |
 | :-- | :-- |
@@ -124,15 +126,57 @@ From the live embedded-PG replay of all 239 migrations at `7c6731d` (artifacts `
 | `qualification/artifacts/06-embedded-pg-smoke.log` | PG 17.10 replay smoke + census |
 | `qualification/artifacts/06b-embedded-pg-census.log` | table-kind / RLS / FORCE-RLS census |
 | `qualification/artifacts/07-chromium-smoke.log` | headless-Chromium PWA spec 3/3 |
+| `qualification/artifacts/08-delta-verify-summary.log` | ancestry, commit count, PR boundaries, dir-classified diffstat |
+| `qualification/artifacts/09-delta-verify-sensitive.log` | vitest.config diff, run.mjs stat, workflows/CI/tests-catalog |
+| `qualification/artifacts/10-skip-pattern-hits.log` | weakening-pattern scan of added lines |
+| `qualification/artifacts/11-migration-integrity.log` | 14 added / 2 modified migrations, no deletions |
+| `qualification/artifacts/12-convergence-coverage.log` | convergent-rewrite proof + harness caveat |
+| `qualification/artifacts/13-src-delta-classification.log` | product-code delta scoped by vertical |
+| `qualification/artifacts/14-open-item-status.log` | WP-19b/WP-20 status vs delta |
+| `qualification/artifacts/15-wp20-wp19b-status.log` | isRpcMissingError base=0→head=4 |
+| `qualification/artifacts/16-runmjs-and-release-count.log` | live-gate split + 8 new healthcare release specs |
+| `qualification/artifacts/17-delta-verification-verdict.md` | consolidated mechanical-verification verdict |
+| `qualification/artifacts/18-testfile-delta-accounting.log` | added-test-file accounting, base vs head counts |
 
 ## 7. Open placeholders — awaiting engagement principal
 
-1. **Register drift adjudication** — option (a), (b), or (c) from §5. *Blocks Gate A.*
-2. **Release owner name** — required for the waiver ledger and for the Gate D automatic-RED waiver path (PHI/financial exposure is not waivable by anyone else).
-3. **Target confirmation** — confirm `main` @ `7c6731d` via branch `arena/863f6b60-ledgr-react` is the qualification target of record.
+1. ~~**Register drift adjudication**~~ — **RESOLVED**: principal chose mechanical-verify → absorb → re-anchor → re-lock. Done; register is `v1.2` @ `7c6731d`. Gate A unblocked.
+2. **Release owner name** — **STILL REQUIRED** (principal selected "supply now" but the name has not arrived). Needed for the waiver ledger and the Gate D automatic-RED path (PHI/financial exposure is not waivable by anyone else). *Not a Phase 0 blocker — no waiver was taken (we re-anchored instead) — but must be captured before any Gate D RED or waiver is recorded.*
+3. ~~**Target confirmation**~~ — **CONFIRMED**: `main` @ `7c6731d` via branch `arena/863f6b60-ledgr-react` is the qualification target of record.
 4. **Gate F inputs** — volumes & latency budgets, and confirmation of Malawi context (UTC+2, no DST) — needed before Gate F, not now.
 5. **Staging-write authorization** — `docs/audit/.../authorization.md` signatory + window — needed before Gate G drills, not now.
 
 ---
 
-*Phase 0 stops here per the one-phase-per-session rule. Nothing in `src/`, `supabase/`, `tests/`, or the register was modified; the only repository change is the addition of `qualification/`.*
+## Addendum A — Register-drift adjudication, mechanical delta verification & re-anchor
+
+**Adjudication (engagement principal, 2026-12-04):** *"verify the delta mechanically, absorb whatever it actually contains, then re-anchor and re-lock."* Target of record confirmed: `main` @ `7c6731d`.
+
+**A.1 Mechanical verification of `90dd6332..7c6731d6`** (base fetched locally via `git fetch --deepen=200`; ancestry confirmed; full evidence `08`–`18`, verdict `17`):
+
+| Property | Finding |
+| :-- | :-- |
+| Commits | **68** (`ahead_by 68`, `behind_by 0`) |
+| Files removed | **0** — purely additive |
+| `vitest.config.ts` | additive only: +23 healthcare audit-spec includes, **0** excludes |
+| Test weakening | `.only`/`.skip`/`.todo`/`xit`/`xdescribe` = **0**; only 2 `.skipIf(!posix)` (Linux-runnable platform gate; `deployFrontendGate` 21 tests green; **0 skipped suite-wide**) |
+| Migrations | **14 added** (13 healthcare program + dispatch fix `20270127000000`), **2 modified**, **0 deleted** |
+| The 2 modified migrations | `20261028000000_construction_projects.sql`, `20261102000000_remove_legacy_pos_pin_non_retail.sql` — **convergent/idempotency hardening only**; catalog shape unchanged; harness `construction_projects_convergence.test.js` asserts re-apply == clean replay *entry-for-entry* (CI marks it LEGACY-BLOCKED) |
+| Product code (`src/`) | healthcare program + queue feature (PR #388) + shared PWA/cache infra; dispatch fix (PR #387) is migration-only |
+| Open items | **WP-19b** & **WP-20** still OPEN (`isRpcMissingError` base 0 → head 4; no SMTP/realtime-health repo change) |
+| `run.mjs` | default release run now `--exclude`s the 8 `healthcare-*.test.ts` live specs (per-PR vs nightly live-gate split, `f6b7d42`) — **not a disable** |
+
+**Conclusion:** the delta is **additive and status-neutral**; it contradicts no register defect status and weakens no test. Safe to re-anchor.
+
+**A.2 Absorbed (stale facts corrected in the register):**
+- Default suite `390/390` → **`394/394` files (`2768` tests)** at target.
+- §4 Gate-C table scope `187` → **`188`** (+`clinical_consultation_addenda`).
+- Recorded: 2 convergent construction migrations (Gate-C identity by `regprocedure`, never file hash); `run.mjs` live-gate split; WP-19b/WP-20 open; post-register merges PR #387 (dispatch) & PR #388 (queue) with no status change.
+
+**A.3 Re-anchor & re-lock:** `docs/audit/health-vertical/defects.md` bumped **`v1.1` → `v1.2` (LOCKED SSOT)**, As-Of re-anchored to `arena/863f6b60-ledgr-react` @ `7c6731d`, changelog row added, Non-Local Environments + §3 + §4 corrected. **No defect status, severity, or WP manifest state was changed.**
+
+**A.4 Residual caveat carried to Gates C/I:** the 2 convergent migrations mean **migration file hashes at target ≠ hashes staging/prod applied**. Gate C replay-identity must therefore compare by **`regprocedure`/object identity and catalog shape**, and must reconcile staging's 6 MCP-created versions (`20261203121602`–`121740`, absent from the repo) against the repo's 8 unapplied migrations (`20270120000000`–`20270127000000`). Recorded in the register v1.2 Non-Local Environments line.
+
+---
+
+*Phase 0 stops here per the one-phase-per-session rule. Repository changes in this phase are **documentation-only**: the addition of `qualification/`, the `v1.2` re-anchor of `docs/audit/health-vertical/defects.md`, and a scoped `.gitignore` negation (`!qualification/artifacts/**`) so engagement evidence is tracked despite the repo's global `*.log` rule (without it, 17 of 19 artifacts were silently untracked). **No product code (`src/`), migration (`supabase/`), test (`tests/`), or CI workflow configuration was modified**, and no defect status was altered.*

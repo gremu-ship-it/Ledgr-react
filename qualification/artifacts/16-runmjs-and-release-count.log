@@ -1,0 +1,30 @@
+== run.mjs 1-line change + healthcare release count — 2026-12-04T07:11:12Z
+## run.mjs diff:
+-const child = spawnSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--config', 'tests/release/vitest.config.ts'],
++const child = spawnSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--config', 'tests/release/vitest.config.ts', '--exclude', 'tests/release/healthcare-*.test.ts'],
+
+## healthcare release spec count at head: 8
+## healthcare release spec count at base: commit 90dd633283a44efe7152c947f61d1cb9cdcaf7e5
+Merge: 0ba8217 5277243
+Author: gremu-ship-it <gremu.consultancy@gmail.com>
+Date:   Thu Dec 3 08:43:29 2026 +0200
+
+    Merge pull request #384 from gremu-ship-it/arena/98afd308-ledgr-react
+    
+    feat(healthcare): granular clinical role RBAC across invites, routing, UI, and RLS
+
+0
+
+## tests/release files changed in delta (name-status):
+A	tests/release/healthcare-backup-restore-drill.test.ts
+A	tests/release/healthcare-dispense-stock.test.ts
+A	tests/release/healthcare-inpatient-adt.test.ts
+A	tests/release/healthcare-insurance-claims.test.ts
+A	tests/release/healthcare-pwa-phi-cache.test.ts
+A	tests/release/healthcare-races-appointments-invoices.test.ts
+A	tests/release/healthcare-rbac-rls.test.ts
+A	tests/release/healthcare-sequence-rpcs.test.ts
+M	tests/release/r094-browser.test.ts
+M	tests/release/r094-sw-update.test.ts
+M	tests/release/run.mjs
+M	tests/release/safety.test.ts

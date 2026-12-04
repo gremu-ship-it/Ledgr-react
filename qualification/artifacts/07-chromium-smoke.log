@@ -1,0 +1,12 @@
+== Chromium PWA spec smoke — 2026-12-04T07:00:10Z
+
+ RUN  v5.1.0 /home/user/Ledgr-react
+
+ ✓ tests/release/healthcare-pwa-phi-cache.test.ts (3 tests) 21948ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  07:00:10
+   Duration  22.38s (tests 99%, import 1%)
+
+pipestatus=0 — 2026-12-04T07:00:32Z
