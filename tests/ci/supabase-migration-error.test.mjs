@@ -378,3 +378,70 @@ supabase migration repair --status reverted 20261028000000
   assert.match(result.stdout, /Auto-repair is disabled/);
   assert.match(result.stdout, /Stop for owner review/);
 });
+
+test('multi-version space-separated drift hint repairs every remote-only version before retrying push', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'supabase-migration-drift-'));
+  try {
+    const bin = join(cwd, 'bin');
+    mkdirSync(bin);
+    const calls = join(cwd, 'calls');
+    const pushCount = join(cwd, 'push-count');
+    writeFileSync(pushCount, '0');
+    writeFileSync(join(bin, 'curl'), `#!/usr/bin/env bash
+printf '{"status":"ACTIVE_HEALTHY"}'
+`, { mode: 0o755 });
+    writeFileSync(join(bin, 'sleep'), '#!/usr/bin/env bash\nexit 0\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'supabase'), `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$CALLS"
+if [[ "$1" == "db" && "$2" == "push" ]]; then
+  n=$(cat "$PUSH_COUNT")
+  n=$((n + 1))
+  printf '%s' "$n" > "$PUSH_COUNT"
+  if (( n == 1 )); then
+    echo 'Remote migration versions not found in local migrations directory.'
+    echo 'supabase migration repair --status reverted 20261203121647 20261203121718 20261203121740'
+    exit 1
+  fi
+  echo 'Finished supabase db push.'
+  exit 0
+fi
+exit 0
+`, { mode: 0o755 });
+
+    const result = spawnSync('bash', [script], {
+      cwd: root,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        SUPABASE_ACCESS_TOKEN: 'fake-token',
+        SUPABASE_PROJECT_REF: 'fake-ref',
+        SUPABASE_DB_PASSWORD: 'fake-password',
+        SUPABASE_ENV_LABEL: 'staging',
+        SUPABASE_MIGRATION_AUTO_REPAIR: '1',
+        CALLS: calls,
+        PUSH_COUNT: pushCount,
+      },
+    });
+
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    const recordedCalls = readFileSync(calls, 'utf8').trim().split('\n');
+    assert.deepEqual(recordedCalls, [
+      'link --project-ref fake-ref --password fake-password',
+      'db push --password fake-password --include-all',
+      'migration repair --password fake-password --status reverted 20261203121647 20261203121718 20261203121740',
+      'db push --password fake-password --include-all',
+    ]);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('persistent migration-history drift after one repair refuses to repair twice', () => {
+  const result = runWrapper(`Remote migration versions not found in local migrations directory.
+supabase migration repair --status reverted 20261203121718 20261203121740
+`, { autoRepair: '1' });
+  assert.equal(result.status, 1);
+  assert.equal(result.attempts, 2);
+  assert.match(result.stdout, /refusing to repair twice/);
+});

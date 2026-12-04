@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
-import { beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { offlineDB } from '@/offline/db';
 import { queryClient } from '@/lib/queryClient';
 import {
@@ -88,8 +88,9 @@ describe('SEC-04 principal-bound persisted cache and tenant purge', () => {
 
     expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
     expect(useAppStore.getState().currentBusiness?.business.id).toBe(businessB);
-    await new Promise((resolve) => setTimeout(resolve, 15));
-    expect(memCaches.keysOf(WORKBOX_API_CACHE_NAME)).toEqual([]);
+    await vi.waitFor(() => {
+      expect(memCaches.keysOf(WORKBOX_API_CACHE_NAME)).toEqual([]);
+    }, { timeout: 2000 });
     await expect(
       queryClient.fetchQuery({
         queryKey: ['invoices', 'list', businessB],
