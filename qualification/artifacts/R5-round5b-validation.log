@@ -1,5 +1,6 @@
 # R5-round5b validation — prepared + corpus migrations executed against local embedded PostgreSQL 17.10
-# Ran: 2026-12-04T15:57:30Z (Stage-1 item 2 re-run: adoption promoted to corpus and reworked keeper-only; dedup file added as scenario S4)
+# Ran: 2026-12-04T16:25:04Z (Stage-1 item-2 change-4 re-run: scenario S5 added — before/after catalog
+#        comparison proving the adoption is a NO-OP on a prod-shaped estate; principal directive 2026-12-04)
 # Harness: qualification/artifacts/r5-round5b-validation.mjs (node v22.22.3; embedded-postgres + pg devDependencies)
 # LOCAL ONLY — production (hsuhuvuxfuufrlejsatw) and staging (bkxzgkurcqvccsdjmqzg) untouched; no cloud writes.
 # Files under test:
@@ -44,5 +45,10 @@ S3: drop-15 (pre-check abort → clean drop → idempotent)
   PASS S3 PRECHECK: external view aborts the migration
   PASS S3 APPLY: drop-15 ran clean after the blocker was removed
   PASS S3 IDEM: re-apply is a guarded no-op
-RESULT: 30 passed, 0 failed
+S5: adoption re-applied to a prod-shaped estate — before/after catalog diff (no-op proof)
+  PASS S5 PRE: prod-shaped estate (5 redundant triggers seeded alongside the 19 keepers)
+  PASS S5 APPLY: adoption re-applied clean on the prod-shaped estate (post-checks passed)
+  PASS S5 NO-OP: before/after catalog diff is EMPTY (function bodies+md5+pins, trigger defs, tables)
+  PASS S5 NOTICES: every guarded trigger CREATE took the skip path (19 skips, zero creations)
+RESULT: 34 passed, 0 failed
 # exit code: 0

@@ -30,6 +30,14 @@
 //        keepers, proves SINGLE audit rows afterwards, executes the documented
 //        rollback to prove the doubling returns (2 rows per write), then
 //        re-applies dedup for the final clean state.
+//   S5 — the adoption's production no-op proof (Stage-1 item-2 change 4,
+//        principal 2026-12-04): re-seeds the five prod-only redundant
+//        triggers on the S2 database (prod-shaped estate), snapshots the
+//        ENTIRE public catalog (function identity + body md5 + proconfig pin,
+//        every non-internal trigger definition, every table), applies the
+//        adoption AGAIN, re-snapshots and diffs — the catalog must not move
+//        (before/after diff EMPTY) and every guarded trigger CREATE must take
+//        its skip notice (19 skips, zero creations).
 //
 // Stage-1 item 2 updates (2026-12-04): the adoption migration was promoted to
 // the corpus (supabase/migrations/20270128000200_round5_adopt_prod_protective_triggers.sql)
@@ -473,6 +481,67 @@ async function main() {
     assert(j.includes('post-check PASSED'), 'missing post-check');
   });
   await s3.end();
+
+  // ═══════════════ S5 — adoption is a NO-OP on a prod-shaped estate ═══════════════
+  // Principal item-2 change 4 (2026-12-04): "Confirm where these are recorded, or
+  // provide them: the before/after catalog comparison showing the adoption is a
+  // no-op on production." This scenario BUILDS that comparison. S2's database
+  // already has the adoption applied (9 functions + 19 keeper triggers); we
+  // re-seed the five prod-only redundant/out-of-band audit triggers exactly as
+  // S4 did (prod fires doubled audit triggers on four tables + the out-of-band
+  // audit_employees until the gated dedup), snapshot the ENTIRE public catalog
+  // (every function identity + body md5 + proconfig pin, every non-internal
+  // trigger definition, every table), apply the adoption file AGAIN, snapshot,
+  // and diff. On production every guarded statement takes its skip/identical
+  // path, so the catalog must not move by a single byte.
+  console.log('\nS5: adoption re-applied to a prod-shaped estate — before/after catalog diff (no-op proof)');
+  const s5 = await connectDb(PORT, 'r5s2'); // S4 closed its s2 client; the DATABASE persists
+  await s5.query(DEDUP_SEED);
+  await check('S5 PRE: prod-shaped estate (5 redundant triggers seeded alongside the 19 keepers)', async () => {
+    const r = await s5.query(`SELECT
+      (SELECT count(*)::int FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname IN
+        ('audit_expenses','audit_invoices','audit_journal_entries','audit_payroll_runs','audit_employees')) AS dup,
+      (SELECT count(DISTINCT c.relname)::int FROM pg_trigger t
+        JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_proc p ON p.oid=t.tgfoid
+        WHERE NOT t.tgisinternal AND p.proname='log_table_change') AS ltc_tables`);
+    assertEq(r.rows[0].dup, 5, 'redundant prod triggers seeded');
+    assertEq(r.rows[0].ltc_tables, 12, 'log_table_change tables (prod shape: 11 keepers + employees)');
+  });
+  const catalogSnapshot = async (client) => {
+    const fns = await client.query(`SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')#'
+        || md5(coalesce(p.prosrc, '')) || '|' || coalesce(array_to_string(p.proconfig, ','), '') AS d
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' ORDER BY 1`);
+    const trgs = await client.query(`SELECT (tn.nspname || '.' || tc.relname || ':' || t.tgname) || '#'
+        || pg_get_triggerdef(t.oid) AS d
+      FROM pg_trigger t JOIN pg_class tc ON tc.oid = t.tgrelid
+      JOIN pg_namespace tn ON tn.oid = tc.relnamespace
+      WHERE NOT t.tgisinternal ORDER BY 1`);
+    const tbls = await client.query(`SELECT c.relname AS d FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY 1`);
+    return [...fns.rows, ...trgs.rows, ...tbls.rows].map((r) => r.d);
+  };
+  const before = await catalogSnapshot(s5);
+  notices.length = 0;
+  await s5.query(sql.adopt);
+  ok('S5 APPLY: adoption re-applied clean on the prod-shaped estate (post-checks passed)');
+  const after = await catalogSnapshot(s5);
+  await check('S5 NO-OP: before/after catalog diff is EMPTY (function bodies+md5+pins, trigger defs, tables)', async () => {
+    assertEq(after.length, before.length, 'catalog entry count');
+    const diffs = [];
+    for (let i = 0; i < Math.max(before.length, after.length); i += 1) {
+      if (before[i] !== after[i]) diffs.push(`#${i}\n    before: ${before[i]}\n    after:  ${after[i]}`);
+    }
+    assert(diffs.length === 0, `catalog moved on ${diffs.length} entr(ies):\n${diffs.slice(0, 5).join('\n')}`);
+  });
+  await check('S5 NOTICES: every guarded trigger CREATE took the skip path (19 skips, zero creations)', async () => {
+    const skips = notices.filter((n) => n.includes('already present; skip')).length;
+    const created = notices.filter((n) => n.includes('created trigger')).length;
+    assertEq(skips, 19, 'skip notices');
+    assertEq(created, 0, 'created notices');
+  });
+  await s5.end();
 
   console.log(`\nRESULT: ${pass} passed, ${failures} failed`);
   process.exit(failures === 0 ? 0 : 1);
