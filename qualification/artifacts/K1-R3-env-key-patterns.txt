@@ -1,0 +1,36 @@
+==========================================================================
+K1 Round-3 deliverable 3 — env-key-name pattern list
+Generated: 2026-12-04T13:52:37Z
+==========================================================================
+
+Sources (exhaustive):
+  - .env.example (canonical template)
+  - server/.env.example
+  - supabase/config.toml (env(...) indirection)
+  - .github/workflows/*.yml (secrets.* references)
+  - src/** import.meta.env reads (VITE_*/SUPABASE_*)
+
+SENSITIVE key names (must NEVER appear as a literal value):
+  ANTHROPIC_API_KEY, AI_API_KEY, AI_PROVIDER(key name only), CRON_SECRET,
+  INVOICE_TRACKING_SECRET, PAYCHANGU_SECRET_KEY, PAYCHANGU_WEBHOOK_SECRET,
+  SENDGRID_API_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ACCESS_TOKEN,
+  SUPABASE_AUTH_EXTERNAL_APPLE_SECRET, SUPABASE_AUTH_SMS_TWILIO_AUTH_TOKEN,
+  OPENAI_API_KEY, STAGING_DB_PASSWORD, PROD_SUPABASE_DB_PASSWORD,
+  SOURCE_DB_PASSWORD, RAILWAY_TOKEN, ANTHROPIC_API_KEY_PROD,
+  ANTHROPIC_API_KEY_STAGING, CRON_SECRET_PROD, CRON_SECRET_STAGING,
+  INVOICE_TRACKING_SECRET_PROD, INVOICE_TRACKING_SECRET_STAGING,
+  PAYCHANGU_SECRET_KEY_PROD, PAYCHANGU_SECRET_KEY_STAGING,
+  PAYCHANGU_WEBHOOK_SECRET_PROD, PAYCHANGU_WEBHOOK_SECRET_STAGING,
+  SENDGRID_API_KEY_PROD, SENDGRID_API_KEY_STAGING
+
+PUBLIC-BY-DESIGN key names (publishable; scanned anyway to catch key/secret confusion):
+  VITE_SUPABASE_ANON_KEY, SUPABASE_ANON_KEY, VITE_SUPABASE_URL, SUPABASE_URL,
+  SUPABASE_PROJECT_REF, VITE_SENTRY_DSN, SENTRY_DSN (DSNs carry ingest keys —
+  treated sensitive by the pattern; adjudicate as placeholder when flagged)
+
+Pattern (ENVKEY — proven by the K1-R3 canary battery, 10/10 DETECTED):
+(SUPABASE_SERVICE_ROLE_KEY|SUPABASE_ACCESS_TOKEN|SUPABASE_ANON_KEY|SUPABASE_AUTH_EXTERNAL_APPLE_SECRET|SUPABASE_AUTH_SMS_TWILIO_AUTH_TOKEN|VITE_SUPABASE_ANON_KEY|VITE_SENTRY_DSN|SENTRY_DSN|STAGING_DB_PASSWORD|PROD_SUPABASE_DB_PASSWORD|SOURCE_DB_PASSWORD|OPENAI_API_KEY|ANTHROPIC_API_KEY|AI_API_KEY|CRON_SECRET|INVOICE_TRACKING_SECRET|PAYCHANGU_SECRET_KEY|PAYCHANGU_WEBHOOK_SECRET|SENDGRID_API_KEY|RAILWAY_TOKEN)[A-Za-z_]*["']?[[:space:]]*[:=][[:space:]]*["']?[A-Za-z0-9_./+=-]{12,}
+
+Run as: git grep -I -E -e "$ENVKEY" $(git rev-list --all)
+Canary proof: qualification/scripts/k1-r3-canary-battery.sh (ENVKEY canary DETECTED);
+log: qualification/artifacts/K1-R3-canary-P2-P10.log

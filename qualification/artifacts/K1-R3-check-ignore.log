@@ -1,0 +1,29 @@
+==========================================================================
+K1 Round-3 deliverable 5 — git check-ignore evidence for .env* variants
+Generated: 2026-12-04T13:52:37Z · worktree: arena/863f6b60-ledgr-react @ 08830b4
+==========================================================================
+.env                       => .gitignore:28:.env	.env
+.env.local                 => .gitignore:29:.env.local	.env.local
+.env.production            => .gitignore:30:.env.production	.env.production
+.env.development           => NOT IGNORED
+.env.test                  => NOT IGNORED
+.env.staging               => NOT IGNORED
+.env.example               => NOT IGNORED
+.env.production.local      => .gitignore:14:*.local	.env.production.local
+.env.development.local     => .gitignore:14:*.local	.env.development.local
+env.local                  => .gitignore:14:*.local	env.local
+.env.backup                => NOT IGNORED
+
+FINDING K1-F02 (Low, Core register — recorded, NOT fixed per no-fixes-during-qualification):
+  .gitignore covers .env (line 28), .env.local (29), .env.production (30), and
+  *.local (14) — but NOT .env.development, .env.test, .env.staging, or
+  .env.backup. A developer creating any of those with real values gets no ignore
+  protection and could commit them. Mitigating facts: P10 history scan (K1-05)
+  shows zero .env* paths ever committed except .env.example and
+  server/.env.example (all placeholder values); the K1-R3 ENVKEY canary pattern
+  would flag committed literals. Recommended fix (release owner's call): add the
+  three variant lines to .gitignore, or replace lines 28-30 with '.env*' plus
+  '!.env.example' negations.
+
+  .env.example is intentionally NOT ignored (it is the committed template —
+  K1-05 adjudicated all its values as placeholders).

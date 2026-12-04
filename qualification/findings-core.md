@@ -25,4 +25,30 @@
 
 ---
 
-*Register created 2026-12-04 with exactly one finding (CORE-001). Subsequent Core findings append below with `date -u` timestamps.*
+*Register created 2026-12-04 with exactly one finding (CORE-001). Subsequent Core findings append below with `date -u` timestamps.*## K1-F01 — gitleaks not available in CI or the qualification sandbox; manual battery is the scanner of record
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | K1-F01 |
+| **Severity** | **P4 — tooling gap** (locked rubric: documentation/tooling). Not P3: no exposure is implied; the manual battery plus the round-3 canary proof (`K1-R3-canary-P2-P10.log`, 10/10 DETECTED) currently provides equivalent coverage of the committed patterns. |
+| **Status** | **OPEN** (registered at Gate K v1, 2026-12-04; round-3 decision appended 2026-12-04T13:54Z per artifact timestamps) |
+| **Finding** | The approved scanner gitleaks could not be installed: release assets redirect to `objects.githubusercontent.com` (outside sandbox egress); npm `gitleaks` v1.0.0 is an unrelated 2020 project; no PyPI/Go route. Secret scanning therefore depends on the manual grep battery. Round-3 update: `api.github.com` release metadata IS reachable (latest v8.30.1; asset `gitleaks_8.30.1_linux_x64.tar.gz` confirmed), but the asset host remains outside the allow-list — decision: qualification continues on the manual battery with proven per-pattern detection power; gitleaks CI stays a release-owner WP. |
+| **Evidence pointer** | `qualification/gate-k.md` §1, §3b(b); `qualification/artifacts/K1-01-gitleaks-install.log`; `../.gitleaks.toml` header. |
+| **WP mapping** | Post-qualification WP: add a gitleaks CI job using the committed `.gitleaks.toml`; re-run K1 under gitleaks once release-asset access exists. No-fixes rule: not done in-run. |
+
+---
+
+## K1-F02 — `.gitignore` omits `.env.development`, `.env.test`, `.env.staging`, `.env.backup`
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | K1-F02 |
+| **Severity** | **P4 — hygiene gap** (locked rubric). Not P3: no live credential exists anywhere in history (K1-05 proves zero committed `.env*` paths beyond the two placeholder templates); this is a prevention gap, not an exposure. |
+| **Status** | **OPEN** (registered round-3, 2026-12-04) |
+| **Finding** | `git check-ignore -v` at `08830b4`: `.gitignore` lines 28–30 cover `.env`, `.env.local`, `.env.production`; line 14 `*.local` covers `.env.*.local` and `env.local`. **Not covered:** `.env.development`, `.env.test`, `.env.staging`, `.env.backup` — a developer creating any variant with real values gets no ignore protection and could commit it. Mitigating facts: the round-3 ENVKEY canary pattern would flag committed literals, and P10 history scanning is clean. |
+| **Evidence pointer** | `qualification/artifacts/K1-R3-check-ignore.log` (per-variant check-ignore output + finding text); `qualification/gate-k.md` §3b(e). |
+| **WP mapping** | Release owner's call: add the missing variant lines, or replace `.gitignore` 28–30 with `.env*` + `!.env.example`. No-fixes rule: not done in-run. |
+
+---
+
+*Register created 2026-12-04 with exactly one finding (CORE-001). Subsequent Core findings append below with `date -u` timestamps. K1-F01/K1-F02 appended 2026-12-04 (Gate K round-3).*
