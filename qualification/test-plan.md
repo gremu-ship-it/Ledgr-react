@@ -26,8 +26,8 @@
 
 - **T1** default unit/fixed-defect suite (`npm test`, 394 files) — re-run at the start of each gate session as a regression canary baseline (fast, proves the tree is still green before gate work).
 - **T2** fail-for-right-reason contracts (`verify-excluded-audit-failures.mjs`, `tests/ci/*`) — re-run in gate sessions that touch CI/test infrastructure.
-- **T3** live release suite (`tests/release`, embedded PG + Chromium) — the qualification workhorse; per-PR healthcare subset (T3a) and nightly full matrix (T3b) inform but do not replace gate execution.
-- **Dormant assets** (`tests/database/*`, `tests/retail/retail-scenario.ts`) — repurposed into executed gate checks where indicated (coverage-map §4). Repurposing = adding execution, never deleting/skipping.
+- **T3** live release suite (`tests/release`, embedded PG + Chromium) — the qualification workhorse; per-PR healthcare subset (T3a) and nightly full matrix (T3b) inform but do not replace gate execution. **Spec-count reconciliation (housekeeping 9(b)):** `tests/release/` holds **51** `*.test.ts` specs = **43** default-R13-runner specs (each mapped in `gate.mjs`; all files present) + **8** `healthcare-*` live specs **excluded** from the default runner by `run.mjs` — they execute in the per-PR healthcare gate (T3a: 4 specs) and the nightly matrix (T3b: all 8). 43 + 8 = 51; no missing or phantom spec.
+- **Dormant assets** (`tests/database/*`, `tests/retail/retail-scenario.ts`) — repurposed into executed gate checks where indicated (coverage-map §4). Repurposing = adding execution, never deleting/skipping. **Execution scope (binding, Phase-1 approval amendment):** `tests/retail/retail-scenario.ts` executes in **Gate A** (A.1); **all 21** `tests/database` specs execute in **Gate C** (C.1) for evidence, each triaged **product-defect vs stale-test**; **CI wiring is deferred to a post-qualification WP recommendation — not done in-run**; **NV-05 stays OPEN** until `construction_projects_convergence.test.js` has executed.
 
 ---
 
@@ -44,7 +44,7 @@
 
 | Check | Plan | Existing assets | New work |
 | :-- | :-- | :-- | :-- |
-| A.1 journey chains | Execute each vertical's chain on embedded PG with `SET LOCAL ROLE` + JWT-claim shims; assert DB truth (tables/rows/journals/stock/numbering) after every step | construction-*, manufacturing-*, r06/r07/r08/r093, healthcare-* | Wire `tests/retail/retail-scenario.ts`; construction progress-cert→retention→invoice→payment E2E; mfg **COGS** live leg; POS **held-order** live leg |
+| A.1 journey chains | Execute each vertical's chain on embedded PG with `SET LOCAL ROLE` + JWT-claim shims; assert DB truth (tables/rows/journals/stock/numbering) after every step | construction-*, manufacturing-*, r06/r07/r08/r093, healthcare-* | Wire `tests/retail/retail-scenario.ts` (**executes in this gate's session — binding amendment**); construction progress-cert→retention→invoice→payment E2E; mfg **COGS** live leg; POS **held-order** live leg |
 | A.2 illegal transitions | Assert refusals: unauthorized status jumps, wrong-role writes, closed-period posts, duplicate/absent sequencing | `MFG.WO.*` negatives, DEF-02b trigger, `pl-period-approval`, `uq_*` guards | Matrix per vertical (which transitions must 42501/23505/23P01) |
 | A.3 negative/void/cancel/refund | Void & refund paths reverse GL + stock exactly (no orphans, no float drift) | `refund|void|cancel` hits across 24 specs; r07-corrections | Per-vertical refund→GL/stock reversal tie-out |
 | A.4 period-lock | Dated financial rows immutable when books closed | `pl-period-approval`, `trg_aa_period_lock`, DEF-04a | Cross-vertical lock matrix |
@@ -65,7 +65,7 @@
 **Objective:** all **188** public tables audited for constraints/orphans; fault-injected operations are atomic; platform-wide dual-connection race battery; repo replay == staging catalog **by `regprocedure` identity**.
 | Check | Plan | Existing | New |
 | :-- | :-- | :-- | :-- |
-| C.1 constraint/orphan audit | Systematic catalog audit over 188 tables: FK orphans, CHECK coverage, uniqueness guards, `TRUNCATE` grants (register §4 baseline: 0 grants) | DEF-14 reconciliation, `tests/database/*` dormant | Full 188-table sweep script + evidence; port dormant specs |
+| C.1 constraint/orphan audit | Systematic catalog audit over 188 tables: FK orphans, CHECK coverage, uniqueness guards, `TRUNCATE` grants (register §4 baseline: 0 grants) | DEF-14 reconciliation, `tests/database/*` dormant | Full 188-table sweep script + evidence; **execute all 21 dormant `tests/database` specs** for evidence, triaged product-defect vs stale-test (CI wiring deferred to post-qualification WP recommendation — not done in-run; **NV-05 stays OPEN** until executed) |
 | C.2 fault-injection atomicity | Inject failures mid-operation (GL post fails, stock update fails, RPC raises) → assert whole-op rollback, no partial state | DEF-04a/04d/04e atomic RPCs, ADT atomicity | Fault-injection battery per vertical (esp. construction/mfg/POS legs missing from healthcare program) |
 | C.3 race battery | **Dual-connection** concurrent probes (two PG clients, `beginAsRole`/`createSecondClient` already in `database.mjs`) across booking/invoicing/stock/sequence/bed/slot resources | healthcare races 5a–5d, `r06-concurrent-2c`, `uq_invoices_visit_id_active`, `uq_active_bed_allocation` | Extend battery to construction/mfg/POS/core resources (platform-wide) |
 | C.4 migration replay identity | Replay all 239 repo migrations on disposable PG; compare function/index/constraint/policy identity vs **staging catalog snapshot** by `regprocedure`+signature — **never counts/hashes** (2 convergent rewrites; 6 MCP-only staging versions; 8 repo-unapplied) | `database.test.ts`, convergence harness (dormant), `schema-drift.yml`, `capture-staging-schema.yml` | Staging read-only catalog capture + identity diff; port `construction_projects_convergence.test.js` |
@@ -132,14 +132,28 @@
 
 ### Gate J — Canary validation of the test system (meta-gate)
 **Objective:** prove the qualification harness itself fails when it should. **A silently-passing canary invalidates the gate it was meant to protect.**
-**Design (6 canaries, each seeded then removed within the session, diff-proven):**
+**Design (8 canaries — amended per Phase-1 approval: **one per defect class, each run alongside its owning gate, not per-check**; each seeded then removed within the session, diff-proven):**
 1. **J1 RLS canary:** temporarily drop one healthcare RLS policy in a *disposable* replay → existing rbac-rls checks must FAIL; restore → green.
 2. **J2 constraint canary:** temporarily drop `uq_invoices_visit_id_active` in disposable replay → race-5c check must FAIL; restore.
 3. **J3 money canary:** inject a float-multiply in a test-local copy of an allocator → property tests must FAIL; restore.
 4. **J4 sequence canary:** disable a sequence RPC's auth guard in disposable replay → sequence-rpcs check must FAIL; restore.
 5. **J5 PWA/PHI canary:** serve a caching header for a PHI path in the stub → Chromium PHI probe must FAIL; restore.
 6. **J6 evidence canary:** corrupt one evidence-writer output → `run.mjs`/gate consumer must report MISSING/BLOCKED, not silent green.
-**Execution:** canaries run **alongside each gate** (the relevant ones) and as a full battery at gate close; every canary session ends with `git status`/diff proof that the tree is back to pristine (canary seed removal verified). **Risk:** R-12. **Entry:** before Gate A's verdict is accepted, J1–J6 battery must have run at least once.
+7. **J7 fail-open canary:** in a test-local copy, make one money-path error handler swallow a raised RPC error (WP-20 `isRpcMissingError` shape) → G.4 swallowed-error sweep and the B.3 tie-out must FAIL; restore → green.
+8. **J8 schema-drift canary:** temporarily alter one migration's DDL in the working tree → `generate-db-types.mjs --check` (and the C.4 identity diff) must FAIL; restore → green.
+
+| Canary | Defect class (register evidence) | Owning gate (runs in that session) |
+| :-- | :-- | :-- |
+| J1 | RLS/ACL escalation (DEF-02, DEF-14, DEF-16) | **A** (A.2 illegal transitions; re-verified at D2) |
+| J2 | Constraint/race uniqueness (DEF-17, `uq_*` guards) | **C** (C.3 race battery) |
+| J3 | Money float/rounding (MON-01) | **B** (B.1–B.3) |
+| J4 | Sequence/numbering authority (DEF-16) | **A** (A.5 numbering gaps) |
+| J5 | PHI cache/outbound links (DEF-05, DEF-06b) | **D** (D4 client persistence) |
+| J6 | Evidence-harness silent pass (BLOCKED(2) mechanism; CORE-001) | **K** (K2) |
+| J7 | Fail-open/swallowed errors (WP-20, DEF-04a, ENV-SMTP-01) | **G** (G.4) |
+| J8 | Schema drift/typed contracts (DEF-07, DEF-08, WP-01) | **C** (C.4) |
+
+**Execution:** each canary runs **alongside its owning gate** (Gate A therefore runs J1+J4 so its verdict is canary-backed); every canary session ends with `git status`/diff proof that the tree is back to pristine (canary seed removal verified). Gate J's own session re-verifies the full battery and performs the fail-for-right-reason meta-review. **Risk:** R-12. **Entry:** a gate's verdict is accepted only when the canaries owning its exercised defect classes have run in-session.
 
 ### Gate K — Secrets, credentials, auth & repo hygiene
 **Objective:** no live secrets anywhere; auth surfaces hardened; repo clean.
@@ -167,7 +181,7 @@ Session order (one gate per session):
    → G (reliability; reuses C fault injection + D9 inventory)
    → H (interop; independent)
    → I (cross-vertical; reuses C identity diff + A journeys)
-   → J (canary battery — runs alongside every gate; full battery before verdicts accepted)
+   → J (canary meta-session — the 8 canaries already ran alongside their owning gates per amendment; J re-verifies the battery + fail-for-right-reason meta-review)
    → K (full gate: K1 first if not already done; K2–K4 close)
    → Phase 3 vetting → Phase 4 report
 ```
@@ -184,7 +198,7 @@ Session order (one gate per session):
 
 ## 6. Findings & waiver handling
 
-- New defects → per-vertical findings register (health → existing `defects.md` v1.2 only with principal approval for amendments; amendments follow the v1.2 changelog pattern).
+- New defects → per-vertical findings register (health → existing `defects.md` v1.2 only with principal approval for amendments; amendments follow the v1.2 changelog pattern). Per-vertical registers (`qualification/findings-<vertical>.md`, created at first finding) carry, at minimum: **ID, severity (locked rubric), status, evidence pointer, WP mapping** (binding, Phase-1 approval).
 - Severity per locked rubric: **patient safety > financial integrity > security/privacy > operational/other**.
 - Waivers: **request → principal routes to named owner → written authorization → ledger Part 1 row (EFFECTIVE)**. The agent never grants, implies, or self-approves a waiver. P0 and Gate D RED are non-waivable by the release owner; Gate D RED waivable only by the security owner with remediation evidence.
 - NOT-VERIFIED items → ledger Part 2 with reason + closing runtime; restated in the Phase 4 report.

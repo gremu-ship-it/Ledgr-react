@@ -182,3 +182,40 @@ From the live embedded-PG replay of all 239 migrations at `7c6731d` (artifacts `
 ---
 
 *Phase 0 stops here per the one-phase-per-session rule. Repository changes in this phase are **documentation-only**: the addition of `qualification/`, the `v1.2` re-anchor of `docs/audit/health-vertical/defects.md`, and a scoped `.gitignore` negation (`!qualification/artifacts/**`) so engagement evidence is tracked despite the repo's global `*.log` rule (without it, 17 of 19 artifacts were silently untracked). **No product code (`src/`), migration (`supabase/`), test (`tests/`), or CI workflow configuration was modified**, and no defect status was altered.*
+
+---
+
+## Addendum B — BLOCKED(2)→CI-pass: enumeration of every historical CI outcome (amendment 1, recorded 2026-12-04T10:38Z)
+
+**Binding amendment (Phase-1 approval):** *"BLOCKED(2)→CI-pass is itself a finding: register as the first Core-register finding (WP-mapped); enumerate all historical BLOCKED(2) CI outcomes as a `baseline.md` appendix before Gate A completes; flag any never-run-green check in the risk register."* This appendix satisfies the enumeration and the never-run-green flag (risk register **R-13**, `coverage-map.md` §5); the finding is registered as **CORE-001** (`qualification/findings-core.md`). Committed **before Gate A completes**, per the amendment.
+
+### B.1 Mechanism (verified in-repo, 2026-12-04)
+
+1. `tests/release/run.mjs` unconditionally appends a `LEGACY.<spec>` **BLOCKED** outcome for **every** `tests/database/*.test.js` present at the run's tree ("Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported"). 21 specs at HEAD; **12** at job introduction; files added monotonically (2026-08-15 → 2026-11-20), **none ever deleted** (`blocked2-git-facts.log`).
+2. `tests/release/gate.mjs#evidenceExit`: any FAIL → 1; else any BLOCKED → 2; else PASS → 0. With ≥12 LEGACY BLOCKED always present, **rc=0 is unreachable** — the job can never exit 0.
+3. `.github/workflows/ci.yml` (release-evidence job, added `4363e77` 2026-09-22; rc-mapping added `9414c1c` 2026-09-23 "ci: allow BLOCKED evidence gate to pass (FAIL still fails)"): **rc=1 → CI fail; rc=2 → `exit 0` ("documented gate"); rc=0 → pass.** Additionally, the `assertLocalOnly` refusal path (`run.mjs` line 10 — external DB configuration or stray argv → `exit 2`) surfaces as **CI green** since the mapping.
+
+### B.2 Enumeration method and environment constraint
+
+All CI runs since job introduction (`2026-09-22`, commit `4363e77`) through `2026-12-04T09:44Z` were enumerated at **run + job level** via `api.github.com` (`blocked2-jobs-sweep.sh` → `blocked2-jobs.tsv`, 561 rows; run inventory for all workflows: `blocked2-run-inventory-all-workflows.tsv`, 2,629 rows). **Per-run log contents are NOT retrievable from this sandbox**: the job-log endpoint 302-redirects to `*.blob.core.windows.net`, outside the egress allow-list (fetch dies with `EOF`; attempt-1 evidence: `blocked2-ci-sweep.sh|.log`). Per-run BLOCKED counts are therefore derived **structurally**: for each run's `head_sha`, the count of `tests/database/*.test.js` in that tree gives the exact `LEGACY.*` count (488/538 unique trees resolved locally; +35 after fetching `refs/pull/*/head`; **15 unresolved** — fork/deleted heads). All GitHub Actions artifacts (`r13-local-evidence`, `r13-nightly-evidence`) carry 7-day retention (52 metadata rows survive; newest `2026-12-04T09:08:43Z`, evidence.json ≈ 82.7 KB — `blocked2-artifacts.tsv`), and blob contents are egress-blocked regardless.
+
+### B.3 Results — every historical BLOCKED(2) CI outcome
+
+| Window (job = "Isolated release evidence (R13)") | Runs | Job outcomes | BLOCKED(2) semantics |
+| :-- | :-: | :-- | :-- |
+| **Pre-mapping** (`4363e77` 2026-09-22 → `9414c1c` 2026-09-23T20:38:21Z) | **19** | **19 failure · 0 success** | rc=2 → **CI FAIL** (honest era): every one of these runs was a BLOCKED(2) outcome that correctly failed CI |
+| **Post-mapping** (`9414c1c` → 2026-12-04) | **520** | **379 success · 122 failure · 19 cancelled** | **379 BLOCKED(2)→CI-PASS outcomes.** Job success ⇒ the evidence step exited 0 ⇒ run.mjs rc=2 (rc=0 unreachable, B.1) ⇒ mapped to green. Each carried **12–21 never-executed live DB checks** |
+| Runs without the job (NO_JOB) | 22 | — | 10 `push`/main + 12 arena-branch PR runs whose heads predate/lack the job — excluded from the counts above |
+
+**Per-run LEGACY count distribution** (523 resolved head trees; `blocked2-headtree-legacy-counts.tsv`): 12×42 · 14×59 · 15×2 · 16×15 · 17×185 · 18×3 · 19×127 · 20×73 · 21×17. The **15 unresolved** head trees cannot be proven ≥1 legacy file from this sandbox; all resolved trees — including every main-line run — are ≥12. Fail-closed treatment: those 15 runs are **not** claimed as all-pass, and the structural argument above does not depend on them (the job's own success still implies rc∈{0,2}; rc=0 would additionally require all 43 mapped suites to have produced evidence artifacts with an empty `tests/database`, contradicted by every resolved tree in the window).
+
+**Never-run-green checks (risk-register flag):** the **21 dormant `tests/database` specs have never executed in CI** — `construction_projects_convergence.test.js` (NV-05, stays OPEN until Gate C executes it per the binding amendment) and its 20 siblings. Gate C executes all 21 for evidence; CI wiring is deferred to a post-qualification WP recommendation (amendment 2). The release-evidence job itself has **never** produced a fully-executed (rc=0) outcome — its 379 green signals all mean "no FAIL among executed checks", never "all checks executed".
+
+### B.4 Disposition
+
+- **Finding:** `qualification/findings-core.md` **CORE-001** (P2 operational/assurance-integrity, OPEN, WP-mapped: interim control = `test-plan.md` §1.6 BLOCKED ≠ qualification PASS; remediation = Gate C execution + post-qualification CI rewiring WP; canary class owner = J6).
+- **Risk register:** **R-13** added (`coverage-map.md` §5), alongside R-06 (dormant assurance) and R-12 (canaries, redefined to 8 per amendment 3).
+- **Waiver ledger:** unaffected — no waiver exercised; this is a registered finding, not a waiver.
+- **Evidence:** `qualification/artifacts/blocked2-{jobs-sweep.sh, jobs-sweep.log, jobs.tsv, run-inventory-all-workflows.tsv, headtree-legacy-counts.tsv, git-facts.log, artifacts.tsv}`; attempt-1 `blocked2-ci-sweep.{sh,log}` (log-egress failure record).
+
+*Addendum B recorded 2026-12-04 (`date -u`), Phase 1.5 amendments, before Gate A completes. No product code, tests, migrations, or CI configuration were modified.*

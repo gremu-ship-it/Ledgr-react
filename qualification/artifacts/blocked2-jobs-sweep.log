@@ -1,0 +1,18 @@
+jobs-sweep start 2026-12-04T10:23:21Z — 561 CI runs since 2026-09-22
+-- egress probe: job-log fetch for a known job id --
+Get "https://productionresultssa6.blob.core.windows.net/actions-results/4844dfbc-9f09-4cca-88fc-3700223de9fc/workflow-job-run-b9bdba65-6acc-5078-8731-d80510492635/logs/job/job-logs.txt?rsct=text%2Fplain&se=2026-12-04T10%3A33%3A21Z&sig=EMpiDmreyTZQkJ75QlxuA8IaoiYUFo2tprW0lK4KsRM%3D&ske=2026-12-04T12%3A20%3A12Z&skoid=ca7593d4-ee42-46cd-af88-8b886a2f84eb&sks=b&skt=2026-12-04T08%3A20%3A12Z&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skv=2025-11-05&sp=r&spr=https&sr=b&st=2026-12-04T10%3A23%3A16Z&sv=2025-11-05": EOF
+-- end probe --
+progress 50/561 2026-12-04T10:23:47Z
+progress 100/561 2026-12-04T10:24:23Z
+progress 150/561 2026-12-04T10:25:00Z
+progress 200/561 2026-12-04T10:25:35Z
+progress 250/561 2026-12-04T10:26:11Z
+progress 300/561 2026-12-04T10:26:47Z
+progress 350/561 2026-12-04T10:27:23Z
+progress 400/561 2026-12-04T10:28:00Z
+progress 450/561 2026-12-04T10:28:35Z
+progress 500/561 2026-12-04T10:29:11Z
+progress 550/561 2026-12-04T10:29:47Z
+jobs-sweep done 2026-12-04T10:29:54Z: 561 rows
+artifacts r13*: 52 rows (err: )
+BLOCKED2_SWEEP_DONE 2026-12-04T10:29:56Z
