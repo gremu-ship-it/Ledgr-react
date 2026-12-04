@@ -12,7 +12,9 @@
 
 ## Roles of Record (appointment header)
 
-**Recorded:** `2026/4/12` — by **Alexander Gremu** (date as supplied by the principal). Received and durably recorded by the qualification agent at **2026-12-04T07:16:55Z** (`date -u`). *The supplied recording date `2026/4/12` is preserved verbatim; the agent's receipt is timestamped separately because the engagement clock reads 2026-12-04. Any reconciliation of the two dates is the principal's to make, not the agent's.*
+**Appointment date (recorded):** **2026-12-04** — by **Alexander Gremu**. Received and durably recorded by the qualification agent at **2026-12-04T07:16:55Z** (`date -u`, authoritative UTC clock).
+
+> **Date-reconciliation note (principal).** *"Date reconciliation (principal): the appointment recording date `2026/4/12` was supplied in D/M/Y convention and means 4 December 2026 (2026-12-04), the same calendar day as the ledger-open timestamp. Record the appointment date as 2026-12-04 with this note."* — **Alexander Gremu, release owner & security/data-protection owner of record.** Applied by the qualification agent at 2026-12-04T10:17:36Z (`date -u`). The originally supplied string `2026/4/12` is preserved within this note for the audit trail; this closes the reconciliation the header had expressly reserved to the principal.
 
 | Role | Holder | Authority |
 | :-- | :-- | :-- |
@@ -58,7 +60,7 @@
 4. **P1 and NOT-VERIFIED** items may be waived by the **release owner in writing with residual-risk acceptance** (Part 1, `P1-WAIVER` / `NOT-VERIFIED-WAIVER`).
 5. **No AI agent / session-user authority.** The qualification agent maintains this ledger and executes gates; it cannot be, appoint, or stand in for either role-holder.
 6. **Fail closed.** Any gate that cannot be executed against a live engine is recorded **NOT VERIFIED** (Part 2), never silently passed. A silently-passing canary invalidates its gate (Gate J).
-7. **Dates** are taken from `date -u` and are monotonic. The principal-supplied recording date `2026/4/12` is preserved verbatim in the header; the agent's own timestamps are separate and authoritative for ordering.
+7. **Dates** are taken from `date -u` and are monotonic. The principal-supplied appointment recording date (string `2026/4/12`) was **reconciled by the principal to 2026-12-04** (D/M/Y convention = 4 December 2026 — see the header's date-reconciliation note); the agent's own timestamps are separate and authoritative for ordering.
 
 ---
 
