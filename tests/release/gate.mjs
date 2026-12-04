@@ -22,6 +22,7 @@ export const suites = {
   'safety.test.ts': 'harness-safety.json',
   'manufacturing-bom.test.ts': 'r13-manufacturing-bom.json',
   'manufacturing-mrp.test.ts': 'r13-manufacturing-mrp.json',
+  'manufacturing-exception-correction.test.ts': 'manufacturing-exception-correction.json',
   'r01-security.test.ts': 'r01-security.json',
   'r02-recovery.test.ts': 'r02-recovery.json',
   'r03-ai.test.ts': 'r03-ai.json',
