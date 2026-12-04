@@ -1,0 +1,138 @@
+# Ledgr ERP — Release Qualification · Phase 0: Baseline
+
+| | |
+| :-- | :-- |
+| **Generated** | 2026-12-04T07:01Z (`date -u`; evidence timestamps 06:51:01Z–07:00:32Z) |
+| **Engagement** | Release qualification — core platform + Construction, Manufacturing, Retail/POS, Health & Clinic |
+| **Target** | branch `arena/863f6b60-ledgr-react` @ `7c6731d67296026b2bb4908defbe2ef90bf193fd` (HEAD of `main`, merge of PR #388) |
+| **Working tree** | clean at start (`git status --porcelain` empty); qualification artifacts added under `qualification/` only |
+| **Register of record** | `docs/audit/health-vertical/defects.md` v1.1 (locked SSOT) — As-Of header: `arena/0bc31ffb-ledgr-react` branched from `main` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`, generated 2026-12-03T13:55Z |
+| **Phase 0 verdict** | **RED — baseline NOT certified.** 6 of 7 checks PASS; register verification FAILS on drift (hard rule: any register drift = FAIL before testing starts). Awaiting adjudication (§5). No Gate A work has begun. |
+
+---
+
+## 1. Static & build gates
+
+All commands executed against the target commit in this sandbox. Exit codes captured verbatim.
+
+| # | Check | Command | Result | Exit | Artifact |
+| :- | :-- | :-- | :-- | :-: | :-- |
+| 1.1 | Dependency install | `npm ci --ignore-scripts --no-audit --no-fund` + `npm rebuild @embedded-postgres/linux-x64` | 681 packages; embedded-PG binary rebuilt (`NPM_CI_DONE`) | 0 | session log (pre-artifact) |
+| 1.2 | Typecheck | `npm run typecheck` (`tsc -b`) | PASS | 0 | `qualification/artifacts/01-typecheck.log` |
+| 1.3 | Production build | `VITE_SUPABASE_URL=https://placeholder.invalid VITE_SUPABASE_ANON_KEY=placeholder-anon-key-not-a-secret npm run build` | PASS — `✓ built in 2.54s`; PWA `generateSW`, precache 263 entries (6220.93 KiB) | 0 | `qualification/artifacts/02-build.log` |
+| 1.4 | Generated-types drift | `node scripts/database/generate-db-types.mjs --check` | PASS — `src/dal/types/database.generated.ts` matches `supabase/migrations/*.sql` | 0 | `qualification/artifacts/04-dbtypes-and-ci-contract.log` |
+| 1.5 | CI fail-for-right-reason contract | `node scripts/ci/verify-excluded-audit-failures.mjs` | PASS — 23/23 healthcare audit specs promoted & enabled; 0 excluded specs remain | 0 | `qualification/artifacts/04-dbtypes-and-ci-contract.log` |
+
+**1.3 note (env guard):** `prebuild` runs `scripts/check-env.mjs`, which requires non-empty `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`. Non-secret placeholders were supplied via env for this baseline build only. No real credential was read, written, or committed; the `SKIP_ENV_CHECK` escape hatch was **not** used.
+
+## 2. Default suite (`npm test` → `vitest run`)
+
+**394/394 files passed · 2768/2768 tests passed · exit 0 · duration 265.57s** (start 06:54:43Z, end 06:59:09Z). Artifact: `qualification/artifacts/03-default-suite.log`; per-module breakdown: `qualification/artifacts/03b-suite-per-module.txt`.
+
+All **23/23 promoted healthcare audit specs** (`tests/audit/healthcare/DEF-01` … `DEF-14`, `RECON-01`) executed green inside the default run — consistent with the register's promotion claim; only the aggregate file count moved (see §5).
+
+| Area | Files | Tests |
+| :-- | --: | --: |
+| `src/lib` | 138 | 1115 |
+| `src/services` | 41 | 424 |
+| `src/components` | 61 | 366 |
+| `src/dal` | 44 | 285 |
+| `src/pages` | 45 | 240 |
+| `src/offline` | 12 | 104 |
+| `src/hooks` | 12 | 102 |
+| `src/__tests__` | 15 | 76 |
+| `tests/audit` (healthcare) | 23 | 35 |
+| `src/config` | 1 | 16 |
+| `src/partner` | 1 | 3 |
+| `src/i18n` | 1 | 2 |
+| **Total** | **394** | **2768** |
+
+## 3. Environment ledger — what can actually execute in this sandbox
+
+Probed live; artifacts `qualification/artifacts/00-environment-probes.log`, `06-embedded-pg-smoke.log`, `06b-embedded-pg-census.log`, `07-chromium-smoke.log`. Runtime: Node v22.22.3, npm 10.9.8.
+
+| Layer | Runtime available | Live-executable? | Declared limitation |
+| :-- | :-- | :-: | :-- |
+| **PostgreSQL / RLS / triggers / constraints / SECURITY DEFINER RPCs** | Disposable `embedded-postgres` **17.10** (`tests/release/database.mjs`), full replay of all 239 migrations | **YES — executed** (smoke: 239 migrations in 2.3s; see §4) | `auth`/`storage`/`cron`/`net` shimmed per `tests/release/bootstrap.sql`; `pg_cron`/`pg_net` extension installs excluded (3 platform substitutions, logged per-migration); non-root user only; local-only (`assertLocalOnly`) |
+| **Browser / PWA / Service Worker / CacheStorage / IndexedDB** | `@sparticuz/chromium` 138.0.2 + `playwright-core` 1.49.1, real headless Chromium | **YES — executed** (`healthcare-pwa-phi-cache.test.ts` 3/3 in 22.4s against built `dist/`) | Backend REST/Auth served by local TLS PostgREST-shaped stub; no real Supabase cloud in the loop |
+| **Edge Functions (`supabase/functions/*`)** | `tests/release/edge-loader.mjs` shims + `edge-catalog.ts` | **SHIM ONLY** | Shim fidelity vs the real Deno edge runtime is unproven; NOT VERIFIED until a real functions runtime executes (carried from register) |
+| **GoTrue (auth server, JWT minting, invites)** | none | **NO** | Role/claims simulated via `set_config('request.jwt.claim.*')` + `set local role`; live OTP/magic-link/JWT-refresh flows NOT VERIFIED |
+| **PostgREST** | local stub only (PWA harness) | **PARTIAL** | No live cloud PostgREST; schema-cache/roles behaviors not exercised against it |
+| **Realtime (WAL → WSS, RLS-filtered broadcasts)** | none | **NO** | DEF-11 class remains BLOCKED; staging `realtime` is `db_connected:false` (DEF-18b, write hold) — cannot be fixed or verified from here |
+| **Supabase CLI / Docker / Podman** | ABSENT | **NO** | `supabase start` local stack impossible; no container-based reconciliation |
+| **gitleaks / trufflehog** | ABSENT | **NO** | Gate K1 history scan must install a scanner (or use an approved API-based scan) — flagged now, not during Gate K |
+| **axe-core / lighthouse** | ABSENT | **NO** | Gate E WCAG 2.1 AA passes need a scanner installed at execution time (`--no-save` or dev-dep with approval) |
+| **Cloud projects** | prod `hsuhuvuxfuufrlejsatw` ("Ledgr"), staging `bkxzgkurcqvccsdjmqzg` via Supabase connector | **READ-ONLY** | Zero production writes ever; staging writes only with a completed `docs/audit/.../authorization.md` (signatory unresolved — §7) |
+
+## 4. Catalog census at target commit (baseline for Gates C/E)
+
+From the live embedded-PG replay of all 239 migrations at `7c6731d` (artifacts `06`, `06b`):
+
+| Metric | At target `7c6731d` (measured) | Register/live-verification claim (@231 migrations) | Delta & explanation |
+| :-- | --: | --: | :-- |
+| Migration files | **239** (`20250101000000` → `20270127000000`) | 231 (max `20270119000000`) | +8: WP-08a…WP-19a program migrations `20270120000000`–`20270126000000` + dispatch fix `20270127000000` (PR #387) |
+| Public tables (relkind `r`/`p`) | **188** | 187 | +1 = `clinical_consultation_addenda` (`20270125000000`, WP-08b signed-note addenda) |
+| Public views | 25 | — (not previously census'd) | new baseline figure |
+| `pg_policies` (public) | **458** | 456 | +2 with WP hardening migrations post-census |
+| Public functions (`pg_proc`) | **640** | 629 local / 630 staging | +11 with program migrations post-census |
+| RLS enabled | 188/188 | — | full coverage retained |
+| FORCE RLS | 25 | — (DEF-14 targeted 24 healthcare tables) | +1 net; DEF-14 verification re-runs in Gate D2 |
+
+**Gate C reconciliation flags (carried forward, not resolved here):**
+1. Staging carries 6 MCP-created migrations `20261203121602`–`20261203121740` whose **version numbers do not exist in the repo** (same DDL content as repo `20270114000000`–`20270119000000`). Migration-replay identity vs staging must therefore compare **content / `regprocedure` identity**, never version lists or counts.
+2. Repo migrations `20270120000000`–`20270127000000` (8 files) are **not yet on staging**; production `Ledgr` sits at `20270113000000`. Gate C/I must state this asymmetry explicitly.
+3. The register's "187 tables" Gate C scope is superseded: audit scope at target = **188 tables**.
+
+## 5. Register verification — **FAIL (drift)**
+
+| | |
+| :-- | :-- |
+| Register As-Of | `arena/0bc31ffb-ledgr-react` from `main` @ `90dd6332` (generated 2026-12-03T13:55Z) |
+| Qualification target | `7c6731d6` |
+| GitHub compare `90dd6332...7c6731d6` | **`ahead_by: 68`, `behind_by: 0`, status `ahead`** — artifact `05-register-drift-delta.log` |
+| Files removed in delta | **none** — artifact `05b-drift-removed-files.log` (drift is purely additive) |
+
+**Drift characterization (evidence-based):** the 68 commits are (a) the healthcare program's own WP-01…WP-19a fixes/tests/docs — which the register itself describes as COMPLETE; (b) CI/deploy/seed infrastructure commits; (c) **PR #387** — migration `20270127000000` dispatch fix; (d) **PR #388** — triage-queue feature + `AddToQueueModal.test.tsx`. No commit in the delta contradicts any register defect status (WP-19b and WP-20 remain the only open items and neither is touched by the delta).
+
+**Stale facts in the register, quantified against this baseline:**
+
+| Register claim | Measured at target |
+| :-- | :-- |
+| Default suite `390/390` files | **394/394** (§2) |
+| 231 migrations, max `20270119000000` | **239**, max `20270127000000` (§4) |
+| 187 public tables (Gate C scope) | **188** (§4) |
+| 456 policies / 629 local functions | **458 / 640** (§4) |
+
+**Adjudication.** The engagement hard rule is unambiguous: *any drift = FAIL before testing starts*. The SSOT register is locked; I will not silently re-anchor it. Phase 0 is therefore **RED** and Gates A–K must not begin until the release owner (or you, as engagement principal) chooses one:
+
+- **(a) Docs-only register re-anchor** — update `defects.md` As-Of to `7c6731d` and correct the five stale counts above, with this baseline as the delta review. Requires explicit approval because the register is locked. *(Recommended: drift is additive, fully characterized, and status-neutral.)*
+- **(b) Named release-owner waiver** — record the drift adjudication in the waiver ledger with the owner's name (placeholder currently unresolved, §7).
+- **(c) Explicit instruction to proceed with drift documented here** — weakest option; conflicts with the hard rule and would itself be logged as a waiver.
+
+## 6. Artifact index (Phase 0)
+
+| Artifact | Content |
+| :-- | :-- |
+| `qualification/artifacts/00-environment-probes.log` | toolchain & binary probe (`date -u` stamped) |
+| `qualification/artifacts/01-typecheck.log` | `tsc -b` exit 0 |
+| `qualification/artifacts/02-build.log` | production build + PWA output |
+| `qualification/artifacts/03-default-suite.log` | full `vitest run` transcript (394/2768, exit 0) |
+| `qualification/artifacts/03b-suite-per-module.txt` | per-module file/test breakdown |
+| `qualification/artifacts/04-dbtypes-and-ci-contract.log` | generated-types `--check` + excluded-audit contract |
+| `qualification/artifacts/05-register-drift-delta.log` | GitHub compare: 68 commits, full list |
+| `qualification/artifacts/05b-drift-removed-files.log` | zero removed files proof |
+| `qualification/artifacts/06-embedded-pg-smoke.log` | PG 17.10 replay smoke + census |
+| `qualification/artifacts/06b-embedded-pg-census.log` | table-kind / RLS / FORCE-RLS census |
+| `qualification/artifacts/07-chromium-smoke.log` | headless-Chromium PWA spec 3/3 |
+
+## 7. Open placeholders — awaiting engagement principal
+
+1. **Register drift adjudication** — option (a), (b), or (c) from §5. *Blocks Gate A.*
+2. **Release owner name** — required for the waiver ledger and for the Gate D automatic-RED waiver path (PHI/financial exposure is not waivable by anyone else).
+3. **Target confirmation** — confirm `main` @ `7c6731d` via branch `arena/863f6b60-ledgr-react` is the qualification target of record.
+4. **Gate F inputs** — volumes & latency budgets, and confirmation of Malawi context (UTC+2, no DST) — needed before Gate F, not now.
+5. **Staging-write authorization** — `docs/audit/.../authorization.md` signatory + window — needed before Gate G drills, not now.
+
+---
+
+*Phase 0 stops here per the one-phase-per-session rule. Nothing in `src/`, `supabase/`, `tests/`, or the register was modified; the only repository change is the addition of `qualification/`.*
