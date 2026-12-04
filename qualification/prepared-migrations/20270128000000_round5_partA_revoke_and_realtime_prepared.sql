@@ -44,6 +44,10 @@
 --     revokes.  Recorded, no action.
 -- ⇒ OP-2's revokes break no known dependent object.  The migration's own
 --   post-checks still abort the transaction on any unexpected state.
+-- RE-CONFIRMED 2026-12-04 (Stage-1 item 1, fresh read-only prod scan):
+--   identical results — single hit realtime.apply_rls (platform), 8 internal
+--   FKs only, 0 external FKs, 0 triggers on the 15, 0 matviews, 15/15
+--   present.  Record: qualification/round-6-review.md §1.2.
 --
 -- GUARANTEES: every op guarded (skips absent objects / already-target state);
 -- each op has a rollback (commented) and a post-apply check that RAISEs on

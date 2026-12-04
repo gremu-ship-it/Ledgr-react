@@ -1,5 +1,5 @@
 # R5-round5b validation — the FOUR prepared migrations executed against local embedded PostgreSQL 17.10
-# Ran: 2026-12-04T15:22:35Z
+# Ran: 2026-12-04T15:49:47Z (re-run after the Stage-1 item-1 comment-only header edit to Part A)
 # Harness: qualification/artifacts/r5-round5b-validation.mjs (node v22.22.3; embedded-postgres + pg devDependencies)
 # LOCAL ONLY — production (hsuhuvuxfuufrlejsatw) and staging (bkxzgkurcqvccsdjmqzg) untouched; no cloud writes in this round.
 # Files under test (qualification/prepared-migrations/):
