@@ -412,3 +412,45 @@ Both `prod-part*` branches deleted after #392. **`main` now contains**
 live in the corpus on this branch (commit `b5324d0`); they reach production only after this branch's
 work merges and the release owner pushes. The gated drop-15 (`…000300`) and dedup (`…000400`) stay
 prepared-only.
+
+### 8.9 Post-apply audit-window check (principal directive, read-only 2026-12-04T16:55Z)
+
+**Request:** "count audit_log rows per table in the 6 hours before and since Part B was applied.
+Report any table that had rows before and none since."
+
+**Anchor.** Part B entered the codebase at PR #392 merge **16:43:13Z**; production application was
+confirmed by 16:46Z (read-only `list_migrations`). Anchor used: **2026-12-04T16:43:13Z**. Windows:
+before = 10:43:13–16:43:13Z (6 h); since = 16:43:13Z–16:55Z (~12 min at query time).
+
+**Result — per resource_type (all 13 rows of the census):**
+
+| resource_type | before_6h | since_anchor | last row (any time) |
+|---|---|---|---|
+| accounts | 0 | 0 | 2026-11-28T10:10:31Z |
+| business_users | 0 | 0 | 2026-12-04T05:52:40Z |
+| businesses | 0 | 0 | 2026-12-04T09:41:34Z |
+| employees | 0 | 0 | 2026-12-01T17:55:24Z |
+| expenses | 0 | 0 | 2026-12-04T04:06:12Z |
+| fixed_assets | 0 | 0 | 2026-11-20T11:28:00Z |
+| invoices | 0 | 0 | 2026-12-04T04:18:29Z |
+| journal_entries | 0 | 0 | 2026-12-04T04:18:29Z |
+| journal_lines | 0 | 0 | 2026-12-04T04:18:29Z |
+| patients | 0 | 0 | 2026-12-04T06:01:26Z |
+| payroll_employee_lines | 0 | 0 | 2026-11-04T08:28:34Z |
+| payroll_runs | 0 | 0 | 2026-11-04T08:30:31Z |
+| tax_configurations | 0 | 0 | 2026-12-01T17:55:24Z |
+
+**No table qualifies as "rows before and none since"** — because **no table had rows in the 6-hour
+before-window either**. The decisive fact: the newest `audit_log` row of any kind is
+**2026-12-04T09:41:34Z** (`businesses`) — roughly **7 hours BEFORE** Part A/B — and rows since
+16:43:13Z = 0. The pre-apply silence therefore **cannot be attributed to the migration**: the estate
+has simply had no trigger-table writes since ~09:41Z. Part B only added a proconfig pin (body
+byte-identical — harness S1); the adoption (`…000200`) is not applied to production, so no trigger
+behaviour changed at the anchor.
+
+**Caveat + recommendation.** The since-window is ~12 minutes on an idle estate, so "zero rows since"
+is not yet a meaningful regression signal. Re-run this count after the next production write
+activity (any insert/update on expenses/invoices/journals/businesses); expected: rows resume with
+the SAME doubling on expenses/invoices/journal_entries/payroll_runs until the gated dedup (§8.1).
+Also note prod `audit_log.ip_address` is already nullable (28,885 NULL rows; read-only check
+16:57Z) — migration `20270128000150` is a repo-side alignment and a no-op on production.
