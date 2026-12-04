@@ -235,6 +235,31 @@ export async function listReceptionQueue(
   );
 }
 
+/**
+ * The patient's most recent open visit today (any stage that has not
+ * completed or been cancelled). Used by the add-to-queue picker to stop a
+ * patient who is already waiting from being checked in twice.
+ */
+export async function findOpenVisitToday(
+  businessId: string,
+  patientId: string,
+  now = new Date(),
+): Promise<ClinicalFlowVisit | null> {
+  const { data, error } = await db
+    .from('patient_visits')
+    .select('*, patient:patients(*)')
+    .eq('business_id', businessId)
+    .eq('patient_id', patientId)
+    .eq('visit_date', todayIso(now))
+    .not('stage', 'in', '(completed,cancelled)')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) throw error;
+  return (data as unknown as ClinicalFlowVisit | null) ?? null;
+}
+
 // ── Nurse triage ───────────────────────────────────────────────────────────
 
 function normalizeTriageInput(
