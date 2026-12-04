@@ -373,3 +373,42 @@ there. It complements (and agrees with) the read-only catalog fetches already re
 document): §8.1 records the repo-vs-prod audit-trigger census; §8.2 records the apply order (Part A
 `20270128000000` < Part B `20270128000100` < ip_address `20270128000150` < adoption `20270128000200`
 < gated dedup `20270128000400`); §8.6 records the mutation-path enumeration with the trigger verdicts.
+
+### 8.8 Part A + Part B — MERGED and APPLIED to production (release record, 2026-12-04)
+
+**PR chain (all merged by the principal, `gremu-ship-it`; none merged by the agent):**
+
+| PR | Content | Base → head | Merged (UTC) | Merge commit |
+|---|---|---|---|---|
+| #390 | Part A | `prod-partA-revoke-and-realtime` → `main` | 2026-12-04T16:30:31Z | `2e9999e` |
+| #391 | Part B | `prod-partB-…` → `prod-partA-revoke-and-realtime` (stacked, enforces A-before-B) | 2026-12-04T16:34:42Z | `46542d2` |
+| #392 | deliver stacked base into `main` | `prod-partA-revoke-and-realtime` → `main` (net diff = Part B file, +112/−0) | 2026-12-04T16:43:13Z | `6b08b49` |
+
+Both `prod-part*` branches deleted after #392. **`main` now contains**
+`supabase/migrations/20270128000000_round5_partA_revoke_and_realtime.sql` and
+`supabase/migrations/20270128000100_round5_partB_log_table_change_search_path.sql`
+(byte-identical to the prepared files on this branch, headers updated to record the move).
+
+**Production application CONFIRMED (read-only, 2026-12-04T16:47Z):**
+
+- `list_migrations` (hsuhuvuxfuufrlejsatw): history now ends
+  `20270128000000 round5_partA_revoke_and_realtime`, `20270128000100 round5_partB_log_table_change_search_path`.
+- **OP-1** — `find_user_by_email` proacl = `postgres=X/postgres, service_role=X/postgres` only.
+  No PUBLIC/anon/authenticated entry. Matches the file's intended post-state
+  ("postgres and service_role kept"; OP-1 rollback comment records the exact pre-ACL).
+- **OP-2** — all 15 tables present; each relacl = `postgres=arwdDxtm/postgres | service_role=arwdDxtm/postgres`
+  (2 entries × 15 = 30 total). No anon/authenticated/PUBLIC entry on any of the 15 — the
+  `REVOKE ALL … FROM anon, authenticated` post-state. (Owner/service_role grants are the file's
+  intended survivors; anon/authenticated hold no privilege type on any of the 15.)
+- **OP-3** — `supabase_realtime` publication now lists **3** tables (was 7; the 4 patient tables
+  unpublished, as designed).
+- **Part B** — `log_table_change` proconfig = `search_path=public, pg_catalog` (pinned; body untouched).
+- **Redundant prod audit triggers still 5** (`audit_expenses`, `audit_invoices`,
+  `audit_journal_entries`, `audit_payroll_runs`, `audit_employees`) — EXPECTED: Part A/B do not
+  touch them; removal stays gated on the DEF-12 restore drill (`20270128000400` prepared only).
+
+**Remaining in the §8.2 version order (NOT yet on `main`, NOT applied to production):**
+`20270128000150` (audit_log.ip_address nullable) and `20270128000200` (protective-trigger adoption)
+live in the corpus on this branch (commit `b5324d0`); they reach production only after this branch's
+work merges and the release owner pushes. The gated drop-15 (`…000300`) and dedup (`…000400`) stay
+prepared-only.
