@@ -361,10 +361,11 @@ while :; do
     exit 1
   fi
 
-  # Drift check: the CLI prints one "supabase migration repair --status
-  # reverted <version>" hint line per remote-only version.
-  drift_versions="$(grep -oE 'migration repair --status reverted [0-9]+' "${push_output}" \
-    | awk '{print $NF}' | sort -u || true)"
+  # Drift check: the CLI prints "supabase migration repair --status reverted
+  # <version> [<version> ...]" hint lines (either one version per line or
+  # multiple space-separated versions on a single line).
+  drift_versions="$(sed -nE 's/.*migration repair --status reverted[[:space:]]+([0-9]+([[:space:]]+[0-9]+)*).*/\1/p' "${push_output}" \
+    | tr -s '[:space:]' '\n' | grep -E '^[0-9]+$' | sort -u || true)"
   if [[ -z "${server_error}" && -n "${drift_versions}" ]] \
       && grep -q '^Remote migration versions not found in local migrations directory' "${push_output}"; then
     read -r -a drift_list <<< "${drift_versions//$'\n'/ }"
