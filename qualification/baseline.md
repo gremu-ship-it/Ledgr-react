@@ -108,7 +108,7 @@ From the live embedded-PG replay of all 239 migrations at `7c6731d` (artifacts `
 **Adjudication.** The engagement hard rule is unambiguous: *any drift = FAIL before testing starts*. The SSOT register is locked; I will not silently re-anchor it. Phase 0 is therefore **RED** and Gates A–K must not begin until the release owner (or you, as engagement principal) chooses one:
 
 - **(a) Docs-only register re-anchor** — update `defects.md` As-Of to `7c6731d` and correct the five stale counts above, with this baseline as the delta review. Requires explicit approval because the register is locked. *(Recommended: drift is additive, fully characterized, and status-neutral.)*
-- **(b) Named release-owner waiver** — record the drift adjudication in the waiver ledger with the owner's name (placeholder currently unresolved, §7).
+- **(b) Named release-owner waiver** — record the drift adjudication in the waiver ledger with the owner's name *(the owner placeholder was unresolved when this option list was written; it has since been supplied — see §7 #2 and `qualification/waiver-ledger.md`. This option was **not** taken: the principal chose mechanical verification + re-anchor instead, so **no waiver was exercised**).*
 - **(c) Explicit instruction to proceed with drift documented here** — weakest option; conflicts with the hard rule and would itself be logged as a waiver.
 
 ## 6. Artifact index (Phase 0)
@@ -141,7 +141,7 @@ From the live embedded-PG replay of all 239 migrations at `7c6731d` (artifacts `
 ## 7. Open placeholders — awaiting engagement principal
 
 1. ~~**Register drift adjudication**~~ — **RESOLVED**: principal chose mechanical-verify → absorb → re-anchor → re-lock. Done; register is `v1.2` @ `7c6731d`. Gate A unblocked.
-2. **Release owner name** — **STILL REQUIRED** (principal selected "supply now" but the name has not arrived). Needed for the waiver ledger and the Gate D automatic-RED path (PHI/financial exposure is not waivable by anyone else). *Not a Phase 0 blocker — no waiver was taken (we re-anchored instead) — but must be captured before any Gate D RED or waiver is recorded.*
+2. ~~**Release owner name**~~ — **RESOLVED 2026-12-04T07:16Z**: principal supplied both roles of record — **Release owner: Alexander Gremu** (Developer, Legacy Systems; ship/no-ship; may waive P1 & NOT-VERIFIED in writing with residual-risk acceptance; **may NOT waive P0 or Gate D RED**) and **Security/data-protection owner: Alexander Gremu** (sole waiver authority for Gate D automatic-RED findings, in writing + remediation evidence). Neither role may be held by an AI agent or "session user". Recorded in **`qualification/waiver-ledger.md`** (Roles-of-Record header + Parts 1–3); the Phase 4 report will reproduce the header verbatim. *Note: the principal-supplied recording date `2026/4/12` is preserved verbatim in the ledger alongside the agent's `date -u` receipt timestamp.*
 3. ~~**Target confirmation**~~ — **CONFIRMED**: `main` @ `7c6731d` via branch `arena/863f6b60-ledgr-react` is the qualification target of record.
 4. **Gate F inputs** — volumes & latency budgets, and confirmation of Malawi context (UTC+2, no DST) — needed before Gate F, not now.
 5. **Staging-write authorization** — `docs/audit/.../authorization.md` signatory + window — needed before Gate G drills, not now.

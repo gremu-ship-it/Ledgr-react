@@ -1,0 +1,65 @@
+# Ledgr ERP — Release Qualification: Waiver & NOT-VERIFIED Ledger
+
+**Engagement:** Release qualification of Ledgr ERP (core platform + Construction, Manufacturing, Retail/POS, Health & Clinic).
+**Target of record:** branch `arena/863f6b60-ledgr-react` @ `7c6731d67296026b2bb4908defbe2ef90bf193fd` (HEAD of `main`, merge of PR #388).
+**Register of record:** `docs/audit/health-vertical/defects.md` **v1.2 (LOCKED SSOT)**, re-anchored to `7c6731d`.
+**Baseline:** `qualification/baseline.md` — **Phase 0 GREEN** (certified 2026-12-04).
+**Ledger opened:** 2026-12-04T07:16:55Z (`date -u`, authoritative UTC clock).
+
+> This ledger is the single source of truth for (1) every waiver exercised during qualification and (2) every item left **NOT VERIFIED** with a declared reason. Phase 4 (`qualification/qualification-report.md`) reproduces the **Roles of Record** header below verbatim and summarizes the populated tables. It is maintained by the qualification agent; **no waiver is effective until recorded here with a named human owner's written authorization.**
+
+---
+
+## Roles of Record (appointment header)
+
+**Recorded:** `2026/4/12` — by **Alexander Gremu** (date as supplied by the principal). Received and durably recorded by the qualification agent at **2026-12-04T07:16:55Z** (`date -u`). *The supplied recording date `2026/4/12` is preserved verbatim; the agent's receipt is timestamped separately because the engagement clock reads 2026-12-04. Any reconciliation of the two dates is the principal's to make, not the agent's.*
+
+| Role | Holder | Authority |
+| :-- | :-- | :-- |
+| **Release owner of record** | **Alexander Gremu** — Developer, Legacy Systems | Ship / no-ship decisions for Ledgr ERP. **May** waive **P1** and **NOT-VERIFIED** items **in writing with residual-risk acceptance**. **May NOT** waive **P0**, and **may NOT** waive a **Gate D RED**. |
+| **Security / data-protection owner of record** | **Alexander Gremu** — Developer | **Sole waiver authority** for **Gate D automatic-RED** findings (PHI / financial exposure, credential leaks). Waiver requires **written authorization + remediation evidence**. |
+
+**Hard governance constraint (applies to both roles):** **Neither role may be held by an AI agent or by a "session user."** The qualification agent records, executes, and reports; it **never** acts as a waiver authority, never self-appoints an owner, and never treats the conversational "session user" as the owner of record. A waiver is effective only when this ledger cites the named human owner above and their written authorization. This is consistent with the engagement's fail-closed rule: **PHI / financial exposure to an unauthorized principal is an automatic RED that the release owner alone cannot waive** — only the security / data-protection owner may waive it, in writing, with remediation evidence.
+
+---
+
+## Part 1 — Waiver ledger
+
+*One row per waiver. A waiver is **effective** only when Status = `EFFECTIVE`, the Owner is a named human role-holder from the header above, and the Written Authorization reference points to a durable artifact. Rows with Status `REQUESTED` / `DENIED` / `EXPIRED` are recorded for audit but do **not** clear a gate.*
+
+| ID | Date (UTC) | Gate / Check | Finding (ID + one-line) | Severity | Waiver Type | Owner (role + name) | Written Auth Reference | Residual-Risk Acceptance | Remediation Evidence (if Gate D) | Status |
+| :-- | :-- | :-- | :-- | :-: | :-- | :-- | :-- | :-- | :-- | :-: |
+| — | — | — | *No waivers exercised to date.* | — | — | — | — | — | — | — |
+
+**Waiver-type vocabulary:** `P1-WAIVER` (release owner) · `NOT-VERIFIED-WAIVER` (release owner) · `GATE-D-RED-WAIVER` (security/data-protection owner, sole authority).
+
+---
+
+## Part 2 — NOT-VERIFIED ledger
+
+*One row per item that could not be executed against a live engine in this environment, with the declared reason and the layer that would be required to close it. Carried from `qualification/baseline.md` §3 (environment ledger) and the register's NOT-VERIFIED disclosures. An item moves to `CLOSED` only when a live-executable run produces a passing artifact referenced in the row.*
+
+| ID | Date opened (UTC) | Layer / Item | Reason NOT VERIFIED | Runtime required to close | Owner of the gap | Status |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-: |
+| NV-01 | 2026-12-04 | Supabase Edge Functions (`supabase/functions/*`: `ai-chat`, `send-invoice`, `invoice-open`, `process-invoice-automation`, clinical invite/RBAC, `api`, webhooks, `export-my-data`, …) | Only `tests/release/edge-loader.mjs` shims executed; real Deno edge runtime unavailable in sandbox | Disposable cloud Supabase stack (or real functions runtime) | Security/infra (WP-19b adjacent) | OPEN |
+| NV-02 | 2026-12-04 | GoTrue auth server (live JWT minting, invite/OTP/magic-link, `auth.uid()`/role-claim refresh, session revocation) | No live GoTrue; role claims simulated via `set_config('request.jwt.claim.*')` + `set local role` | Real Supabase GoTrue | Security/infra | OPEN |
+| NV-03 | 2026-12-04 | Supabase Realtime WAL→WSS broadcasts with RLS-filtered payloads (`DEF-11`, `DEF-18b`) | No Realtime server; staging `realtime` is `db_connected:false` / `replication_connected:false`, `pg_publication_tables` = 0 rows (write hold) | Real Supabase Realtime + staging replication health (WP-19b) | Ops/infra (WP-19b) | OPEN |
+| NV-04 | 2026-12-04 | PostgREST (live cloud REST/schema-cache/roles behavior) | Only local TLS PostgREST-shaped stub in the PWA harness | Real Supabase PostgREST | Security/infra | OPEN |
+| NV-05 | 2026-12-04 | `tests/database/construction_projects_convergence.test.js` (convergent-migration replay parity) | Harness exists but `run.mjs` marks `tests/database/*` LEGACY-BLOCKED — not executed in the CI default path | Port harness into an executed release suite, or run manually against disposable PG | Qualification agent (Gate C) | OPEN |
+| NV-06 | 2026-12-04 | SMTP delivery (`ENV-SMTP-01`: `smtp_host: null` on staging & prod; staging `site_url` points at prod origin) | Ops/infra configuration item; not a repo-executable check | Configured + live-tested SMTP on staging AND prod (WP-19b) | Ops/infra (WP-19b) | OPEN |
+
+---
+
+## Part 3 — Governance rules (encoding the appointment)
+
+1. **Ship / no-ship** is decided by the **release owner** (Alexander Gremu). The agent reports gates and risks; it does not decide ship/no-ship.
+2. **P0 findings are not waivable** by the release owner. A P0 that is open blocks the verdict regardless of waiver.
+3. **Gate D RED** (confirmed PHI / financial exposure to an unauthorized principal, or credential leak) is an **automatic RED**. The **release owner may NOT waive it.** Only the **security / data-protection owner** (Alexander Gremu) may waive it, **in writing, with remediation evidence** recorded in Part 1.
+4. **P1 and NOT-VERIFIED** items may be waived by the **release owner in writing with residual-risk acceptance** (Part 1, `P1-WAIVER` / `NOT-VERIFIED-WAIVER`).
+5. **No AI agent / session-user authority.** The qualification agent maintains this ledger and executes gates; it cannot be, appoint, or stand in for either role-holder.
+6. **Fail closed.** Any gate that cannot be executed against a live engine is recorded **NOT VERIFIED** (Part 2), never silently passed. A silently-passing canary invalidates its gate (Gate J).
+7. **Dates** are taken from `date -u` and are monotonic. The principal-supplied recording date `2026/4/12` is preserved verbatim in the header; the agent's own timestamps are separate and authoritative for ordering.
+
+---
+
+*End of ledger header. Parts 1 and 2 are populated as gates execute. Phase 4 reproduces the Roles-of-Record header above in `qualification/qualification-report.md`.*
