@@ -24,10 +24,12 @@ dist-ssr
 *.sln
 *.sw?
 
-# Environment variables
+# Environment variables — every variant at any depth (round-4 item 6; closes
+# K1-F02: .env.development/.env.test/.env.staging/.env.backup were unignored).
+# The two committed example files are explicitly re-included.
 .env
-.env.local
-.env.production
+.env.*
+!**/.env.example
 supabase/.temp/
 dev-dist/
 
