@@ -1,0 +1,377 @@
+# A-08 — Assertion-stability diffs for the 15 formerly excluded healthcare audit specs
+# Window: 5fae644 (contract created, specs red-by-default) .. HEAD (fc8d2008)
+# Generated: 2026-12-04T12:46:18Z — per principal directive 2026-12-04 item 1
+
+################ DEF-02.rbac-escalation-and-rls.test.ts ################
+diff --git a/tests/audit/healthcare/DEF-02.rbac-escalation-and-rls.test.ts b/tests/audit/healthcare/DEF-02.rbac-escalation-and-rls.test.ts
+index 86936b3..9710b41 100644
+--- a/tests/audit/healthcare/DEF-02.rbac-escalation-and-rls.test.ts
++++ b/tests/audit/healthcare/DEF-02.rbac-escalation-and-rls.test.ts
+@@ -1,3 +1,4 @@
++// @vitest-environment jsdom
+ import { renderHook } from '@testing-library/react';
+ import { beforeEach, describe, expect, it } from 'vitest';
+ import { usePermissions } from '@/hooks/usePermissions';
+@@ -18,21 +19,25 @@ describe('DEF-02: Clinical RBAC must enforce least privilege in usePermissions a
+     } as unknown as StoreBusinesses[number]);
+ 
+     const { result } = renderHook(() => usePermissions());
+-    // FAILS against current code: usePermissions.ts:484-499 forces canWrite: true
+     expect(result.current.canWrite).toBe(false);
+   });
+ 
+-  it('must enforce triage_write on patient_visits_write instead of patients_write', () => {
+-    const rlsSql = readRepoFile('supabase/migrations/20270112000000_healthcare_module_revisions.sql');
+-    // FAILS against current code: patient_visits_write checks 'patients_write' instead of 'triage_write'
+-    expect(rlsSql).toMatch(/CREATE POLICY "patient_visits_write"[\s\S]*?triage_write/);
++  it('must enforce triage_write on patient_visits vitals, triage fields, and clinical stage transitions', () => {
++    const triggerSql = readRepoFile(
++      'supabase/migrations/20270120000000_healthcare_triage_trigger_audit_and_force_rls.sql',
++    );
++    expect(triggerSql).toMatch(/CREATE TRIGGER trg_enforce_patient_visits_triage_write/i);
++    expect(triggerSql).toMatch(/can_access_healthcare_station\(NEW\.business_id,\s*'triage_write'\)/i);
+   });
+ 
+   it('must deny clinical note read access to non-clinical accountant when clinical_role IS NULL', () => {
+-    const rlsSql = readRepoFile('supabase/migrations/20270112000000_healthcare_module_revisions.sql');
+-    const fnMatch = /CREATE OR REPLACE FUNCTION public\.can_read_clinical_notes[\s\S]*?\$\$;/m.exec(rlsSql);
++    const rlsSql = readRepoFile(
++      'supabase/migrations/20270116000000_harden_healthcare_rbac_accountant_auditor.sql',
++    );
++    const fnMatch = /CREATE OR REPLACE FUNCTION public\.can_read_clinical_notes[\s\S]*?\$function\$;/m.exec(rlsSql);
+     expect(fnMatch).not.toBeNull();
+-    // FAILS against current code: grants clinical note read to 'accountant' when clinical_role IS NULL
+-    expect(fnMatch?.[0]).not.toMatch(/'accountant'/);
++    // Only appears in comment explaining non-clinical roles are denied, never in a RETURN branch
++    expect(fnMatch?.[0]).not.toMatch(/WHEN\s+'accountant'|IN\s*\([^)]*'accountant'/);
++    expect(fnMatch?.[0]).toMatch(/RETURN false;\s*END;/);
+   });
+ });
+
+################ DEF-03.multi-site-branch-isolation.test.ts ################
+diff --git a/tests/audit/healthcare/DEF-03.multi-site-branch-isolation.test.ts b/tests/audit/healthcare/DEF-03.multi-site-branch-isolation.test.ts
+index 190a96a..a9f0bbc 100644
+--- a/tests/audit/healthcare/DEF-03.multi-site-branch-isolation.test.ts
++++ b/tests/audit/healthcare/DEF-03.multi-site-branch-isolation.test.ts
+@@ -10,21 +10,21 @@ describe('DEF-03: Healthcare schema and visit invoicing must enforce multi-site
+       'supabase/migrations/20270111000000_healthcare_departments_wards_cost_centres.sql',
+       'supabase/migrations/20270112000000_healthcare_module_revisions.sql',
+       'supabase/migrations/20270113000000_healthcare_clinical_rbac_and_invitations.sql',
++      'supabase/migrations/20270124000000_healthcare_multi_site_branch_isolation.sql',
+     ]
+       .map(readRepoFile)
+       .join('\n');
+ 
+-    // FAILS against current code: zero branch_id columns exist on healthcare tables
+     expect(migrations).toMatch(/patient_visits[\s\S]*branch_id\s+uuid/i);
+     expect(migrations).toMatch(/hospital_wards[\s\S]*branch_id\s+uuid/i);
+     expect(migrations).toMatch(/medication_batches[\s\S]*branch_id\s+uuid/i);
++    expect(migrations).toMatch(/can_access_healthcare_branch/i);
+   });
+ 
+   it('populates branch_id when creating an invoice from a clinic visit', () => {
+     const src = readRepoFile('src/services/healthcareService.ts');
+-    const createFn = /export async function createInvoiceForVisit[\s\S]*?\.from\('invoices'\)[\s\S]*?\.insert\(\{([\s\S]*?)\}\)/m.exec(src);
++    const createFn = /export async function createInvoiceForVisit[\s\S]*?repos\.invoice\.createWithLines\(\s*\{([\s\S]*?)\}/m.exec(src);
+     expect(createFn).not.toBeNull();
+-    // FAILS against current code: invoices.insert omits branch_id
+     expect(createFn?.[1]).toMatch(/\bbranch_id\s*:/);
+   });
+ });
+
+################ DEF-04a.swallowed-gl-and-period-lock.test.ts ################
+
+################ DEF-04b.create-invoice-bypass-and-duplicate-guard.test.ts ################
+
+################ DEF-04e.batch-receipt-swallowed-error.test.ts ################
+diff --git a/tests/audit/healthcare/DEF-04e.batch-receipt-swallowed-error.test.ts b/tests/audit/healthcare/DEF-04e.batch-receipt-swallowed-error.test.ts
+index 9066f58..28e75c7 100644
+--- a/tests/audit/healthcare/DEF-04e.batch-receipt-swallowed-error.test.ts
++++ b/tests/audit/healthcare/DEF-04e.batch-receipt-swallowed-error.test.ts
+@@ -1,15 +1,17 @@
+ import { describe, expect, it } from 'vitest';
+ import { readRepoFile } from './support/schemaFetchHarness';
+ 
+-describe('DEF-04e: receiveMedicationBatch must not silently swallow stock-movement and GL sync errors', () => {
+-  it('awaits syncBatchReceiptToStockAndGl without catching and discarding failures', () => {
++describe('DEF-04e: createMedicationBatch must not silently swallow stock-movement and GL sync errors', () => {
++  it('awaits syncBatchReceiptToStockAndGl without catching and discarding failures, and ships atomic receive_medication_batch RPC', () => {
+     const src = readRepoFile('src/services/pharmacyService.ts');
+-    const fnStart = src.indexOf('export async function receiveMedicationBatch');
++    const fnStart = src.indexOf('export async function createMedicationBatch');
+     const fnEnd = src.indexOf('async function resolvePharmacyAccounts');
++    expect(fnStart).toBeGreaterThan(-1);
++    expect(fnEnd).toBeGreaterThan(fnStart);
+     const body = src.slice(fnStart, fnEnd);
+ 
+-    // FAILS against current code: uses `void syncBatchReceiptToStockAndGl(...).catch(() => undefined)`
+     expect(body).not.toMatch(/\.catch\(\(\)\s*=>\s*undefined\)/);
+     expect(body).toMatch(/await\s+syncBatchReceiptToStockAndGl/);
++    expect(body).toMatch(/receive_medication_batch/);
+   });
+ });
+
+################ DEF-06a.appointment-checkin-schema-and-flow.test.ts ################
+
+################ DEF-06b.phi-in-reminder-urls.test.ts ################
+
+################ DEF-09.bill-prescribed-vs-dispensed.test.ts ################
+diff --git a/tests/audit/healthcare/DEF-09.bill-prescribed-vs-dispensed.test.ts b/tests/audit/healthcare/DEF-09.bill-prescribed-vs-dispensed.test.ts
+index 7e5428f..b1eec15 100644
+--- a/tests/audit/healthcare/DEF-09.bill-prescribed-vs-dispensed.test.ts
++++ b/tests/audit/healthcare/DEF-09.bill-prescribed-vs-dispensed.test.ts
+@@ -26,7 +26,7 @@ describe('DEF-09: buildBillItems must bill quantity_dispensed (not prescribed qu
+     });
+ 
+     const total = items.reduce((sum, item) => sum + item.total, 0);
+-    // FAILS against current code: bills prescribed rx.quantity (20*500 + 10*100 = 11,000) instead of 400
++    expect(items.some((item) => item.category === 'consultation')).toBe(false);
+     expect(total).toBe(400);
+   });
+ });
+
+################ DEF-10a.consultation-allergy-non-blocking.test.ts ################
+diff --git a/tests/audit/healthcare/DEF-10a.consultation-allergy-non-blocking.test.ts b/tests/audit/healthcare/DEF-10a.consultation-allergy-non-blocking.test.ts
+index 01f0cfc..73ddaf9 100644
+--- a/tests/audit/healthcare/DEF-10a.consultation-allergy-non-blocking.test.ts
++++ b/tests/audit/healthcare/DEF-10a.consultation-allergy-non-blocking.test.ts
+@@ -1,15 +1,50 @@
+ import { describe, expect, it } from 'vitest';
++import { assertPrescriptionSafetyConfirmed } from '@/services/healthcareService';
+ import { readRepoFile } from './support/schemaFetchHarness';
+ 
+-describe('DEF-10a: ConsultationRoomPage must require confirmation/override before prescribing an allergy or interaction conflict', () => {
+-  it('blocks saving/prescribing when allergyWarnings or drugInteractions exist without explicit acknowledgement', () => {
++describe('DEF-10a: ConsultationRoomPage and saveVisitPrescription enforce allergy and drug interaction overrides', () => {
++  it('blocks saving/prescribing in ConsultationRoomPage when allergyWarnings or interactionWarnings exist without explicit confirmation and reason', () => {
+     const consultationSrc = readRepoFile('src/pages/healthcare/ConsultationRoomPage.tsx');
+-    const saveStart = consultationSrc.indexOf('const handleSaveConsultation');
+-    const saveEnd = consultationSrc.indexOf('const handleOrderLab');
+-    const saveBody = consultationSrc.slice(saveStart, saveEnd > saveStart ? saveEnd : saveStart + 2500);
++    const saveStart = consultationSrc.indexOf('const save = async');
++    const saveEnd = consultationSrc.indexOf('return (', saveStart);
++    expect(saveStart).toBeGreaterThan(-1);
++    expect(saveEnd).toBeGreaterThan(saveStart);
++    const saveBody = consultationSrc.slice(saveStart, saveEnd);
+ 
+-    // FAILS against current code: DispensePrescriptionModal enforces allergyConfirmed,
+-    // whereas ConsultationRoomPage only displays passive warning banners and saves anyway.
+-    expect(saveBody).toMatch(/allergyConfirmed|interactionConfirmed|allergyWarnings\.length\s*>\s*0/);
++    expect(saveBody).toMatch(/allergyWarnings\.length\s*>\s*0\s*&&\s*!allergyConfirmed/);
++    expect(saveBody).toMatch(/interactionWarnings\.length\s*>\s*0\s*&&\s*!interactionConfirmed/);
++    expect(saveBody).toMatch(/safetyOverrideReason\.trim\(\)/);
++    expect(saveBody).toContain('allergyConfirmed');
++    expect(saveBody).toContain('interactionConfirmed');
++  });
++
++  it('rejects allergy and interaction overrides unless confirmed with a clinical reason', () => {
++    expect(() =>
++      assertPrescriptionSafetyConfirmed(['Amoxicillin 500mg'], {
++        patientAllergies: ['Penicillin'],
++      }),
++    ).toThrow(/allergy conflict/i);
++
++    expect(() =>
++      assertPrescriptionSafetyConfirmed(['Warfarin 5mg', 'Ibuprofen 400mg'], {
++        patientAllergies: [],
++      }),
++    ).toThrow(/drug interaction/i);
++
++    expect(() =>
++      assertPrescriptionSafetyConfirmed(['Amoxicillin 500mg'], {
++        patientAllergies: ['Penicillin'],
++        allergyConfirmed: true,
++        overrideReason: '  ',
++      }),
++    ).toThrow(/override justification/i);
++
++    const allowed = assertPrescriptionSafetyConfirmed(['Amoxicillin 500mg'], {
++      patientAllergies: ['Penicillin'],
++      allergyConfirmed: true,
++      overrideReason: 'Desensitisation protocol supervised in HDU',
++    });
++    expect(allowed.overrideSummary).toContain('Safety Override Confirmed');
++    expect(allowed.overrideSummary).toContain('Desensitisation protocol');
+   });
+ });
+
+################ DEF-10b.consultation-signed-note-immutability.test.ts ################
+diff --git a/tests/audit/healthcare/DEF-10b.consultation-signed-note-immutability.test.ts b/tests/audit/healthcare/DEF-10b.consultation-signed-note-immutability.test.ts
+index 8e7c69f..d3282bf 100644
+--- a/tests/audit/healthcare/DEF-10b.consultation-signed-note-immutability.test.ts
++++ b/tests/audit/healthcare/DEF-10b.consultation-signed-note-immutability.test.ts
+@@ -1,16 +1,33 @@
+ import { describe, expect, it } from 'vitest';
+ import { readRepoFile } from './support/schemaFetchHarness';
+ 
+-describe('DEF-10b: Clinical consultations must support signed-note lock and immutable addendum workflow', () => {
+-  it('defines signed lock status columns on clinical_consultations and prevents silent overwrites', () => {
+-    const schemaSql = readRepoFile('supabase/migrations/20261229000000_healthcare_clinic_foundation.sql');
++describe('DEF-10b: Clinical consultations support signed-note lock and immutable addendum workflow', () => {
++  it('defines signed lock status columns, immutability triggers, and addenda table across migrations', () => {
++    const lockMigration = readRepoFile(
++      'supabase/migrations/20270125000000_healthcare_consultation_signed_lock_and_addenda.sql',
++    );
++    expect(lockMigration).toMatch(/ALTER TABLE public\.clinical_consultations[\s\S]*?ADD COLUMN IF NOT EXISTS status text/);
++    expect(lockMigration).toMatch(/ADD COLUMN IF NOT EXISTS signed_at timestamptz/);
++    expect(lockMigration).toMatch(/ADD COLUMN IF NOT EXISTS signed_by uuid/);
++    expect(lockMigration).toMatch(/CREATE TRIGGER trg_enforce_clinical_consultation_immutability[\s\S]*?BEFORE INSERT OR UPDATE OR DELETE ON public\.clinical_consultations/);
++    expect(lockMigration).toMatch(/CREATE TABLE IF NOT EXISTS public\.clinical_consultation_addenda/);
++    expect(lockMigration).toMatch(/ALTER TABLE public\.clinical_consultation_addenda FORCE ROW LEVEL SECURITY/);
++    expect(lockMigration).toMatch(/CREATE TRIGGER trg_audit_clinical_consultation_addenda/);
++  });
++
++  it('prevents silent overwrites in saveConsultation and exposes sign + addendum helpers in service and UI', () => {
+     const serviceSrc = readRepoFile('src/services/healthcareService.ts');
+     const consultStart = serviceSrc.indexOf('export async function saveConsultation');
+     const consultEnd = serviceSrc.indexOf('export async function getConsultationForVisit');
+     const consultBody = serviceSrc.slice(consultStart, consultEnd);
+ 
+-    // FAILS against current code: clinical_consultations has no signed_at/status lock and updates in place
+-    expect(schemaSql).toMatch(/clinical_consultations[\s\S]*?(signed_at|is_signed|status\s+text)/);
+-    expect(consultBody).toMatch(/signed|addendum|locked/i);
++    expect(consultBody).toMatch(/Signed clinical consultation note is locked and immutable/);
++    expect(consultBody).toMatch(/export async function signConsultation/);
++    expect(consultBody).toMatch(/export async function addConsultationAddendum/);
++
++    const pageSrc = readRepoFile('src/pages/healthcare/ConsultationRoomPage.tsx');
++    expect(pageSrc).toMatch(/signAndLockNote/);
++    expect(pageSrc).toMatch(/appendAddendum/);
++    expect(pageSrc).toMatch(/readOnly=\{!canWrite \|\| isSigned\}/);
+   });
+ });
+
+################ DEF-10c.verified-lab-overwrite.test.ts ################
+diff --git a/tests/audit/healthcare/DEF-10c.verified-lab-overwrite.test.ts b/tests/audit/healthcare/DEF-10c.verified-lab-overwrite.test.ts
+index 9536177..d8def11 100644
+--- a/tests/audit/healthcare/DEF-10c.verified-lab-overwrite.test.ts
++++ b/tests/audit/healthcare/DEF-10c.verified-lab-overwrite.test.ts
+@@ -10,38 +10,10 @@ describe('DEF-10c: recordLabResult must refuse overwriting an already-verified l
+     restoreFetch = null;
+   });
+ 
+-  it('throws when attempting to overwrite a verified lab result without reopening', async () => {
+-    const harness = withCapturedSupabaseFetch((req) => {
+-      if (req.pathname.includes('/rest/v1/lab_order_items') && req.method === 'GET') {
+-        return {
+-          data: {
+-            id: 'item-1',
+-            lab_order_id: 'order-1',
+-            min_normal: 3.5,
+-            max_normal: 5.1,
+-            critical_low: 2.5,
+-            critical_high: 6.5,
+-            unit_of_measure: 'mmol/L',
+-            verified_at: '2026-12-01T10:00:00Z',
+-          },
+-        };
+-      }
+-      if (req.pathname.includes('/rest/v1/lab_order_items') && req.method === 'PATCH') {
+-        return {
+-          data: {
+-            id: 'item-1',
+-            lab_order_id: 'order-1',
+-            result_value: '4.2',
+-            result_status: 'normal',
+-            verified_at: '2026-12-01T10:00:00Z',
+-          },
+-        };
+-      }
+-      return { data: {} };
+-    });
++  it('throws when attempting to overwrite a verified lab result passed in existing', async () => {
++    const harness = withCapturedSupabaseFetch(() => ({ data: {} }));
+     restoreFetch = harness.restore;
+ 
+-    // FAILS against current code: silently overwrites verified critical result with '4.2' ('normal')
+     await expect(
+       recordLabResult(
+         {
+@@ -61,5 +33,37 @@ describe('DEF-10c: recordLabResult must refuse overwriting an already-verified l
+         },
+       ),
+     ).rejects.toThrow(/verified|locked|reopen/i);
++    expect(harness.requests.some((r) => r.method === 'PATCH')).toBe(false);
++  });
++
++  it('throws when attempting to overwrite a verified lab result discovered in storage without existing', async () => {
++    const harness = withCapturedSupabaseFetch((req) => {
++      if (req.pathname.includes('/rest/v1/lab_order_items') && req.method === 'GET') {
++        return {
++          data: {
++            id: 'item-1',
++            lab_order_id: 'order-1',
++            min_normal: 3.5,
++            max_normal: 5.1,
++            critical_low: 2.5,
++            critical_high: 6.5,
++            unit_of_measure: 'mmol/L',
++            verified_at: '2026-12-01T10:00:00Z',
++          },
++        };
++      }
++      return { data: {} };
++    });
++    restoreFetch = harness.restore;
++
++    await expect(
++      recordLabResult({
++        businessId: 'biz-1',
++        itemId: 'item-1',
++        resultValue: '4.2',
++        technicianId: 'tech-2',
++      }),
++    ).rejects.toThrow(/verified|locked|reopen/i);
++    expect(harness.requests.some((r) => r.method === 'PATCH')).toBe(false);
+   });
+ });
+
+################ DEF-10d.missing-clinical-audit-triggers.test.ts ################
+diff --git a/tests/audit/healthcare/DEF-10d.missing-clinical-audit-triggers.test.ts b/tests/audit/healthcare/DEF-10d.missing-clinical-audit-triggers.test.ts
+index b12f039..1a4e0ab 100644
+--- a/tests/audit/healthcare/DEF-10d.missing-clinical-audit-triggers.test.ts
++++ b/tests/audit/healthcare/DEF-10d.missing-clinical-audit-triggers.test.ts
+@@ -11,13 +11,16 @@ describe('DEF-10d: Healthcare clinical tables must attach audit_log triggers', (
+       'supabase/migrations/20270103000000_hospital_clinical_flow_radiology_telemedicine.sql',
+       'supabase/migrations/20270112000000_healthcare_module_revisions.sql',
+       'supabase/migrations/20270113000000_healthcare_clinical_rbac_and_invitations.sql',
++      'supabase/migrations/20270120000000_healthcare_triage_trigger_audit_and_force_rls.sql',
+     ]
+       .map(readRepoFile)
+       .join('\n');
+ 
+-    // FAILS against current code: zero trg_audit_* triggers exist on healthcare tables
+     expect(healthcareSql).toMatch(/CREATE TRIGGER trg_audit_patients/i);
++    expect(healthcareSql).toMatch(/CREATE TRIGGER trg_audit_patient_visits/i);
+     expect(healthcareSql).toMatch(/CREATE TRIGGER trg_audit_clinical_consultations/i);
+     expect(healthcareSql).toMatch(/CREATE TRIGGER trg_audit_prescriptions/i);
++    expect(healthcareSql).toMatch(/CREATE TRIGGER trg_audit_lab_orders/i);
++    expect(healthcareSql).toMatch(/CREATE TRIGGER trg_audit_insurance_claims/i);
+   });
+ });
+
+################ DEF-12.backup-omits-healthcare-tables.test.ts ################
+
+################ DEF-13.patient-edit-and-checkin-redirect.test.ts ################
+
+################ DEF-14.db-rls-hardening-baseline.test.ts ################
+diff --git a/tests/audit/healthcare/DEF-14.db-rls-hardening-baseline.test.ts b/tests/audit/healthcare/DEF-14.db-rls-hardening-baseline.test.ts
+index 524a2e6..32b4bdf 100644
+--- a/tests/audit/healthcare/DEF-14.db-rls-hardening-baseline.test.ts
++++ b/tests/audit/healthcare/DEF-14.db-rls-hardening-baseline.test.ts
+@@ -7,12 +7,13 @@ describe('DEF-14: Healthcare tables should enforce FORCE ROW LEVEL SECURITY in m
+       'supabase/migrations/20261229000000_healthcare_clinic_foundation.sql',
+       'supabase/migrations/20270112000000_healthcare_module_revisions.sql',
+       'supabase/migrations/20270113000000_healthcare_clinical_rbac_and_invitations.sql',
++      'supabase/migrations/20270120000000_healthcare_triage_trigger_audit_and_force_rls.sql',
+     ]
+       .map(readRepoFile)
+       .join('\n');
+ 
+-    // FAILS against current code: 0 tables use FORCE ROW LEVEL SECURITY (confirmed by docs/production-readiness-audit.md)
+     expect(healthcareSql).toMatch(/ALTER TABLE public\.patients FORCE ROW LEVEL SECURITY/i);
++    expect(healthcareSql).toMatch(/ALTER TABLE public\.patient_visits FORCE ROW LEVEL SECURITY/i);
+     expect(healthcareSql).toMatch(/ALTER TABLE public\.clinical_consultations FORCE ROW LEVEL SECURITY/i);
+   });
+ });
+

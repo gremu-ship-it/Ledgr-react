@@ -9,13 +9,15 @@
 
 ## Verdict summary (per vertical — no single overall verdict)
 
-| Vertical | Verdict | Basis (one line) |
+**ROUND 2 (2026-12-04, principal's 9-item directive):** Retail and Construction accepted as NOT VERIFIED at round 1; **Health and Core GREEN withdrawn pending evidence** — now supplied in §11. Health is **downgraded to NOT VERIFIED (P0 blocker)** per item 3 (DEF-12 recovery stays an open P0 until a human production restore drill). Retail **moves to GREEN (local scope)** via the approved RETAIL-002 option (a). Core stays GREEN, now labelled *local scope* with the 33 BLOCKED checks enumerated by workflow (§11.5). Manufacturing's N-of-M answer: **7/7** (§11.5).
+
+| **Vertical** | **Verdict** | **Basis (one line)** |
 | :-- | :-: | :-- |
-| **Core** | 🟢 **GREEN** | All four mandated workflows have executed PASS evidence (0 FAIL in 1049 R13 checks; 33 Core BLOCKED rows are environmental, documented, ≠ PASS and ≠ FAIL); CORE-001/R-13 registered. |
-| **Construction** | 🟡 **NOT VERIFIED** | Procurement/GRN/issue/BOQ/branch-scope legs executed PASS, **but the mandated progress-certificate → retention → invoice → payment chain was NOT RUN** (§4) — no live asset executes it; CPA family is migration-convergence, not a business journey. |
-| **Manufacturing** | 🟢 **GREEN** | MFG family 51/51 + probe L2 executed the R-04 tie: WO completion → backflush → sale COGS **= 400.00 measured (production cost), not 999 (purchase-price discriminator)**; cancel-path posts 0 journals. |
-| **Retail/POS** | 🟡 **NOT VERIFIED** | Per directive: marked NOT VERIFIED. Fixture repaired for both drift points (§3, assertions unchanged) and executed: **14/16 pass**; the 2 failures are stale *expectations* against the plan-gated wrapper's pre-validation — adjudication required (assertion changes were forbidden in the repair). |
-| **Health** | 🟢 **GREEN** *(local scope)* | **No open P0 register rows** (§5 rule applied); 24/24 journey-spec tests + RECON-01 (T1) + H01–H06 executed PASS. Carried: P1 ops items (DEF-18b, ENV-SMTP-01 — WP-19b), WP-20 post-promotion cleanup, production restore drill **NOT RUN** (human owner, NV-08). |
+| **Core** | 🟢 **GREEN** *(local scope)* | All four mandated workflows have executed PASS evidence (0 FAIL in 1049 R13 checks); the 33 environmental BLOCKED checks are enumerated **by workflow** in §11.5 (BLOCKED ≠ PASS); CORE-001/R-13 registered. |
+| **Construction** | 🟡 **NOT VERIFIED** | Procurement/GRN/issue/BOQ/branch-scope legs executed PASS, **but the mandated progress-certificate → retention → invoice → payment chain was NOT RUN** (§4, NV-09) — no live asset executes it; CPA family is migration-convergence, not a business journey. |
+| **Manufacturing** | 🟢 **GREEN** | **7/7 mandated workflows** (MRP→WO→issue→return→finish→stock→COGS) executed with per-leg normal/exception/correction evidence (§11.5), incl. probe L2's R-04 tie: sale COGS **= 400.00 measured (production cost), not 999**; cancel-path posts 0 journals. |
+| **Retail/POS** | 🟢 **GREEN** *(local scope)* | Round 2: RETAIL-002 **option (a) approved by the principal** — SQLSTATE + zero-write assertions (no message text) in isolated commit `fc8d200`; full re-run **16/16 PASS, exit 0** (`A-07-retail-scenario-option-a.log`). RETAIL-001 + RETAIL-002 CLOSED; NV-07 CLOSED. Supersedes round 1's NOT VERIFIED per the approved option. CI wiring remains a post-qual WP. |
+| **Health** | 🟡 **NOT VERIFIED** *(P0 blocker)* | Round-2 correction (item 3): **DEF-12 recovery stays an OPEN P0 until the production restore drill is done by a human** — the round-1 "no open P0" claim is **withdrawn** (§11.3). Carried: 3 decision-pending rows (HEALTH-001..003, §11.2); P1 ops items (DEF-18b, ENV-SMTP-01 — WP-19b); WP-20; NV-08. Executed evidence remains as recorded (24/24 journey specs + RECON-01 + H01–H06) but the open P0 blocks the verdict (Part 3 rule 2). |
 
 ---
 
@@ -112,6 +114,8 @@
 
 **Adjudication required (principal):** updating these two expectations (regex → wrapper message; code 22023 → 42501) **would be an assertion change**, explicitly forbidden in this repair. Registered as **RETAIL-002** (P2, OPEN, `qualification/findings-retail.md`) — stale expectations vs the wrapper's pre-validation, fail-closed in both cases, no product defect claimed. Options: (a) approve the two expectation updates + re-run (closes NV-07, retail → PASS-eligible); (b) keep expectations as the audit's historical contract and record the divergence. **No product defect is claimed** — both behaviors are the wrapper's intended fail-closed design; the audit asset simply predates it. RETAIL-001 remains OPEN with this record appended.
 
+**ROUND 2 RESOLUTION (2026-12-04):** the principal approved **option (a)** — assert SQLSTATE and atomicity (no sale, stock movement, or journal written), do not assert message text. Implemented in isolated commit `fc8d200` (old/new expectations verbatim in the commit message + §11.6); full re-run **16/16 PASS, exit 0** (`qualification/artifacts/A-07-retail-scenario-option-a.log`), including the branch-location `P0001` leg, which executed for the first time (it had been unreachable behind the stale 22023 expectation) and passed with its original assertion. RETAIL-001, RETAIL-002 → CLOSED; NV-07 → CLOSED; Retail verdict → **GREEN (local scope)**.
+
 ## 4. Construction — progress-certificate → retention → invoice → payment: **NOT RUN** (directive item 3)
 
 - **Decision: NOT RUN**, fail-closed. The test plan's Gate A "new work" column called for this E2E leg; it was not built during the Gate A session, and no existing asset executes it.
@@ -121,7 +125,7 @@
 
 ## 5. Health register — every row, current status, fixing commit (directive item 4)
 
-Source: `docs/audit/health-vertical/defects.md` v1.2 (LOCKED SSOT @ `7c6731d`). **Open-P0 rule applied: no register row with an open P0 exists → Health is GREEN on that rule**, with the carried items below stated explicitly.
+Source: `docs/audit/health-vertical/defects.md` v1.2 (LOCKED SSOT @ `7c6731d`). ~~**Open-P0 rule applied: no register row with an open P0 exists → Health is GREEN on that rule**, with the carried items below stated explicitly.~~ **ROUND-2 CORRECTION (item 3): this claim is WITHDRAWN — DEF-12's recovery stays an OPEN P0 until the production restore drill is done by a human; Health is NOT VERIFIED (P0 blocker). See §11.3. The round-1 walk below stands as the register transcription, with the DEF-12 status read corrected.** Three further rows (DEF-03, DEF-10a, DEF-19) carry **decision-pending** markings — see §11.2.
 
 ### WP manifest
 
@@ -196,6 +200,8 @@ Source: `A-02-r13-evidence.json` (BLOCKED, excluding the 21 LEGACY rows → Gate
 
 No environmental BLOCKED rows in these verticals' families in the default suite.
 
+**ROUND 2 (item 5):** the family table above is the round-1 view; §11.5 enumerates all **33 Core BLOCKED checks by workflow** (plus the 7 retail-classified) with per-check reasons, and answers Manufacturing's N-of-M with per-leg normal/exception/correction evidence.
+
 ## 7. "154 → 239 migrations" explained (directive item 6)
 
 | Number | What it is | Source |
@@ -205,6 +211,19 @@ No environmental BLOCKED rows in these verticals' families in the default suite.
 | **239** | Current repo HEAD/`7c6731d`: 231 + **8 program migrations** `20270120000000`–`20270127000000` (WP-08a…WP-19a + dispatch fix, PR #387). These 8 are exactly the set **not yet applied to staging or prod** (`baseline.md` lines 73/83). | `git ls-tree` counts: `90dd633`=225, `7c6731d`=239, HEAD=239 |
 
 Prod `Ledgr` sits at `20270113000000` (= the 225-version line); staging carries the 6 healthcare remediations under MCP timestamps; repo is at 239. No migration was ever removed (delta additive, zero removals) — the chain 154(typo)→231→239 is correction + addition only. Gate C must reconcile staging's 6 MCP versions against the repo's 8 unapplied files (baseline A.4 caveat; replay identity by `regprocedure`).
+
+**ROUND 2 (item 7) — literal command output.** Each ref materialised in a detached worktree (`git worktree add --detach`, removed after; no branch switched), then the exact command run inside it:
+
+```
+$ ls supabase/migrations | wc -l
+90dd633  (Merge PR #384, qualification As-Of)          →  225
+12d88f3  (docs(audit): record staging migration sync
+          WP-16,17,04,09,11,10 on ledgr-staging,
+          2026-12-03T12:18:31Z)                        →  231
+HEAD     (fb6dea7 + round-2 commits)                   →  239
+```
+
+Non-`.sql` entries: 0 at all three refs (every listed file is a migration). Reconciliation: 225 + the 6 healthcare remediation migrations `20270114000000`–`20270119000000` (exactly the WP-16/17/04/09/11/10 set named in `12d88f3`'s subject) = **231**; + the 8 program migrations `20270120000000`–`20270127000000` = **239**. `12d88f3` is not an ancestor of the audited branch (it sits on the `arena/0bc31ffb` lineage); the count was taken at that commit as directed. "154" remains the documented typo (`cloud-verification-results.md` §0.1).
 
 ## 8. Probe iterations (directive item 7)
 
@@ -230,13 +249,161 @@ Full reconstruction in **`qualification/artifacts/A-03-probe-iteration-log.md`**
 5. **WP-20** is designed to execute *after* promotion + 72h hypercare (client fallback removal) — sequencing dependency, not a blocker to deploying, but must be scheduled.
 6. Deploy execution belongs to the **release owner (Alexander Gremu)** via Vercel/Supabase ops; the qualification engagement performs zero production writes. The connected supabase/vercel apps do not change this.
 
+**ROUND 2 (item 8):** per-follow-up K1 status table in §11.8. **ROUND 2 (item 9):** Gate D executed with **D1 first, per directive — D1 COMPLETE this session** (`qualification/gate-d.md` + `D1-classification-*` artifacts); D2–D9 are the next session's work.
+
 ---
+
+## 11. ROUND 2 — principal's 9-item directive (2026-12-04)
+
+Item → location map: **1** §11.1 · **2** §11.2 · **3** §11.3 · **4** §11.4 · **5** §11.5 · **6** §11.6 (+§3) · **7** §7 (inline, literal output) · **8** §11.8 · **9** §11.9 + `gate-d.md`.
+
+### 11.1 Health — per-DEF fix evidence (item 1)
+
+**Commit-reachability note (material):** the sandbox was re-cloned shallow between sessions; this turn restored the branch to `fb6dea7` and ran `git fetch --unshallow` (HEAD history now 1,162 commits). All fix commits below are verified ancestors of HEAD (`git merge-base --is-ancestor`). The audit-time granular hashes recorded in defects.md (e.g. `113d994`) resolve in the full graph; the branch-point merge that carried them into `main` is `7c6731d` (PR #388, merged 2026-12-04T06:33Z).
+
+**(a) The eleven DEFs — fixing commit, migration/artefact, tests/release file run on real PostgreSQL, audit-spec diff:**
+
+| DEF | Sev (register) | Fixing commit (ancestor of HEAD) | Migration / artefact | tests/release file run on real PG (evidence) | Audit-spec diff verdict (`5fae644..HEAD`, full diffs in `A-08`) |
+| :-- | :-: | :-- | :-- | :-- | :-- |
+| DEF-02b | P0 (elevated) | `80ecf9a` (WP-08a) | `20270120000000:15-100` | `healthcare-rbac-rls.test.ts` — A-05 9/9, embedded PG 17.10 (real PostgreSQL) | **Changed (2→4 expects): retargeted + strengthened.** Old policy-SQL regex unsatisfiable after the trigger-based fix (applied migration cannot be edited); replacement asserts the shipped trigger + `triage_write` call; accountant-deny test gained a precise `WHEN/IN` pattern **plus** a positive `RETURN false` assertion. |
+| DEF-03 | P0 | `e6645e1` (WP-15) | `20270124000000` | `healthcare-rbac-rls.test.ts` — A-05 | **Changed (0 removed, +1): additive + retargeted.** All 3 original `branch_id` expects kept; +`can_access_healthcare_branch` expect; scan list +`20270124000000`; invoice regex retargeted to the post-WP-05 `createWithLines` shape (non-expect line). First change in `0266eb7` (WP-05, which changed the invoice path). |
+| DEF-04a | P0 | `0266eb7` (WP-05) | `20270121000000` | `healthcare-races-appointments-invoices.test.ts` — A-05 3/3 | **BYTE-IDENTICAL (diff 0 lines).** |
+| DEF-04b | P0 | `113d994` (WP-09, DB) + `0266eb7` (WP-05, repo) | `20270117000000:75-85` | same races spec (Race 5c duplicate-visit-invoice guard `23505`) — A-05 | **BYTE-IDENTICAL (diff 0 lines).** |
+| DEF-04e | P0 | `45f8ae7` (WP-06) | `20270122000000` | `healthcare-dispense-stock.test.ts` — A-05 4/4 | **Changed (0 removed, +3): additive.** Both original expects kept verbatim; +2 vacuity guards (anti-false-green on the source slice) +1 `receive_medication_batch` expect; function rename in non-expect anchor lines. |
+| DEF-09 | P1 | `f49f982` (WP-12) | client-only (`healthcareService.ts`) | **NONE — no tests/release leg.** T1 only (`healthcareService.test.ts` unit + DEF-09 audit source-spec). defects.md says "Fixed Locally" — no PG-execution claim is made. | **Changed (0 removed, +1): additive.** Original `total == 400` kept; +consultation-line gating expect. |
+| DEF-10a | P0 | `dfc4b5a` (WP-07) | client-only (`ConsultationRoomPage.tsx`, `healthcareService.ts`) | **NONE — no tests/release leg.** T1 only (+ new behavioural unit tests in `dfc4b5a`). | **Changed (1 removed, +12): replaced-loose-with-strict.** The single old loose regex targeted `handleSaveConsultation`, renamed to `save` during the fix; replacement = 5 strict expects (exact blocking conditions, reason trim) + 2 vacuity guards + a 4-scenario behavioural test of `assertPrescriptionSafetyConfirmed`. Same defect class, strictly stronger. |
+| DEF-10b | P1 | `3ea9aa0` (WP-08b) | `20270125000000` | `healthcare-rbac-rls.test.ts` — A-05 | **Changed (2 removed, +13): replaced-unsatisfiable-with-strict.** Old expect #1 asserted `signed_at` on the already-applied foundation migration `20261229000000` — unsatisfiable once the fix landed in a new migration; old #2 was loose (`/signed\|addendum\|locked/i`). Replacement: 13 strict expects across migration + service + UI. |
+| DEF-10c | P0 | `dfc4b5a` (WP-07) | client-only (`labService.ts`, modals) | **NONE — no tests/release leg.** T1 only (+ unit tests in `dfc4b5a`). | **Changed (0 removed, +3): kept + split + guarded.** Original 2-arg call and `rejects.toThrow(/verified\|locked\|reopen/i)` line kept verbatim; scenario split into `existing`-arg and storage-discovery paths; +2 no-PATCH guards. |
+| DEF-10d | P1 | `80ecf9a` (WP-08a) | `20270120000000:103-270` | `healthcare-rbac-rls.test.ts` (`verify_audit_chain` chain_valid) — A-05 | **Changed (0 removed, +3): additive.** All 3 original trigger expects kept; +patient_visits/lab_orders/insurance_claims expects; scan list +`20270120000000`. |
+| DEF-12 | **P0 — remains OPEN (§11.3)** | `edd43c2` (WP-14) | `dataBackupService.ts`, `verify-backup.sh`, drill spec | `healthcare-backup-restore-drill.test.ts` — A-05 1/1 (**local** export/restore parity only; production drill NOT RUN — NV-08) | **BYTE-IDENTICAL (diff 0 lines).** |
+
+**(b) The 15 formerly-excluded audit specs — assertion stability since red (`5fae644` = contract creation; full diffs preserved in `qualification/artifacts/A-08-health-assertion-stability-15spec.diff`):**
+
+| Spec | expect lines removed→added | Verdict |
+| :-- | :-: | :-- |
+| DEF-04a, DEF-04b, DEF-06a, DEF-06b, DEF-12, DEF-13 | 0→0 | **BYTE-IDENTICAL** (6 of 15 — the byte-identity proof holds outright) |
+| DEF-03, DEF-04e, DEF-09, DEF-10c, DEF-10d, DEF-14 | 0→1/3/1/3/3/1 | **ADDITIVE ONLY** — every original expect kept verbatim; additions are vacuity guards, new-migration coverage, or path splits (6 of 15) |
+| DEF-02, DEF-10a, DEF-10b | 2/1/2→4/12/13 | **REPLACED-WITH-STRICTER** — the 5 removed lines are individually accounted for in (a): unsatisfiable-after-fix (DEF-10b #1, DEF-02 #1) or loose-superseded (DEF-10b #2, DEF-10a, DEF-02 #2); each replacement is strictly stronger (3 of 15) |
+
+**Mechanical proof (no manual judgement needed for the negative claim):** across all 15 diffs, added lines contain **zero** `.skip`/`.only`/`.todo`/`xit`/`xdescribe` markers (grep count = 0); net expect-line change across the 15 specs is **+36** (5 removed → 41 added). Every changed spec's first post-contract modification is its own fix/promotion commit (`80ecf9a`, `0266eb7`, `45f8ae7`, `f49f982`, `dfc4b5a`, `3ea9aa0`) — each couples product fix + spec + exclusion-list entry in one commit, the fail-for-right-reason pattern the contract was built for. **Honest headline for the principal: byte-identity is proven for 6 of 15; the other 9 changed, and the diffs show why each change is additive or a stricter replacement — any of the 9 can be rejected on review.**
+
+**(c) Release-level coverage gaps stated plainly:** DEF-09, DEF-10a, DEF-10c have **no tests/release leg on real PostgreSQL** — client-only fixes verified at T1 (unit) + audit source-spec level only. Registered here as coverage observations (defects.md already discloses "Fixed Locally"); no PG-execution claim is made for them.
+
+### 11.2 Decision provenance — DEF-03 site-scoping, DEF-10a overrides, DEF-19 tax (item 2)
+
+Searched: `defects.md` (all versions), `executive-summary.md`, `questions-for-product-team.md`, `compliance-gaps.md`, PR #388 and #389 bodies. Result: each topic **is** recorded in the audit — as a **"Decision Needed"/"Confirm" request** (As-Of 2026-12-03T13:55Z) — and **no answer is recorded anywhere**. The implementations that followed are agent-co-authored commits (`arena-agent` co-author trailer; e.g. `dfc4b5a8`). **None of the three decisions is attributed to you. Per your rule, all three rows are marked OPEN, decision pending** — registered as **HEALTH-001/002/003** in `qualification/findings-health.md` (new per-vertical register; `defects.md` is LOCKED and untouched).
+
+| Decision | Where the question is recorded | Answer recorded? | Implementation that proceeded anyway | Marking |
+| :-- | :-- | :-: | :-- | :-: |
+| DEF-03 site-scoping policy | `questions-for-product-team.md:39` (WP-18 interim-guard semantics, Demo-org disposition) + Decision 4 (`:22-23`, billing_clerk branch binding) | **No** | `e6645e1` (branch=site isolation, 21 tables), `b7c40c9` (WP-18 guard lifted) | **OPEN, decision pending — HEALTH-001** |
+| DEF-10a override rules | `questions-for-product-team.md:44` ("Confirm **minimum role** allowed to override severe allergy/interaction warnings (doctor/medical_director + mandatory reason)") | **No** | `dfc4b5a` (confirmation + mandatory reason implemented; **no role restriction implemented** — the unanswered dimension) | **OPEN, decision pending — HEALTH-002** |
+| DEF-19 tax treatment | `questions-for-product-team.md:17-19` (Decision 3 — MRA: services vs OTC taxable) | **No** | `0d31b32` (configurable `healthcare_tax_mode`, default `'exempt'`, `MEDICAL_TAX_RATE = 0` preserved — conservative default, but a policy choice) | **OPEN, decision pending — HEALTH-003** |
+
+### 11.3 DEF-12 correction (item 3)
+
+**DEF-12's recovery stays an OPEN P0 until the production restore drill is done by a human.** The round-1 statement "no open P0 register rows → Health GREEN" is **withdrawn**: it read the register's status column (`VERIFIED-LIVE (Local PG 17.10)`) instead of your completion criterion. Consequences applied everywhere: Health verdict → **NOT VERIFIED (P0 blocker)** (Part 3 rule 2: an open P0 blocks the verdict regardless of waiver); **NV-08** is DEF-12's closure path and remains OPEN (human owner: Alexander Gremu; authorised staging/production window required); the executed local drill (`A-05`, 1/1) stands as evidence of the **local** export/restore capability only.
+
+### 11.4 The 8 new migrations + WP-20 (item 4)
+
+| Migration | WP | Summary (from file headers) | Fixing commit |
+| :-- | :-: | :-- | :-: |
+| `20270120000000` | WP-08a | DEF-02b: `trg_enforce_patient_visits_triage_write` BEFORE UPDATE trigger (vitals, triage metadata, restricted stage transitions; `reception`/`billing_clerk` blocked 42501). DEF-10d: `log_healthcare_audit_event()` + PHI-redacting `_redact_healthcare_audit_phi()` as `trg_audit_*` on 11 clinical tables. DEF-14: FORCE ROW LEVEL SECURITY. | `80ecf9a` |
+| `20270121000000` | WP-05 | DEF-04a/04a-RPC: `finalize_visit_invoice` + `finalize_and_pay_visit_invoice` RPCs — invoice lock, billing/sales/branch authority, balanced AR journal (Dr 1131 / Cr sales), period-lock + overpayment roll back atomically; fail-closed (no swallowed GL errors). | `0266eb7` |
+| `20270122000000` | WP-06 | DEF-04e: `receive_medication_batch` RPC — batch + `stock_movements` + `inventory_balances` + balanced Dr 1141 / Cr 2114 in one transaction, period-lock aware; client fallback awaits and rolls back. | `45f8ae7` |
+| `20270123000000` | WP-18 | Drops the superseded 9-arg `create_construction_rfi` overload (replaced by the 13-arg signature in `20261129000000`); idempotent across local/staging/prod. Construction-co-signed. | `b7c40c9` |
+| `20270124000000` | WP-15 | DEF-03: multi-site `branch_id` isolation — 21 healthcare operational tables, `_hc_sync_branch_id` parent→child inheritance triggers, `can_access_healthcare_branch` RLS, branch-aware pharmacy/ADT RPCs, invoice propagation; lifts the WP-18 interim 2nd-branch guard. | `e6645e1` |
+| `20270125000000` | WP-08b | DEF-10b: consultation signed-note lock (`status`/`signed_at`/`signed_by` + `trg_enforce_clinical_consultation_immutability` BEFORE INSERT/UPDATE/DELETE) + append-only `clinical_consultation_addenda` (FORCE RLS, PHI-redacted audit trigger) + `sign_clinical_consultation` RPC. | `3ea9aa0` |
+| `20270126000000` | WP-19a | DEF-18a: idempotent `DO`-block adding healthcare operational tables to the `supabase_realtime` publication (42710-safe). DEF-19: `businesses.healthcare_tax_mode` (`'exempt'` default) + `healthcare_taxable_categories`; effective-dated tax resolution in `src/lib/healthcare/tax.ts`, `MEDICAL_TAX_RATE = 0` preserved for statutory exempt mode. | `0d31b32` |
+| `20270127000000` | hotfix | `dispatch_stock_transfer_atomically` wrote a `dispatched_by` column that never existed (found live 2026-12-04, transfer TRF-0006-CS6S, Lilongwe→Blantyre); closing UPDATE fixed. No WP — defect found in live ops. | `bcd08e1` |
+
+**WP-20 (defined):** *Post-Promotion Cleanup* — removal of the legacy non-atomic client fallback (`isRpcMissingError` path, `src/services/inpatientService.ts:670-975`) **only after** `20270118000000` (atomic ADT RPCs) is promoted to staging/production **and** a 72h hypercare window completes. Registered in defects.md v1.1 item (6) and the master manifest (OPEN). Until executed, the client shim must follow the DEF-04d rollback-fallback definition: an atomic-ADT RPC error aborts/retries the RPC only — **never** a silent fall back to the legacy multi-table path. (defects.md:50, :66.)
+
+### 11.5 Core BLOCKED-by-workflow (33) + Manufacturing N-of-M (item 5)
+
+**Core — labelled GREEN (local scope).** The 33 environmental BLOCKED checks (BLOCKED ≠ PASS; verbatim reasons in `A-02-r13-evidence.json` and `baseline.md` Addendum B), by mandated/adjacent workflow:
+
+| # | Workflow | Checks (IDs) | n | Reason (condensed) | Closes via |
+| :-: | :-- | :-- | :-: | :-- | :-- |
+| 1 | Authentication & session lifecycle | `AUTH.valid-login`, `AUTH.invalid-login`, `AUTH.expired-session`, `AUTH.logout-revocation` | 4 | No isolated Supabase Auth service; mock `getUser` checks are not login/JWT-expiry/logout-revocation evidence | NV-02 (real GoTrue) |
+| 2 | User, membership & profile administration | `PRIV.INVITATION`, `PRIV.MEMBERSHIP`, `PRIV.PROFILE`, `PRIV.RECOVERY` | 4 | Need isolated Auth + DB integration (invitation lifecycle, benign profile UPDATE grants absent from migration-only ACL, recovery authority) | NV-02 |
+| 3 | Account recovery (phone/OTP/provider token) | `R02.DEC-02.LEGITIMATE-PHONE-RECOVERY`; `R02.PROVIDER-TOKEN.{valid-own-identity, invalid, malformed, missing, expired, consumed, replay, substituted, identity-changed-after-issuance}`; `R02.RECOVERY.OTP.{WRONG-DENIED, SUBSTITUTED-TARGET-DENIED, FUTURE-VALID-ALLOWS-RECOVERY}` | 13 | No isolated Auth recovery service/delivery; no SMS/OTP phone-possession mechanism built (future model per product clarification) | NV-02 |
+| 4 | Cross-branch data scoping | `BRANCH.{create, read, modify, customers, inventory, financial, reports, cross-branch-admin}` | 8 | R08.7 audit finding: branch scoping exists only on the till family; org-wide writer policies carry no branch predicate; assigned-scope enforcement needs real identity integration | NV-02-adjacent |
+| 5 | Tenant storage isolation | `TENANT.A.storage`, `TENANT.B.storage` | 2 | Require real Supabase Storage; `business_users` SELECT grant absent from migration-only profile (no blanket grant added) | NV-04-adjacent |
+| 6 | Billing entitlements (server-side quota) | `BILLING.SERVER-QUOTA` | 1 | Canonical command/approval/entitlement contract not yet approved; hosted concurrency not provable in single-process fixture | product + hosted env |
+| 7 | AI branch assignment | `AI.BRANCH` | 1 | Durable branch-assignment contract pending design approval; `ai-chat` edge runtime unavailable | NV-01 + product |
+| | **Total** | | **33** | | |
+
+The remaining **7** environmental BLOCKED are retail-classified (§6): `OFFLINE.{ACTOR-BINDING, BROWSER, CONFLICT, MULTITAB}`, `R06.POS.STOCK.CONCURRENT`, `R094.BROWSER.SERVER-REVALIDATION{,.INVESTIGATION}`.
+
+**Manufacturing — 7 of 7 mandated workflows executed** (journey verbatim: MRP→WO→issue→return→finish→stock→COGS), per-leg modes (evidence: A-02 MFG family 51/51 PASS + `R13.MRP.NETTED-MULTI-LEVEL` PASS + probes L2.1–L2.3, `A-03`):
+
+| # | Leg | Normal (N) | Exception (E) | Correction (C) |
+| :-: | :-- | :-- | :-- | :-- |
+| 1 | MRP | `R13.MRP.NETTED-MULTI-LEVEL` (10 assemblies, multi-level BOM, netted against stock) | — none leg-specific in family (shared WO guards below apply downstream) | — n/a (planning has no correction semantics) |
+| 2 | WO | `MFG.WO.LIFECYCLE`, `WO.CREATE.SEQUENCE`, `WO.RELEASE.FREEZE`, `WO.RELEASE.LOCKS_BOM`, `WO.NUMBER.UNIQUE`, `EXECUTION.ROUTING.ACTIVATE`, `EXECUTION.BOM-EXPLOSION.QUANTITY` | `WO.CREATE.NO_ACTIVE_BOM`, `WO.STATUS.VALID`, `WO.QTY.POSITIVE`, `WO.TXN.QTY_POSITIVE`, `WO.RELEASE.NON_DRAFT`, `WO.RLS.{MEMBER_READ_NOT_WRITE, NON_MEMBER}`, `EXECUTION.RLS.MEMBER-READ-MANAGER-WRITE` | `WO.CANCEL.UNLOCK`, `WO.CANCEL.KEEP_LOCK` |
+| 3 | Issue | `WO.CONSUMPTION.ACTUAL`, `WO.RUN.BACKFLUSH` | `WO.RUN.QUANTITIES` (refusal on mismatch), `WO.TXN.QTY_POSITIVE` | `WO.CANCEL.REVERSAL` (consumption reversal) |
+| 4 | Return | `WO.RETURN.ACTUAL` | — none leg-specific identified in family (shared guards cover invalid-quantity paths) | — covered via `WO.CANCEL.*` where a returned issue is voided with the WO |
+| 5 | Finish | `WO.COMPLETE.IMPLICIT`, `WO.RUN.OUTPUT_POSITIVE`, `WO.RUN.WIP_JOURNAL`, probe L2.1 (FG=10 measured) | `WO.COMPLETE.NO_OUTPUT`, `WO.RUN.OVERPRODUCTION` | probe L2.3 (cancel after release → 0 journals) |
+| 6 | Stock | probe L2.1 balances (steel 80, bolt 60 measured), `EXECUTION.RUN.ATOMIC-INVENTORY`, `WO.RUN.BACKFLUSH`, `LOCATION_TYPE.CHECK` | `EXECUTION.RUN.ABORT` (atomic abort, inventory unchanged), `MFG.PROVISION.REFUSES`, `MFG.PRODUCT_TYPE.{CHECK, LEGACY}` | `WO.CANCEL.REVERSAL`/`UNLOCK` (stock reversal) |
+| 7 | COGS | probe L2.2 (**COGS = 400.00 measured; 999 purchase-price discriminator not taken**; 1141/5100 legs exact), `WO.RUN.WIP_JOURNAL`, `MFG.COA.WIP`, `DASH.COST.VARIANCE.ZERO_SAFE` | `MFG.CONSTRUCTION.UNTOUCHED`, `DASH.{NONEXISTENT, METRICS.ZERO, YIELD.ZERO_SAFE}`, `DASH.TENANT.ISOLATION` | probe L2.3 (cancelled WO → **0 journals**), `WO.CANCEL.REVERSAL`, `WO.CANCEL.CLOSED_REFUSED` |
+
+Honest coverage note: legs 1 (MRP) and 4 (return) executed **normal-path only** with no leg-specific E/C in the family — their negative/correction behaviour is covered indirectly by the shared WO guards. Recorded as a coverage observation for Gate F/I planning; not a Gate A finding (the gate's exit criterion — every vertical's chain PASS on live engine + negative controls refuse correctly — is met at family level).
+
+### 11.6 RETAIL-002 option (a) — old and new expectations (item 6)
+
+Isolated commit **`fc8d200`** (scope = exactly the two registered expectations; every other assertion in the suite untouched). Full verbatim diff: `git show fc8d200`. Re-run artifact: **`A-07-retail-scenario-option-a.log` — 16/16 PASS, exit 0** (embedded PG 17.10, 239 migrations, real client payload builders).
+
+**Scenario 8/12 — tampered total:**
+```ts
+// OLD
+await expectDenial(() => rpc('post_pos_sale_plan_gated', tampered, CASHIER), '22023', /mismatch/i);
+// NEW — SQLSTATE only, plus atomicity (no sale, no stock movement, no journal written)
+await expectDenial(() => rpc('post_pos_sale_plan_gated', tampered, CASHIER), '22023');
+expect(await n('select count(*) n from public.invoices where business_id=$1', [business])).toBe(tamperInv);
+expect(await n('select count(*) n from public.stock_movements where business_id=$1', [business])).toBe(tamperMov);
+expect(await n('select count(*) n from public.journal_entries where business_id=$1', [business])).toBe(tamperJe);
+```
+
+**Cross-tenant guard — foreign business:**
+```ts
+// OLD
+await expectDenial(() => rpc('post_pos_sale_plan_gated', rpcPayload, FOREIGN), '22023');
+// NEW — wrapper access check fires first; SQLSTATE + zero writes into the foreign business
+await expectDenial(() => rpc('post_pos_sale_plan_gated', rpcPayload, FOREIGN), '42501');
+expect(await n('select count(*) n from public.invoices where business_id=$1', [fb])).toBe(fkInv);
+expect(await n('select count(*) n from public.stock_movements where business_id=$1', [fb])).toBe(fkMov);
+expect(await n('select count(*) n from public.journal_entries where business_id=$1', [fb])).toBe(fkJe);
+```
+
+The branch-location `P0001 /branch-location-missing/i` leg keeps its **original** assertion (canonical-path message, still reachable for entitled callers) — it executed for the first time in `A-07` (previously unreachable behind the stale expectation) and passed.
+
+### 11.8 K1 follow-ups — status of each (item 8)
+
+| Follow-up | Source | Status | Notes |
+| :-- | :-- | :-: | :-- |
+| Add a gitleaks CI job using the committed `qualification/.gitleaks.toml` | K1-F01 (Low, Core register) | **OPEN — post-qualification WP** | Not done in-run (no-fixes rule); requires a CI workflow change + release-asset access |
+| Re-run K1 under gitleaks once release-asset access exists | K1-F01 | **OPEN — blocked on the above** | Until then the manual grep battery (10 patterns, `K1-02`) + P2/P9/P10 triage remain the scanner of record for K1's GREEN |
+| Fake service-role JWT canary | K1 execution | **DONE** | DETECTED: YES — the canary fired and was restored; no incident record; R-02 stays a standing risk |
+| `.gitleaks.toml` committed | K1 | **DONE** | `qualification/.gitleaks.toml` (documented test-fixture allowlist) |
+| Waiver-ledger impact | K1 | **NONE** | No P0/P1 waiver; no NV row created by K1 |
+
+### 11.9 Next gate (item 9)
+
+**Gate D — D1 executed first, per directive, and COMPLETE** (see `qualification/gate-d.md`): 188/188-table census reconciled against the register; 2,661 columns classified; FORCE-RLS 25 = healthcare set ✓; zero-policy 10 = defects.md list ✓; tables without RLS = 0; artifacts `D1-classification-run.log`, `D1-classification-inventory.{json,md}`. **Next session: D2** (storage layer — start with the 10 zero-policy tables, 7 of which carry CREDENTIAL/FINANCIAL/PII columns, then the `SECURITY DEFINER` sweep across the 640-function census), then D3–D9. Gate D remains **IN PROGRESS**; the automatic-RED rule stands.
+
+---
+
+
 
 ## Artifact index (this reclassification)
 
 | Artifact | Content |
 | :-- | :-- |
-| `qualification/artifacts/A-06-retail-scenario-repaired.log` | repaired retail scenario run: 14/16, exit 1 (2 stale-expectation failures, §3) |
+| `qualification/artifacts/A-06-retail-scenario-repaired.log` | round-1 repaired retail scenario run: 14/16, exit 1 (2 stale-expectation failures, §3) |
+| `qualification/artifacts/A-07-retail-scenario-option-a.log` | **round 2:** option (a) re-run — **16/16 PASS, exit 0** (§11.6) |
+| `qualification/artifacts/A-08-health-assertion-stability-15spec.diff` | **round 2:** full `5fae644..HEAD` diffs for the 15 formerly-excluded audit specs + removal/addition accounting (§11.1b) |
 | `qualification/artifacts/A-03-probe-iteration-log.md` | 8-run iteration reconstruction + expected-value-prior proof (§8) |
-| repair commit (follows `284199b`) | `tests/retail/retail-scenario.test.ts` — fixture-only diff, assertions byte-identical (§3) |
+| commits `2d8a621` + `fc8d200` | fixture repair (assertions byte-identical) and option (a) expectation change (isolated, scoped) |
+| `qualification/findings-health.md` | **round 2:** HEALTH-001/002/003 — decision-pending rows (§11.2) |
+| `qualification/gate-d.md` + `D1-classification-*` artifacts | **round 2:** Gate D record; D1 COMPLETE (§11.9) |
 | prior artifacts | A-00…A-05 (see `gate-a.md` §7) |
