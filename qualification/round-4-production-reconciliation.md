@@ -6,6 +6,7 @@
 **Tools used (read paths only):** Supabase MCP connector `execute_query` (catalog/aggregate SELECTs), `get_project_health`; GitHub CLI (`gh run/api/pr`); Vercel connector `list_projects`; `fetch_page` for the two live `version.json` endpoints.
 **Projects:** prod `hsuhuvuxfuufrlejsatw`, staging `bkxzgkurcqvccsdjmqzg`, org `yratayngikcvulivzvym`.
 **Verdicts unchanged this round:** Core GREEN (local scope, now with NV-10) · Construction NOT VERIFIED (NV-09) · Manufacturing GREEN 7/7 · Retail GREEN (local scope) · Health NOT VERIFIED (P0, DEF-12/NV-08 open).
+> **ROUND-5 ADDENDUM (2026-12-04T15:05:36Z, append-only — the text above stands as the accepted record):** (1) the verdict line above is superseded: **Core is NOT VERIFIED** (round-5 item 4; CORE-002/NV-10 + R4-F3 P0 open in `qualification/findings-core.md`), and Manufacturing/Retail GREEN now carry the label **"repo-built database only; production not equivalent"** (round-5 item 5; `qualification/round-5-review.md` §5). (2) **R4-F6 is WITHDRAWN**: round-5 §2c proved `invoices.amount_due` is GENERATED ALWAYS STORED on prod and `20260817000000_phase10_amount_due_trigger.sql` deliberately installs no trigger on GENERATED schemas ("column self-maintains") — the two clouds took different documented branches of the same in-band migration; prod integrity is **0 of 742 rows disagreeing**. R4-F1…R4-F5 remain open, now registered in the core register (`qualification/findings-core.md`).
 
 ---
 
@@ -159,7 +160,7 @@ Both ledgers are identical (239/239), yet prod carries objects the repo never cr
 | `check_journal_balance` | 1 | 0 | none | out-of-band |
 | `check_period_open` | 1 | 0 | none | out-of-band |
 | `ensure_rls` event trigger (`rls_auto_enable`) | present | absent | none | out-of-band |
-| `sync_invoice_amount_due` | **0** | 1 | `20260817000000_phase10_amount_due_trigger.sql` (**in-band**) | **R4-F6 — reverse drift:** in-band object present on staging, ABSENT on prod despite identical 239/239 ledgers ⇒ dropped out-of-band on prod, or prod's applied content ≠ repo file |
+| `sync_invoice_amount_due` | **0** | 1 | `20260817000000_phase10_amount_due_trigger.sql` (**in-band**) | ~~**R4-F6 — reverse drift:** in-band object present on staging, ABSENT on prod despite identical 239/239 ledgers ⇒ dropped out-of-band on prod, or prod's applied content ≠ repo file~~ **R4-F6 WITHDRAWN (round-5 §2c):** the migration is two-branched and deliberately installs NO trigger where `amount_due` is GENERATED (prod's shape: `GENERATED ALWAYS AS (total_amount - amount_paid) STORED`); staging took the trigger branch. Documented by design, not drift; 0/742 prod rows disagree with the rule. |
 | in-band trigger fns (`enforce_budget_lifecycle`, `enforce_draft_budget_line`, `set_employee_hire_date_from_start_date`, `calculate_boq_item_amount`) | present | present | repo ✓ | consistent |
 
 `set_updated_at` trigger count differs 45 (prod) vs 29 (staging), +16 — consistent with the out-of-band table family plus audit tables; not individually attributed (recorded as an observation).

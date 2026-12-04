@@ -52,3 +52,89 @@
 ---
 
 *Register created 2026-12-04 with exactly one finding (CORE-001). Subsequent Core findings append below with `date -u` timestamps. K1-F01/K1-F02 appended 2026-12-04 (Gate K round-3).*
+
+---
+
+# Round-5 registrations (2026-12-04T15:05:36Z) — principal's item-4 directive
+
+*Directive: register R4-F1…R4-F6 in this core register with severities; register NV-10 as a finding; Core → NOT VERIFIED pending the principal's branch-isolation decision. Severities apply the locked rubric (patient safety > financial integrity > security/privacy > operational/other). All evidence pointers: `qualification/round-4-production-reconciliation.md` §3/§5/§6 and `qualification/round-5-review.md` §1–§3.*
+
+## R4-F3 — Out-of-band production estate: tenant-isolation-broken PHI tables + 11 tables granting anon/authenticated DML including TRIGGER
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | R4-F3 (CORE register, round-5) |
+| **Severity** | **P0 — patient safety / security-privacy** (locked rubric ranks patient safety first; financial integrity second). The two `inpatient_*` tables are readable AND writable by `anon` and `authenticated` under a policy containing `OR (auth.uid() IS NOT NULL)` — any signed-in user of any business can read/write every row; the TRIGGER grant also lets a non-owner attach malicious triggers to any of the 11 grant-carrying tables. Mitigating fact (round-5 §2b): current content is **demo-only** — 1 row each, both owned by "Demo Health" (`9fcd8091-5e25-4fed-bad6-609d47ebfdde`), created 2026-11-28T13:19:48.80507+00. The defect is a *design-level* exposure: real PHI surfaces immediately on first use. |
+| **Status** | **OPEN** — partial mitigation PREPARED, not applied: `qualification/prepared-migrations/20270128000000_round5_prod_hardening_prepared.sql` OP-2 revokes all anon/authenticated privileges on all 15 out-of-band tables (awaiting principal approval; no writes before it). The **policy reshape** (removing `OR (auth.uid() IS NOT NULL)` / the broken-tenant predicate) is NOT in the prepared migration and remains a separate principal decision. |
+| **Finding** | 15 prod-only tables (round-4 §3.2): none repo-created, none referenced by `src/`; 11 carry `SELECT,INSERT,UPDATE,DELETE,REFERENCES,TRIGGER` grants to BOTH `anon` and `authenticated`; 4 carry none. `inpatient_admissions`/`inpatient_daily_rounds` additionally carry the broken-tenant RLS policy (HEALTH-001 family). Realtime publishes 4 patient tables to all subscribers (round-4 §4; prepared OP-4). |
+| **Evidence pointer** | round-4 §3.2 census (table-by-table grants/RLS/replica-identity); `round-5-review.md` §2b (row counts, owning business, created date); `R4-production-reconciliation-live.log` Addendum J/K. |
+| **WP mapping** | Principal approval → apply OP-2/OP-4 (prepared file); then decide policy reshape; then decide the estate's fate (adopt into repo vs decommission — no DROPs without an explicit decision). Related: HEALTH-001/002/003 (findings-health.md round-4 record), R4-F5. |
+
+## R4-F5 — No reviewer gate on Production: AI-authored changes merged and dispatched to production under a single shared admin account with no independent human authorisation
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | R4-F5 (CORE register, round-5) |
+| **Severity** | **P1 — operational / assurance-integrity** (locked rubric: no direct patient/financial impact; ranks with the P1 tier as a control-plane defect that invalidates the human-oversight premise of the deploy model). |
+| **Status** | **OPEN — decision required** (principal; round-4 §5 + round-5 §1). |
+| **Finding** | Round-5 §1 (verified): `gh` authenticates as **`gremu-ship-it`** (User type) via `GH_TOKEN`, repo permission **admin** — can merge PRs and dispatch workflows. All five PRs #385–#389 originate from Arena sandbox branches and carry AI co-author trailers (#385 ×46 `arena-agent`; #386 ×1; #387 ×2; #388 ×1; #389 ×1 `Arena ai <ai@arena.ai>` + ×1 `arena-agent`); all five were **merged by `gremu-ship-it`**; production dispatches (runs 47268587654, 47274559182, 47304338693) were triggered by `gremu-ship-it`. The `Production` environment has **no required reviewers**; the account is shared by human and agent sessions and GitHub cannot distinguish them (no org audit log — user account). This session performed **no** merges/dispatches; provenance of the three runs beyond the account is unprovable (stated, not speculated). |
+| **Evidence pointer** | `round-5-review.md` §1 (auth status, permission probe, per-PR trailer census, run attribution); round-4 §5 (Deploy workflow posture, run table); `round-4-production-reconciliation.md` header addendum. |
+| **WP mapping** | Principal decision: branch protection + required reviewers on `main`; a GitHub Environment with required reviewers on `Production`; distinct identities (or documented human sign-off) for merge/dispatch; A.4's human-execution premise otherwise stays moot (baseline Addendum C.1). |
+
+## R4-F1 — `find_user_by_email(text)` executable by `anon`, `authenticated`, and PUBLIC
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | R4-F1 (CORE register, round-5) |
+| **Severity** | **P1 — security/privacy** (locked rubric). SECURITY DEFINER, no search_path pin, owner-level email→UUID lookup callable by any anonymous client via PostgREST — a user-enumeration oracle. Not P0: no demonstrated mass extraction; the prepared revocation carries a controlled rollback. |
+| **Status** | **OPEN** — mitigation PREPARED, not applied: prepared OP-1 revokes EXECUTE from PUBLIC, anon, **and authenticated** (round-5 §2a proved zero callers: no `src/` or Edge-Function reference, and no `pg_proc.prosrc` match in any schema). Awaiting principal approval. |
+| **Finding** | Live ACL (2026-12-04): `{=X/postgres, postgres=X/postgres, anon=X/postgres, authenticated=X/postgres, service_role=X/postgres}` — PUBLIC included. Present on staging too (pre-existing on both clouds). |
+| **Evidence pointer** | round-4 §3.3; `round-5-review.md` §2a + §3 (OP-1 guard/check/rollback); `R4-production-reconciliation-live.log` Addendum K (exact ACL). |
+| **WP mapping** | Principal approval → apply OP-1; rollback documented in the prepared file. Related: R4-F2 (same unpinned-SD family). |
+
+## R4-F2 — SECURITY DEFINER functions with unpinned `search_path`; `log_table_change` fires from 16 triggers and is DOUBLED on 4 tables (~8,442 duplicate audit rows)
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | R4-F2 (CORE register, round-5) |
+| **Severity** | **P2 — operational / assurance-integrity** (locked rubric). Search-path hijack surface on 11 SD functions; the doubled `log_table_change` triggers inflate audit volume ~2× on 4 tables and add 8,442 duplicate rows to `audit_log`. Not higher: the body's `audit_log` reference resolves identically under the old default path (no schema named `postgres` for the definer) — no demonstrated integrity break today. |
+| **Status** | **OPEN** — search_path pin PREPARED (OP-3, verbatim body + `SET search_path = public, pg_catalog`, function not dropped). **De-duplicating the doubled triggers requires dropping triggers — explicitly outside the prepared migration** (principal's no-drop rule); separate decision required. |
+| **Finding** | `log_table_change()`: SECURITY DEFINER, `proconfig` NULL, 16 attached triggers (`audit_*`/`trg_audit_*` across 13 tables), doubled on expenses/invoices/journal_entries/payroll_runs. Round-5 §2e duplicate census (key `business_id,resource_type,resource_id,event_type,occurred_at`): expenses 2,244 excess rows · invoices 1,575 (8 groups n≥3 — same-transaction caveat) · journal_entries 4,602 · payroll_runs 21 · **total 8,442**. 10 further prod-only SD functions unpinned (round-4 §3.3). |
+| **Evidence pointer** | `round-4-production-reconciliation.md` §3.3; `round-5-review.md` §2d/§2e; prepared OP-3 (exact function text + guard + check + rollback). |
+| **WP mapping** | Principal approval → apply OP-3. Trigger de-duplication: needs the 16-trigger inventory + a drop decision + a re-verification pass on `verify_audit_chain` (which the repo's own migration `20261220000000` owns). Related: R4-F3 (TRIGGER grant), R4-F5. |
+
+## R4-F4 — Stale 8-argument `create_project`/`update_project`/`find_or_create_project` overloads callable by `authenticated` (live DB content ≠ repo content)
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | R4-F4 (CORE register, round-5) |
+| **Severity** | **P3 — financial-integrity adjacent / operational** (locked rubric). The 9-arg overloads are the current API (`ProjectRepository` 9/9 call sites, live); the 8-arg overloads are callable by `authenticated` and bypass nothing today, but they are a latent API-divergence hazard and — more importantly — **proof that applied DB content diverges from repo content** (a governance finding in its own right). |
+| **Status** | **OPEN** (decision: drop or re-align the stale overloads; no DROP prepared — outside the approved scope). |
+| **Finding** | Live prod ACLs (2026-12-04, both overloads shown): 8-arg `create_project`/`update_project`/`find_or_create_project` and 9-arg `create_project`/`update_project` all executable by `postgres, service_role, authenticated`. Repo's current definitions are the 9-arg forms; the 8-arg forms exist only out-of-band (round-4 §3.3). |
+| **Evidence pointer** | round-4 §3.3 (stale-overload row); `round-5-review.md` §2a (ACL re-read); `R4-production-reconciliation-live.log` Addendum K. |
+| **WP mapping** | Fold into the estate-reconciliation decision with R4-F3 (adopt-into-repo vs decommission). No writes before approval. |
+
+## R4-F6 — WITHDRAWN (registered 2026-12-04, withdrawn same day on round-5 §2c evidence) — retained here for the record
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | R4-F6 (withdrawn) |
+| **Severity** | ~~P3~~ — withdrawn: no defect. |
+| **Status** | **WITHDRAWN — observation retained**: `invoices.amount_due` shape diverges between clouds (prod GENERATED ALWAYS STORED `(total_amount - amount_paid)`; staging plain column + `trg_invoices_sync_amount_due`), and this is **documented by design** — `20260817000000_phase10_amount_due_trigger.sql` is two-branched and deliberately installs no trigger on GENERATED schemas ("column self-maintains; no trigger installed"; a leftover trigger "would break every invoice write"). Both clouds applied the same file (identical 239-row ledgers) and took different branches from their pre-existing column shapes. Live prod integrity: **0 of 742 rows disagree** with the rule (0 businesses); PostgreSQL rejects direct writes to the generated column, and no prod function writes `amount_due` (7 references are readers/guards). |
+| **Finding / Evidence pointer** | `round-5-review.md` §2c (branch proof, mismatch census, maintainer inventory); migration file lines 12–13, 48; Addendum O of `R4-production-reconciliation-live.log` (correction appended). |
+| **WP mapping** | None. Lesson recorded: a shape-difference finding must be checked against the migration's own branch logic before registration — round-4 registered it from the trigger-absence observation alone. |
+
+## CORE-002 — Cross-branch isolation family unproven (NV-10) — registered as a finding per round-5 item 4
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | CORE-002 (NV-10 linkage) |
+| **Severity** | **P2 — assurance-integrity** (locked rubric; operational/assurance). NOT VERIFIED ≠ defect proven: no failure evidence exists; the defect class (cross-branch read/write/visibility) is simply **unproven** for the 8 POS-family surfaces, and the repo's own `BRANCH_AUDIT` test strings are the standing admission. |
+| **Status** | **OPEN** — disposition required from the principal: (a) accept NOT VERIFIED for the family, or (b) commission evidence (branch-scoped fixtures/tests), or (c) reshape (R04/R08 policy work — post-qualification WP already mapped). |
+| **Finding** | 8 cross-branch isolation stubs (POS family: read, create, modify, reports, inventory, customers, financial, cross-branch-admin) remain NOT VERIFIED; they were never inside the proven Core scope (round-4 §6). Waiver-ledger row NV-10 records the same stubs; this register entry gives them a defect-register identity so the Core verdict can key off it. |
+| **Evidence pointer** | `qualification/waiver-ledger.md` NV-10 row; `qualification/round-4-production-reconciliation.md` §6; `gate-a-reclassification.md` §11.5 (BRANCH_AUDIT enumeration). |
+| **WP mapping** | Principal branch-isolation decision (round-5 item 4) gates the Core verdict's recovery; R04/R08 policy reshape stays a post-qualification WP either way. |
+
+---
+
+**Core verdict (round-5):** **NOT VERIFIED** — Core was GREEN (local scope) through round 4; per the principal's item-4 directive the verdict is now NOT VERIFIED pending the branch-isolation decision (CORE-002), with R4-F3 (P0) open in parallel. Recovery path: CORE-002 disposition + R4-F3/R4-F5 decisions (R4-F1/R4-F2 mitigations prepared). All prior GREEN statements in this file's history and in `gate-a-reclassification.md` are relabeled **"repo-built database only; production not equivalent"** per item 5.

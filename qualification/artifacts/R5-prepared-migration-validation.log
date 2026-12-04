@@ -1,0 +1,83 @@
+# R5-prepared-migration-validation — local embedded PG run
+# Executed: 2026-12-04T15:10:06Z — LOCAL ONLY (production/staging untouched; principal's no-write-until-approval constraint honored)
+# Engine: embedded-postgres 17.10.0-beta.17 (PostgreSQL 17.10), port 54391, data dir /tmp/pgtest-r5-round5 (ephemeral)
+# Script: qualification/artifacts/r5-prepared-migration-validation.mjs
+# Target: qualification/prepared-migrations/20270128000000_round5_prod_hardening_prepared.sql
+# Proves: prod-shape PRE state; clean APPLY (built-in post-checks); independent POST assertions per op;
+#         functional firing of the pinned verbatim log_table_change body (doubled triggers -> 4 audit rows);
+#         IDEMPOTENT second apply (guarded skips); ROLLBACK restores exact pre-state.
+# Notes: this run also caught two migration bugs, fixed before final pass:
+#        (1) 'public.log_table_change()'::regproc rejects arg lists -> replaced with pg_trigger/pg_proc join;
+#        (2) aclitem[] text is brace-wrapped ('{=X/postgres,...}') so LIKE '={%' never matches ->
+#            OP-1 guard/post-check now test PUBLIC via unnest(proacl), position-independent.
+---
+The files belonging to this database system will be owned by user "user".
+This user must also own the server process.
+
+The database cluster will be initialized with locale "C".
+The default database encoding has accordingly been set to "SQL_ASCII".
+The default text search configuration will be set to "english".
+
+Data page checksums are disabled.
+
+
+creating directory /tmp/pgtest-r5-round5/data ... ok
+creating subdirectories ... ok
+selecting dynamic shared memory implementation ... posix
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Etc/UTC
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    '/home/user/Ledgr-react/node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl' -D /tmp/pgtest-r5-round5/data -l logfile start
+
+
+
+
+
+
+
+
+  PASS PRE: anon CAN execute find_user_by_email (prod shape)
+  PASS PRE: anon HAS DML on the 11 granted tables, none on the 4
+  PASS PRE: log_table_change is UNPINNED with 3 attached triggers
+  PASS PRE: all 7 tables published to supabase_realtime
+  PASS APPLY: migration ran clean (built-in post-checks all passed)
+  PASS POST OP-1: EXECUTE gone from PUBLIC/anon/authenticated; postgres+service_role kept
+  PASS POST OP-2: zero anon/authenticated privileges on all 15 tables
+  PASS POST OP-3: search_path pinned; triggers survived; still SECURITY DEFINER
+  PASS FUNC: pinned body still fires — INSERT then UPDATE write audit_log rows
+  PASS POST OP-4: 4 PHI tables unpublished; the other 3 still published
+  PASS IDEM: second apply ran clean
+  PASS IDEM: all four ops took their guarded skip paths
+  PASS FUNC after re-apply: pinned body still fires (audit rows grow)
+  PASS RB: pre-state fully restored by the documented rollbacks
+
+Notices captured on final apply run: 22
+  NOTICE op1: find_user_by_email already locked to postgres/service_role; nothing to do
+  NOTICE op2: revoked ALL on public.audit_20260927_sent_to_paid from anon/authenticated (post-check clean)
+  NOTICE op2: revoked ALL on public.boms from anon/authenticated (post-check clean)
+  NOTICE op2: revoked ALL on public.bom_versions from anon/authenticated (post-check clean)
+  NOTICE op2: revoked ALL on public.bom_components from anon/authenticated (post-check clean)
+  NOTICE op2: revoked ALL on public.inpatient_admissions from anon/authenticated (post-check clean)
+
+
+
+
+
+
+
+RESULT: 14 passed, 0 failed
