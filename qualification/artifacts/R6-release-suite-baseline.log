@@ -1,0 +1,78 @@
+# Round-6 item 4 — release suite BASELINE run (WITHOUT the adoption migration)
+# Ran: 2026-12-04 (companion to R6-release-suite-with-adoption.log); command: npm run test:release
+# Tree: supabase/migrations/ clean — 239 repo migrations, no injected files; nothing committed from the experiment.
+
+counts: {"PASS":1049,"FAIL":0,"BLOCKED":61,"NOT APPLICABLE":0}
+migrations replayed: 239
+
+## BLOCKED (61) — pre-existing by design/environment:
+BLOCKED AI.BRANCH [R11] :: Durable branch assignment and field-permission contract require design approval.
+BLOCKED AUTH.expired-session [R01/R02] :: No isolated Supabase Auth service configured. Mock getUser checks above are not login, JWT expiry, or logout-r
+BLOCKED AUTH.invalid-login [R01/R02] :: No isolated Supabase Auth service configured. Mock getUser checks above are not login, JWT expiry, or logout-r
+BLOCKED AUTH.logout-revocation [R01/R02] :: No isolated Supabase Auth service configured. Mock getUser checks above are not login, JWT expiry, or logout-r
+BLOCKED AUTH.valid-login [R01/R02] :: No isolated Supabase Auth service configured. Mock getUser checks above are not login, JWT expiry, or logout-r
+BLOCKED BILLING.SERVER-QUOTA [R10] :: Required canonical command/approval/entitlement contract not yet approved or implemented. Existing unit scenar
+BLOCKED BRANCH.create [R04/R08] :: R08.7 audit: post_pos_sale blocks cross-branch posting at the server (proven by R08.SALE.* / R08.BRANCH.SERVER
+BLOCKED BRANCH.cross-branch-admin [R04/R08] :: R08.7 audit (two-sided): POS terminal admin is sealed — pos_terminals write/update + hard DELETE require can_a
+BLOCKED BRANCH.customers [R04/R08] :: R08.7 audit: contacts SELECT/INSERT/UPDATE are org-wide member/writer policies (20260728000008 loop + R04 cont
+BLOCKED BRANCH.financial [R04/R08] :: R08.7 audit: journal_entries/journal_lines and finance views are org-wide RLS (tier-based write, member-based 
+BLOCKED BRANCH.inventory [R04/R08] :: R08.7 audit: inventory_locations carry branch_id but stock_movements/inventory_balances RLS is org-wide (can_w
+BLOCKED BRANCH.modify [R04/R08] :: R08.7 audit: UPDATE writer policies (invoices_writer_update with check can_write_sales_data; 20260728000008 wr
+BLOCKED BRANCH.read [R04/R08] :: R08.7 audit: branch-scoped ONLY on the till family (pos_shifts/pos_cash_movements/pos_shift_closes/pos_shift_l
+BLOCKED BRANCH.reports [R04/R08] :: R08.7 audit: the POS shift report IS branch-enforced (get_pos_shift_report 42501 wrong-branch — proven by R08.
+BLOCKED LEGACY.backfill_reconcile_inventory.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.construction_projects_convergence.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.cron_jobs_apply.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.cron_placeholder_sweep.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.inventory_movement_integrity.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.paye_reference.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.phase10_2_subtype_repair.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.phase10_integrity.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.phase10_remediation.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.pos_sale_rpc.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.post_financial_journal_source_uuid.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.posting_integrity_migrations.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.profit_loss_reversal_filter.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.public_api_table_convergence.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.quick_save_rpc_source_uuid.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.rls_security.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.rpc_reconstruction.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.stock_movement_balance_trigger.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.storage_reconstruction.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.view_reconstruction.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED LEGACY.workflow_accounting.test.js [R13] :: Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios re
+BLOCKED OFFLINE.ACTOR-BINDING [R09] :: Queue has businessId but no durable originating-user/device contract; cannot assert current-user queue isolati
+BLOCKED OFFLINE.BROWSER [R09] :: No browser/service-worker runner; fake IndexedDB close/reopen is not browser process shutdown/cache proof.
+BLOCKED OFFLINE.CONFLICT [R09] :: Timestamp fixtures exist; no approved conflict-resolution contract or generic queue update operation.
+BLOCKED OFFLINE.MULTITAB [R09] :: Cross-tab concurrency/lease evidence needs approved client-identity contract and browser workers.
+BLOCKED PRIV.INVITATION [R02] :: Real identity evidence, invitation lifecycle and profile-phone fallback need isolated Auth and DB integration.
+BLOCKED PRIV.MEMBERSHIP [R01] :: Effective membership UPDATE grant not represented by migration-only ACL; no grant-all test bootstrap.
+BLOCKED PRIV.PROFILE [R01] :: Migration-only ACL lacks benign profile UPDATE; deployed column grants required. No synthetic grant added.
+BLOCKED PRIV.RECOVERY [R02] :: Global recovery authority and verified phone proof require isolated Auth Admin + approved recovery contract.
+BLOCKED R02.DEC-02.LEGITIMATE-PHONE-RECOVERY [R02] :: DEC-02 single-owner model (per clarification): the phone number identifies the unique account, but possession 
+BLOCKED R02.PROVIDER-TOKEN.consumed [R02] :: No isolated Supabase Auth recovery service/delivery configured. Stateful Edge adapters cannot prove provider t
+BLOCKED R02.PROVIDER-TOKEN.expired [R02] :: No isolated Supabase Auth recovery service/delivery configured. Stateful Edge adapters cannot prove provider t
+BLOCKED R02.PROVIDER-TOKEN.identity-changed-after-issuance [R02] :: No isolated Supabase Auth recovery service/delivery configured. Stateful Edge adapters cannot prove provider t
+BLOCKED R02.PROVIDER-TOKEN.invalid [R02] :: No isolated Supabase Auth recovery service/delivery configured. Stateful Edge adapters cannot prove provider t
+BLOCKED R02.PROVIDER-TOKEN.malformed [R02] :: No isolated Supabase Auth recovery service/delivery configured. Stateful Edge adapters cannot prove provider t
+BLOCKED R02.PROVIDER-TOKEN.missing [R02] :: No isolated Supabase Auth recovery service/delivery configured. Stateful Edge adapters cannot prove provider t
+BLOCKED R02.PROVIDER-TOKEN.replay [R02] :: No isolated Supabase Auth recovery service/delivery configured. Stateful Edge adapters cannot prove provider t
+BLOCKED R02.PROVIDER-TOKEN.substituted [R02] :: No isolated Supabase Auth recovery service/delivery configured. Stateful Edge adapters cannot prove provider t
+BLOCKED R02.PROVIDER-TOKEN.valid-own-identity [R02] :: No isolated Supabase Auth recovery service/delivery configured. Stateful Edge adapters cannot prove provider t
+BLOCKED R02.RECOVERY.OTP.FUTURE-VALID-ALLOWS-RECOVERY [R02] :: Ledgr has no SMS/OTP phone-possession mechanism and none was built at this stage. Future model per product cla
+BLOCKED R02.RECOVERY.OTP.SUBSTITUTED-TARGET-DENIED [R02] :: Ledgr has no SMS/OTP phone-possession mechanism and none was built at this stage. Future model per product cla
+BLOCKED R02.RECOVERY.OTP.WRONG-DENIED [R02] :: Ledgr has no SMS/OTP phone-possession mechanism and none was built at this stage. Future model per product cla
+BLOCKED R06.POS.STOCK.CONCURRENT [R06] :: Honest harness limitation (not a product claim): the R13 fixture exposes exactly one database connection per s
+BLOCKED R094.BROWSER.SERVER-REVALIDATION [R09.4] :: Server-resident reconciliation revalidation from a browser session requires a REAL backend (Postgres + Edge fu
+BLOCKED R094.BROWSER.SERVER-REVALIDATION.INVESTIGATION [R09.4-PHASE-B] :: Phase-B investigation outcome: a genuinely wire-reachable REAL backend cannot be stood up in this sandbox, so 
+BLOCKED TENANT.A.storage [R04] :: Own-logo positive control denied: storage policy depends on effective business_users SELECT grant absent from 
+BLOCKED TENANT.B.storage [R04] :: Own-logo positive control denied: storage policy depends on effective business_users SELECT grant absent from 
+
+## Comparison vs the with-adoption run (same machine, same day, ~1h apart):
+  baseline:        PASS 1049 / FAIL 0 / BLOCKED 61
+  with adoption:   PASS 218  / FAIL 16 / BLOCKED 876
+  => ALL 16 FAILs are adoption-caused (baseline FAIL = 0);
+     815 additional BLOCKED outcomes (876-61), 742 of them citing SQLSTATE 23502 during fixture setup
+     (root cause: repo audit_log.ip_address NOT NULL vs prod nullable + verbatim prod log_table_change writing NULL);
+     831 tests that pass on baseline are lost to fixture-setup aborts with the adopted triggers present.
+  The 61 baseline BLOCKED ids: listed above; the with-adoption run contains the same pre-existing blocks plus the 23502 cascade.

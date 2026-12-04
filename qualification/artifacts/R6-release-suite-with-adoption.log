@@ -1,0 +1,55 @@
+# Round-6 item 4 — release suite run WITH the adopted protective triggers injected
+# Ran: 2026-12-04T15:2xZ (see evidence dir); command: npm run test:release
+# Injection: qualification/prepared-migrations/20270128000200_round5_adopt_prod_protective_triggers_prepared.sql
+#   copied to supabase/migrations/ for the run ONLY (sorts last of 240 migrations), removed immediately after;
+#   never committed; never applied to any cloud. Evidence dir: .cache/r13/ledgr-r13-YUwQqG (ephemeral cache).
+
+counts: {"PASS":218,"FAIL":16,"BLOCKED":876,"NOT APPLICABLE":0}
+migrations replayed: 240 (last: 20270128000200_round5_adopt_prod_protective_triggers_prepared.sql)
+
+## FAIL (16)
+FAIL CASH-FORECAST.MEMBERSHIP [5B-3c]
+FAIL CASH-FORECAST.ROLL-FORWARD [5B-3c]
+FAIL MFG.DASH.CAPABILITY [MANUFACTURING-DASHBOARD-2026-11-05]
+FAIL MFG.DASH.COST.VARIANCE.ZERO_SAFE [MANUFACTURING-DASHBOARD-2026-11-05]
+FAIL MFG.DASH.METRICS.DATE [MANUFACTURING-DASHBOARD-2026-11-05]
+FAIL MFG.DASH.METRICS.MIXED [MANUFACTURING-DASHBOARD-2026-11-05]
+FAIL MFG.DASH.METRICS.ZERO [MANUFACTURING-DASHBOARD-2026-11-05]
+FAIL MFG.DASH.NONEXISTENT [MANUFACTURING-DASHBOARD-2026-11-05]
+FAIL MFG.DASH.PRODUCTION.SUMMARY [MANUFACTURING-DASHBOARD-2026-11-05]
+FAIL MFG.DASH.TENANT.ISOLATION [MANUFACTURING-DASHBOARD-2026-11-05]
+FAIL MFG.DASH.THROUGHPUT.GROUPING [MANUFACTURING-DASHBOARD-2026-11-05]
+FAIL MFG.DASH.WIP.AGING [MANUFACTURING-DASHBOARD-2026-11-05]
+FAIL MFG.DASH.YIELD.ZERO_SAFE [MANUFACTURING-DASHBOARD-2026-11-05]
+FAIL TRIAL-BALANCE.RPC.BRANCH-AUTHORIZATION [R13]
+FAIL TRIAL-BALANCE.RPC.DATE-AND-BUSINESS-ISOLATION [R13]
+FAIL TRIAL-BALANCE.RPC.POSTED-HIERARCHY-TOTALS [R13]
+
+## BLOCKED (876)
+  of which citing Database SQLSTATE 23502 (not_null_violation) during fixture setup: 742
+  other BLOCKED: 134 (by-source breakdown below)
+  79  supabase/migrations/20261028000000_construction_projects.sql
+  9  src/pages/auth/PasswordRecoveryPage.tsx
+  5  supabase/functions/invite-team-member/index.ts
+  4  src/lib/supabase.ts
+  4  supabase/migrations/20261029000000_business_operating_models_audit_resource_id.sql
+  4  src/offline/syncEngine.ts
+  3  supabase/migrations/20261122000000_construction_multilevel_boq.sql
+  1  supabase/functions/ai-chat/index.ts
+  1  scripts/database/diagnose-project-status-log-dependencies.sql
+  1  tests/database/backfill_reconcile_inventory.test.js
+  1  tests/database/construction_projects_convergence.test.js
+  1  tests/database/cron_jobs_apply.test.js
+  1  tests/database/cron_placeholder_sweep.test.js
+  1  tests/database/inventory_movement_integrity.test.js
+  1  tests/database/paye_reference.test.js
+
+## Root cause of the 23502 fixture failures (verified read-only on prod + repo source)
+* repo base_schema audit_log.ip_address = inet NOT NULL (20250101000000_base_schema.sql:281); never relaxed by any later migration.
+* production audit_log.ip_address = inet NULLABLE (information_schema: is_nullable=YES; 28,885 of 28,993 rows are NULL — prod probe 2026-12-04).
+* prod log_table_change writes NULL when app.client_ip is unset (NULLIF(current_setting(...))); the release fixtures never set it.
+* the repo's own audit writer never hits this: _audit_request_ip() (20261220000000) falls back to 0.0.0.0::inet.
+* => the adopted VERBATIM prod function is correct on prod (nullable column) but fails on the repo-replay shape (NOT NULL);
+   every audited-table write during fixture seeding raises 23502 and aborts setup. This is a repo-vs-prod schema drift
+   (adds audit_log.ip_address + resource_id text-vs-uuid to the drift family), NOT a defect of the adoption file itself.
+* Also noted: prod resource_id = uuid, repo = text (assignment cast makes the function work on both).
