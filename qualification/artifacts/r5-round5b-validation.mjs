@@ -24,6 +24,18 @@
 //        view is created first to prove the apply-time pre-check ABORTS the
 //        migration; then removed → all 15 drop child-first; re-apply is a
 //        no-op.
+//   S4 — the gated dedup file (Stage-1 item 2): seeds the exact prod doubling
+//        (5 redundant triggers incl. an employees stub) on the S2 database,
+//        proves dedup removes exactly the five and keeps the four same-table
+//        keepers, proves SINGLE audit rows afterwards, executes the documented
+//        rollback to prove the doubling returns (2 rows per write), then
+//        re-applies dedup for the final clean state.
+//
+// Stage-1 item 2 updates (2026-12-04): the adoption migration was promoted to
+// the corpus (supabase/migrations/20270128000200_round5_adopt_prod_protective_triggers.sql)
+// and reworked to create ONLY the keeper trigger per table (drops moved to
+// the gated 20270128000400 file); its post-checks now tolerate prod's
+// pre-dedup doubling (>= 11 distinct tables, not exactly-one).
 //
 // Run: node qualification/artifacts/r5-round5b-validation.mjs
 // (requires `embedded-postgres` + `pg`, both devDependencies)
@@ -36,11 +48,14 @@ import { fileURLToPath } from 'node:url';
 
 const EP = EPkg.default ?? EPkg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, '../..');
 const PREP = path.resolve(__dirname, '../prepared-migrations');
 const FILES = {
   partA: path.join(PREP, '20270128000000_round5_partA_revoke_and_realtime_prepared.sql'),
   partB: path.join(PREP, '20270128000100_round5_partB_log_table_change_search_path_prepared.sql'),
-  adopt: path.join(PREP, '20270128000200_round5_adopt_prod_protective_triggers_prepared.sql'),
+  // promoted to the corpus under Stage-1 item 2 (renamed without _prepared)
+  adopt: path.join(REPO_ROOT, 'supabase/migrations/20270128000200_round5_adopt_prod_protective_triggers.sql'),
+  dedup: path.join(PREP, '20270128000400_round6_dedup_audit_triggers_prepared.sql'),
   drop15: path.join(PREP, '20270128000300_round5_drop_outofband_tables_prepared.sql'),
 };
 const PORT = 54394;
@@ -366,6 +381,59 @@ async function main() {
     await s2.query(`INSERT INTO public.stock_movements (business_id, qty) VALUES ('11111111-1111-1111-1111-111111111111',5)`);
     await s2.query(`UPDATE public.stock_movements SET qty=6 WHERE business_id='11111111-1111-1111-1111-111111111111'`);
   }, 'S2 FUNC: stock immutability');
+
+  // ═══════════════════ S4 — gated dedup file, both directions ═════════════
+  console.log('\nS4: gated dedup (seeded prod doubling → dedup → single write → rollback → doubling → re-dedup)');
+  const DEDUP_SEED = `CREATE TRIGGER audit_expenses AFTER INSERT OR DELETE OR UPDATE ON public.expenses FOR EACH ROW EXECUTE FUNCTION public.log_table_change();
+    CREATE TRIGGER audit_invoices AFTER INSERT OR DELETE OR UPDATE ON public.invoices FOR EACH ROW EXECUTE FUNCTION public.log_table_change();
+    CREATE TRIGGER audit_journal_entries AFTER INSERT OR DELETE OR UPDATE ON public.journal_entries FOR EACH ROW EXECUTE FUNCTION public.log_table_change();
+    CREATE TRIGGER audit_payroll_runs AFTER INSERT OR DELETE OR UPDATE ON public.payroll_runs FOR EACH ROW EXECUTE FUNCTION public.log_table_change();
+    CREATE TRIGGER audit_employees AFTER INSERT OR DELETE OR UPDATE ON public.employees FOR EACH ROW EXECUTE FUNCTION public.log_table_change();`;
+  await s2.query(`CREATE TABLE public.employees (id uuid primary key default gen_random_uuid(), business_id uuid, name text)`);
+  await s2.query(DEDUP_SEED);
+  await check('S4 PRE: the 5 redundant prod triggers seeded alongside the keepers', async () => {
+    const r = await s2.query(`SELECT count(*)::int AS n FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname IN ('audit_expenses','audit_invoices','audit_journal_entries','audit_payroll_runs','audit_employees')`);
+    assertEq(r.rows[0].n, 5, 'seeded');
+  });
+  notices.length = 0;
+  await s2.query(sql.dedup);
+  ok('S4 APPLY: dedup ran clean (post-checks passed)');
+  await check('S4 POST: 5 redundant gone, 4 same-table keepers intact', async () => {
+    const r = await s2.query(`SELECT
+      (SELECT count(*)::int FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname IN ('audit_expenses','audit_invoices','audit_journal_entries','audit_payroll_runs','audit_employees')) AS left_over,
+      (SELECT count(*)::int FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname IN ('trg_audit_expenses','trg_audit_invoices','trg_audit_journal_entries','trg_audit_payroll_runs')) AS keepers`);
+    assertEq(r.rows[0].left_over, 0, 'redundant remaining');
+    assertEq(r.rows[0].keepers, 4, 'keepers');
+  });
+  await check('S4 FUNC: exactly ONE audit row per expenses write after dedup', async () => {
+    const before = await s2.query(`SELECT count(*)::int AS n FROM public.audit_log WHERE resource_type='expenses'`);
+    await s2.query(`INSERT INTO public.expenses (business_id, expense_number, amount) VALUES ('33333333-3333-3333-3333-333333333333','EXP-DEDUP',1)`);
+    const after = await s2.query(`SELECT count(*)::int AS n FROM public.audit_log WHERE resource_type='expenses'`);
+    assertEq(after.rows[0].n - before.rows[0].n, 1, 'audit rows added');
+  });
+  await s2.query(DEDUP_SEED);
+  await check('S4 ROLLBACK: documented rollback restores the prod doubling (2 audit rows per write)', async () => {
+    const before = await s2.query(`SELECT count(*)::int AS n FROM public.audit_log WHERE resource_type='expenses'`);
+    await s2.query(`INSERT INTO public.expenses (business_id, expense_number, amount) VALUES ('33333333-3333-3333-3333-333333333333','EXP-DOUBLE',1)`);
+    const after = await s2.query(`SELECT count(*)::int AS n FROM public.audit_log WHERE resource_type='expenses'`);
+    assertEq(after.rows[0].n - before.rows[0].n, 2, 'audit rows added');
+  });
+  notices.length = 0;
+  await s2.query(sql.dedup);
+  await check('S4 RE-APPLY: dedup idempotent, doubling removed again', async () => {
+    const r = await s2.query(`SELECT count(*)::int AS n FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname IN ('audit_expenses','audit_invoices','audit_journal_entries','audit_payroll_runs','audit_employees')`);
+    assertEq(r.rows[0].n, 0, 'redundant remaining');
+    // the rollback re-created all five, so this apply DROPS them again (not skip):
+    const dropped = notices.filter(m => m.includes('dropped redundant trigger')).length;
+    assertEq(dropped, 5, 'drop notices');
+  });
+  notices.length = 0;
+  await s2.query(sql.dedup);
+  await check('S4 IDEM: second consecutive apply takes every skip path (repo-built no-op)', async () => {
+    const j = notices.join('\n');
+    assert(j.includes('absent; nothing to drop'), 'missing skip notice');
+    assert(notices.filter(m => m.includes('dropped redundant trigger')).length === 0, 'unexpected drop on no-op apply');
+  });
   await s2.end();
 
   // ═══════════════════ S3 — drop-15 with pre-check abort ═══════════════════

@@ -1,15 +1,14 @@
-# R5-round5b validation — the FOUR prepared migrations executed against local embedded PostgreSQL 17.10
-# Ran: 2026-12-04T15:49:47Z (re-run after the Stage-1 item-1 comment-only header edit to Part A)
+# R5-round5b validation — prepared + corpus migrations executed against local embedded PostgreSQL 17.10
+# Ran: 2026-12-04T15:57:30Z (Stage-1 item 2 re-run: adoption promoted to corpus and reworked keeper-only; dedup file added as scenario S4)
 # Harness: qualification/artifacts/r5-round5b-validation.mjs (node v22.22.3; embedded-postgres + pg devDependencies)
-# LOCAL ONLY — production (hsuhuvuxfuufrlejsatw) and staging (bkxzgkurcqvccsdjmqzg) untouched; no cloud writes in this round.
-# Files under test (qualification/prepared-migrations/):
+# LOCAL ONLY — production (hsuhuvuxfuufrlejsatw) and staging (bkxzgkurcqvccsdjmqzg) untouched; no cloud writes.
+# Files under test:
 #   qualification/prepared-migrations/20270128000000_round5_partA_revoke_and_realtime_prepared.sql
 #   qualification/prepared-migrations/20270128000100_round5_partB_log_table_change_search_path_prepared.sql
-#   qualification/prepared-migrations/20270128000200_round5_adopt_prod_protective_triggers_prepared.sql
-#   qualification/prepared-migrations/20270128000300_round5_drop_outofband_tables_prepared.sql
-# COMPLETE raw harness+server output (incl. expected server-side ERROR records for the
-# intentionally-raised guard firings and the aborted drop15 pre-check):
-#   qualification/artifacts/R5-round5b-validation.raw.log
+#   supabase/migrations/20270128000200_round5_adopt_prod_protective_triggers.sql   (promoted to corpus, keeper-only)
+#   qualification/prepared-migrations/20270128000400_round6_dedup_audit_triggers_prepared.sql   (gated: restore drill)
+#   qualification/prepared-migrations/20270128000300_round5_drop_outofband_tables_prepared.sql   (gated: backup + release)
+# COMPLETE raw harness+server output: qualification/artifacts/R5-round5b-validation.raw.log
 
 S1: Part A + Part B against prod-shape stubs
   PASS S1 PRE: prod shape (anon executes; 11 granted; unpinned; 7 published)
@@ -33,9 +32,17 @@ S2: adoption migration on fresh shape (+ functional firing)
   PASS S2 FUNC: closed-period write block
   PASS S2 FUNC: IAS 21 currency lock
   PASS S2 FUNC: stock immutability
+S4: gated dedup (seeded prod doubling → dedup → single write → rollback → doubling → re-dedup)
+  PASS S4 PRE: the 5 redundant prod triggers seeded alongside the keepers
+  PASS S4 APPLY: dedup ran clean (post-checks passed)
+  PASS S4 POST: 5 redundant gone, 4 same-table keepers intact
+  PASS S4 FUNC: exactly ONE audit row per expenses write after dedup
+  PASS S4 ROLLBACK: documented rollback restores the prod doubling (2 audit rows per write)
+  PASS S4 RE-APPLY: dedup idempotent, doubling removed again
+  PASS S4 IDEM: second consecutive apply takes every skip path (repo-built no-op)
 S3: drop-15 (pre-check abort → clean drop → idempotent)
   PASS S3 PRECHECK: external view aborts the migration
   PASS S3 APPLY: drop-15 ran clean after the blocker was removed
   PASS S3 IDEM: re-apply is a guarded no-op
-RESULT: 23 passed, 0 failed
+RESULT: 30 passed, 0 failed
 # exit code: 0

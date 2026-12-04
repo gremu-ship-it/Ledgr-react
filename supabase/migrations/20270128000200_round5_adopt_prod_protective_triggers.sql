@@ -1,11 +1,50 @@
 -- ============================================================================
--- PREPARED — NOT APPLIED.  ROUND-5 (principal decision 2026-12-04, item 4:
--- "R4-F3: no policy change. Prepare (do not apply) ... migrations adopting
--- the production-only protective triggers into the repo.").  Recorded
--- 2026-12-04T15:45Z.  This is the ADOPTION migration: it makes the repo the
--- source of truth for the protective trigger estate that exists ONLY on
--- production (round-4 §3.3 / round-5 §2d: 10 prod-only trigger functions,
--- none with a repo CREATE TRIGGER).
+-- CORPUS MIGRATION — Stage-1 item 2 (principal directive 2026-12-04:
+-- "Adopt the production-only protective triggers, one audit trigger per
+-- table").  Originally prepared (not applied) under round-5 item 4 /
+-- round-6 §4.1 as 20270128000200_round5_adopt_prod_protective_triggers_
+-- prepared.sql; promoted to supabase/migrations/ under the same version
+-- number (renamed without the _prepared suffix) so the release suite
+-- replays it and the principal's PR ordering holds: Part A (…000000) <
+-- Part B (…000100) < ip_address-nullable (…000150) < THIS (…000200).
+-- NOT applied to any cloud as of 2026-12-04.  This is the ADOPTION
+-- migration: it makes the repo the source of truth for the protective
+-- trigger estate that exists ONLY on production (round-4 §3.3 / round-5
+-- §2d), plus ONE audit trigger per table.
+--
+-- NO-OP ON PRODUCTION (principal's wording: "The adoption creates only
+-- the keeper trigger per table and is a no-op on production"): all 9
+-- functions already exist on prod (CREATE OR REPLACE is definitionally
+-- identical once Part B has pinned log_table_change — body byte-identical,
+-- pin identical — so no behavioural change), and all 19 trigger names
+-- already exist on prod (census 2026-12-04) → every guarded CREATE skips.
+-- On a fresh repo-built database the same statements CREATE the estate,
+-- so repo-built == production afterwards.
+--
+-- AUDIT-TRIGGER CENSUS (repo side, performed BEFORE this file was written,
+-- per the principal's directive — "state which audit triggers the repo
+-- already creates on those tables and which function they call, so the
+-- repo-built database does not log twice"):
+--   * The repo creates EXACTLY ONE audit trigger across all twelve
+--     audited tables: trg_audit_employees (AFTER INSERT OR UPDATE OR
+--     DELETE) → public.log_employee_audit_event, from
+--     20261220000000_audit_triggers_and_verifier_fix.sql (redefined
+--     20261222000000_fix_employee_audit_resource_id_type.sql).
+--   * The repo creates NO audit trigger on the other eleven tables
+--     (accounts, business_users, businesses, fixed_assets, expenses,
+--     invoices, journal_entries, journal_lines, payroll_employee_lines,
+--     payroll_runs, tax_configurations).  Their existing repo triggers are
+--     non-audit guards/syncs (quota, period-lock, approval guards,
+--     updated_at, payroll-component sync, membership guard) — none writes
+--     audit_log.
+--   * No repo migration defines or references log_table_change; the other
+--     audit_log writers are RPCs (update_business_operating_models,
+--     log_manual_audit_event) or a trigger on healthcare tables only
+--     (log_healthcare_audit_event).
+--   ⇒ Adding the eleven keeper log_table_change triggers here (employees
+--     deliberately EXCLUDED — its keeper is the repo's in-band
+--     trg_audit_employees) yields exactly ONE audit writer per table on a
+--     repo-built database.  No double logging.
 --
 -- PROVENANCE: every function body and trigger definition below is VERBATIM
 -- from production (hsuhuvuxfuufrlejsatw) pg_get_functiondef /
@@ -38,35 +77,35 @@
 --     migration; deferred to a separate decision + migration with its own
 --     suite evidence.  NOT included here.
 --
--- DE-DUPLICATION (principal item 5 — "State which trigger of each pair to
--- keep and why. No audit_log rows are deleted."):
---   The four doubled tables each carry TWO byte-identical triggers
---   (verified prod, 2026-12-04: same function, same AFTER INSERT OR DELETE
---   OR UPDATE, same FOR EACH ROW):
---     expenses:         audit_expenses      + trg_audit_expenses
---     invoices:         audit_invoices      + trg_audit_invoices
---     journal_entries:  audit_journal_entries + trg_audit_journal_entries
---     payroll_runs:     audit_payroll_runs  + trg_audit_payroll_runs
---   KEEP: trg_audit_X.  DROP: audit_X.  Why: (1) behaviourally identical, so
---   the choice is conventional; (2) trg_audit_X matches the repo's in-band
---   naming convention (trg_audit_employees, trg_aa_period_lock,
---   trg_set_updated_at) and the names this migration creates on a fresh
---   database; (3) the hash chain is a per-business/resource sequence — one
---   continuing writer preserves chain validity.
---   SPECIAL CASE — employees: NOT a same-function pair.  Prod carries the
---   out-of-band audit_employees (→ log_table_change) PLUS the repo's in-band
---   trg_audit_employees (→ log_employee_audit_event, from
---   20261220000000_audit_triggers_and_verifier_fix.sql — the repo-owned,
---   verifier-tested contract).  KEEP the in-band trg_audit_employees; DROP
---   the out-of-band audit_employees; adopt NO log_table_change trigger on
---   employees (it would re-create double logging with a different row shape).
---   SINGLE triggers (accounts, business_users, businesses, fixed_assets,
---   journal_lines, payroll_employee_lines, tax_configurations): kept as-is,
---   adopted with their existing names.
---   NO audit_log rows are deleted — the drops affect future writes only.
---   (Round-5 §2e duplicate census: expenses 2,244 · invoices 1,575 ·
---   journal_entries 4,602 · payroll_runs 21 excess rows — historical,
---   retained.)
+-- DE-DUPLICATION — SEPARATE FILE, SEPARATE GATE (principal decision
+-- 2026-12-04: "put the drops in a separate file outside
+-- supabase/migrations, gated on the restore drill"):
+--   This migration DROPS NOTHING.  The five redundant triggers are dropped
+--   only by qualification/prepared-migrations/
+--   20270128000400_round6_dedup_audit_triggers_prepared.sql, which stays
+--   OUTSIDE the migration corpus and GATED until the principal records the
+--   DEF-12 restore drill.
+--   KEEP/DROP decisions (round-6 record §5, accepted): KEEP trg_audit_X on
+--   the four doubled tables (expenses, invoices, journal_entries,
+--   payroll_runs — byte-identical same-function pairs; trg_audit_X matches
+--   the repo naming convention and the names created here); KEEP the repo's
+--   in-band trg_audit_employees (→ log_employee_audit_event) and drop the
+--   out-of-band audit_employees (→ log_table_change) in the gated file.
+--   NO audit_log rows are deleted — the gated drops affect future writes
+--   only (round-5 §2e historical duplicates: expenses 2,244 · invoices
+--   1,575 · journal_entries 4,602 · payroll_runs 21 — retained).
+--   REMAINING DIFFERENCE RECORDED (principal's instruction): UNTIL the
+--   gated dedup is released, PRODUCTION fires TWO audit triggers on four
+--   tables (audit_X + trg_audit_X on expenses, invoices, journal_entries,
+--   payroll_runs) and TWO audit triggers via two different functions on
+--   employees (out-of-band audit_employees → log_table_change + in-band
+--   trg_audit_employees → log_employee_audit_event).  A repo-built database
+--   never has that doubling (this migration creates only the keeper per
+--   table).  App-side note: src/dal/repositories/PayrollRepository.ts
+--   (~line 162) documents its reliance on the out-of-band audit_employees
+--   trigger; after the gated dedup the BEHAVIOUR it relies on (a DB trigger
+--   covers employee UPDATE auditing) still holds via the in-band trigger,
+--   but the comment's trigger name goes stale — recorded for follow-up.
 --
 -- DEPENDENCIES: log_table_change calls extensions.digest (pgcrypto in the
 -- extensions schema — present on Supabase prod and in the release harness
@@ -80,9 +119,11 @@
 --
 -- GUARANTEES: every statement guarded (skip-if-present / skip-if-absent);
 -- idempotent (safe re-apply); post-apply checks RAISE on mismatch (the whole
--- migration aborts in one transaction); NOTHING is dropped except the five
--- redundant duplicate triggers named above (each with a commented rollback);
--- no data of any kind is deleted.
+-- migration aborts in one transaction); THIS FILE DROPS NOTHING (the five
+-- redundant duplicate triggers are the gated separate file's scope) and
+-- deletes no data of any kind.  Requires 20270128000150 (audit_log.ip_address
+-- nullable) to have applied first — it does (version order) — so the adopted
+-- log_table_change triggers do not raise 23502 on repo-built databases.
 --
 -- SUITE: executed against a local embedded PG 17.10 database shaped like a
 -- fresh repo-built schema — qualification/artifacts/
@@ -396,35 +437,7 @@ begin
 end;
 $fn$;
 
--- ── 2. De-duplication drops (item 5).  Guarded; NO audit_log rows deleted. ──
-DO $$
-DECLARE
-  r record;
-BEGIN
-  FOR r IN
-    SELECT * FROM (VALUES
-      ('expenses',        'audit_expenses'),
-      ('invoices',        'audit_invoices'),
-      ('journal_entries', 'audit_journal_entries'),
-      ('payroll_runs',    'audit_payroll_runs'),
-      ('employees',       'audit_employees')   -- out-of-band duplicate of the
-                                              -- in-band trg_audit_employees
-    ) AS v(tbl, trg)
-  LOOP
-    IF EXISTS (
-      SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
-      WHERE NOT t.tgisinternal AND c.relname = r.tbl AND t.tgname = r.trg
-    ) THEN
-      EXECUTE format('DROP TRIGGER %I ON public.%I', r.trg, r.tbl);
-      RAISE NOTICE 'adopt: dropped redundant duplicate trigger %.% (kept the in-band/repo-convention twin; no rows touched)', r.tbl, r.trg;
-    ELSE
-      RAISE NOTICE 'adopt: %.% absent; nothing to drop', r.tbl, r.trg;
-    END IF;
-  END LOOP;
-END
-$$;
-
--- ── 3. Guarded trigger creation (skip-if-present by name).  On production
+-- ── 2. Guarded trigger creation (skip-if-present by name).  On production
 --       every name below already exists → all skips; on a fresh repo-built
 --       database all are created → repo-built == production afterwards. ─────
 DO $$
@@ -473,7 +486,7 @@ BEGIN
 END
 $$;
 
--- ── 4. Post-apply checks (any mismatch aborts the whole migration) ──────────
+-- ── 3. Post-apply checks (any mismatch aborts the whole migration) ──────────
 DO $$
 DECLARE
   f text[] := ARRAY[
@@ -493,10 +506,6 @@ DECLARE
     'trg_journal_balance|journal_entries', 'trg_check_period_open|journal_entries',
     'trg_check_period_not_locked|journal_entries', 'trg_check_no_drafts_before_closing|accounting_periods'
   ];
-  d text[] := ARRAY[
-    'audit_expenses|expenses', 'audit_invoices|invoices', 'audit_journal_entries|journal_entries',
-    'audit_payroll_runs|payroll_runs', 'audit_employees|employees'
-  ];
   x text;
   v_count int;
 BEGIN
@@ -515,26 +524,22 @@ BEGIN
     END IF;
   END LOOP;
 
-  FOREACH x IN ARRAY d LOOP
-    IF EXISTS (
-      SELECT 1 FROM pg_trigger tg JOIN pg_class c ON c.oid = tg.tgrelid
-      WHERE NOT tg.tgisinternal AND c.relname = split_part(x, '|', 2) AND tg.tgname = split_part(x, '|', 1)
-    ) THEN
-      RAISE EXCEPTION 'adopt post-check FAILED: duplicate trigger % still present on %', split_part(x,'|',1), split_part(x,'|',2);
-    END IF;
-  END LOOP;
-
-  -- exactly one log_table_change trigger per table (no doubling left anywhere)
-  SELECT count(*) INTO v_count
-  FROM (
-    SELECT c.relname
-    FROM pg_trigger tg JOIN pg_class c ON c.oid = tg.tgrelid
-    JOIN pg_proc p ON p.oid = tg.tgfoid
-    WHERE NOT tg.tgisinternal AND p.proname = 'log_table_change' AND p.pronamespace = 'public'::regnamespace
-    GROUP BY c.relname HAVING count(*) > 1
-  ) dbl;
-  IF v_count > 0 THEN
-    RAISE EXCEPTION 'adopt post-check FAILED: % table(s) still carry more than one log_table_change trigger', v_count;
+  -- At least one log_table_change trigger per audited table.  NOTE: this
+  -- deliberately does NOT require exactly one — until the GATED dedup file
+  -- (restore-drill gated) is released, production legitimately carries two
+  -- on expenses/invoices/journal_entries/payroll_runs (audit_X + trg_audit_X)
+  -- plus the cross-function pair on employees; a repo-built database has
+  -- exactly one per table (this migration creates only the keeper).  The
+  -- 11 tables below are the adoption's audit set (employees' keeper is the
+  -- repo's in-band trg_audit_employees, not a log_table_change trigger), so
+  -- >= 11 distinct tables passes on both shapes (prod has 12).
+  SELECT count(DISTINCT c.relname) INTO v_count
+  FROM pg_trigger tg JOIN pg_class c ON c.oid = tg.tgrelid
+  JOIN pg_proc p ON p.oid = tg.tgfoid
+  WHERE NOT tg.tgisinternal AND p.proname = 'log_table_change'
+    AND p.pronamespace = 'public'::regnamespace;
+  IF v_count < 11 THEN
+    RAISE EXCEPTION 'adopt post-check FAILED: only % table(s) carry a log_table_change trigger (expected >= 11)', v_count;
   END IF;
 
   -- log_table_change pinned + SECURITY DEFINER; the eight others NOT SD (prod shape)
@@ -550,21 +555,17 @@ BEGIN
     END IF;
   END LOOP;
 
-  RAISE NOTICE 'adopt post-checks PASSED: 9 functions, 19 triggers, 5 duplicates gone, pin + SD shape intact';
+  RAISE NOTICE 'adopt post-checks PASSED: 9 functions, 19 keeper triggers, >=1 log_table_change per audited table, pin + SD shape intact (duplicates on prod remain until the gated dedup — by design)';
 END
 $$;
 
 -- ── ROLLBACK (commented — manual only) ──────────────────────────────────────
--- De-duplication rollback (restores the five dropped triggers EXACTLY as prod
--- carried them; run only if the principal reverses item 5):
--- CREATE TRIGGER audit_expenses       AFTER INSERT OR DELETE OR UPDATE ON public.expenses        FOR EACH ROW EXECUTE FUNCTION public.log_table_change();
--- CREATE TRIGGER audit_invoices       AFTER INSERT OR DELETE OR UPDATE ON public.invoices        FOR EACH ROW EXECUTE FUNCTION public.log_table_change();
--- CREATE TRIGGER audit_journal_entries AFTER INSERT OR DELETE OR UPDATE ON public.journal_entries FOR EACH ROW EXECUTE FUNCTION public.log_table_change();
--- CREATE TRIGGER audit_payroll_runs   AFTER INSERT OR DELETE OR UPDATE ON public.payroll_runs    FOR EACH ROW EXECUTE FUNCTION public.log_table_change();
--- CREATE TRIGGER audit_employees      AFTER INSERT OR DELETE OR UPDATE ON public.employees       FOR EACH ROW EXECUTE FUNCTION public.log_table_change();
--- Full adoption rollback (tears the adopted estate back down — drops only
--- objects THIS migration created/dropped; execute manually if the principal
--- reverses the whole adoption):
+-- NOTE: this migration drops nothing, so there is no de-duplication rollback
+-- here; the gated dedup file carries its own.  Full adoption rollback
+-- (tears the adopted estate back down — drops only objects THIS migration
+-- created; on production it would drop the out-of-band originals too, so on
+-- prod a rollback must instead leave the pre-existing objects unpinned/
+-- unadopted — principal decision; execute manually only):
 -- DROP TRIGGER IF EXISTS trg_audit_log_immutable ON public.audit_log;
 -- DROP TRIGGER IF EXISTS trg_prevent_base_currency_change ON public.businesses;
 -- DROP TRIGGER IF EXISTS trg_prevent_posted_line_edit ON public.journal_lines;

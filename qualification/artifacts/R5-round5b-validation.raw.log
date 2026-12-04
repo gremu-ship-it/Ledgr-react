@@ -32,21 +32,21 @@ Success. You can now start the database server using:
     '/home/user/Ledgr-react/node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl' -D /tmp/pgtest-r5-round5b/data -l logfile start
 
 
-2026-12-04 15:49:46.960 UTC [19106] LOG:  starting PostgreSQL 17.10 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+2026-12-04 15:57:29.795 UTC [19398] LOG:  starting PostgreSQL 17.10 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
 
-2026-12-04 15:49:46.961 UTC [19106] LOG:  listening on IPv6 address "::1", port 54394
-2026-12-04 15:49:46.961 UTC [19106] LOG:  listening on IPv4 address "127.0.0.1", port 54394
+2026-12-04 15:57:29.795 UTC [19398] LOG:  listening on IPv6 address "::1", port 54394
+2026-12-04 15:57:29.795 UTC [19398] LOG:  listening on IPv4 address "127.0.0.1", port 54394
 
-2026-12-04 15:49:46.962 UTC [19106] LOG:  listening on Unix socket "/tmp/.s.PGSQL.54394"
+2026-12-04 15:57:29.796 UTC [19398] LOG:  listening on Unix socket "/tmp/.s.PGSQL.54394"
 
-2026-12-04 15:49:46.980 UTC [19109] LOG:  database system was shut down at 2026-12-04 15:49:46 UTC
+2026-12-04 15:57:29.797 UTC [19401] LOG:  database system was shut down at 2026-12-04 15:57:29 UTC
 
-2026-12-04 15:49:46.983 UTC [19106] LOG:  database system is ready to accept connections
+2026-12-04 15:57:29.800 UTC [19398] LOG:  database system is ready to accept connections
 
 
 S1: Part A + Part B against prod-shape stubs
-2026-12-04 15:49:47.211 UTC [19114] WARNING:  "wal_level" is insufficient to publish logical changes
-2026-12-04 15:49:47.211 UTC [19114] HINT:  Set "wal_level" to "logical" before creating subscriptions.
+2026-12-04 15:57:29.944 UTC [19406] WARNING:  "wal_level" is insufficient to publish logical changes
+2026-12-04 15:57:29.944 UTC [19406] HINT:  Set "wal_level" to "logical" before creating subscriptions.
 
   PASS S1 PRE: prod shape (anon executes; 11 granted; unpinned; 7 published)
   PASS S1 APPLY: Part A ran clean (post-checks passed)
@@ -62,48 +62,57 @@ S2: adoption migration on fresh shape (+ functional firing)
   PASS S2 POST: 9 functions, 19 triggers, pin, SD shape, no duplicates
   PASS S2 IDEM: re-apply all-skip
   PASS S2 FUNC: audit writes are SINGLE (not doubled) + hash-chained
-2026-12-04 15:49:47.303 UTC [19116] ERROR:  Audit log is immutable and append-only.
-2026-12-04 15:49:47.303 UTC [19116] CONTEXT:  PL/pgSQL function prevent_audit_log_modification() line 3 at RAISE
-2026-12-04 15:49:47.303 UTC [19116] STATEMENT:  UPDATE public.audit_log SET event_type='x' WHERE business_id='11111111-1111-1111-1111-111111111111'
+2026-12-04 15:57:30.018 UTC [19407] ERROR:  Audit log is immutable and append-only.
+2026-12-04 15:57:30.018 UTC [19407] CONTEXT:  PL/pgSQL function prevent_audit_log_modification() line 3 at RAISE
+2026-12-04 15:57:30.018 UTC [19407] STATEMENT:  UPDATE public.audit_log SET event_type='x' WHERE business_id='11111111-1111-1111-1111-111111111111'
 
   PASS S2 FUNC: audit_log immutability
-2026-12-04 15:49:47.308 UTC [19116] ERROR:  Journal entry JE-1 is unbalanced: debits=10.0000 credits=0.0000
-2026-12-04 15:49:47.308 UTC [19116] CONTEXT:  PL/pgSQL function check_journal_balance() line 20 at RAISE
-2026-12-04 15:49:47.308 UTC [19116] STATEMENT:  UPDATE public.journal_entries SET status='posted' WHERE entry_number='JE-1'
+2026-12-04 15:57:30.022 UTC [19407] ERROR:  Journal entry JE-1 is unbalanced: debits=10.0000 credits=0.0000
+2026-12-04 15:57:30.022 UTC [19407] CONTEXT:  PL/pgSQL function check_journal_balance() line 20 at RAISE
+2026-12-04 15:57:30.022 UTC [19407] STATEMENT:  UPDATE public.journal_entries SET status='posted' WHERE entry_number='JE-1'
 
   PASS S2 FUNC: balance-on-posting
   PASS S2 FUNC: balanced posting succeeds + posted_at stamped
-2026-12-04 15:49:47.312 UTC [19116] ERROR:  Cannot modify lines of posted journal entry.
-2026-12-04 15:49:47.312 UTC [19116] CONTEXT:  PL/pgSQL function prevent_posted_line_edit() line 6 at RAISE
-2026-12-04 15:49:47.312 UTC [19116] STATEMENT:  UPDATE public.journal_lines SET amount=99 WHERE journal_entry_id=(SELECT id FROM public.journal_entries WHERE entry_number='JE-1') AND is_debit=false
+2026-12-04 15:57:30.025 UTC [19407] ERROR:  Cannot modify lines of posted journal entry.
+2026-12-04 15:57:30.025 UTC [19407] CONTEXT:  PL/pgSQL function prevent_posted_line_edit() line 6 at RAISE
+2026-12-04 15:57:30.025 UTC [19407] STATEMENT:  UPDATE public.journal_lines SET amount=99 WHERE journal_entry_id=(SELECT id FROM public.journal_entries WHERE entry_number='JE-1') AND is_debit=false
 
   PASS S2 FUNC: posted-line freeze
-2026-12-04 15:49:47.314 UTC [19116] ERROR:  Cannot lock period "D1": 1 draft journal entry exists still exist in this date range. Post or delete them first.
-2026-12-04 15:49:47.314 UTC [19116] CONTEXT:  PL/pgSQL function fn_check_no_drafts_before_closing() line 13 at RAISE
-2026-12-04 15:49:47.314 UTC [19116] STATEMENT:  UPDATE public.accounting_periods SET is_closed=true WHERE name='D1'
+2026-12-04 15:57:30.027 UTC [19407] ERROR:  Cannot lock period "D1": 1 draft journal entry exists still exist in this date range. Post or delete them first.
+2026-12-04 15:57:30.027 UTC [19407] CONTEXT:  PL/pgSQL function fn_check_no_drafts_before_closing() line 13 at RAISE
+2026-12-04 15:57:30.027 UTC [19407] STATEMENT:  UPDATE public.accounting_periods SET is_closed=true WHERE name='D1'
 
   PASS S2 FUNC: period close blocked by drafts, then stamps closed_at/closed_by
-2026-12-04 15:49:47.317 UTC [19116] ERROR:  Cannot post or modify a journal entry dated 2026-12-15: this date falls within a locked accounting period. Reverse the original entry instead of editing it.
-2026-12-04 15:49:47.317 UTC [19116] CONTEXT:  PL/pgSQL function fn_check_period_not_locked() line 27 at RAISE
-2026-12-04 15:49:47.317 UTC [19116] STATEMENT:  INSERT INTO public.journal_entries (business_id, entry_number, entry_date)
+2026-12-04 15:57:30.030 UTC [19407] ERROR:  Cannot post or modify a journal entry dated 2026-12-15: this date falls within a locked accounting period. Reverse the original entry instead of editing it.
+2026-12-04 15:57:30.030 UTC [19407] CONTEXT:  PL/pgSQL function fn_check_period_not_locked() line 27 at RAISE
+2026-12-04 15:57:30.030 UTC [19407] STATEMENT:  INSERT INTO public.journal_entries (business_id, entry_number, entry_date)
 	      VALUES ('11111111-1111-1111-1111-111111111111','JE-LATE','2026-12-15')
 
   PASS S2 FUNC: closed-period write block
-2026-12-04 15:49:47.319 UTC [19116] ERROR:  base_currency (functional currency) cannot be changed after business creation. This is required by IAS 21 — the functional currency is determined once and is fixed for the life of the entity in this system.
-2026-12-04 15:49:47.319 UTC [19116] CONTEXT:  PL/pgSQL function prevent_base_currency_change() line 4 at RAISE
-2026-12-04 15:49:47.319 UTC [19116] STATEMENT:  UPDATE public.businesses SET base_currency='USD'
+2026-12-04 15:57:30.032 UTC [19407] ERROR:  base_currency (functional currency) cannot be changed after business creation. This is required by IAS 21 — the functional currency is determined once and is fixed for the life of the entity in this system.
+2026-12-04 15:57:30.032 UTC [19407] CONTEXT:  PL/pgSQL function prevent_base_currency_change() line 4 at RAISE
+2026-12-04 15:57:30.032 UTC [19407] STATEMENT:  UPDATE public.businesses SET base_currency='USD'
 
   PASS S2 FUNC: IAS 21 currency lock
-2026-12-04 15:49:47.320 UTC [19116] ERROR:  Stock movements are immutable. Create a reversal movement instead.
-2026-12-04 15:49:47.320 UTC [19116] CONTEXT:  PL/pgSQL function prevent_stock_movement_modification() line 3 at RAISE
-2026-12-04 15:49:47.320 UTC [19116] STATEMENT:  UPDATE public.stock_movements SET qty=6 WHERE business_id='11111111-1111-1111-1111-111111111111'
+2026-12-04 15:57:30.033 UTC [19407] ERROR:  Stock movements are immutable. Create a reversal movement instead.
+2026-12-04 15:57:30.033 UTC [19407] CONTEXT:  PL/pgSQL function prevent_stock_movement_modification() line 3 at RAISE
+2026-12-04 15:57:30.033 UTC [19407] STATEMENT:  UPDATE public.stock_movements SET qty=6 WHERE business_id='11111111-1111-1111-1111-111111111111'
 
   PASS S2 FUNC: stock immutability
 
+S4: gated dedup (seeded prod doubling → dedup → single write → rollback → doubling → re-dedup)
+  PASS S4 PRE: the 5 redundant prod triggers seeded alongside the keepers
+  PASS S4 APPLY: dedup ran clean (post-checks passed)
+  PASS S4 POST: 5 redundant gone, 4 same-table keepers intact
+  PASS S4 FUNC: exactly ONE audit row per expenses write after dedup
+  PASS S4 ROLLBACK: documented rollback restores the prod doubling (2 audit rows per write)
+  PASS S4 RE-APPLY: dedup idempotent, doubling removed again
+  PASS S4 IDEM: second consecutive apply takes every skip path (repo-built no-op)
+
 S3: drop-15 (pre-check abort → clean drop → idempotent)
-2026-12-04 15:49:47.390 UTC [19117] ERROR:  drop15 pre-check FAILED: v view "v_ref_boms" references the drop set
-2026-12-04 15:49:47.390 UTC [19117] CONTEXT:  PL/pgSQL function inline_code_block line 37 at RAISE
-2026-12-04 15:49:47.390 UTC [19117] STATEMENT:  -- ============================================================================
+2026-12-04 15:57:30.116 UTC [19408] ERROR:  drop15 pre-check FAILED: v view "v_ref_boms" references the drop set
+2026-12-04 15:57:30.116 UTC [19408] CONTEXT:  PL/pgSQL function inline_code_block line 37 at RAISE
+2026-12-04 15:57:30.116 UTC [19408] STATEMENT:  -- ============================================================================
 	-- PREPARED — NOT APPLIED.  ROUND-5 (principal decision 2026-12-04, item 4:
 	-- "Prepare (do not apply) a later migration dropping the 15 tables").
 	-- Recorded 2026-12-04T15:45Z.  This is the LATER, DESTRUCTIVE migration.
@@ -282,4 +291,4 @@ S3: drop-15 (pre-check abort → clean drop → idempotent)
   PASS S3 APPLY: drop-15 ran clean after the blocker was removed
   PASS S3 IDEM: re-apply is a guarded no-op
 
-RESULT: 23 passed, 0 failed
+RESULT: 30 passed, 0 failed
