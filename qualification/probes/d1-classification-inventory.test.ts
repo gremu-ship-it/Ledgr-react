@@ -68,7 +68,11 @@ const PHI_TABLE = /^(patient|clinical|prescription|lab_order|lab_specimen|lab_re
 // invoices.visit_id, *.clinical_role, webhook_deliveries table prefix).
 const PHI_COLUMN = /(diagnos|vital|allerg|clinical|prescription|lab_result|specimen|dispens|medical_history|triage|acuity|icd[_-]|patient_id|visit_id|consultation|addenda|care_log|bed_alloc|admission|discharge|radiology|procedure_order|insurance_claim|healthcare|medical|hospital|ward_id|ward_name|ward_code|hospital_ward|pharmac|medication|dosage|treatment|anamnes|nurse|doctor|clinician|patient|symptom|temperature|blood_pressure|pulse|respiratory|weight_kg|height_cm)/i;
 const CRED_TABLE = /^(auth_|.*_tokens?$|webhook_|user_sessions?$|api_credentials|service_accounts|oauth)/i;
-const CRED_COLUMN = /(password|passwd|secret|api_key|apikey|token|credential|private_key|public_key|salt|oauth|jwt|session_id|access_key|refresh)/i;
+// Round-3 disclosed widening (2026-12-04): added key_hash|key_prefix|signing_secret after
+// the round-3 item-7 review found `api_keys.key_hash` (SHA-256 of the raw API key —
+// supabase/functions/create-api-key/index.ts:65) classified OPERATIONAL by the v1 pattern.
+// Narrow addition only; no existing match removed or tightened.
+const CRED_COLUMN = /(password|passwd|secret|api_key|apikey|token|credential|private_key|public_key|salt|oauth|jwt|session_id|access_key|refresh|key_hash|key_prefix|signing_secret)/i;
 const FIN_TABLE = /^(invoice|journal|payment|bank_|chart_of_accounts|accounts?_|tax_|payroll|salary|subscription|billing|budget|valuation|retention|pos_shift_clos|expense|asset|depreciat|quote|purchase_order|goods_receipt|forecast|gl_|ledger|cost_|wip|inventory_valuation|financial|revenue|discount|refund|credit_note|transfer_pricing)/i;
 const FIN_COLUMN = /(amount|balance|total|price|cost|rate|tax|currency|subtotal|discount|vat|due|paid|qty_on_hand_value)/i;
 const PII_TABLE = /^(contacts?|customers?|profiles?|business_users|staff|patients$)/i;

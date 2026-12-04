@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-04T12:45:40.305Z",
+ "generated_at": "2026-12-04T13:44:50.597Z",
  "engine": "embedded PostgreSQL 17.10",
  "migrations_replayed": 239,
  "census": {
@@ -12,17 +12,17 @@
  "methodology": "name/type-pattern heuristics (see probe header); schema-only, zero business data read",
  "class_counts": {
   "PHI": 30,
-  "CREDENTIAL": 7,
+  "CREDENTIAL": 8,
   "FINANCIAL": 73,
   "PII": 4,
-  "OPERATIONAL": 74
+  "OPERATIONAL": 73
  },
  "column_class_counts": {
   "PHI": 392,
-  "CREDENTIAL": 18,
+  "CREDENTIAL": 20,
   "FINANCIAL": 616,
   "PII": 65,
-  "OPERATIONAL": 1570
+  "OPERATIONAL": 1568
  },
  "tables": [
   {
@@ -594,7 +594,7 @@
    "rls_enabled": true,
    "force_rls": false,
    "policy_count": 2,
-   "classification": "OPERATIONAL",
+   "classification": "CREDENTIAL",
    "column_count": 9,
    "columns": [
     {
@@ -622,15 +622,15 @@
      "column": "key_hash",
      "type": "text",
      "not_null": true,
-     "classification": "OPERATIONAL",
-     "basis": "no sensitivity pattern matched"
+     "classification": "CREDENTIAL",
+     "basis": "column name matches secret-bearing pattern"
     },
     {
      "column": "key_prefix",
      "type": "text",
      "not_null": true,
-     "classification": "OPERATIONAL",
-     "basis": "no sensitivity pattern matched"
+     "classification": "CREDENTIAL",
+     "basis": "column name matches secret-bearing pattern"
     },
     {
      "column": "last_used_at",

@@ -1,6 +1,6 @@
 # D1 — Sensitivity classification inventory (Gate D prerequisite)
 
-Generated: 2026-12-04T12:45:40.305Z · engine: embedded PostgreSQL 17.10 · migrations replayed: 239
+Generated: 2026-12-04T13:44:50.597Z · engine: embedded PostgreSQL 17.10 · migrations replayed: 239
 Census: **188 base tables** (relkind breakdown {"r":188,"v":25}) — reconciles with the 188-table register (baseline.md A.5).
 
 ## Method
@@ -12,10 +12,10 @@ Name/type-pattern heuristics per column (probe header documents every pattern an
 | Class | Tables | Columns |
 | :-- | :-: | :-: |
 | PHI | 30 | 392 |
-| CREDENTIAL | 7 | 18 |
+| CREDENTIAL | 8 | 20 |
 | FINANCIAL | 73 | 616 |
 | PII | 4 | 65 |
-| OPERATIONAL | 74 | 1570 |
+| OPERATIONAL | 73 | 1568 |
 
 ## PHI tables (30)
 
@@ -50,8 +50,9 @@ Name/type-pattern heuristics per column (probe header documents every pattern an
 - `radiology_order_items`
 - `radiology_orders`
 
-## Tables carrying CREDENTIAL-class columns (9)
+## Tables carrying CREDENTIAL-class columns (10)
 
+- `api_keys(key_hash,key_prefix)`
 - `api_usage(api_key,api_key_id)`
 - `audit_log(session_id)`
 - `business_invitations(token)`
@@ -97,8 +98,9 @@ Name/type-pattern heuristics per column (probe header documents every pattern an
 `radiology_order_items` (FORCE) [policies:2]
 `radiology_orders` (FORCE) [policies:2]
 
-### CREDENTIAL (7)
+### CREDENTIAL (8)
 
+`api_keys` [policies:2]
 `api_usage` [policies:0]
 `audit_log` [policies:2]
 `phone_accounts` [policies:0]
@@ -190,14 +192,13 @@ Name/type-pattern heuristics per column (probe header documents every pattern an
 `profiles` [policies:0]
 `user_profiles` [policies:3]
 
-### OPERATIONAL (74)
+### OPERATIONAL (73)
 
 `accounting_period_events` [policies:1]
 `accounting_periods` [policies:5]
 `ai_anomaly_logs` [policies:2]
 `ai_financial_summaries` [policies:2]
 `ai_insights_usage` [policies:0]
-`api_keys` [policies:2]
 `approval_history` [policies:1]
 `approval_request_steps` [policies:1]
 `approval_requests` [policies:1]
