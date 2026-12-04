@@ -19,6 +19,7 @@ import {
   RefreshCw,
   ScanLine,
   Stethoscope,
+  Ticket,
   UserCheck,
   UserPlus,
   UsersRound,
@@ -32,6 +33,7 @@ import {
   StageBadge,
   VitalSignsBadge,
 } from '@/components/healthcare/healthcareUi';
+import { AddToQueueModal } from '@/components/healthcare/AddToQueueModal';
 import { PatientRegistrationModal } from '@/components/healthcare/PatientRegistrationModal';
 import { TriageVitalsModal } from '@/components/healthcare/TriageVitalsModal';
 import { isPathAllowedForRole, usePermissions } from '@/hooks/usePermissions';
@@ -94,6 +96,7 @@ export function HealthcareWorkspacePage() {
   const canOpenDashboard = isPathAllowedForRole(currentBusiness?.role ?? null, '/dashboard', clinicalRole);
 
   const [showRegistration, setShowRegistration] = useState(false);
+  const [showAddToQueue, setShowAddToQueue] = useState(false);
   const [triageVisit, setTriageVisit] = useState<PatientVisit | null>(null);
   const [selectedVisitId, setSelectedVisitId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -932,6 +935,16 @@ export function HealthcareWorkspacePage() {
           <Button
             variant="secondary"
             size="sm"
+            onClick={() => setShowAddToQueue(true)}
+            disabled={!canWrite}
+            title={t('healthcare.addToQueue.subtitle')}
+          >
+            <Ticket className="h-3.5 w-3.5" aria-hidden />
+            {t('healthcare.workspace.addToQueue')}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
             disabled={!canWrite || !selectedVisit}
             onClick={() => selectedVisit && setTriageVisit(selectedVisit)}
           >
@@ -1008,10 +1021,16 @@ export function HealthcareWorkspacePage() {
             <p className="mt-2 text-sm font-medium text-gray-700">{t('healthcare.workspace.emptyQueue')}</p>
             <p className="mt-1 text-xs text-gray-500">{t('healthcare.workspace.emptyQueueHint')}</p>
             {canWrite && (
-              <Button className="mt-4" size="sm" onClick={() => setShowRegistration(true)}>
-                <Plus className="h-3.5 w-3.5" aria-hidden />
-                {t('healthcare.workspace.registerPatient')}
-              </Button>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <Button size="sm" onClick={() => setShowAddToQueue(true)}>
+                  <Ticket className="h-3.5 w-3.5" aria-hidden />
+                  {t('healthcare.workspace.addToQueue')}
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => setShowRegistration(true)}>
+                  <Plus className="h-3.5 w-3.5" aria-hidden />
+                  {t('healthcare.workspace.registerPatient')}
+                </Button>
+              </div>
             )}
           </div>
         )}
@@ -1122,6 +1141,24 @@ export function HealthcareWorkspacePage() {
           onSaved={async () => {
             setTriageVisit(null);
             setStatusMessage(t('healthcare.triage.success'));
+            await invalidateClinic();
+          }}
+        />
+      )}
+
+      {showAddToQueue && businessId && (
+        <AddToQueueModal
+          businessId={businessId}
+          onClose={() => setShowAddToQueue(false)}
+          onAdded={async (visit) => {
+            setShowAddToQueue(false);
+            setStatusMessage(
+              t('healthcare.addToQueue.success', {
+                patient: patientDisplayName(visit.patient),
+                token: visit.queue_token ?? '—',
+              }),
+            );
+            setSelectedVisitId(visit.id ?? null);
             await invalidateClinic();
           }}
         />

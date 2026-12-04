@@ -7,11 +7,13 @@ import {
   ArrowRight,
   HeartPulse,
   Scale,
+  UserPlus,
   UserRound,
   Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { AcuityBadge } from '@/components/healthcare/AcuityBadge';
+import { AddToQueueModal } from '@/components/healthcare/AddToQueueModal';
 import { PatientFlightBoard } from '@/components/healthcare/PatientFlightBoard';
 import { QueueTokenBadge } from '@/components/healthcare/QueueTokenBadge';
 import { ErrorNotice, Field, LoadingNotice } from '@/components/healthcare/healthcareUi';
@@ -98,6 +100,7 @@ export function TriageStation() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [showAddToQueue, setShowAddToQueue] = useState(false);
 
   useHealthcareRealtime(businessId, ['patient_visits'], 'triage');
 
@@ -144,7 +147,18 @@ export function TriageStation() {
             <p className="text-sm text-gray-500">{t('healthcare.triage.stationSubtitle')}</p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          {canWrite && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setShowAddToQueue(true)}
+              title={t('healthcare.addToQueue.subtitle')}
+            >
+              <UserPlus className="h-3.5 w-3.5" aria-hidden />
+              {t('healthcare.addToQueue.stationButton')}
+            </Button>
+          )}
           <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 font-medium text-gray-700">
             <Users className="h-3.5 w-3.5" aria-hidden />
             {queue.length}
@@ -186,6 +200,18 @@ export function TriageStation() {
             <div className="px-4 py-10 text-center">
               <UserRound className="mx-auto h-8 w-8 text-gray-300" aria-hidden />
               <p className="mt-2 text-sm text-gray-500">{t('healthcare.triage.noPatients')}</p>
+              <p className="mt-1 text-xs text-gray-400">{t('healthcare.triage.noPatientsHint')}</p>
+              {canWrite && (
+                <Button
+                  className="mt-4"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setShowAddToQueue(true)}
+                >
+                  <UserPlus className="h-3.5 w-3.5" aria-hidden />
+                  {t('healthcare.addToQueue.stationButton')}
+                </Button>
+              )}
             </div>
           )}
 
@@ -249,6 +275,25 @@ export function TriageStation() {
           )}
         </section>
       </div>
+
+      {showAddToQueue && (
+        <AddToQueueModal
+          businessId={businessId}
+          onClose={() => setShowAddToQueue(false)}
+          onAdded={async (visit) => {
+            setShowAddToQueue(false);
+            setSuccess(
+              t('healthcare.addToQueue.success', {
+                patient: patientDisplayName(visit.patient),
+                token: visit.queue_token ?? '—',
+              }),
+            );
+            // Select the fresh visit so the nurse lands straight on its vitals form.
+            setSelectedId(visit.id ?? null);
+            await queryClient.invalidateQueries({ queryKey: ['healthcare'] });
+          }}
+        />
+      )}
     </div>
   );
 }
