@@ -22,4 +22,19 @@
 
 ---
 
-*Register created 2026-12-04 with exactly one finding (RETAIL-001). Subsequent Retail findings append below with `date -u` timestamps.*
+## RETAIL-002 — Retail-scenario stale expectations vs the plan-gated wrapper's pre-validation (2 findings, both fail-closed)
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | RETAIL-002 |
+| **Severity** | **P2 — operational / assurance debt.** No product impact: in both cases the product **refuses** the request (fail-closed); only the observable error contract moved. No financial-integrity or security exposure is claimed — the refusals are the wrapper's intended design. |
+| **Status** | **OPEN — adjudication required (principal).** Closing it requires either (a) approving the two expectation updates + re-run, or (b) accepting the historical contract with this divergence recorded. |
+| **Finding** | After the RETAIL-001 fixture repair (separate isolated commit; assertions byte-identical), `tests/retail/retail-scenario.test.ts` executes **14/16** (exit 1). The two failures are stale *expectations* against `post_pos_sale_plan_gated`'s pre-validation, which fires **before** the canonical `post_pos_sale` path's own errors: **(1)** scenario 8/12 tamper — `expectDenial(…, '22023', /mismatch/i)`: code **22023 matches**, but the message is now the wrapper's *"Tender amounts must equal the sale total exactly."* (`20261211000000_pos_phase_6e3.sql:373-376`), which contains no `/mismatch/i` substring; the replay/idempotency assertions earlier in the same test all PASS. **(2)** cross-tenant guard — `expectDenial(…, '22023')` for a foreign business: the wrapper's `can_operate_pos` access check now returns **42501** first, so the test aborts and the branch-location `P0001` leg does not execute in this run. Product behavior in both cases is refusal-as-designed; the audit asset predates the gated entry point. |
+| **Triage (product-defect vs stale-test)** | **STALE EXPECTATIONS (not a product defect).** The wrapper's access-check-before-validation order is deliberate; the canonical path's messages remain reachable for entitled callers (proven: 14 other scenarios pass through the same wrapper, including all happy paths and the supervisor/discount controls). |
+| **Evidence pointer** | `qualification/artifacts/A-06-retail-scenario-repaired.log` (14/16, exit 1, both FAIL details verbatim); `supabase/migrations/20261211000000_pos_phase_6e3.sql:336-398` (wrapper pre-validation order); `qualification/gate-a-reclassification.md` §3 (repair diff proof + adjudication options). |
+| **WP mapping** | Post-qualification WP: adjudicate the two expectations (option (a): update regex → wrapper message and code 22023 → 42501, re-run → closes NV-07; option (b): retain historical contract). Assertion changes were **forbidden** in the repair commit per the granted exception's scope, so nothing was done in-run. |
+| **Register notes** | NV-07 remains OPEN (no fully-passing artifact yet). Retail vertical verdict in `qualification/gate-a-reclassification.md`: **NOT VERIFIED** pending adjudication. RETAIL-001's repair scope is discharged by the isolated fixture commit. |
+
+---
+
+*Register created 2026-12-04; RETAIL-002 appended 2026-12-04 (`date -u`) after the fixture-repair re-run. Subsequent Retail findings append below with `date -u` timestamps.*

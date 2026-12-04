@@ -8,7 +8,7 @@
 | **Engines** | embedded PostgreSQL 17.10 (`tests/release/database.mjs` fixture, 239-migration replay, node v22.22.3); T1 = Vitest 394-file default suite |
 | **Data** | synthetic only; zero production writes; local-only per `authorization.md` status (NV ledger) |
 | **Entry condition** | baseline GREEN (`baseline.md`) **and** T1 regression re-run green — both met (§0) |
-| **Verdict** | **GREEN** — with one registered stale-test finding (RETAIL-001, P2) and one new NOT-VERIFIED ledger entry (NV-07); reasoning in §6 |
+| **Verdict** | **GREEN** — with one registered stale-test finding (RETAIL-001, P2) and one new NOT-VERIFIED ledger entry (NV-07); reasoning in §6. **⚠️ SUPERSEDED for verdict purposes by `qualification/gate-a-reclassification.md` (2026-12-04, principal directive): verdicts are now reported PER VERTICAL (Core GREEN · Construction NOT VERIFIED · Manufacturing GREEN · Retail/POS NOT VERIFIED · Health GREEN local-scope). This document remains the as-executed record; §6's single verdict stands only as history.** |
 
 ---
 

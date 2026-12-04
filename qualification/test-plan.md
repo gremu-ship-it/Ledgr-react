@@ -188,6 +188,7 @@ Session order (one gate per session):
 - **J is not a one-and-done:** its canaries execute alongside each gate so every PASS is canary-backed.
 - **K1 runs first** (before A) because a live-credential INCIDENT changes the engagement's footing.
 - **D1 before D2–D9** (classification is the scope source). **C.4 before I.2** (identity baseline).
+- **SEQUENCING AMENDMENT 2026-12-04 (principal directive, after Gate A + reclassification):** **Gate B is deferred; the next gate session is Gate D, starting at D1.** The default order above remains the plan of record for everything after D (…→ E → F → G → H → I → J → K → Phase 3 → Phase 4); B slots back in when the release owner reschedules it. Per-vertical verdicts of record live in `qualification/gate-a-reclassification.md` (superseding `gate-a.md` §6's single verdict per directive).
 
 ## 5. Evidence & artifact conventions
 

@@ -1,0 +1,73 @@
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - `__dirname` (tests/retail/vitest.config.ts:14:32). Use `import.meta.dirname` instead
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.0 [39m[90m/home/user/Ledgr-react[39m
+
+[90mstderr[2m | tests/retail/retail-scenario.test.ts
+[22m[39m[supabase] Missing environment variables: VITE_SUPABASE_URL and/or VITE_SUPABASE_ANON_KEY. Using placeholder client — requests will fail. Set them in .env (VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY) or in Vercel / GitHub env.
+
+ [31m❯[39m tests/retail/retail-scenario.test.ts [2m([22m[2m16 tests[22m[2m | [22m[31m2 failed[39m[2m)[22m[33m 4037[2mms[22m[39m
+   [32m✓[39m scenario 0 — stock visibility and open shift[32m 9[2mms[22m[39m
+   [32m✓[39m scenario 1 — normal cash sale (1 product, 1 qty, cash)[32m 44[2mms[22m[39m
+   [32m✓[39m scenario 1b — sale WITHOUT a shift (no-shift path)[32m 12[2mms[22m[39m
+   [32m✓[39m scenario 2 — multiple products, different quantities[32m 20[2mms[22m[39m
+   [32m✓[39m scenario 3 — split tender (cash + mobile money) reaches the correct accounts[32m 13[2mms[22m[39m
+   [32m✓[39m scenario 4 — credit sale (customer, receivable, no fake payment)[32m 12[2mms[22m[39m
+   [32m✓[39m scenario 5 — discount within the cashier cap, then above it[32m 18[2mms[22m[39m
+   [32m✓[39m scenario 5b — over-cap discount with a supervisor token (single use)[32m 18[2mms[22m[39m
+   [32m✓[39m scenario 6 — price override: cashier refused, supervisor direct[32m 10[2mms[22m[39m
+   [32m✓[39m scenario 7 — insufficient stock fails safely[32m 8[2mms[22m[39m
+[31m   [31m×[31m scenario 8/12 — replay of the same sale and client key (offline reconnect)[39m[32m 17[2mms[22m[39m
+   [32m✓[39m scenario 9 — refund flow (approval, reversal, restock)[32m 18[2mms[22m[39m
+   [32m✓[39m scenario 10 — void flow (approval, full reversal, restock)[32m 16[2mms[22m[39m
+   [32m✓[39m scenario 11 — close shift, Z-report, variance, late arrival[32m 26[2mms[22m[39m
+[31m   [31m×[31m cross-tenant and branch-location guards[39m[32m 33[2mms[22m[39m
+   [32m✓[39m final ledger integrity — every journal entry balances[32m 1[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 2 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m tests/retail/retail-scenario.test.ts[2m > [22mscenario 8/12 — replay of the same sale and client key (offline reconnect)
+[31m[1mAssertionError[22m: expected 'Tender amounts must equal the sale to…' to match /mismatch/i[39m
+
+[32m- Expected:[39m
+/mismatch/i
+
+[31m+ Received:[39m
+"Tender amounts must equal the sale total exactly."
+
+[36m [2m❯[22m expectDenial tests/retail/retail-scenario.test.ts:[2m56:45[22m[39m
+    [90m 54|[39m   if (!caught) throw new Error(`Expected denial ${code}, but the call …
+    [90m 55|[39m   [34mexpect[39m(caught[33m.[39mcode)[33m.[39m[34mtoBe[39m(code)[33m;[39m
+    [90m 56|[39m   [35mif[39m (message) [34mexpect[39m(caught[33m.[39mmessage [33m??[39m [32m''[39m)[33m.[39m[34mtoMatch[39m(message)[33m;[39m
+    [90m   |[39m                                             [31m^[39m
+    [90m 57|[39m   [35mreturn[39m caught[33m;[39m
+    [90m 58|[39m }
+[90m [2m❯[22m tests/retail/retail-scenario.test.ts:[2m337:3[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m tests/retail/retail-scenario.test.ts[2m > [22mcross-tenant and branch-location guards
+[31m[1mAssertionError[22m: expected '42501' to be '22023' // Object.is equality[39m
+
+Expected: [32m"22023"[39m
+Received: [31m"42501"[39m
+
+[36m [2m❯[22m expectDenial tests/retail/retail-scenario.test.ts:[2m55:23[22m[39m
+    [90m 53|[39m   try { await fn(); } catch (e) { caught = e as { code?: string; messa…
+    [90m 54|[39m   if (!caught) throw new Error(`Expected denial ${code}, but the call …
+    [90m 55|[39m   [34mexpect[39m(caught[33m.[39mcode)[33m.[39m[34mtoBe[39m(code)[33m;[39m
+    [90m   |[39m                       [31m^[39m
+    [90m 56|[39m   [35mif[39m (message) [34mexpect[39m(caught[33m.[39mmessage [33m??[39m [32m''[39m)[33m.[39m[34mtoMatch[39m(message)[33m;[39m
+    [90m 57|[39m   [35mreturn[39m caught[33m;[39m
+[90m [2m❯[22m tests/retail/retail-scenario.test.ts:[2m438:3[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m14 passed[39m[22m[90m (16)[39m
+[2m   Start at [22m 10:59:42
+[2m   Duration [22m 5.86s[2m (tests 71%, import 19%, transform 11%)[22m
+
+== exit=1 ==
