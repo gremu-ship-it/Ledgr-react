@@ -626,6 +626,37 @@ export async function importContacts(
   return results;
 }
 
+/**
+ * Map the free-text `product_type` an importer types onto a value the
+ * `products_product_type_check` constraint accepts.
+ *
+ * Anything unrecognised falls back to `trading_good` — the column's own default
+ * — rather than failing the whole import on a typo that only classifies an item.
+ */
+function normaliseImportProductType(raw: unknown): string {
+  const value = String(raw ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const aliases: Record<string, string> = {
+    raw: 'raw_material',
+    raw_material: 'raw_material',
+    raw_materials: 'raw_material',
+    material: 'raw_material',
+    wip: 'wip',
+    work_in_progress: 'wip',
+    finished_good: 'finished_good',
+    finished_goods: 'finished_good',
+    finished: 'finished_good',
+    trading_good: 'trading_good',
+    trading_goods: 'trading_good',
+    product: 'trading_good',
+    goods: 'trading_good',
+    inventory: 'trading_good',
+    stock: 'trading_good',
+    service: 'service',
+    services: 'service',
+  };
+  return aliases[value] ?? 'trading_good';
+}
+
 export async function importProducts(
   businessId: string,
   rows: ParsedRow[]
@@ -648,6 +679,12 @@ export async function importProducts(
       unit_of_measure: row.data['unit_of_measure']?.trim() || 'each',
       sale_price: row.data['sale_price'] ? parseFloat(row.data['sale_price']) : 0,
       purchase_price: row.data['purchase_price'] ? parseFloat(row.data['purchase_price']) : null,
+      // The template below advertises a `product_type` column, but this insert
+      // never carried it — so every imported raw material silently became the
+      // column default (a trading good) and then could not be selected on a
+      // manufacturing bill of materials. Honour the column, mapping the friendly
+      // words users type onto the values the CHECK constraint accepts.
+      product_type: normaliseImportProductType(row.data['product_type']),
       track_inventory: row.data['track_inventory']?.toLowerCase() === 'true' || false,
       is_active: true,
       sales_tax_code: row.data['sales_tax_code'] || 'none',

@@ -25,6 +25,34 @@ function assertNoError(error: { message: string } | null): void {
   if (error) throw new Error(error.message);
 }
 
+/**
+ * Map a CSV `type`/`product_type` cell onto the constraint's vocabulary.
+ * Unknown and blank values fall back to the column default, `trading_good`.
+ */
+function normaliseCsvProductType(raw: unknown): string {
+  const value = String(raw ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const aliases: Record<string, string> = {
+    raw: 'raw_material',
+    raw_material: 'raw_material',
+    raw_materials: 'raw_material',
+    material: 'raw_material',
+    wip: 'wip',
+    work_in_progress: 'wip',
+    finished_good: 'finished_good',
+    finished_goods: 'finished_good',
+    finished: 'finished_good',
+    trading_good: 'trading_good',
+    trading_goods: 'trading_good',
+    product: 'trading_good',
+    goods: 'trading_good',
+    inventory: 'trading_good',
+    stock: 'trading_good',
+    service: 'service',
+    services: 'service',
+  };
+  return aliases[value] ?? 'trading_good';
+}
+
 async function importProducts(businessId: string, rows: ValidRow[]): Promise<number> {
   const { data: existing, error: lookupError } = await supabase
     .from('products')
@@ -70,7 +98,10 @@ async function importProducts(businessId: string, rows: ValidRow[]): Promise<num
         cost_price: cost,
         unit_of_measure: text(row.unit_of_measure) ?? 'pcs',
         track_inventory: stock > 0,
-        product_type: 'product',
+        // The parser exposes a `type` column; writing a hardcoded 'product' was
+        // silently discarding it, so an imported raw material arrived as a
+        // trading good. See normaliseImportProductType in dataImportService.
+        product_type: normaliseCsvProductType(row.type ?? row.product_type),
         currency: 'MWK',
         is_active: true,
       };

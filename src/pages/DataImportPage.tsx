@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { repos } from '@/lib/repositories';
+import { invalidateProductCaches } from '@/lib/products/productQueryKeys';
 import {
   IMPORT_TEMPLATES,
   parseCSVFile,
@@ -261,6 +262,9 @@ export function DataImportPage() {
       queryClient.invalidateQueries({ queryKey: ['accounts', businessId] });
       queryClient.invalidateQueries({ queryKey: ['contacts', businessId] });
       queryClient.invalidateQueries({ queryKey: ['products', businessId] });
+      // Imported products must reach the bill/invoice pickers, which read the
+      // catalogue under the same `products` stem.
+      invalidateProductCaches(queryClient);
       queryClient.invalidateQueries({ queryKey: ['assets', businessId] });
       queryClient.invalidateQueries({ queryKey: ['sofp'] });
       queryClient.invalidateQueries({ queryKey: ['trial_balance'] });

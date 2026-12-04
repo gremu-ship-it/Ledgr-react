@@ -16,6 +16,7 @@ import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { repos } from '@/lib/repositories';
 import { ImportTemplateMenu } from '@/components/data/ImportTemplateMenu';
 import { RecordBillPaymentModal } from '@/components/expenses/RecordBillPaymentModal';
+import { ProductPicker } from '@/components/products/ProductPicker';
 import type { InsertDto, Row } from '@/dal/types/database';
 import { createExpenseJournalEntry, type ExpenseAccountAllocation } from '@/services/journalService';
 import { resolveExpenseLineAccountId } from '@/services/inventoryJournalService';
@@ -191,7 +192,11 @@ async function addStockForBranchPurchase(
 
 function useAllProducts(businessId?: string) {
   return useQuery({
-    queryKey: ['products_all', businessId],
+    // Stem `products` so `invalidateProductCaches` (and the scoped
+    // invalidation in queryInvalidation.ts) reaches this list too. See
+    // lib/products/productQueryKeys.ts for why a distinct key silently broke
+    // the supplier-bill picker after a product was added.
+    queryKey: ['products', 'all', businessId],
     queryFn: () => repos.inventory.findAllProducts(businessId!),
     enabled: Boolean(businessId),
     staleTime: 1000 * 60 * 5,
@@ -297,32 +302,45 @@ function DepartmentSelect({
   );
 }
 
+/**
+ * Product picker for every purchasing surface on this page.
+ *
+ * Delegates to the shared, searchable, type-grouped picker in
+ * `components/products/ProductPicker`. The previous flat `<select>` was the
+ * visible half of the "direct materials don't appear on a supplier bill" bug:
+ * a business with 40+ catalogue entries got one undifferentiated list labelled
+ * "Select product / service…", which reads as though only sellable items are
+ * offered. Raw materials were always in the query result — they were just
+ * impossible to find, and after adding one the cached list had not refreshed at
+ * all (see `useAllProducts`).
+ */
 function ProductSelect({
   value,
   onChange,
   products,
   placeholder,
   className,
+  searchPlaceholder,
+  ariaLabel,
 }: {
   value: string;
   onChange: (v: string) => void;
   products: Row<'products'>[];
   placeholder?: string;
   className?: string;
+  searchPlaceholder?: string;
+  ariaLabel?: string;
 }) {
   return (
-    <select
+    <ProductPicker
       value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className={className ?? 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500'}
-    >
-      <option value="">{placeholder ?? 'Select product / service…'}</option>
-      {products.map((p) => (
-        <option key={p.id} value={p.id}>
-          {p.name}{p.sku ? ` — ${p.sku}` : ''}
-        </option>
-      ))}
-    </select>
+      onChange={onChange}
+      products={products}
+      placeholder={placeholder ?? 'Select product / service…'}
+      searchPlaceholder={searchPlaceholder}
+      ariaLabel={ariaLabel}
+      className={className}
+    />
   );
 }
 
@@ -764,28 +782,39 @@ function QuickExpenseTab({ businessId, onSuccess }: { businessId: string; onSucc
           {/* NEW: Product / service selector */}
           <div>
             <label className="mb-1 block text-sm font-medium text-gray-700">
-              Product / Service (COGS) <span className="font-normal text-gray-400">(optional)</span>
+              Item being purchased <span className="font-normal text-gray-400">(optional)</span>
             </label>
             <ProductSelect
               value={form.product_id}
               onChange={(v) => {
                 set('product_id', v);
-                // Auto-select COGS account from product if available
+                // Auto-select the GL account from the product if available.
+                // Prefer the COGS account, but a raw material or finished good
+                // usually has none — it has a purchase account instead, and
+                // falling back to it beats leaving the category blank.
                 if (v) {
                   const p = products.find((p) => p.id === v);
-                  if (p?.cogs_account_id && !form.account_id) {
-                    set('account_id', p.cogs_account_id);
+                  const account = p?.cogs_account_id ?? p?.purchase_account_id ?? null;
+                  if (account && !form.account_id) {
+                    set('account_id', account);
                   }
                 }
               }}
               products={products}
-              placeholder="Select product being purchased…"
+              placeholder="Select the material, good or service being purchased…"
+              searchPlaceholder="Search materials, goods and services…"
+              ariaLabel="Item being purchased"
             />
-            {form.product_id && products.find((p) => p.id === form.product_id)?.cogs_account_id && (
-              <p className="mt-1 text-xs text-gray-600">
-                COGS account auto-selected from product. Override below if needed.
-              </p>
-            )}
+            {form.product_id && (() => {
+              const selected = products.find((p) => p.id === form.product_id);
+              return selected?.cogs_account_id || selected?.purchase_account_id ? (
+                <p className="mt-1 text-xs text-gray-600">
+                  {selected.track_inventory
+                    ? 'Stock item — the purchase will capitalise into inventory, not straight to cost of sales.'
+                    : 'Account auto-selected from the item. Override below if needed.'}
+                </p>
+              ) : null;
+            })()}
           </div>
 
           {/* NEW: Quantity — drives stock addition at the chosen branch */}
@@ -919,13 +948,22 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
       lines: f.lines.map((l, i) => {
         if (i !== idx) return l;
         const updated = { ...l, [field]: value };
-        // When product is selected: auto-fill description and COGS account
+        // When an item is selected: auto-fill description, cost and GL account.
+        //
+        // The account preference is COGS first (a consumable is expensed at
+        // purchase) then the product's own purchase account. Raw materials and
+        // finished goods frequently carry only the latter, so omitting it left
+        // those lines with no category and the save refused them with "Every
+        // line needs an expense category".
         if (field === 'product_id' && value) {
           const p = products.find((p) => p.id === value);
           if (p) {
             if (!updated.description) updated.description = p.name;
-            if (!updated.unit_price)  updated.unit_price  = String(p.purchase_price);
-            if (p.cogs_account_id && !updated.account_id) updated.account_id = p.cogs_account_id;
+            // purchase_price is the supplier cost; sale_price is what we sell
+            // it for and must never be prefilled as a cost.
+            if (!updated.unit_price)  updated.unit_price  = String(p.purchase_price ?? 0);
+            const account = p.cogs_account_id ?? p.purchase_account_id ?? null;
+            if (account && !updated.account_id) updated.account_id = account;
           }
         }
         return updated;
@@ -1327,7 +1365,9 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
               <table className="w-full text-sm">
                 <thead className="sticky top-0 z-10 bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
                   <tr>
-                    <th scope="col" className="px-3 py-2 text-left">Product / Service</th>  {/* NEW */}
+                    <th scope="col" className="px-3 py-2 text-left">
+                      Item <span className="font-normal normal-case tracking-normal text-gray-400">(materials, goods, services)</span>
+                    </th>
                     <th scope="col" className="px-3 py-2 text-left">Description</th>
                     <th scope="col" className="w-40 px-3 py-2 text-left">Category</th>
                     <th scope="col" className="w-16 px-3 py-2 text-right">Qty</th>
@@ -1347,7 +1387,9 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
                           value={line.product_id}
                           onChange={(v) => setLine(idx, 'product_id', v)}
                           products={products}
-                          placeholder="Select…"
+                          placeholder="Select item…"
+                          searchPlaceholder="Search item…"
+                          ariaLabel={`Line ${idx + 1} item`}
                           className="w-full rounded bg-transparent px-1 py-0.5 text-sm focus:outline-none focus:ring-1 focus:ring-brand-500"
                         />
                       </td>

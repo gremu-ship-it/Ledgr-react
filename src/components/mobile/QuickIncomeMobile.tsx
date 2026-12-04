@@ -73,7 +73,7 @@ export function QuickIncomeMobile({ businessId, open, onClose }: QuickIncomeMobi
   });
 
   const { data: products = [] } = useQuery({
-    queryKey: ['products_all_mobile_income', businessId],
+    queryKey: ['products', 'mobile-income', businessId],
     queryFn: () => repos.inventory.findAllProducts(businessId),
     enabled: Boolean(businessId),
     staleTime: 1000 * 60 * 5,

@@ -13,6 +13,7 @@ import { AddContactModal } from '@/components/AddContactModal';
 import { createInvoiceJournalEntry, createInvoiceReceivableEntry } from '@/services/journalService';
 import { deductStockAndPostCogs } from '@/services/inventoryJournalService';
 import { CurrencySelector } from '@/components/CurrencySelector';
+import { ProductPicker } from '@/components/products/ProductPicker';
 import { resolveTransactionRate } from '@/lib/currency';
 import { enqueue, generateOfflineNumber, isOfflineError } from '@/offline/queueApi';
 import { invalidateAfterIncome } from '@/lib/queryInvalidation';
@@ -84,7 +85,9 @@ function useDepartments(businessId?: string) {
 
 function useAllProducts(businessId?: string) {
   return useQuery({
-    queryKey: ['products_all', businessId],
+    // Stem `products`: a save on the Products page invalidates that prefix, and
+    // a stale catalogue here is what made a newly added item look absent.
+    queryKey: ['products', 'all', businessId],
     queryFn: () => repos.inventory.findAllProducts(businessId!),
     enabled: Boolean(businessId),
     staleTime: 1000 * 60 * 5,
@@ -165,26 +168,27 @@ function ProductSelect({
   products,
   placeholder,
   className,
+  searchPlaceholder,
+  ariaLabel,
 }: {
   value: string;
   onChange: (v: string) => void;
   products: Row<'products'>[];
   placeholder?: string;
   className?: string;
+  searchPlaceholder?: string;
+  ariaLabel?: string;
 }) {
   return (
-    <select
+    <ProductPicker
       value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className={className ?? 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500'}
-    >
-      <option value="">{placeholder ?? 'Select product / service…'}</option>
-      {products.map((p) => (
-        <option key={p.id} value={p.id}>
-          {p.name}{p.sku ? ` — ${p.sku}` : ''}
-        </option>
-      ))}
-    </select>
+      onChange={onChange}
+      products={products}
+      placeholder={placeholder ?? 'Select product / service…'}
+      searchPlaceholder={searchPlaceholder}
+      ariaLabel={ariaLabel}
+      className={className}
+    />
   );
 }
 
@@ -603,6 +607,9 @@ function QuickEntryTab({ businessId, onSuccess }: { businessId: string; onSucces
               value={form.product_id}
               onChange={(v) => set('product_id', v)}
               products={selectableProducts}
+              placeholder="Select the product or service being sold…"
+              searchPlaceholder="Search products and services…"
+              ariaLabel="Product or service sold"
             />
           </div>
 
@@ -1086,7 +1093,7 @@ function InvoiceBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
               <table className="w-full text-sm">
                 <thead className="sticky top-0 z-10 bg-gray-50 text-xs font-medium text-gray-500">
                   <tr>
-                    <th scope="col" className="px-3 py-2 text-left">Product / Service</th>  {/* NEW column */}
+                    <th scope="col" className="px-3 py-2 text-left">Product / Service</th>
                     <th scope="col" className="px-3 py-2 text-left">Description</th>
                     <th scope="col" className="px-3 py-2 text-right w-20">Qty</th>
                     <th scope="col" className="px-3 py-2 text-right w-32">Unit Price</th>
@@ -1105,7 +1112,9 @@ function InvoiceBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
                           value={line.product_id}
                           onChange={(v) => setLine(idx, 'product_id', v)}
                           products={selectableProducts}
-                          placeholder="Select…"
+                          placeholder="Select item…"
+                          searchPlaceholder="Search item…"
+                          ariaLabel={`Line ${idx + 1} item`}
                           className="w-full rounded bg-transparent px-1 py-0.5 text-sm focus:outline-none focus:ring-1 focus:ring-brand-500"
                         />
                       </td>

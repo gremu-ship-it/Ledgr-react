@@ -94,6 +94,44 @@ export type { SaleCostLine, ProductAccountMapping } from './inventoryValuation';
 export const DEFAULT_INVENTORY_ACCOUNT_CODE = '1141';
 /** Default cost-of-sales account — 5100 Cost of Goods Sold. */
 export const DEFAULT_COGS_ACCOUNT_CODE = '5100';
+
+/**
+ * The inventory account each product type defaults to.
+ *
+ * The chart of accounts has always split the 1140 inventory block by type —
+ * 1141 Trading Stock, 1142 Finished Goods, 1143 Raw Materials, 1144 Work in
+ * Progress — but every tracked purchase posted to 1141 regardless. A
+ * manufacturer buying cement therefore showed its raw materials as "Trading
+ * Stock", and the 1143 Raw Materials account stayed at zero no matter how much
+ * was bought. The product type is the only signal available at posting time, so
+ * use it; a product that sets `inventory_account_id` explicitly still wins.
+ */
+const INVENTORY_ACCOUNT_CODE_BY_PRODUCT_TYPE: Record<string, string> = {
+  raw_material: '1143',
+  finished_good: '1142',
+  wip: '1144',
+  trading_good: DEFAULT_INVENTORY_ACCOUNT_CODE,
+  product: DEFAULT_INVENTORY_ACCOUNT_CODE,
+  goods: DEFAULT_INVENTORY_ACCOUNT_CODE,
+  inventory: DEFAULT_INVENTORY_ACCOUNT_CODE,
+};
+
+/**
+ * Cost-of-sales account per product type, used only when the product has no
+ * `cogs_account_id` of its own and the line is being expensed rather than
+ * capitalised. Raw materials consumed straight into a job are Direct Materials,
+ * not general Cost of Goods Sold.
+ */
+const COGS_ACCOUNT_CODE_BY_PRODUCT_TYPE: Record<string, string> = {
+  raw_material: '5120',
+  finished_good: DEFAULT_COGS_ACCOUNT_CODE,
+  wip: DEFAULT_COGS_ACCOUNT_CODE,
+  trading_good: DEFAULT_COGS_ACCOUNT_CODE,
+  product: DEFAULT_COGS_ACCOUNT_CODE,
+  goods: DEFAULT_COGS_ACCOUNT_CODE,
+  inventory: DEFAULT_COGS_ACCOUNT_CODE,
+};
+
 /** Goods Received Not Invoiced — the credit side of a warehouse receipt. */
 export const GRNI_ACCOUNT_CODE = '2114';
 /** Inventory adjustments / shrinkage — variance and write-off account. */
@@ -178,12 +216,26 @@ async function findAccountById(id: string): Promise<Row<'accounts'> | null> {
  */
 export async function resolveInventoryAccount(
   businessId: string,
-  product?: Pick<Row<'products'>, 'inventory_account_id'> | null,
+  product?: Pick<Row<'products'>, 'inventory_account_id' | 'product_type'> | null,
 ): Promise<Row<'accounts'>> {
   if (product?.inventory_account_id) {
     const linked = await findAccountById(product.inventory_account_id);
     if (linked && !linked.is_group) return linked;
   }
+
+  // Prefer the account that matches the item's nature — a raw material is not
+  // trading stock — and fall back to 1141 when that account is missing from the
+  // business's chart, which is common on older tenants.
+  const typeCode = INVENTORY_ACCOUNT_CODE_BY_PRODUCT_TYPE[product?.product_type ?? ''];
+  if (typeCode && typeCode !== DEFAULT_INVENTORY_ACCOUNT_CODE) {
+    try {
+      return assertPostable(await getAccountByCode(businessId, typeCode), 'Inventory');
+    } catch {
+      // Seeded chart predates the split, or the account was deleted: 1141 is
+      // still a correct inventory asset, so use it rather than failing.
+    }
+  }
+
   return assertPostable(
     await getAccountByCode(businessId, DEFAULT_INVENTORY_ACCOUNT_CODE),
     'Inventory',
@@ -196,12 +248,22 @@ export async function resolveInventoryAccount(
  */
 export async function resolveCogsAccount(
   businessId: string,
-  product?: Pick<Row<'products'>, 'cogs_account_id'> | null,
+  product?: Pick<Row<'products'>, 'cogs_account_id' | 'product_type'> | null,
 ): Promise<Row<'accounts'>> {
   if (product?.cogs_account_id) {
     const linked = await findAccountById(product.cogs_account_id);
     if (linked && !linked.is_group) return linked;
   }
+
+  const typeCode = COGS_ACCOUNT_CODE_BY_PRODUCT_TYPE[product?.product_type ?? ''];
+  if (typeCode && typeCode !== DEFAULT_COGS_ACCOUNT_CODE) {
+    try {
+      return assertPostable(await getAccountByCode(businessId, typeCode), 'Cost of sales');
+    } catch {
+      // Fall through to 5100.
+    }
+  }
+
   return assertPostable(
     await getAccountByCode(businessId, DEFAULT_COGS_ACCOUNT_CODE),
     'Cost of sales',
@@ -247,7 +309,23 @@ export async function resolveExpenseLineAccountId(
     }
   }
 
-  return product.cogs_account_id ?? fallbackAccountId;
+  if (product.cogs_account_id) return product.cogs_account_id;
+
+  // The caller's account wins next: it is either the category the user picked on
+  // the line or the account the form prefilled. Silently overriding an explicit
+  // category with 5100 would move, say, a fuel receipt out of Motor Vehicle
+  // Expenses and into cost of sales.
+  if (fallbackAccountId) return fallbackAccountId;
+
+  // Nothing chosen: fall back to the account that matches the item's nature. A
+  // raw material consumed straight into a job is Direct Materials (5120), not
+  // general Cost of Goods Sold.
+  try {
+    const cogs = await resolveCogsAccount(businessId, product);
+    return cogs.id || fallbackAccountId;
+  } catch {
+    return fallbackAccountId;
+  }
 }
 
 /**

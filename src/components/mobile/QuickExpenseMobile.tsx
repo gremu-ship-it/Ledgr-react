@@ -91,7 +91,7 @@ export function QuickExpenseMobile({ businessId, open, onClose }: QuickExpenseMo
   });
 
   const { data: products = [] } = useQuery({
-    queryKey: ['products_all_mobile_expense', businessId],
+    queryKey: ['products', 'mobile-expense', businessId],
     queryFn: () => repos.inventory.findAllProducts(businessId),
     enabled: Boolean(businessId),
     staleTime: 1000 * 60 * 5,
