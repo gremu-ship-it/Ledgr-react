@@ -334,7 +334,19 @@ test('scenario 8/12 — replay of the same sale and client key (offline reconnec
   expect(await n('select count(*) n from public.journal_entries where business_id=$1 and posting_key like \'invoice:\'||$2||\':%\'', [business, s1])).toBe(3);
   const tampered = JSON.parse(JSON.stringify(rpcPayload));
   tampered.invoice.total_amount = 999;
-  await expectDenial(() => rpc('post_pos_sale_plan_gated', tampered, CASHIER), '22023', /mismatch/i);
+  // RETAIL-002 option (a) — principal-approved 2026-12-04: assert SQLSTATE and atomicity,
+  // NOT message text. The plan-gated wrapper pre-validates tenders
+  // (20261211000000_pos_phase_6e3.sql:373-376), so the canonical path's /mismatch/i text is
+  // shadowed; the refusal contract is now the code plus zero writes (sale, stock, journals).
+  await su();
+  const tamperInv = await n('select count(*) n from public.invoices where business_id=$1', [business]);
+  const tamperMov = await n('select count(*) n from public.stock_movements where business_id=$1', [business]);
+  const tamperJe = await n('select count(*) n from public.journal_entries where business_id=$1', [business]);
+  await expectDenial(() => rpc('post_pos_sale_plan_gated', tampered, CASHIER), '22023');
+  await su();
+  expect(await n('select count(*) n from public.invoices where business_id=$1', [business])).toBe(tamperInv);
+  expect(await n('select count(*) n from public.stock_movements where business_id=$1', [business])).toBe(tamperMov);
+  expect(await n('select count(*) n from public.journal_entries where business_id=$1', [business])).toBe(tamperJe);
 });
 
 test('scenario 9 — refund flow (approval, reversal, restock)', async () => {
@@ -435,7 +447,18 @@ test('cross-tenant and branch-location guards', async () => {
     payments: [{ payment_method: 'cash', amount: 500 }],
   });
   rpcPayload.business_id = fb;
-  await expectDenial(() => rpc('post_pos_sale_plan_gated', rpcPayload, FOREIGN), '22023');
+  // RETAIL-002 option (a) — principal-approved 2026-12-04: the gated wrapper's access check
+  // (can_operate_pos) fires before the canonical path's membership mismatch, so the refusal is
+  // 42501, not 22023. Assert SQLSTATE + zero writes into the foreign business; no message text.
+  await su();
+  const fkInv = await n('select count(*) n from public.invoices where business_id=$1', [fb]);
+  const fkMov = await n('select count(*) n from public.stock_movements where business_id=$1', [fb]);
+  const fkJe = await n('select count(*) n from public.journal_entries where business_id=$1', [fb]);
+  await expectDenial(() => rpc('post_pos_sale_plan_gated', rpcPayload, FOREIGN), '42501');
+  await su();
+  expect(await n('select count(*) n from public.invoices where business_id=$1', [fb])).toBe(fkInv);
+  expect(await n('select count(*) n from public.stock_movements where business_id=$1', [fb])).toBe(fkMov);
+  expect(await n('select count(*) n from public.journal_entries where business_id=$1', [fb])).toBe(fkJe);
   // Branch without a stock location: stock sale refused (owner decision, no fallback).
   const noLoc = salePayload({
     n: 31, items: [item({ id: products.CANDLE.id, name: products.CANDLE.name, price: 500, qty: 1 })],
