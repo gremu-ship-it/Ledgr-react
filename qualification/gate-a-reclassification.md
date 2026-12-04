@@ -408,6 +408,71 @@ The branch-location `P0001 /branch-location-missing/i` leg keeps its **original*
 
 
 
+## 12. ROUND 3 — principal's 8-item directive: items 3, 4, 5 (2026-12-04)
+
+Round-3 item → location map (all eight discharged):
+- **1** Health DEF-09/10a/10c live-PG specs + DEF-10a enforcement classification → `findings-health.md` round-3 addendum + `A-09` artifact (commit `75c608b`).
+- **2** The 5 removed assertion lines (old / reason / replacement) → §11.1 **(b-1)** (commit `b84bbe6`).
+- **3** HEALTH-001/002/003 plain-language summary → §12.1 + `findings-health.md` §"Round-3 item 3" (describe-only; frozen).
+- **4** Migration questions (×4) → §12.2.
+- **5** Core cross-branch 8 checks (run or justify) → §12.3.
+- **6** K1 now (5 deliverables) → `gate-k.md` §3b + `K1-R3-*` artifacts (commit `c3405ec`).
+- **7** D1 v2 CREDENTIAL-pattern widening → `gate-d.md` §1 (commit `1aed3da`).
+- **8** D2 reversed-order tranche → `gate-d.md` §1b (commit `08830b4`).
+
+### 12.1 Item 3 — HEALTH-001/002/003 plain-language implementation summary (describe-only)
+
+The three full paragraphs live in `qualification/findings-health.md` §"Round-3 item 3". Verified status: all three fixes are ancestors of `origin/main` (`7f7d758`) — `e6645e1` (DEF-03/WP-15 site-scoping), `dfc4b5a` (DEF-10a/WP-07 override), `0d31b32` (DEF-19/WP-19a tax) — and a feature-flag grep across each fix's touch surface is empty → **all three are on main, not behind a flag**. All three rows remain **OPEN / decision-pending**; **no code or policy change** was made in round 3 (frozen per the principal's instruction — describe only, decide later).
+
+### 12.2 Item 4 — Migration questions (four answers; live-verified)
+
+Live evidence: `qualification/artifacts/R3-migration-security-live-supabase.log` — read-only Supabase MCP catalog queries against prod (`hsuhuvuxfuufrlejsatw`) and staging (`bkxzgkurcqvccsdjmqzg`), 2026-12-04T13:55–13:59Z, plus git/file provenance.
+
+**(a) "Dispatch hotfix found live" — which environment, what failed.**
+- **Environment: production ("Ledgr", `hsuhuvuxfuufrlejsatw`).** The migration header records the fault "found 2026-12-04, **live**: TRF-0006-CS6S, Lilongwe -> Blantyre"; fix commit `bcd08e1` (2026-12-04T05:06:17Z) records "Verified on **live (Ledgr) and staging**".
+- **What failed:** migration `20270107000000_stock_transfer_uses_source_average_cost.sql` redefined `dispatch_stock_transfer_atomically`; its closing UPDATE also set `dispatched_by = v_actor` — a column `public.stock_transfers` has **never** had (actors are recorded as `requested_by`/`approved_by`/`received_by`; the dispatching user is recorded on the stock movements via `created_by`) — and it dropped `updated_at = now()`. Every dispatch of an approved transfer died at that UPDATE with **SQLSTATE 42703** (`column "dispatched_by" of relation "stock_transfers" does not exist`), so the transfer could never leave `'approved'`. The RPC is a single transaction, so each failed dispatch **rolled back cleanly** (no stock moved, no partial rows) — but the document was stuck.
+- **Fix:** `20270127000000` recreates the function with the 20270107 costing behaviour kept byte-for-byte and the closing UPDATE restored to `status`/`dispatched_at`/`updated_at` (as in the 20261130000000 / 20261224000003 / 20261224000004 versions that dispatched successfully).
+- **STATE-CHANGE FLAG (live-verified 2026-12-04T13:59Z):** prod **and** staging each report **239/239 migrations applied, latest `20270127000000`** — this **supersedes** the earlier session record ("prod at `20270113000000` with 8 unapplied"; "Deploy: NO — 14 migrations would hit prod"). Production has advanced to repo HEAD. The qualification's deploy-posture premise no longer matches live reality; **the principal should reconcile**. Direct consequence for (c): the realtime-publication migration `20270126000000` is therefore **live on prod**.
+
+**(b) RFI drop — who co-signed.**
+- The drop: `20270123000000_drop_legacy_9arg_create_construction_rfi.sql` removes the superseded 9-argument `public.create_construction_rfi(...)` overload. Its header asserts "WP-18: **Construction-co-signed** cleanup".
+- Provenance of record: commit `b7c40c9` — author `gremu-ship-it`, **sole co-author trailer `arena-agent` (AI agent)**; carried by **PR #385** ("Healthcare vertical audit remediation & live-gate hardening (WP-01..WP-11, WP-14, WP-16..WP-18)", user `gremu-ship-it`, merged 2026-12-03T20:51:31Z); `b7c40c9` is an ancestor of `origin/main`.
+- The audit docs (cloud-verification-results.md:74,189; defects.md:44; test-plan.md:35; promotion-checklist.md:51) all require the drop be "co-signed by the **Construction vertical owner**".
+- **Answer: there is NO human co-signer of record.** The only co-signature in the git/PR metadata is the AI agent (`arena-agent`); "Construction-co-signed" is an unbacked label in the migration header + audit docs. This is a decision-provenance gap of the same class as §11.2 / HEALTH-001..003. Whether to register a finding or obtain a human co-signature is **left to the principal** (no new finding ID opened unilaterally).
+
+**(c) Realtime-publication tables — "confirm none hold patient data": CANNOT CONFIRM — the premise is FALSE.**
+- Migration `20270126000000` (WP-19a / DEF-18a) idempotently adds **7 tables** to the `supabase_realtime` publication: `medication_batches`, `stock_movements`, `products`, `patient_visits`, `prescriptions`, `lab_orders`, `radiology_orders`.
+- **Live (both clouds, today):** `pg_publication_tables` for `supabase_realtime` lists **exactly these 7** on prod and staging — this is live configuration, not merely migration text.
+- **4 of the 7 hold patient data:** `patient_visits` and `prescriptions` (the D1/D2 PHI surfaces); `lab_orders` (`patient_id uuid NOT NULL REFERENCES public.patients(id)`, `visit_id NOT NULL REFERENCES patient_visits` — `20261229000000:357-367`); `radiology_orders` (`patient_id` — index `(business_id, patient_id, created_at DESC)`, `20270103000000:162`). Only `medication_batches` / `stock_movements` / `products` are non-PHI (patient_id column count = 0, verified).
+- **Precise mitigating context (stated, not exculpatory):** publication membership alone does not bypass RLS — Supabase Realtime honours RLS policies on `postgres_changes`, so a client receives only rows its role may see, and all four PHI tables are RLS-protected. But placing PHI on the realtime surface means change events for patient visits / prescriptions / lab / radiology orders are streamed through the realtime channel. Whether PHI *should* be there is a privacy-policy decision for the principal. Recorded as a correction + observation; whether it becomes a numbered finding is the principal's call.
+
+**(d) SECURITY DEFINER ownership — harness vs Supabase (the FORCE-RLS difference).**
+- Repo evidence: **0 of 239 migrations** contain `OWNER TO` / `BYPASSRLS` / `ALTER ROLE` (verified) → ownership is never reassigned in code; the owner of every SD function = the role that applied the migration.
+- **Harness:** migrations are applied by the EmbeddedPostgres bootstrap role `postgres` = a **true superuser** (`tests/release/database.mjs:30`).
+- **Supabase (live-verified):** `postgres` owns **100%** of public SD functions — staging **377/377**, prod **388/388**. On Supabase `postgres` is **not** a superuser (`rolsuper=false`) but **carries `rolbypassrls=true`**; the only `rolsuper=true` role is `supabase_admin` (which owns **none** of the SD functions). `service_role` also carries BYPASSRLS.
+- **The FORCE-RLS difference, precisely:** `FORCE ROW LEVEL SECURITY` forces policies to apply to the table **owner**, but superusers and BYPASSRLS roles **always** bypass RLS regardless of FORCE. So harness postgres-owned SD functions bypass RLS *as a superuser*; Supabase postgres-owned SD functions bypass *via the BYPASSRLS attribute*. **In both environments FORCE RLS (25 tables — live-verified on staging and prod, matching the D1 harness census) does NOT constrain postgres-owned SD functions.** The bypass mechanism differs; the outcome is identical.
+- **Real containment = the function bodies:** `search_path` pinning (D2: 0 unpinned of 377) + internal `auth.uid()`/role guards (D2 sentinel sweep: 0 leaks across 262 candidates × 2 roles). This is exactly why D2's methodology — calling each function as `anon`/`authenticated` and checking for sentinel leaks — was the right test: given postgres-owned SD functions bypass RLS everywhere, the body guards are the only containment.
+- **Drift flag (observation, not chased):** prod reports **203** public tables / **388** SD functions vs staging+harness **188 / 377** — despite both clouds being at 239/239 applied. Identical migration sets cannot yield differing counts, so prod carries **~15 tables / ~11 SD functions of out-of-band origin** not explained by the repo's 239 migrations. Flagged for prod-schema reconciliation (follow-up); the ownership answer is unaffected (postgres owns 100% in all environments).
+
+### 12.3 Item 5 — Core cross-branch 8 checks: justified locally (not run as PASS)
+
+**Decision: justify each (do not flip to PASS).** The 8 `BRANCH.*` checks (`tests/release/database.test.ts:125-140`, the `BRANCH_AUDIT` record + loop) are **audit-only stubs** that deliberately `throw new Blocked(...)`. They were **executed** as BLOCKED in R13 (A-02: 61 BLOCKED; §11.5 Core-33 includes cross-branch 8) — never silently passed. Re-running would only reproduce the recorded BLOCKED; the branch isolation they assert does not exist app-wide, and flipping a stub to PASS would be manufacturing a green. Sealing requires an app-wide policy reshape + a signed contract for NULL-branch rows (DEC-03 fixes NULL semantics for USER assignment only) — beyond R04/R08 scope (do-not-expand). Each check is justified below from the in-code audit record + verified citations (`can_access_branch` present in 36 migration files; `20260728000008_role_aware_master_data_rls.sql` org-wide loop; `tests/release/r08-shifts.test.ts` branch-scope proofs).
+
+| # | Check | Branch-enforced subset (proof) | Org-wide escape path | Disposition |
+| :-- | :-- | :-- | :-- | :-- |
+| 1 | `BRANCH.read` | Till-family SELECTs branch-scoped via `can_access_branch` (pos_shifts / pos_cash_movements / pos_shift_closes / pos_shift_late_adjustments) — R08.SHIFT.BRANCH-SCOPED-READ | Core tables (invoices, contacts, journal_entries, products, inventory) keep org-wide `is_business_member(business_id)` SELECT (20260728000008 loop) → an A1-assigned user reads A2 data server-side | **BLOCKED — justified** (partial enforcement ≠ family proof) |
+| 2 | `BRANCH.create` | `post_pos_sale` blocks cross-branch posting server-side — R08.SALE.* / R08.BRANCH.SERVER-SCOPE | Raw writer policies (invoices_writer_insert = `can_write_sales_data` org-wide; contacts/branches/inventory loops = `can_write_business_data` org-wide) let an A1 caller INSERT a document whose branch_id targets A2 | **BLOCKED — justified** (escape path; needs policy reshape + direct-API call-site audit) |
+| 3 | `BRANCH.modify` | — (none proven for the family) | UPDATE writer policies (invoices_writer_update check `can_write_sales_data`; 20260728000008 writer_update loops) are org-wide — no `can_access_branch` predicate → A1 caller UPDATEs A2 rows | **BLOCKED — justified** (escape path; same reshape as create) |
+| 4 | `BRANCH.reports` | POS shift report IS branch-enforced (`get_pos_shift_report` 42501 wrong-branch) — R08.REFUND.SCOPE-ATTACK, R08.SHIFT.CROSS-BRANCH-DENIED, R08.BRANCH.SERVER-SCOPE (r08-shifts.test.ts) | All other report surfaces derive from org-wide tables/views with no branch dimension; claiming "reports" branch-scoped app-wide would be manufactured | **BLOCKED — justified** (proven POS subset covered by R08; general reporting needs a product decision + package) |
+| 5 | `BRANCH.inventory` | — (none) | inventory_locations carry branch_id but stock_movements / inventory_balances RLS is org-wide (`can_write_business_data` / `is_business_member` only) → A1 caller reads/moves A2 stock | **BLOCKED — justified** (escape path; needs scoped inventory policy outside R08.7) |
+| 6 | `BRANCH.customers` | — (none) | contacts SELECT/INSERT/UPDATE are org-wide member/writer policies (20260728000008 loop + R04 contacts_writer_*); no branch predicate | **BLOCKED — justified** (escape path) |
+| 7 | `BRANCH.financial` | — (none) | journal_entries / journal_lines + finance views are org-wide RLS (tier-based write, member-based read); no branch dimension → A1 user reads org-wide financials | **BLOCKED — justified** (flip would overclaim) |
+| 8 | `BRANCH.cross-branch-admin` | POS terminal admin IS sealed (pos_terminals write/update + hard DELETE require `can_admin_business_data`; owner/admin org-wide roles per DEC-03 → assigned-scope roles have zero terminal admin in any branch) | branches / departments / inventory_locations writer policies are the broad `can_write_business_data` tier (cashier/stock_clerk/sales_clerk/… included) → an A1-assigned user creates/renames another branch | **BLOCKED — justified** (one sealed + one open surface ⇒ family not proven) |
+
+**Verdict line:** all 8 stay **BLOCKED — justified**; no PASS claimed; remediation remains the R04/R08 policy reshape + signed NULL-branch-row contract (post-qualification WP). This discharge does not change the Core verdict (**GREEN (local scope)**) — the 8 were always recorded as BLOCKED, not green.
+
+---
+
 ## Artifact index (this reclassification)
 
 | Artifact | Content |
@@ -419,4 +484,5 @@ The branch-location `P0001 /branch-location-missing/i` leg keeps its **original*
 | commits `2d8a621` + `fc8d200` | fixture repair (assertions byte-identical) and option (a) expectation change (isolated, scoped) |
 | `qualification/findings-health.md` | **round 2:** HEALTH-001/002/003 — decision-pending rows (§11.2) |
 | `qualification/gate-d.md` + `D1-classification-*` artifacts | **round 2:** Gate D record; D1 COMPLETE (§11.9) |
+| `qualification/artifacts/R3-migration-security-live-supabase.log` | **round 3:** live Supabase catalog verification for item 4 (role attributes, SD-function ownership, RLS/FORCE counts, `supabase_realtime` publication membership, migration ledger) + git/PR provenance for items 4(a)/(b) (§12.2) |
 | prior artifacts | A-00…A-05 (see `gate-a.md` §7) |
