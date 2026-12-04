@@ -1,0 +1,49 @@
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - `__dirname` (tests/retail/vitest.config.ts:14:32). Use `import.meta.dirname` instead
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.0 [39m[90m/home/user/Ledgr-react[39m
+
+[90mstderr[2m | tests/retail/retail-scenario.test.ts
+[22m[39m[supabase] Missing environment variables: VITE_SUPABASE_URL and/or VITE_SUPABASE_ANON_KEY. Using placeholder client — requests will fail. Set them in .env (VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY) or in Vercel / GitHub env.
+
+ [31m❯[39m tests/retail/retail-scenario.test.ts [2m([22m[2m16 tests[22m[2m | [22m[33m16 skipped[39m[2m)[22m[33m 2935[2mms[22m[39m
+   [2m[90m↓[39m[22m scenario 0 — stock visibility and open shift
+   [2m[90m↓[39m[22m scenario 1 — normal cash sale (1 product, 1 qty, cash)
+   [2m[90m↓[39m[22m scenario 1b — sale WITHOUT a shift (no-shift path)
+   [2m[90m↓[39m[22m scenario 2 — multiple products, different quantities
+   [2m[90m↓[39m[22m scenario 3 — split tender (cash + mobile money) reaches the correct accounts
+   [2m[90m↓[39m[22m scenario 4 — credit sale (customer, receivable, no fake payment)
+   [2m[90m↓[39m[22m scenario 5 — discount within the cashier cap, then above it
+   [2m[90m↓[39m[22m scenario 5b — over-cap discount with a supervisor token (single use)
+   [2m[90m↓[39m[22m scenario 6 — price override: cashier refused, supervisor direct
+   [2m[90m↓[39m[22m scenario 7 — insufficient stock fails safely
+   [2m[90m↓[39m[22m scenario 8/12 — replay of the same sale and client key (offline reconnect)
+   [2m[90m↓[39m[22m scenario 9 — refund flow (approval, reversal, restock)
+   [2m[90m↓[39m[22m scenario 10 — void flow (approval, full reversal, restock)
+   [2m[90m↓[39m[22m scenario 11 — close shift, Z-report, variance, late arrival
+   [2m[90m↓[39m[22m cross-tenant and branch-location guards
+   [2m[90m↓[39m[22m final ledger integrity — every journal entry balances
+
+[31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Suites 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m tests/retail/retail-scenario.test.ts[2m [ tests/retail/retail-scenario.test.ts ][22m
+[31m[1merror[22m: null value in column "code" of relation "pos_terminals" violates not-null constraint[39m
+[90m [2m❯[22m node_modules/pg/lib/client.js:[2m694:17[22m[39m
+[36m [2m❯[22m tests/retail/retail-scenario.test.ts:[2m136:22[22m[39m
+    [90m134|[39m       [business[33m,[39m id[33m,[39m location[33m,[39m [33mDAY[39m[33m,[39m qty[33m,[39m cost[33m,[39m [32m`OPEN-[39m[36m${[39mcode[36m}[39m[32m`[39m])[33m;[39m
+    [90m135|[39m   }
+    [90m136|[39m   terminal = String((await q.query('insert into public.pos_terminals(b…
+    [90m   |[39m                      [31m^[39m
+    [90m137|[39m   // NOTE: no contacts exist — the first walk-in sale must still work …
+    [90m138|[39m }[33m,[39m [34m600000[39m)[33m;[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [33m16 skipped[39m[90m (16)[39m
+[2m   Start at [22m 10:35:34
+[2m   Duration [22m 4.51s[2m (tests 67%, transform 22%, import 11%)[22m
+
+== exit=1 ==

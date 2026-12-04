@@ -1,0 +1,59 @@
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - `__dirname` (qualification/probes/vitest.config.ts:17:32). Use `import.meta.dirname` instead
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.0 [39m[90m/home/user/Ledgr-react[39m
+
+[90mstderr[2m | qualification/probes/gate-a-legs.test.ts
+[22m[39m[supabase] Missing environment variables: VITE_SUPABASE_URL and/or VITE_SUPABASE_ANON_KEY. Using placeholder client — requests will fail. Set them in .env (VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY) or in Vercel / GitHub env.
+
+[90mstdout[2m | qualification/probes/gate-a-legs.test.ts
+[22m[39m[seed] mfg plan: tier=enterprise expires=Thu Jan 01 2099 00:00:00 GMT+0000 (Coordinated Universal Time)
+
+[90mstdout[2m | qualification/probes/gate-a-legs.test.ts
+[22m[39m[seed] retail business=2f88dd92-6d40-4923-b93c-c5b93e062097 mfg business=67718659-31d5-442a-b9e9-458838147bf6 fixture PG=17.10
+
+[90mstdout[2m | qualification/probes/gate-a-legs.test.ts[2m > [22m[2mGate A.1 / L1 — POS held-order lifecycle (R-04 gap)[2m > [22m[2mL1.1 open shift, then hold an order — row lands held; stock & journals untouched
+[22m[39m[L1.1] held row status=held cashier=true subtotal=1000.00 total=1000.00 note="Gate A held order 1"
+
+[90mstdout[2m | qualification/probes/gate-a-legs.test.ts[2m > [22m[2mGate A.1 / L1 — POS held-order lifecycle (R-04 gap)[2m > [22m[2mL1.3 negatives — bad totals 22023, missing reference 22023, foreign user 42501, anon revoked
+[22m[39m[L1.3] anon hold denied with SQLSTATE=42501
+
+[90mstdout[2m | qualification/probes/gate-a-legs.test.ts[2m > [22m[2mGate A.1 / L1 — POS held-order lifecycle (R-04 gap)[2m > [22m[2mL1.4 list shows the held order on its shift; FOREIGN cannot list
+[22m[39m[L1.4] list contains held order: true
+
+[90mstdout[2m | qualification/probes/gate-a-legs.test.ts[2m > [22m[2mGate A.1 / L1 — POS held-order lifecycle (R-04 gap)[2m > [22m[2mL1.5 resume — CASHIER resumes (status resumed); FOREIGN refused 42501
+[22m[39m[L1.5] resume returned keys=id,status,shift_id,subtotal,branch_id,cart_items
+
+[90mstdout[2m | qualification/probes/gate-a-legs.test.ts[2m > [22m[2mGate A.1 / L1 — POS held-order lifecycle (R-04 gap)[2m > [22m[2mL1.6 completion — sale of the resumed cart posts paid invoice, stock −2, COGS at unit cost
+[22m[39m[L1.6] COGS lines=[{"code":"1141","amount":"600.00","is_debit":false},{"code":"5100","amount":"600.00","is_debit":true}]
+
+[90mstdout[2m | qualification/probes/gate-a-legs.test.ts[2m > [22m[2mGate A.1 / L1 — POS held-order lifecycle (R-04 gap)[2m > [22m[2mL1.6 completion — sale of the resumed cart posts paid invoice, stock −2, COGS at unit cost
+[22m[39m[L1.6] held-order row status after completion=resumed (recorded; sale path has no held linkage)
+
+[90mstdout[2m | qualification/probes/gate-a-legs.test.ts[2m > [22m[2mGate A.1 / L1 — POS held-order lifecycle (R-04 gap)[2m > [22m[2mL1.7 expiry — a still-held order is expired by the shift-close trigger
+[22m[39m[L1.7] shift close result=close
+
+[90mstdout[2m | qualification/probes/gate-a-legs.test.ts[2m > [22m[2mGate A.1 / L1 — POS held-order lifecycle (R-04 gap)[2m > [22m[2mL1.7 expiry — a still-held order is expired by the shift-close trigger
+[22m[39m[L1.7] held order #2 status after shift close=expired (recorded)
+
+[90mstdout[2m | qualification/probes/gate-a-legs.test.ts[2m > [22m[2mGate A.1 / L2 — MFG output → sale COGS tie (R-04 gap)[2m > [22m[2mL2.1 BOM→WO→release→complete: implicit backflush, FG +10, WIP/RM/FG journals balanced
+[22m[39m[L2.1] stock after complete: FG=10 steel=80 bolt=60
+
+[90mstdout[2m | qualification/probes/gate-a-legs.test.ts[2m > [22m[2mGate A.1 / L2 — MFG output → sale COGS tie (R-04 gap)[2m > [22m[2mL2.1 BOM→WO→release→complete: implicit backflush, FG +10, WIP/RM/FG journals balanced
+[22m[39m[L2.1] FG inventory_balances.average_cost after completion=400.0000000000000000 (cost basis evidence)
+
+[90mstdout[2m | qualification/probes/gate-a-legs.test.ts[2m > [22m[2mGate A.1 / L2 — MFG output → sale COGS tie (R-04 gap)[2m > [22m[2mL2.2 sell 1 FG unit — COGS recognized at PRODUCTION cost 400, not purchase price 999
+[22m[39m[L2.2] COGS lines=[{"code":"1141","amount":"400.00","is_debit":false},{"code":"5100","amount":"400.00","is_debit":true}] — measured COGS=400.00 (production cost=400, purchase-price fallback=999)
+
+[90mstdout[2m | qualification/probes/gate-a-legs.test.ts[2m > [22m[2mGate A.1 / L2 — MFG output → sale COGS tie (R-04 gap)[2m > [22m[2mL2.3 cancel-path negative — a second WO cancelled after release posts no completion journals
+[22m[39m[L2.3] cancelled WO status=cancelled journals=0
+
+ [32m✓[39m qualification/probes/gate-a-legs.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 3342[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m10 passed[39m[22m[90m (10)[39m
+[2m   Start at [22m 10:39:32
+[2m   Duration [22m 4.21s[2m (tests 82%, import 11%, transform 7%)[22m
+
+== exit=0 ==
