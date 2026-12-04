@@ -1,0 +1,55 @@
+== SENSITIVE-PATH VERIFICATION — 2026-12-04T07:10:18Z
+
+## vitest.config.ts diff (expect: additive include of audit specs only)
+-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
++    include: [
++      'src/**/*.test.ts',
++      'src/**/*.test.tsx',
++      'tests/audit/healthcare/DEF-01.record-invoice-payment-uuid.test.ts',
++      'tests/audit/healthcare/DEF-02.rbac-escalation-and-rls.test.ts',
++      'tests/audit/healthcare/DEF-03.multi-site-branch-isolation.test.ts',
++      'tests/audit/healthcare/DEF-04a.swallowed-gl-and-period-lock.test.ts',
++      'tests/audit/healthcare/DEF-04b.create-invoice-bypass-and-duplicate-guard.test.ts',
++      'tests/audit/healthcare/DEF-04c.insurance-draft-and-settlement-sync.test.ts',
++      'tests/audit/healthcare/DEF-04d.non-atomic-inpatient-adt.test.ts',
++      'tests/audit/healthcare/DEF-04e.batch-receipt-swallowed-error.test.ts',
++      'tests/audit/healthcare/DEF-05.sw-phi-cache-policy.test.ts',
++      'tests/audit/healthcare/DEF-06a.appointment-checkin-schema-and-flow.test.ts',
++      'tests/audit/healthcare/DEF-06b.phi-in-reminder-urls.test.ts',
++      'tests/audit/healthcare/DEF-07.dashboard-commission-schema-drift.test.ts',
++      'tests/audit/healthcare/DEF-08.ai-context-schema-drift.test.ts',
++      'tests/audit/healthcare/DEF-09.bill-prescribed-vs-dispensed.test.ts',
++      'tests/audit/healthcare/DEF-10a.consultation-allergy-non-blocking.test.ts',
++      'tests/audit/healthcare/DEF-10b.consultation-signed-note-immutability.test.ts',
++      'tests/audit/healthcare/DEF-10c.verified-lab-overwrite.test.ts',
++      'tests/audit/healthcare/DEF-10d.missing-clinical-audit-triggers.test.ts',
++      'tests/audit/healthcare/DEF-11.medical-inventory-realtime-table.test.ts',
++      'tests/audit/healthcare/DEF-12.backup-omits-healthcare-tables.test.ts',
++      'tests/audit/healthcare/DEF-13.patient-edit-and-checkin-redirect.test.ts',
++      'tests/audit/healthcare/DEF-14.db-rls-hardening-baseline.test.ts',
++      'tests/audit/healthcare/RECON-01.worked-reconciliation-and-vertical-isolation.test.ts',
++    ],
+
+## tests/release/run.mjs + gate.mjs + safety.mjs diff stat
+ tests/release/run.mjs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+## weakened-test pattern scan in ADDED lines across delta (skip/todo/xit/xdescribe/fail-only/disable)
+2
+(count of skip/todo-introducing added lines; 0 = clean)
+
+## .github/workflows files changed
+.github/workflows/ci.yml
+.github/workflows/deploy.yml
+
+## scripts/ci files changed
+scripts/ci/apply-cron-jobs.sh
+scripts/ci/migration-conflict-forensics.sh
+scripts/ci/supabase-link-and-push.sh
+scripts/ci/verify-excluded-audit-failures.mjs
+scripts/ci/verify-frontend-version.sh
+
+## tests/database + tests/ci files changed
+tests/ci/migration-collision.test.mjs
+tests/ci/supabase-migration-error.test.mjs
+tests/database/construction_projects_convergence.test.js

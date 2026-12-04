@@ -1,0 +1,135 @@
+==========================================================================
+Round-3 item 4 — Migration & Security Provenance: LIVE Supabase verification
+Compiled: 2026-12-04 (UTC), from connector outputs captured 2026-12-04T13:55Z–13:59Z
+Qualifying agent: Arena.ai agent mode, on behalf of release owner Alexander Gremu
+Method: READ-ONLY pg_catalog / pg_publication_tables / schema_migrations SELECTs
+        via the Supabase MCP connector (execute_query). No DDL, no DML, no patient
+        data read. Every statement below is a catalog/count query.
+Environments:
+  prod    = "Ledgr"          ref hsuhuvuxfuufrlejsatw  (eu-west-1, PG 17, ACTIVE_HEALTHY)
+  staging = "ledgr-staging"  ref bkxzgkurcqvccsdjmqzg  (eu-west-1, PG 17, ACTIVE_HEALTHY)
+==========================================================================
+
+--- 1. Role attributes (SELECT rolname, rolsuper, rolbypassrls FROM pg_roles) ---
+prod (hsuhuvuxfuufrlejsatw):
+  rolname            rolsuper  rolbypassrls
+  anon               false     false
+  authenticated      false     false
+  postgres           false     TRUE
+  service_role       false     TRUE
+  supabase_admin     TRUE      TRUE
+staging (bkxzgkurcqvccsdjmqzg):
+  rolname                   rolsuper  rolbypassrls
+  anon                      false     false
+  authenticated             false     false
+  authenticator             false     false
+  dashboard_user            false     false
+  postgres                  false     TRUE
+  service_role              false     TRUE
+  supabase_admin            TRUE      TRUE
+  supabase_auth_admin       false     false
+  supabase_realtime_admin   false     false
+  supabase_storage_admin    false     false
+NOTE: On Supabase, `postgres` is NOT a superuser (rolsuper=false) but DOES carry
+the BYPASSRLS attribute (rolbypassrls=true). The only rolsuper=true role is
+`supabase_admin` (which owns none of the SECURITY DEFINER functions — see §2).
+CONTRAST (harness): the local release harness bootstraps EmbeddedPostgres as
+`postgres` = a TRUE superuser (tests/release/database.mjs:30 `user: 'postgres'`).
+
+--- 2. SECURITY DEFINER ownership (pg_proc.prosecdef, schema public, by proowner) -
+prod:    owner=postgres   sd_functions=388    (388/388 = 100%)
+staging: owner=postgres   sd_functions=377    (377/377 = 100%)
+harness (D2, repo migrations applied to embedded PG): 377 SD functions,
+        0 unpinned search_path, 262-candidate sentinel sweep = 0 leaks.
+NOTE: No migration in the repo contains OWNER TO / BYPASSRLS / ALTER ROLE
+(verified: 0 of 239 files match). Ownership is therefore never reassigned in
+code; the owner of every SD function = the role that applied the migration =
+`postgres` in all three environments.
+
+--- 3. RLS / FORCE-RLS table counts (pg_class, schema public, relkind='r') --------
+prod:    rls_force=25   rls_no_force=178   rls_off=0   total_public_tables=203
+staging: rls_force=25   rls_no_force=163   rls_off=0   total_public_tables=188
+harness (D1 census): 188 tables, 25 FORCE-RLS tables.
+NOTE: FORCE-RLS count is 25 in ALL THREE environments (consistent).
+FLAG (schema drift): prod total (203) and prod SD count (388) EXCEED
+staging+harness (188 / 377) by ~15 tables / ~11 SD functions, even though both
+clouds are at 239/239 applied migrations (§5). Identical migration set cannot
+produce differing table counts, so prod carries OUT-OF-BAND objects not explained
+by the repo's 239 migrations. Flagged for prod-schema reconciliation (follow-up).
+Does NOT change the ownership answer: postgres owns 100% of SD functions everywhere.
+
+--- 4. supabase_realtime publication membership (pg_publication_tables) -----------
+prod AND staging (IDENTICAL result): 7 tables —
+  lab_orders, medication_batches, patient_visits, prescriptions,
+  products, radiology_orders, stock_movements
+NOTE: 4 of the 7 are patient/clinical tables (patient_visits, prescriptions,
+lab_orders, radiology_orders). This is LIVE configuration on BOTH clouds as of
+2026-12-04, not merely migration text. Patient-data linkage verified in repo:
+  - lab_orders: patient_id uuid NOT NULL REFERENCES public.patients(id);
+    visit_id uuid NOT NULL REFERENCES public.patient_visits(id)
+    (20261229000000_healthcare_clinic_foundation.sql:357-367).
+  - radiology_orders: patient_id (index (business_id, patient_id, created_at DESC),
+    20270103000000_hospital_clinical_flow_radiology_telemedicine.sql:162).
+  - medication_batches / stock_movements / products: patient_id column count = 0.
+  => The premise "none hold patient data" is FALSE. See gate-a-reclassification §12.2(c).
+
+--- 5. Migration ledger (supabase_migrations.schema_migrations) --------------------
+prod:    applied_migrations=239   latest_version=20270127000000
+staging: applied_migrations=239   latest_version=20270127000000
+repo:    239 migration files; latest = 20270127000000 (fix_dispatch_transfer_dispatched_by)
+NOTE: BOTH cloud environments are FULLY MIGRATED to repo HEAD (239/239).
+STATE-CHANGE FLAG: this SUPERSEDES the earlier session record ("prod at
+20270113000000 with 8 unapplied"; "Deploy: NO — 14 migrations would hit prod").
+Production migration state has advanced to HEAD as of 2026-12-04T13:59Z. The
+qualification's deploy-posture premise no longer matches live reality; flagged
+for the principal to reconcile (the realtime-publication migration 20270126000000
+— which puts 4 PHI tables on the realtime surface, §4 — is therefore LIVE on prod).
+
+==========================================================================
+Repository-side evidence (git / files) — items 4(a) and 4(b)
+==========================================================================
+DISPATCH HOTFIX (item 4a) — environment + what failed:
+  - Migration 20270127000000_fix_dispatch_transfer_dispatched_by.sql header:
+    "THE PROBLEM (found 2026-12-04, live: TRF-0006-CS6S, Lilongwe -> Blantyre)".
+  - Commit bcd08e1 (author "Arena Agent", 2026-12-04T05:06:17Z): "Verified on
+    live (Ledgr) and staging: function definition replaced, then TRF-0006-CS6S
+    dispatched inside a rolled-back transaction ... the rollback left all data
+    untouched."
+  - WHAT FAILED: 20270107000000_stock_transfer_uses_source_average_cost.sql
+    redefined dispatch_stock_transfer_atomically; its closing UPDATE also set
+    dispatched_by = v_actor — a column public.stock_transfers has NEVER had
+    (actors recorded as requested_by/approved_by/received_by; dispatching user
+    recorded on stock movements via created_by) — and dropped updated_at=now().
+    Every dispatch of an approved transfer died at that UPDATE with SQLSTATE
+    42703 (column "dispatched_by" of relation "stock_transfers" does not exist);
+    the transfer could never leave 'approved'. The RPC is a single transaction,
+    so each failed dispatch rolled back cleanly — no stock moved, no partial rows
+    — but the document was stuck. FIX: recreate the function with the 20270107
+    costing behaviour byte-for-byte and restore the closing UPDATE to
+    status/dispatched_at/updated_at (as in 20261130000000 / 20261224000003 /
+    20261224000004, which dispatched successfully).
+  - ENVIRONMENT: found in PRODUCTION ("live"); fix applied+verified on prod (Ledgr)
+    AND staging — both now at 20270127000000 (§5).
+
+RFI DROP (item 4b) — who co-signed:
+  - Migration 20270123000000_drop_legacy_9arg_create_construction_rfi.sql header:
+    "WP-18: Construction-co-signed cleanup removing the superseded 9-argument
+    public.create_construction_rfi(uuid,uuid,uuid,text,text,text,text,date,text)
+    overload."
+  - Commit b7c40c9: author gremu-ship-it <285209343+gremu-ship-it@users.noreply.github.com>;
+    SOLE co-author trailer: arena-agent <297053741+arena-agent@users.noreply.github.com> (AI).
+  - PR #385 "Healthcare vertical audit remediation & live-gate hardening
+    (WP-01..WP-11, WP-14, WP-16..WP-18)", user gremu-ship-it, merged
+    2026-12-03T20:51:31Z. b7c40c9 IS an ancestor of origin/main.
+  - Audit docs requiring a Construction-vertical-owner co-signature:
+    cloud-verification-results.md:74,189; defects.md:44; test-plan.md:35;
+    promotion-checklist.md:51 (all say "co-signed by the Construction vertical owner").
+  - => ANSWER: NO human co-signer of record. The only co-signature in the
+    git/PR metadata is arena-agent (AI agent). "Construction-co-signed" is an
+    assertion in the migration header + audit docs, not backed by a named human
+    signatory. Decision-provenance gap of the same class as HEALTH-001/002/003
+    (gate-a-reclassification §11.2). Disposition left to the principal.
+
+==========================================================================
+End of artifact. All connector queries were read-only catalog/count SELECTs.
+==========================================================================

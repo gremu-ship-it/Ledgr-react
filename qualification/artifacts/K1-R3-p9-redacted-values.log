@@ -1,0 +1,77 @@
+==========================================================================
+K1 Round-3 deliverable 4 — P9 unique assignment values, REDACTED
+Generated: 2026-12-04T13:52:25Z
+Method: P9 battery pattern re-run at HEAD (140 raw hits, git grep -I -E -e);
+values extracted from the assignment RHS; each value redacted to first-3-chars +
+length (no full value is written to this artifact). Full-history adjudication
+(86,644 raw hits -> 0 live) remains in K1-02/K1-04; this is the round-3
+redacted enumeration requested by the principal.
+==========================================================================
+
+## adjudicated-synthetic-fixture (K1-04) — 15 unique values
+  Bea***(len=20)               x2    e.g. tests/release/r01-security.test.ts
+  Bea***(len=28)               x2    e.g. tests/release/r02-recovery.test.ts
+  env***(len=17)               x2    e.g. supabase/config.toml
+  not***(len=30)               x2    e.g. tests/ci/supabase-migration-error.test.mjs
+  r01***(len=11)               x2    e.g. tests/release/r01-security.test.ts
+  r01***(len=10)               x2    e.g. tests/release/r01-security.test.ts
+  r02***(len=20)               x2    e.g. tests/release/r02-recovery.test.ts
+  ref***(len=13)               x2    e.g. tests/release/healthcare-pwa-phi-cache.test.ts
+  r13***(len=18)               x1    e.g. tests/release/edge.test.ts
+  r13***(len=26)               x1    e.g. tests/release/edge.test.ts
+  sb-***(len=18)               x1    e.g. tests/release/healthcare-pwa-phi-cache.test.ts
+  ser***(len=12)               x1    e.g. src/dal/repositories/__tests__/posRepository.test.ts
+  tes***(len=10)               x1    e.g. src/lib/ai/__tests__/fallback.test.ts
+  tok***(len=7)                x1    e.g. src/services/__tests__/posService.test.ts
+  tok***(len=7)                x1    e.g. src/pages/settings/__tests__/TeamManagementPageClinicalRoles.test.tsx
+
+## UI/i18n/dependency string — 11 unique values
+  pas***(len=8)                x5    e.g. src/i18n/locales/en.json
+  pas***(len=19)               x5    e.g. src/i18n/locales/en.json
+  pas***(len=15)               x5    e.g. src/i18n/locales/en.json
+  pas***(len=23)               x5    e.g. src/i18n/locales/en.json
+  pas***(len=19)               x5    e.g. src/i18n/locales/en.json
+  @cs***(len=23)               x4    e.g. package-lock.json
+  bea***(len=6)                x4    e.g. src/lib/demo/client.ts
+  Que***(len=11)               x3    e.g. src/i18n/locales/en.json
+  com***(len=22)               x2    e.g. website/package-lock.json
+  spa***(len=22)               x2    e.g. website/package-lock.json
+  sec***(len=13)               x1    e.g. docs/releases/LEDGR_POST_P5E_GATE_CLOSURE_2026-09-24.json
+
+## DSN/test-infra value — 5 unique values
+  127***(len=9)                x23   e.g. scripts/demo/local-replay.mjs
+  pos***(len=8)                x13   e.g. scripts/demo/local-postgres.mjs
+  +26***(len=13)               x7    e.g. qualification/artifacts/K1-04-p9-p10-triage.log
+  /tm***(len=16)               x6    e.g. tests/database/paye_reference.test.js
+  CRE***(len=19)               x2    e.g. qualification/artifacts/D2-storage-layer-run.log
+
+## RESIDUAL — manual review — 25 unique values
+  $PR***(len=26)               x1    e.g. .github/workflows/backup-verify.yml
+  $ST***(len=29)               x1    e.g. .github/workflows/backup-verify.yml
+  ${S***(len=26)               x1    e.g. scripts/ci/migration-conflict-forensics.sh
+  /tm***(len=22)               x1    e.g. tests/database/phase10_integrity.test.js
+  /tm***(len=20)               x1    e.g. tests/database/phase10_remediation.test.js
+  /tm***(len=24)               x1    e.g. tests/database/phase10_2_subtype_repair.test.js
+  /tm***(len=20)               x1    e.g. tests/database/pos_sale_rpc.test.js
+  @az***(len=23)               x1    e.g. website/package-lock.json
+  cre***(len=19)               x1    e.g. docs/releases/LEDGR_P12_PRODUCTION_DEPLOYMENT_2026-09-24.json
+  env***(len=19)               x1    e.g. supabase/config.toml
+  env***(len=18)               x1    e.g. supabase/config.toml
+  env***(len=18)               x1    e.g. supabase/config.toml
+  env***(len=40)               x1    e.g. supabase/config.toml
+  env***(len=40)               x1    e.g. supabase/config.toml
+  fak***(len=24)               x1    e.g. tests/ci/supabase-migration-error.test.mjs
+  inv***(len=7)                x1    e.g. tests/release/edge.test.ts
+  inv***(len=12)               x1    e.g. tests/release/edge.test.ts
+  js-***(len=9)                x1    e.g. package-lock.json
+  nul***(len=11)               x1    e.g. tests/release/r01-security.test.ts
+  ove***(len=10)               x1    e.g. src/dal/repositories/__tests__/posRepository.test.ts
+  pro***(len=10)               x1    e.g. tests/ci/supabase-migration-error.test.mjs
+  r01***(len=15)               x1    e.g. tests/release/r01-security.test.ts
+  r01***(len=10)               x1    e.g. tests/release/r01-security.test.ts
+  r01***(len=12)               x1    e.g. tests/release/r01-security.test.ts
+  rec***(len=29)               x1    e.g. src/dal/repositories/__tests__/ConstructionProcurementRepository.test.ts
+
+SUMMARY: unique=56 raw=140 adjudicated+UI+DSN=31 residual=25
+Residual disposition: each residual row above lists its source path(s); review is
+trivial for documentation/qualification text. No residual requires an INCIDENT record.

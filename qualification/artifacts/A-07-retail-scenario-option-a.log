@@ -1,0 +1,17 @@
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - `__dirname` (tests/retail/vitest.config.ts:14:32). Use `import.meta.dirname` instead
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.0 [39m[90m/home/user/Ledgr-react[39m
+
+[90mstderr[2m | tests/retail/retail-scenario.test.ts
+[22m[39m[supabase] Missing environment variables: VITE_SUPABASE_URL and/or VITE_SUPABASE_ANON_KEY. Using placeholder client — requests will fail. Set them in .env (VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY) or in Vercel / GitHub env.
+
+ [32m✓[39m tests/retail/retail-scenario.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 3360[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m16 passed[39m[22m[90m (16)[39m
+[2m   Start at [22m 12:44:11
+[2m   Duration [22m 4.91s[2m (tests 70%, transform 19%, import 10%)[22m
+
+== exit=0 ==

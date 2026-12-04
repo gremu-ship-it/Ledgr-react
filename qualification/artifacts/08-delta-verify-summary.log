@@ -1,0 +1,58 @@
+== MECHANICAL DELTA VERIFICATION 90dd633283a44efe7152c947f61d1cb9cdcaf7e5..7c6731d67296026b2bb4908defbe2ef90bf193fd — 2026-12-04T07:10:15Z
+
+## ancestry
+base is ancestor of head: TRUE
+
+## commit count
+68
+
+## merge commits (PR boundaries)
+7c6731d Merge pull request #388 from gremu-ship-it/arena/f61e1c54-ledgr-react
+6d9cac5 Merge pull request #387 from gremu-ship-it/arena/eb2bf138-ledgr-react
+0b65c6e Merge pull request #386 from gremu-ship-it/arena/cf4f81a3-ledgr-react
+ab6e826 Merge pull request #385 from gremu-ship-it/arena/0bc31ffb-ledgr-react
+9c8bd56 Merge remote-tracking branch 'origin/main' into arena/0bc31ffb-ledgr-react Co-authored-by: arena-agent <297053741+arena-agent@users.noreply.github.com>
+2957a39 Merge pull request #203 from gremu-ship-it/arena/a0e65b4d-ledgr-react
+ecc44b7 Merge branch 'main' into arena/a0e65b4d-ledgr-react
+fb89160 Merge pull request #207 from gremu-ship-it/arena/8b80ec34-ledgr-react
+f1e05b1 Merge pull request #230 from gremu-ship-it/arena/512493f5-ledgr-react
+3a98965 Merge branch 'main' into arena/512493f5-ledgr-react
+54f29ad Merge pull request #237 from gremu-ship-it/arena/b25f5c5b-ledgr-react
+
+## diffstat by top-level area (files changed)
+     63 src
+     40 tests
+     17 scripts
+     16 supabase
+     14 docs
+      2 .github
+      1 vitest.config.ts
+      1 vite.config.ts
+      1 DEMO_SEED_REPORT.md
+
+## diffstat by 2-level area
+     25 tests/audit
+     21 src/services
+     20 src/lib
+     16 supabase/migrations
+     13 docs/audit
+     12 tests/release
+      9 scripts/demo
+      8 src/pages
+      5 scripts/ci
+      4 src/dal
+      4 src/components
+      3 src/hooks
+      2 tests/ci
+      2 .github/workflows
+      1 vitest.config.ts
+      1 vite.config.ts
+      1 tests/database
+      1 src/types
+      1 src/store
+      1 src/i18n
+      1 scripts/verify-backup.sh
+      1 scripts/database
+      1 scripts/cron-jobs.sql
+      1 docs/architecture
+      1 DEMO_SEED_REPORT.md

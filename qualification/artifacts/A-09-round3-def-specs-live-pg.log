@@ -1,0 +1,29 @@
+# Round-3 item 1 — live-PG release specs: DEF-09 / DEF-10a / DEF-10c
+# Executed: 2026-12-04T13:43:20Z · embedded PostgreSQL 17.10 · node v22.22.3 · vitest vitest/5.1.0 linux-x64 node-v22.22.3
+# Command: LEDGR_TEST_ENV=local npx vitest run --config tests/release/vitest.config.ts tests/release/healthcare-def09-bill-items.test.ts tests/release/healthcare-def10a-override.test.ts tests/release/healthcare-def10c-lab-verify.test.ts
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.0 [39m[90m/home/user/Ledgr-react[39m
+
+ [32m✓[39m tests/release/healthcare-def10c-lab-verify.test.ts[2m > [22mDEF-10c — verified lab result overwrite guard (live PG)[2m > [22mT1: the service optimistic-lock predicate matches 1 row before verification and 0 rows after[32m 15[2mms[22m[39m
+ [32m✓[39m tests/release/healthcare-def10c-lab-verify.test.ts[2m > [22mDEF-10c — verified lab result overwrite guard (live PG)[2m > [22mT2 control: WITHOUT the predicate the DB still overwrites a verified row — enforcement is service-side, not a DB lock[32m 8[2mms[22m[39m
+ [32m✓[39m tests/release/healthcare-def10c-lab-verify.test.ts[2m > [22mDEF-10c — verified lab result overwrite guard (live PG)[2m > [22mT3 schema facts: verified_at exists on lab_order_items and lab_orders; no verification trigger on lab_order_items[32m 6[2mms[22m[39m
+ [32m✓[39m tests/release/healthcare-def10a-override.test.ts[2m > [22mDEF-10a — prescription safety override: client guard + server-side classification (live PG)[2m > [22mguard: unacknowledged allergy conflict (penicillin × amoxicillin) throws[32m 2[2mms[22m[39m
+ [32m✓[39m tests/release/healthcare-def10a-override.test.ts[2m > [22mDEF-10a — prescription safety override: client guard + server-side classification (live PG)[2m > [22mguard: unacknowledged major interaction (warfarin × ibuprofen) throws[32m 1[2mms[22m[39m
+ [32m✓[39m tests/release/healthcare-def10a-override.test.ts[2m > [22mDEF-10a — prescription safety override: client guard + server-side classification (live PG)[2m > [22mguard: acknowledged allergy warning WITHOUT a reason still throws — the justification is mandatory (DEF-10a core fix)[32m 0[2mms[22m[39m
+ [32m✓[39m tests/release/healthcare-def10a-override.test.ts[2m > [22mDEF-10a — prescription safety override: client guard + server-side classification (live PG)[2m > [22mguard: acknowledged + ≥3-char reason produces the [Safety Override Confirmed] summary; empty reason throws first[32m 1[2mms[22m[39m
+ [32m✓[39m tests/release/healthcare-def10a-override.test.ts[2m > [22mDEF-10a — prescription safety override: client guard + server-side classification (live PG)[2m > [22mguard: no allergy, no interaction → no warnings, no summary (clean prescription untouched)[32m 1[2mms[22m[39m
+ [32m✓[39m tests/release/healthcare-def10a-override.test.ts[2m > [22mDEF-10a — prescription safety override: client guard + server-side classification (live PG)[2m > [22mSERVER-SIDE: clinician-role raw SQL INSERT of an allergy-conflicting prescription SUCCEEDS (00000) — no DB safety guard exists[32m 8[2mms[22m[39m
+ [32m✓[39m tests/release/healthcare-def10a-override.test.ts[2m > [22mDEF-10a — prescription safety override: client guard + server-side classification (live PG)[2m > [22mschema facts: no allergy/override/acknowledgement/safety column exists on prescriptions or prescription_items[32m 3[2mms[22m[39m
+ [32m✓[39m tests/release/healthcare-def10a-override.test.ts[2m > [22mDEF-10a — prescription safety override: client guard + server-side classification (live PG)[2m > [22mschema facts: no safety-related trigger on prescriptions or prescription_items[32m 1[2mms[22m[39m
+ [32m✓[39m tests/release/healthcare-def09-bill-items.test.ts[2m > [22mDEF-09 — bill quantity_dispensed strictness + consultation gating (live PG data)[2m > [22mpure builder: default input bills exactly the CONSULTATION_FEE line[32m 2[2mms[22m[39m
+ [32m✓[39m tests/release/healthcare-def09-bill-items.test.ts[2m > [22mDEF-09 — bill quantity_dispensed strictness + consultation gating (live PG data)[2m > [22mpure builder: consultationFee 0 gates the consultation line off; triageFee only bills when > 0[32m 1[2mms[22m[39m
+ [32m✓[39m tests/release/healthcare-def09-bill-items.test.ts[2m > [22mDEF-09 — bill quantity_dispensed strictness + consultation gating (live PG data)[2m > [22mlive-PG rows: un-dispensed prescription line is omitted; dispensed line bills quantity_dispensed × unit_price[32m 3[2mms[22m[39m
+ [32m✓[39m tests/release/healthcare-def09-bill-items.test.ts[2m > [22mDEF-09 — bill quantity_dispensed strictness + consultation gating (live PG data)[2m > [22mlive-PG rows with includeConsultation:false shape (fee 0): only clinical service lines remain[32m 2[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[32m15 passed[39m[22m[90m (15)[39m
+[2m   Start at [22m 13:43:21
+[2m   Duration [22m 7.72s[2m (tests 90%, import 7%, transform 2%)[22m
+
+EXIT=0

@@ -1,0 +1,23 @@
+== MIGRATION INTEGRITY — 2026-12-04T07:10:32Z
+## migration files: status breakdown (A=added, M=modified, D=deleted)
+     14 A
+      2 M
+## any MODIFIED or DELETED existing migration? (M/D lines below; empty = all additions)
+M	supabase/migrations/20261028000000_construction_projects.sql
+M	supabase/migrations/20261102000000_remove_legacy_pos_pin_non_retail.sql
+
+## added migration files:
+20270114000000_fix_dispense_stock_movement_date.sql
+20270115000000_fix_healthcare_sequence_rpc_auth.sql
+20270116000000_harden_healthcare_rbac_accountant_auditor.sql
+20270117000000_healthcare_appointment_and_visit_invoice_guards.sql
+20270118000000_fix_bed_allocation_uniqueness_and_atomic_adt_rpcs.sql
+20270119000000_insurance_claim_invoice_sync.sql
+20270120000000_healthcare_triage_trigger_audit_and_force_rls.sql
+20270121000000_healthcare_atomic_invoice_finalize_and_pay.sql
+20270122000000_healthcare_atomic_receive_medication_batch.sql
+20270123000000_drop_legacy_9arg_create_construction_rfi.sql
+20270124000000_healthcare_multi_site_branch_isolation.sql
+20270125000000_healthcare_consultation_signed_lock_and_addenda.sql
+20270126000000_healthcare_realtime_publication_and_tax_config.sql
+20270127000000_fix_dispatch_transfer_dispatched_by.sql

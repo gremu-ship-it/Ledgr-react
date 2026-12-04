@@ -1,0 +1,20 @@
+== OPEN-ITEM STATUS CHECK vs delta — 2026-12-04T07:10:55Z
+## WP-20: isRpcMissingError legacy fallback still in inpatientService.ts?
+636:function isRpcMissingError(error: unknown): boolean {
+664:    if (error && !isRpcMissingError(error)) throw error;
+777:    if (error && !isRpcMissingError(error)) throw error;
+890:    if (error && !isRpcMissingError(error)) throw error;
+  count: 4
+
+## did the delta change inpatientService.ts around that fallback?
++function isRpcMissingError(error: unknown): boolean {
++    if (error && !isRpcMissingError(error)) throw error;
++    if (error && !isRpcMissingError(error)) throw error;
++    if (error && !isRpcMissingError(error)) throw error;
+
+## WP-19b: any SMTP / realtime-health repo change in delta?
+  (none — WP-19b remains an ops/staging item, not repo)
+
+## migration 20270126000000 (realtime publication) — is it DEF-18a (repo) not DEF-18b (staging)?
+supabase/migrations/20270126000000_healthcare_realtime_publication_and_tax_config.sql
+  -> repo-side realtime publication present (DEF-18a); staging db_connected (DEF-18b) is ops

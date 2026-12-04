@@ -1,0 +1,55 @@
+== SRC/PRODUCT DELTA CLASSIFICATION — 2026-12-04T07:10:45Z
+## src changes by vertical tag (healthcare/construction/manufacturing/pos/retail vs shared):
+  healthcare-ish files: 28
+  construction-ish files: 3
+  manufacturing-ish files: 1
+sed: -e expression #1, char 11: unknown option to `s'
+
+## non-test src files changed (product code, excluding *.test.*):
+src/components/healthcare/AddToQueueModal.tsx
+src/components/healthcare/EnterLabResultModal.tsx
+src/components/healthcare/PatientRegistrationModal.tsx
+src/dal/types/database.generated.ts
+src/dal/types/database.ts
+src/hooks/useHealthcareRealtime.ts
+src/hooks/usePermissions.ts
+src/i18n/locales/en.json
+src/lib/ai/context.ts
+src/lib/cacheWipe.ts
+src/lib/healthcare/accommodation.ts
+src/lib/healthcare/money.ts
+src/lib/healthcare/tax.ts
+src/lib/queryPersister.ts
+src/lib/swApiCachePolicy.ts
+src/pages/BranchesPage.tsx
+src/pages/healthcare/BillingPage.tsx
+src/pages/healthcare/ConsultationRoomPage.tsx
+src/pages/healthcare/HealthcareWorkspacePage.tsx
+src/pages/healthcare/LabStation.tsx
+src/pages/healthcare/MedicalInventoryStation.tsx
+src/pages/healthcare/PatientsPage.tsx
+src/pages/healthcare/TriageStation.tsx
+src/services/clinicalFlowService.ts
+src/services/dataBackupService.ts
+src/services/doctorFeeService.ts
+src/services/healthcareCatalogueService.ts
+src/services/healthcareDashboardService.ts
+src/services/healthcareInventoryService.ts
+src/services/healthcareService.ts
+src/services/inpatientService.ts
+src/services/insuranceService.ts
+src/services/labService.ts
+src/services/pharmacyService.ts
+src/services/radiologyService.ts
+src/services/telemedicineService.ts
+src/store/useAppStore.ts
+src/types/healthcare.ts
+
+## PR #388 queue-feature files present?
+src/components/healthcare/AddToQueueModal.tsx
+src/components/healthcare/__tests__/AddToQueueModal.test.tsx
+src/pages/healthcare/TriageStation.tsx
+src/services/clinicalFlowService.ts
+
+## PR #387 dispatch-fix files present? (migration already confirmed)
+supabase/migrations/20270127000000_fix_dispatch_transfer_dispatched_by.sql

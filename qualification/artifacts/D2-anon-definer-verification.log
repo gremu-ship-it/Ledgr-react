@@ -1,0 +1,12 @@
+# D2 supplementary verification — the three anon-callable SECURITY DEFINER functions that returned rows
+# (executed 2026-12-04, embedded PG 17.10, throwaway probe zz-d2-debug3, since removed from the tree)
+# Context: d2-storage-layer-round3.test.ts sentinel sweep reported anonCallsOk=3 with
+# anonReturnedRows=[user_has_role, ledgr_monthly_document_count, _ledgr_pos_actor_name].
+# Scalar functions always return one row; this probe verified the VALUES are guarded.
+
+ANON-RESULT: user_has_role(bizB, first user_role label)            -> [{"v":false}]   (anon is not a member)
+ANON-RESULT: ledgr_monthly_document_count(bizB)                    -> [{"v":null}]   (is_business_member guard, 20260921000002:56)
+ANON-RESULT: _ledgr_pos_actor_name(bizB)                           -> [{"v":null}]   (bizB is not an auth.users id)
+AUTH-A-QUERYING-B: org-A owner calls ledgr_monthly_document_count(bizB) -> [{"v":null}]  (cross-org count guarded)
+
+Conclusion: 0 sentinel leaks, 0 cross-org value leaks. The 26 public-schema definer functions with default PUBLIC execute (D2.3 enumeration) are trigger/guard predicates or membership-checked RPCs; none returned org-B data to a non-member. Hardening observation recorded in gate-d.md (revoke PUBLIC execute where only authenticated needs it) — recorded, not fixed, per the no-fixes-during-qualification rule.

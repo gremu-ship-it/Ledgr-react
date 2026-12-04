@@ -1,0 +1,151 @@
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - `__dirname` (qualification/probes/vitest.config.ts:17:32). Use `import.meta.dirname` instead
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v5.1.0 /home/user/Ledgr-react
+
+stdout | qualification/probes/d2-storage-layer-round3.test.ts
+[D2] seeded org-B invoice=213a38fa…
+[D2] fixture PG=17.10 bizA=1ec2caa4… bizB=5801cf93… patA=1be581c9… visitB=8afaa310… rxItemB=89ae5fd8… webhookB=ec5109f7… apiKeyB=6237d37a… webhookSecret=<redacted,64 chars>
+
+stdout | qualification/probes/d2-storage-layer-round3.test.ts > D2.1 — anonymous-key probes (FIRST per round-3 item 8) > anon gets 0 rows or a denial on every surface; no anon write is ever accepted
+[D2.1] anon report: {
+ "PHI.patients": "read:DENIED(42501) write:DENIED(42501)",
+ "PHI.patient_visits": "read:DENIED(42501) write:DENIED(42501)",
+ "PHI.prescriptions": "read:DENIED(42501) write:DENIED(42501)",
+ "FINANCIAL.expenses": "read:DENIED(42501) write:DENIED(42501)",
+ "FINANCIAL.invoices": "read:DENIED(42501) write:DENIED(42501)",
+ "CREDENTIAL.webhooks": "read:DENIED(42501) write:DENIED(42501)",
+ "CREDENTIAL.api_keys": "read:DENIED(42501) write:DENIED(42501)",
+ "CREDENTIAL.api_usage": "read:DENIED(42501) write:DENIED(42501)"
+}
+
+stdout | qualification/probes/d2-storage-layer-round3.test.ts > D2.2 — cross-organisation probes (FIRST per round-3 item 8) > org-A owner reads 0 of org-B rows on every surface
+[D2.2 select] report: {
+ "PHI.patients": "EMPTY",
+ "PHI.patient_visits": "EMPTY",
+ "PHI.prescriptions": "EMPTY",
+ "FINANCIAL.expenses": "EMPTY",
+ "FINANCIAL.invoices": "EMPTY",
+ "CREDENTIAL.webhooks": "DENIED(42501)",
+ "CREDENTIAL.api_keys": "DENIED(42501)",
+ "CREDENTIAL.api_usage": "N/A(no business_id column)"
+}
+
+stdout | qualification/probes/d2-storage-layer-round3.test.ts > D2.3 — SECURITY DEFINER sweep (FIRST per round-3 item 8) > enumerates every SECURITY DEFINER function: search_path pinning + PUBLIC-execute exposure
+[D2.3 enumeration] {
+ "total_definer": 377,
+ "public_schema": 377,
+ "public_unpinned_search_path": 0,
+ "public_default_public_execute": 26,
+ "unpinned_sample": [],
+ "public_exec_sample": [
+  "seed_partner_feature_flags()",
+  "enforce_partner_client_limit()",
+  "user_has_role(p_business_id uuid, p_min_role user_role)",
+  "enforce_expense_payment_allowed()",
+  "protect_partner_commercial_fields()",
+  "enforce_invoice_payment_allowed()",
+  "_ledgr_pos_actor_name(p_uid uuid)",
+  "_ledgr_apply_stock_movement_balance()",
+  "_ledgr_before_insert_expenses_quota()",
+  "_ledgr_before_insert_payroll_runs_quota()",
+  "_ledgr_before_insert_invoices_quota()",
+  "guard_bank_account_business_scope()",
+  "guard_bank_statement_metadata_business_scope()",
+  "guard_bank_reconciliation_match_business()",
+  "_ledgr_validate_subcontractor_profile_scope()",
+  "_ledgr_validate_subcontract_scope()",
+  "healthcare_assert_insurance_provider_scope()",
+  "healthcare_assert_insurance_claim_scope()",
+  "healthcare_assert_insurance_claim_item_scope()",
+  "healthcare_assert_doctor_contract_scope()"
+ ]
+}
+
+stdout | qualification/probes/d2-storage-layer-round3.test.ts > D2.3 — SECURITY DEFINER sweep (FIRST per round-3 item 8) > sentinel-leak sweep: every public definer function callable by anon/authenticated/PUBLIC returns no org-B sentinel data
+[D2.3 sentinel sweep] {
+ "candidates": 262,
+ "called": 262,
+ "deniedCalls": 465,
+ "emptyResults": 7,
+ "rowsNoSentinel": 52,
+ "timeout": 0,
+ "skipped": 0,
+ "anonCallsOk": 3,
+ "authCallsOk": 56,
+ "anonReturnedRows": [
+  "user_has_role",
+  "ledgr_monthly_document_count",
+  "_ledgr_pos_actor_name"
+ ],
+ "authReturnedRows_sample": [
+  "business_partner_id",
+  "is_platform_admin",
+  "is_partner_admin",
+  "can_read_partner_peer_business",
+  "can_write_business_data",
+  "can_read_partner_client",
+  "is_partner_business_admin",
+  "is_business_member",
+  "can_admin_business_data",
+  "can_view_payroll",
+  "can_write_payroll",
+  "can_read_audit",
+  "user_has_role",
+  "can_write_sales_data",
+  "current_user_role"
+ ],
+ "skipped_sample": [],
+ "leaks": []
+}
+
+stdout | qualification/probes/d2-storage-layer-round3.test.ts > D2.4 — the 10 zero-policy tables (LAST per round-3 item 8) > authenticated gets 0 rows (or a denial) on every zero-policy table; service-role read works
+[D2.4] authenticated: {
+ "profiles": "DENIED(42501)",
+ "ai_insights_usage": "DENIED(42501)",
+ "api_usage": "DENIED(42501)",
+ "business_terms_acceptances": "DENIED(42501)",
+ "phone_accounts": "DENIED(42501)",
+ "pos_approvals": "DENIED(42501)",
+ "pos_corrections": "DENIED(42501)",
+ "pos_held_orders": "DENIED(42501)",
+ "subscription_reminders_sent": "DENIED(42501)",
+ "support_agent_usage": "DENIED(42501)"
+}
+[D2.4] service_role: {
+ "profiles": "OK(count=0)",
+ "ai_insights_usage": "OK(count=0)",
+ "api_usage": "OK(count=0)",
+ "business_terms_acceptances": "OK(count=0)",
+ "phone_accounts": "OK(count=0)",
+ "pos_approvals": "OK(count=0)",
+ "pos_corrections": "OK(count=0)",
+ "pos_held_orders": "OK(count=0)",
+ "subscription_reminders_sent": "OK(count=0)",
+ "support_agent_usage": "OK(count=0)"
+}
+
+stdout | qualification/probes/d2-storage-layer-round3.test.ts > D2.4 — the 10 zero-policy tables (LAST per round-3 item 8) > authenticated INSERT on every zero-policy table is denied or rejected pre-RLS (recorded); nothing lands
+[D2.4 insert] {
+ "profiles": "DENIED(42501)",
+ "ai_insights_usage": "DENIED(42501)",
+ "api_usage": "DENIED(42501)",
+ "business_terms_acceptances": "DENIED(42501)",
+ "phone_accounts": "DENIED(42501)",
+ "pos_approvals": "DENIED(42501)",
+ "pos_corrections": "DENIED(42501)",
+ "pos_held_orders": "DENIED(42501)",
+ "subscription_reminders_sent": "DENIED(42501)",
+ "support_agent_usage": "DENIED(42501)"
+}
+
+ ✓ qualification/probes/d2-storage-layer-round3.test.ts (8 tests) 2890ms
+   ✓ D2.3 — SECURITY DEFINER sweep (FIRST per round-3 item 8) (2)
+     ✓ sentinel-leak sweep: every public definer function callable by anon/authenticated/PUBLIC returns no org-B sentinel data 445ms
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  13:49:25
+   Duration  3.08s (tests 97%, transform 1%, import 1%)
+

@@ -1,0 +1,23 @@
+==================================================================
+K1-R3 canary battery — 2026-12-04T13:54:37Z
+throwaway repo: /tmp/k1-r3-canary-5294/repo (no remote, never pushed)
+NOTE: provider-shaped canary values are assembled from fragments in this
+      script so no complete token literal exists in committed source
+      (GitHub push protection GH013 blocked the unfragmented revision);
+      planted values remain synthetic and meaningless.
+==================================================================
+DETECTED   P10 .env-file-in-history (canaries/p10-env/.env)
+DETECTED   P2  dsn-with-credentials
+DETECTED   P3  pem-private-key
+DETECTED   P4  aws-access-key-id
+DETECTED   P5  github-token
+DETECTED   P6  stripe-anthropic-keys
+DETECTED   P7  slack-token
+DETECTED   P8  google-api-key
+DETECTED   P9  secret-assignment
+DETECTED   ENVKEY env-key-name-literal
+CLEAN      control file flagged by 0 patterns
+------------------------------------------------------------------
+SUMMARY: detected=10 missed_or_fp=0
+CLEANUP: throwaway repo deleted; real repo untouched (HEAD 1b9cb39e8dd03befa76cb28714dda3128b511af0, 0 canary files)
+battery end: 2026-12-04T13:54:37Z

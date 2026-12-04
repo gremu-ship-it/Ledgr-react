@@ -1,0 +1,7 @@
+== isRpcMissingError at BASE 90dd633283a44efe7152c947f61d1cb9cdcaf7e5 vs HEAD — 2026-12-04T07:11:02Z
+at base 90dd633: 0
+FILE-ABSENT-OR-0
+at head  7c6731d: 4
+
+=> WP-20 (remove isRpcMissingError fallback) is STILL OPEN at head: TRUE-remains
+=> WP-19b (SMTP/realtime-health ops) repo-neutral: confirmed above

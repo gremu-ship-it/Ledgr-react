@@ -1,0 +1,26 @@
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - `__dirname` (qualification/probes/vitest.config.ts:17:32). Use `import.meta.dirname` instead
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.0 [39m[90m/home/user/Ledgr-react[39m
+
+[90mstdout[2m | qualification/probes/d1-classification-inventory.test.ts
+[22m[39m[D1] fixture PG=17.10 migrations replayed=239
+
+[90mstdout[2m | qualification/probes/d1-classification-inventory.test.ts[2m > [22m[2mD1 — full-platform sensitivity classification inventory (188-table census reconciled)
+[22m[39m[D1] relkind breakdown: {"r":188,"v":25}
+
+[90mstdout[2m | qualification/probes/d1-classification-inventory.test.ts[2m > [22m[2mD1 — full-platform sensitivity classification inventory (188-table census reconciled)
+[22m[39m[D1] tables classified: {"PHI":30,"CREDENTIAL":8,"FINANCIAL":73,"PII":4,"OPERATIONAL":73}
+[D1] columns classified: {"PHI":392,"CREDENTIAL":20,"FINANCIAL":616,"PII":65,"OPERATIONAL":1568}
+[D1] PHI tables (30): bed_allocations, business_invitations, business_users, businesses, clinical_consultation_addenda, clinical_consultations, clinical_procedure_orders, dispensation_records, doctor_fee_contracts, doctor_fee_earnings, healthcare_appointments, hospital_beds, hospital_wards, inpatient_care_logs, insurance_claim_items, insurance_claims, insurance_providers, invoices, lab_order_items, lab_orders, lab_specimens, medication_batches, patient_admissions, patient_visits, patients, prescription_items, prescriptions, products, radiology_order_items, radiology_orders
+[D1] tables with CREDENTIAL columns (10): api_keys(key_hash,key_prefix); api_usage(api_key,api_key_id); audit_log(session_id); business_invitations(token); business_users(invitation_token); phone_accounts(temporary_password); pos_approvals(token); pos_price_overrides(token); webhook_deliveries(id,webhook_id,event,payload,status_code,response_body,attempt,delivered_at,created_at); webhooks(secret)
+[D1] artifacts written: D1-classification-inventory.json + D1-classification-inventory.md
+
+ [32m✓[39m qualification/probes/d1-classification-inventory.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 2227[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m   Start at [22m 13:44:48
+[2m   Duration [22m 2.44s[2m (tests 95%, transform 3%, import 2%)[22m
+

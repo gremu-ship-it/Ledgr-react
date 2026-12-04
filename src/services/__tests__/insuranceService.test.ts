@@ -96,7 +96,9 @@ const {
   createInsuranceProvider,
   generateClaimNumber,
   getInsuranceProviders,
+  setInsuranceProviderActive,
   settleInsuranceClaim,
+  updateInsuranceProvider,
 } = await import('../insuranceService');
 
 const BUSINESS_ID = '11111111-1111-4111-8111-111111111111';
@@ -342,6 +344,137 @@ describe('claim numbering and directory', () => {
       business_id: BUSINESS_ID,
       name: 'NICO General',
     });
+  });
+
+  it('provisions an AR customer contact for a new provider and links it (HEALTH-004 Tier-1)', async () => {
+    ins.handlers.set('insurance_providers', (operation) =>
+      operation === 'insert'
+        ? {
+            data: {
+              id: 'provider-1',
+              business_id: BUSINESS_ID,
+              name: 'NICO General',
+              default_copay_percent: '10',
+              credit_period_days: '30',
+              is_active: true,
+              created_at: '',
+              updated_at: '',
+            },
+            error: null,
+          }
+        : {
+            data: {
+              id: 'provider-1',
+              business_id: BUSINESS_ID,
+              name: 'NICO General',
+              contact_id: 'contact-9',
+              default_copay_percent: '10',
+              credit_period_days: '30',
+              is_active: true,
+              created_at: '',
+              updated_at: '',
+            },
+            error: null,
+          },
+    );
+    ins.handlers.set('contacts', (operation) =>
+      operation === 'insert' ? { data: { id: 'contact-9' }, error: null } : { data: null, error: null },
+    );
+
+    const provider = await createInsuranceProvider(BUSINESS_ID, {
+      name: 'NICO General',
+      default_copay_percent: 10,
+      credit_period_days: 30,
+      is_active: true,
+    });
+
+    expect(provider.contact_id).toBe('contact-9');
+    const contactInsert = ins.calls.find(
+      (call) => call.table === 'contacts' && call.operation === 'insert',
+    );
+    expect(contactInsert?.values).toMatchObject({
+      business_id: BUSINESS_ID,
+      contact_type: 'customer',
+      name: 'NICO General',
+      is_active: true,
+      wht_exempt: false,
+    });
+    const linkUpdate = ins.calls.find(
+      (call) => call.table === 'insurance_providers' && call.operation === 'update',
+    );
+    expect(linkUpdate?.values).toMatchObject({ contact_id: 'contact-9' });
+    expect(linkUpdate?.filters).toContainEqual(['eq', ['id', 'provider-1']]);
+  });
+
+  it('renames the linked contact when a provider is renamed', async () => {
+    ins.handlers.set('insurance_providers', () => ({
+      data: {
+        id: 'provider-1',
+        business_id: BUSINESS_ID,
+        name: 'NICO General Malawi',
+        contact_id: 'contact-9',
+        default_copay_percent: '10',
+        credit_period_days: '30',
+        is_active: true,
+        created_at: '',
+        updated_at: '',
+      },
+      error: null,
+    }));
+    ins.handlers.set('contacts', () => ({ data: null, error: null }));
+
+    await updateInsuranceProvider(BUSINESS_ID, 'provider-1', { name: 'NICO General Malawi' });
+
+    const contactUpdate = ins.calls.find(
+      (call) => call.table === 'contacts' && call.operation === 'update',
+    );
+    expect(contactUpdate?.values).toMatchObject({ name: 'NICO General Malawi' });
+    expect(contactUpdate?.filters).toContainEqual(['eq', ['id', 'contact-9']]);
+  });
+
+  it('deactivates the linked contact when a provider is deactivated', async () => {
+    ins.handlers.set('insurance_providers', () => ({
+      data: {
+        id: 'provider-1',
+        business_id: BUSINESS_ID,
+        name: 'NICO General',
+        contact_id: 'contact-9',
+        default_copay_percent: '10',
+        credit_period_days: '30',
+        is_active: false,
+        created_at: '',
+        updated_at: '',
+      },
+      error: null,
+    }));
+    ins.handlers.set('contacts', () => ({ data: null, error: null }));
+
+    await setInsuranceProviderActive(BUSINESS_ID, 'provider-1', false);
+
+    const contactUpdate = ins.calls.find(
+      (call) => call.table === 'contacts' && call.operation === 'update',
+    );
+    expect(contactUpdate?.values).toMatchObject({ is_active: false });
+  });
+
+  it('leaves contacts untouched when the provider has no linked contact', async () => {
+    ins.handlers.set('insurance_providers', () => ({
+      data: {
+        id: 'provider-1',
+        business_id: BUSINESS_ID,
+        name: 'Legacy Provider',
+        default_copay_percent: '10',
+        credit_period_days: '30',
+        is_active: true,
+        created_at: '',
+        updated_at: '',
+      },
+      error: null,
+    }));
+
+    await updateInsuranceProvider(BUSINESS_ID, 'provider-1', { name: 'Legacy Provider' });
+
+    expect(ins.calls.find((call) => call.table === 'contacts')).toBeUndefined();
   });
 
   it('lists providers alphabetically within the tenant', async () => {

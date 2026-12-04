@@ -1,0 +1,40 @@
+== convergence/pos-pin test coverage — 2026-12-04T07:10:40Z
+## tests added/changed touching these two migrations:
+tests/ci/migration-collision.test.mjs
+tests/ci/supabase-migration-error.test.mjs
+tests/database/construction_projects_convergence.test.js
+
+## construction_projects_convergence.test.js — what it asserts (head):
+// Pre-deploy verification for the convergent construction project migrations
+// (20261028000000 Phase A, 20261030000000 BOQ, 20261031000001 valuations).
+//
+// WHY THIS EXISTS
+// ---------------
+// On 2026-10-18 the production deploy (Deploy #224, run 39118959766) failed on
+// the FIRST statement of Phase A and then failed twice more, identically:
+//
+//   ERROR: relation "projects" already exists (SQLSTATE 42P07)
+//
+// Production's supabase_migrations.schema_migrations did not record version
+// 20261028000000 — `db push` listed the file as pending — yet public.projects
+// existed there. The objects had reached that database outside `supabase db
+// push`: a hand application (the Supabase SQL editor, or psql) commits every
+// statement it manages to run and records no migration version, so the schema
+// moved while the history did not. Retrying cannot fix that, which is what the
+// three attempts in the log proved.
+//
+// The migrations were therefore rewritten to CONVERGE: guarded DDL (IF NOT
+// EXISTS, DROP ... IF EXISTS, CREATE OR REPLACE, ADD COLUMN IF NOT EXISTS) plus
+// additive re-assertion of the declared NOT NULL / DEFAULT / CHECK contracts,
+// behind a guard that refuses a public.projects which is not this migration's
+// table.
+//
+// This harness reproduces all three database states that matter and asserts:
+//
+//   1. HAND-APPLIED (the production case): every object already exists and the
+//      version is not recorded, so `db push` re-applies the file. It must
+//      succeed and must not change anything — the resulting schema has to be
+//      entry-for-entry identical to a clean replay.
+
+## migration-head allowlist: are 20261028000000 / 20261102000000 referenced?
+  (not in allowlist — allowlist tracks NEW healthcare/foundation heads only)

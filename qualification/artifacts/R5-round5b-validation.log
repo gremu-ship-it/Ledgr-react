@@ -1,0 +1,54 @@
+# R5-round5b validation — prepared + corpus migrations executed against local embedded PostgreSQL 17.10
+# Ran: 2026-12-04T16:25:04Z (Stage-1 item-2 change-4 re-run: scenario S5 added — before/after catalog
+#        comparison proving the adoption is a NO-OP on a prod-shaped estate; principal directive 2026-12-04)
+# Harness: qualification/artifacts/r5-round5b-validation.mjs (node v22.22.3; embedded-postgres + pg devDependencies)
+# LOCAL ONLY — production (hsuhuvuxfuufrlejsatw) and staging (bkxzgkurcqvccsdjmqzg) untouched; no cloud writes.
+# Files under test:
+#   qualification/prepared-migrations/20270128000000_round5_partA_revoke_and_realtime_prepared.sql
+#   qualification/prepared-migrations/20270128000100_round5_partB_log_table_change_search_path_prepared.sql
+#   supabase/migrations/20270128000200_round5_adopt_prod_protective_triggers.sql   (promoted to corpus, keeper-only)
+#   qualification/prepared-migrations/20270128000400_round6_dedup_audit_triggers_prepared.sql   (gated: restore drill)
+#   qualification/prepared-migrations/20270128000300_round5_drop_outofband_tables_prepared.sql   (gated: backup + release)
+# COMPLETE raw harness+server output: qualification/artifacts/R5-round5b-validation.raw.log
+
+S1: Part A + Part B against prod-shape stubs
+  PASS S1 PRE: prod shape (anon executes; 11 granted; unpinned; 7 published)
+  PASS S1 APPLY: Part A ran clean (post-checks passed)
+  PASS S1 POST-A: execute revoked; 15 tables zero privs; PHI unpublished
+  PASS S1 APPLY: Part B ran clean (post-checks passed)
+  PASS S1 POST-B: pinned; body BYTE-IDENTICAL; SD + triggers intact
+  PASS S1 IDEM: re-apply of Part A + Part B clean
+  PASS S1 IDEM: skip notices present
+  PASS S1 RB: RESET + rollbacks restore the exact pre-state
+S2: adoption migration on fresh shape (+ functional firing)
+  PASS S2 APPLY: adoption ran clean (post-checks passed)
+  PASS S2 POST: 9 functions, 19 triggers, pin, SD shape, no duplicates
+  PASS S2 IDEM: re-apply all-skip
+  PASS S2 FUNC: audit writes are SINGLE (not doubled) + hash-chained
+  PASS S2 FUNC: audit_log immutability
+  PASS S2 FUNC: balance-on-posting
+  PASS S2 FUNC: balanced posting succeeds + posted_at stamped
+  PASS S2 FUNC: posted-line freeze
+  PASS S2 FUNC: period close blocked by drafts, then stamps closed_at/closed_by
+  PASS S2 FUNC: closed-period write block
+  PASS S2 FUNC: IAS 21 currency lock
+  PASS S2 FUNC: stock immutability
+S4: gated dedup (seeded prod doubling → dedup → single write → rollback → doubling → re-dedup)
+  PASS S4 PRE: the 5 redundant prod triggers seeded alongside the keepers
+  PASS S4 APPLY: dedup ran clean (post-checks passed)
+  PASS S4 POST: 5 redundant gone, 4 same-table keepers intact
+  PASS S4 FUNC: exactly ONE audit row per expenses write after dedup
+  PASS S4 ROLLBACK: documented rollback restores the prod doubling (2 audit rows per write)
+  PASS S4 RE-APPLY: dedup idempotent, doubling removed again
+  PASS S4 IDEM: second consecutive apply takes every skip path (repo-built no-op)
+S3: drop-15 (pre-check abort → clean drop → idempotent)
+  PASS S3 PRECHECK: external view aborts the migration
+  PASS S3 APPLY: drop-15 ran clean after the blocker was removed
+  PASS S3 IDEM: re-apply is a guarded no-op
+S5: adoption re-applied to a prod-shaped estate — before/after catalog diff (no-op proof)
+  PASS S5 PRE: prod-shaped estate (5 redundant triggers seeded alongside the 19 keepers)
+  PASS S5 APPLY: adoption re-applied clean on the prod-shaped estate (post-checks passed)
+  PASS S5 NO-OP: before/after catalog diff is EMPTY (function bodies+md5+pins, trigger defs, tables)
+  PASS S5 NOTICES: every guarded trigger CREATE took the skip path (19 skips, zero creations)
+RESULT: 34 passed, 0 failed
+# exit code: 0

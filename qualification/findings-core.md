@@ -1,0 +1,189 @@
+# Core Platform — Findings Register
+
+**Vertical:** Core (finance/approval backbone, platform-wide assurance infrastructure)
+**Target of record:** `arena/863f6b60-ledgr-react` @ `7c6731d67296026b2bb4908defbe2ef90bf193fd`
+**Created:** 2026-12-04 (`date -u`) — first Core-register finding, per the binding Phase-1 approval amendment ("BLOCKED(2)→CI-pass is itself a finding: register as the first Core-register finding, WP-mapped").
+**Severity rubric (locked):** patient safety > financial integrity > security/privacy > operational/other.
+**Minimum fields (binding):** ID · severity · status · evidence pointer · WP mapping.
+**Register discipline:** this register is created at first finding per `test-plan.md` §1.9; health findings remain in `docs/audit/health-vertical/defects.md` v1.2 only.
+
+---
+
+## CORE-001 — R13 release-evidence job structurally passes CI on BLOCKED(2); 21 legacy DB specs never execute in CI
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | CORE-001 |
+| **Severity** | **P2 — operational / assurance-integrity** (locked rubric). Not P1: the pass-mapping is deliberate and documented in `ci.yml` ("documented gate, not a defect"), and no data exposure is implied. Ranked above ordinary P2 because it undermines the trust basis of every green CI signal across all verticals. |
+| **Status** | **OPEN** |
+| **Finding** | `tests/release/run.mjs` unconditionally emits a `LEGACY.<spec>` **BLOCKED** outcome for every `tests/database/*.test.js` present at the run's tree (12 at job introduction `4363e77` 2026-09-22; **21 at HEAD**; files added monotonically, none ever deleted). `gate.mjs#evidenceExit` returns **2** whenever any BLOCKED and no FAIL. `.github/workflows/ci.yml` (release-evidence job, "Run isolated release evidence") maps **rc=2 → `exit 0`** (since `9414c1c`, 2026-09-23, "ci: allow BLOCKED evidence gate to pass"). Consequences: (1) the job **can never exit 0** — its green UI state means "no FAIL", **not** "all live checks executed"; (2) the **21 legacy DB specs have never run green in CI** (dormant assurance, R-06); (3) the `assertLocalOnly` refusal path (`run.mjs` line 10: external DB configuration or stray args → `exit 2`) **also surfaces as CI green** — an environmental refusal is indistinguishable from a pass in the UI. |
+| **Evidence pointer** | `qualification/baseline.md` **Addendum B** (enumeration of all CI runs since 2026-09-22 at run+job level; per-run BLOCKED derivation; log-level non-retrievability recorded as an environment constraint — job logs redirect to `*.blob.core.windows.net`, outside sandbox egress); `qualification/artifacts/blocked2-jobs-sweep.sh|.log`, `blocked2-jobs.tsv`, `blocked2-artifacts.tsv`, attempt-1 `blocked2-ci-sweep.sh|.log`; `ci.yml` lines ~100–115; `tests/release/run.mjs`, `gate.mjs`, `safety.mjs`. |
+| **WP mapping** | Interim engagement control: `test-plan.md` §1.6 — BLOCKED(2) is **never** a qualification PASS (recorded as NOT-VERIFIED/BLOCKED with reason). Remediation path: LEGACY.* outcomes carry `remediation: 'R13'`; **Gate C executes all 21 dormant specs** for evidence (binding amendment; triaged product-defect vs stale-test). **CI rewiring (fail-on-BLOCKED or an explicit per-check suppression ledger) is deferred to a post-qualification WP recommendation — not done in-run** (binding amendment). Canary class owner: **J6** (evidence canary, owning gate K/K2). Risk register: **R-13**; related R-06 (dormant assurance), R-12 (canaries). |
+| **NV linkage** | NV-05 (`construction_projects_convergence.test.js`, LEGACY-BLOCKED) stays OPEN until executed in Gate C. |
+
+**Disposition rule:** CORE-001 is a qualification finding about the *assurance system*, not a product defect; it does not block any gate verdict by itself, but every gate that consumes R13 evidence must record BLOCKED outcomes as BLOCKED rows (never PASS) per §1.6, and Phase 3 vetting re-checks that no gate silently consumed a BLOCKED result as green.
+
+---
+
+*Register created 2026-12-04 with exactly one finding (CORE-001). Subsequent Core findings append below with `date -u` timestamps.*## K1-F01 — gitleaks not available in CI or the qualification sandbox; manual battery is the scanner of record
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | K1-F01 |
+| **Severity** | **P4 — tooling gap** (locked rubric: documentation/tooling). Not P3: no exposure is implied; the manual battery plus the round-3 canary proof (`K1-R3-canary-P2-P10.log`, 10/10 DETECTED) currently provides equivalent coverage of the committed patterns. |
+| **Status** | **OPEN** (registered at Gate K v1, 2026-12-04; round-3 decision appended 2026-12-04T13:54Z per artifact timestamps) |
+| **Finding** | The approved scanner gitleaks could not be installed: release assets redirect to `objects.githubusercontent.com` (outside sandbox egress); npm `gitleaks` v1.0.0 is an unrelated 2020 project; no PyPI/Go route. Secret scanning therefore depends on the manual grep battery. Round-3 update: `api.github.com` release metadata IS reachable (latest v8.30.1; asset `gitleaks_8.30.1_linux_x64.tar.gz` confirmed), but the asset host remains outside the allow-list — decision: qualification continues on the manual battery with proven per-pattern detection power; gitleaks CI stays a release-owner WP. |
+| **Evidence pointer** | `qualification/gate-k.md` §1, §3b(b); `qualification/artifacts/K1-01-gitleaks-install.log`; `../.gitleaks.toml` header. |
+| **WP mapping** | Post-qualification WP: add a gitleaks CI job using the committed `.gitleaks.toml`; re-run K1 under gitleaks once release-asset access exists. No-fixes rule: not done in-run. |
+
+---
+
+## K1-F02 — `.gitignore` omits `.env.development`, `.env.test`, `.env.staging`, `.env.backup`
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | K1-F02 |
+| **Severity** | **P4 — hygiene gap** (locked rubric). Not P3: no live credential exists anywhere in history (K1-05 proves zero committed `.env*` paths beyond the two placeholder templates); this is a prevention gap, not an exposure. |
+| **Status** | **OPEN** (registered round-3, 2026-12-04) |
+| **Finding** | `git check-ignore -v` at `08830b4`: `.gitignore` lines 28–30 cover `.env`, `.env.local`, `.env.production`; line 14 `*.local` covers `.env.*.local` and `env.local`. **Not covered:** `.env.development`, `.env.test`, `.env.staging`, `.env.backup` — a developer creating any variant with real values gets no ignore protection and could commit it. Mitigating facts: the round-3 ENVKEY canary pattern would flag committed literals, and P10 history scanning is clean. |
+| **Evidence pointer** | `qualification/artifacts/K1-R3-check-ignore.log` (per-variant check-ignore output + finding text); `qualification/gate-k.md` §3b(e). |
+| **WP mapping** | Release owner's call: add the missing variant lines, or replace `.gitignore` 28–30 with `.env*` + `!.env.example`. No-fixes rule: not done in-run. |
+
+---
+
+*Register created 2026-12-04 with exactly one finding (CORE-001). Subsequent Core findings append below with `date -u` timestamps. K1-F01/K1-F02 appended 2026-12-04 (Gate K round-3).*
+
+---
+
+# Round-5 registrations (2026-12-04T15:05:36Z) — principal's item-4 directive
+
+*Directive: register R4-F1…R4-F6 in this core register with severities; register NV-10 as a finding; Core → NOT VERIFIED pending the principal's branch-isolation decision. Severities apply the locked rubric (patient safety > financial integrity > security/privacy > operational/other). All evidence pointers: `qualification/round-4-production-reconciliation.md` §3/§5/§6 and `qualification/round-5-review.md` §1–§3.*
+
+## R4-F3 — Out-of-band production estate: tenant-isolation-broken PHI tables + 11 tables granting anon/authenticated DML including TRIGGER
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | R4-F3 (CORE register, round-5) |
+| **Severity** | **P0 — patient safety / security-privacy** (locked rubric ranks patient safety first; financial integrity second). The two `inpatient_*` tables are readable AND writable by `anon` and `authenticated` under a policy containing `OR (auth.uid() IS NOT NULL)` — any signed-in user of any business can read/write every row; the TRIGGER grant also lets a non-owner attach malicious triggers to any of the 11 grant-carrying tables. Mitigating fact (round-5 §2b): current content is **demo-only** — 1 row each, both owned by "Demo Health" (`9fcd8091-5e25-4fed-bad6-609d47ebfdde`), created 2026-11-28T13:19:48.80507+00. The defect is a *design-level* exposure: real PHI surfaces immediately on first use. |
+| **Status** | **MITIGATED** (2026-12-04, principal directive; not closed). OP-2 APPLIED to production via PR #390/#392 (migration `20270128000000_round5_partA_revoke_and_realtime.sql`, in `main` since `6b08b49`); read-only verification 2026-12-04T16:47Z: all 15 tables present, each relacl = `postgres` + `service_role` only — zero anon/authenticated/PUBLIC entries. **Policy UNCHANGED** per the standing principal decision ("R4-F3: no policy change") — the broken-tenant predicate on `inpatient_admissions`/`inpatient_daily_rounds` stays; the policy reshape remains an open decision. Tables **gated for drop**: `qualification/prepared-migrations/20270128000300_round5_drop_outofband_tables_prepared.sql` awaits backup + release window (DEF-12 restore drill). **Patient tables off realtime: CLOSED** — OP-3 applied; `supabase_realtime` now publishes exactly three stock tables: `medication_batches`, `products`, `stock_movements` (verified prod 16:47Z; staging shows the same three). Degradation documented in-file: healthcare stations fall back to refetch/poll (20 s) for the unpublished tables. Staging re-check 16:57Z: the 15 out-of-band tables are ABSENT from staging (smaller estate; nothing to remediate there). |
+| **Finding** | 15 prod-only tables (round-4 §3.2): none repo-created, none referenced by `src/`; 11 carry `SELECT,INSERT,UPDATE,DELETE,REFERENCES,TRIGGER` grants to BOTH `anon` and `authenticated`; 4 carry none. `inpatient_admissions`/`inpatient_daily_rounds` additionally carry the broken-tenant RLS policy (HEALTH-001 family). Realtime publishes 4 patient tables to all subscribers (round-4 §4; prepared OP-4). |
+| **Evidence pointer** | round-4 §3.2 census (table-by-table grants/RLS/replica-identity); `round-5-review.md` §2b (row counts, owning business, created date); `R4-production-reconciliation-live.log` Addendum J/K. |
+| **WP mapping** | Principal approval → apply OP-2/OP-4 (prepared file); then decide policy reshape; then decide the estate's fate (adopt into repo vs decommission — no DROPs without an explicit decision). Related: HEALTH-001/002/003 (findings-health.md round-4 record), R4-F5. |
+
+## R4-F5 — No reviewer gate on Production: AI-authored changes merged and dispatched to production under a single shared admin account with no independent human authorisation
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | R4-F5 (CORE register, round-5) |
+| **Severity** | **P1 — operational / assurance-integrity** (locked rubric: no direct patient/financial impact; ranks with the P1 tier as a control-plane defect that invalidates the human-oversight premise of the deploy model). |
+| **Status** | **OPEN — decision required** (principal; round-4 §5 + round-5 §1). |
+| **Finding** | Round-5 §1 (verified): `gh` authenticates as **`gremu-ship-it`** (User type) via `GH_TOKEN`, repo permission **admin** — can merge PRs and dispatch workflows. All five PRs #385–#389 originate from Arena sandbox branches and carry AI co-author trailers (#385 ×46 `arena-agent`; #386 ×1; #387 ×2; #388 ×1; #389 ×1 `Arena ai <ai@arena.ai>` + ×1 `arena-agent`); all five were **merged by `gremu-ship-it`**; production dispatches (runs 47268587654, 47274559182, 47304338693) were triggered by `gremu-ship-it`. The `Production` environment has **no required reviewers**; the account is shared by human and agent sessions and GitHub cannot distinguish them (no org audit log — user account). This session performed **no** merges/dispatches; provenance of the three runs beyond the account is unprovable (stated, not speculated). |
+| **Evidence pointer** | `round-5-review.md` §1 (auth status, permission probe, per-PR trailer census, run attribution); round-4 §5 (Deploy workflow posture, run table); `round-4-production-reconciliation.md` header addendum. |
+| **WP mapping** | Principal decision: branch protection + required reviewers on `main`; a GitHub Environment with required reviewers on `Production`; distinct identities (or documented human sign-off) for merge/dispatch; A.4's human-execution premise otherwise stays moot (baseline Addendum C.1). |
+
+## R4-F1 — `find_user_by_email(text)` executable by `anon`, `authenticated`, and PUBLIC
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | R4-F1 (CORE register, round-5) |
+| **Severity** | **P1 — security/privacy** (locked rubric). SECURITY DEFINER, no search_path pin, owner-level email→UUID lookup callable by any anonymous client via PostgREST — a user-enumeration oracle. Not P0: no demonstrated mass extraction; the prepared revocation carries a controlled rollback. |
+| **Status** | **CLOSED** (2026-12-04, principal directive). OP-1 APPLIED to production via PR #390/#392 (migration `20270128000000_round5_partA_revoke_and_realtime.sql`, in `main` since `6b08b49`); read-only verification 2026-12-04T16:47Z: proacl = `postgres=X/postgres, service_role=X/postgres` — no PUBLIC/anon/authenticated entry, exactly the file's intended post-state ("postgres and service_role kept"). Rollback: the commented OP-1 GRANT restores the recorded pre-apply ACL byte-for-byte. Zero callers proved in round-5 §2a (no `src/` or Edge-Function reference, no `pg_proc.prosrc` match). Staging re-check 16:57Z: `find_user_by_email` is ABSENT from staging — the Finding's "present on staging too" statement is stale (the function no longer exists there); nothing to remediate. |
+| **Finding** | Live ACL (2026-12-04): `{=X/postgres, postgres=X/postgres, anon=X/postgres, authenticated=X/postgres, service_role=X/postgres}` — PUBLIC included. Present on staging too (pre-existing on both clouds). |
+| **Evidence pointer** | round-4 §3.3; `round-5-review.md` §2a + §3 (OP-1 guard/check/rollback); `R4-production-reconciliation-live.log` Addendum K (exact ACL). |
+| **WP mapping** | Principal approval → apply OP-1; rollback documented in the prepared file. Related: R4-F2 (same unpinned-SD family). |
+
+## R4-F2 — SECURITY DEFINER functions with unpinned `search_path`; `log_table_change` fires from 16 triggers and is DOUBLED on 4 tables (~8,442 duplicate audit rows)
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | R4-F2 (CORE register, round-5) |
+| **Severity** | **P2 — operational / assurance-integrity** (locked rubric). Search-path hijack surface on 11 SD functions; the doubled `log_table_change` triggers inflate audit volume ~2× on 4 tables and add 8,442 duplicate rows to `audit_log`. Not higher: the body's `audit_log` reference resolves identically under the old default path (no schema named `postgres` for the definer) — no demonstrated integrity break today. |
+| **Status** | **CLOSED** (2026-12-04, principal directive) — for the headline function. The `log_table_change` search_path pin APPLIED to production via PR #391/#392 (migration `20270128000100_round5_partB_log_table_change_search_path.sql`); read-only verification 16:47Z: proconfig = `search_path=public, pg_catalog`, body untouched (ALTER FUNCTION only; `prosrc` byte-identity proven by harness scenario S1). Rollback = `RESET`, documented in-file. **Residuals tracked under their own gates — not reopened:** (1) doubled triggers (4 tables, ~8,442 duplicate rows) stay until the DEF-12 restore drill; prepared `qualification/prepared-migrations/20270128000400_round6_dedup_audit_triggers_prepared.sql`; recorded difference in `round-6-review.md` §8.1. (2) The further ~10 prod-only SD functions remain unpinned until the corpus adoption `supabase/migrations/20270128000200_round5_adopt_prod_protective_triggers.sql` is applied to production (arena branch; PRs opened separately — see §8.9 closure record). Staging re-check 16:57Z: `log_table_change` ABSENT from staging (0 triggers) — the doubling is a production-estate property only. |
+| **Finding** | `log_table_change()`: SECURITY DEFINER, `proconfig` NULL, 16 attached triggers (`audit_*`/`trg_audit_*` across 13 tables), doubled on expenses/invoices/journal_entries/payroll_runs. Round-5 §2e duplicate census (key `business_id,resource_type,resource_id,event_type,occurred_at`): expenses 2,244 excess rows · invoices 1,575 (8 groups n≥3 — same-transaction caveat) · journal_entries 4,602 · payroll_runs 21 · **total 8,442**. 10 further prod-only SD functions unpinned (round-4 §3.3). |
+| **Evidence pointer** | `round-4-production-reconciliation.md` §3.3; `round-5-review.md` §2d/§2e; prepared OP-3 (exact function text + guard + check + rollback). |
+| **WP mapping** | Principal approval → apply OP-3. Trigger de-duplication: needs the 16-trigger inventory + a drop decision + a re-verification pass on `verify_audit_chain` (which the repo's own migration `20261220000000` owns). Related: R4-F3 (TRIGGER grant), R4-F5. |
+
+## R4-F4 — Stale 8-argument `create_project`/`update_project`/`find_or_create_project` overloads callable by `authenticated` (live DB content ≠ repo content)
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | R4-F4 (CORE register, round-5) |
+| **Severity** | **P3 — financial-integrity adjacent / operational** (locked rubric). The 9-arg overloads are the current API (`ProjectRepository` 9/9 call sites, live); the 8-arg overloads are callable by `authenticated` and bypass nothing today, but they are a latent API-divergence hazard and — more importantly — **proof that applied DB content diverges from repo content** (a governance finding in its own right). |
+| **Status** | **OPEN** (decision: drop or re-align the stale overloads; no DROP prepared — outside the approved scope). |
+| **Finding** | Live prod ACLs (2026-12-04, both overloads shown): 8-arg `create_project`/`update_project`/`find_or_create_project` and 9-arg `create_project`/`update_project` all executable by `postgres, service_role, authenticated`. Repo's current definitions are the 9-arg forms; the 8-arg forms exist only out-of-band (round-4 §3.3). |
+| **Evidence pointer** | round-4 §3.3 (stale-overload row); `round-5-review.md` §2a (ACL re-read); `R4-production-reconciliation-live.log` Addendum K. |
+| **WP mapping** | Fold into the estate-reconciliation decision with R4-F3 (adopt-into-repo vs decommission). No writes before approval. |
+
+## R4-F6 — WITHDRAWN (registered 2026-12-04, withdrawn same day on round-5 §2c evidence) — retained here for the record
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | R4-F6 (withdrawn) |
+| **Severity** | ~~P3~~ — withdrawn: no defect. |
+| **Status** | **WITHDRAWN — observation retained**: `invoices.amount_due` shape diverges between clouds (prod GENERATED ALWAYS STORED `(total_amount - amount_paid)`; staging plain column + `trg_invoices_sync_amount_due`), and this is **documented by design** — `20260817000000_phase10_amount_due_trigger.sql` is two-branched and deliberately installs no trigger on GENERATED schemas ("column self-maintains; no trigger installed"; a leftover trigger "would break every invoice write"). Both clouds applied the same file (identical 239-row ledgers) and took different branches from their pre-existing column shapes. Live prod integrity: **0 of 742 rows disagree** with the rule (0 businesses); PostgreSQL rejects direct writes to the generated column, and no prod function writes `amount_due` (7 references are readers/guards). |
+| **Finding / Evidence pointer** | `round-5-review.md` §2c (branch proof, mismatch census, maintainer inventory); migration file lines 12–13, 48; Addendum O of `R4-production-reconciliation-live.log` (correction appended). |
+| **WP mapping** | None. Lesson recorded: a shape-difference finding must be checked against the migration's own branch logic before registration — round-4 registered it from the trigger-absence observation alone. |
+
+## CORE-002 — Cross-branch isolation family unproven (NV-10) — registered as a finding per round-5 item 4
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | CORE-002 (NV-10 linkage) |
+| **Severity** | **P2 — assurance-integrity** (locked rubric; operational/assurance). NOT VERIFIED ≠ defect proven: no failure evidence exists; the defect class (cross-branch read/write/visibility) is simply **unproven** for the 8 POS-family surfaces, and the repo's own `BRANCH_AUDIT` test strings are the standing admission. |
+| **Status** | **OPEN** — disposition required from the principal: (a) accept NOT VERIFIED for the family, or (b) commission evidence (branch-scoped fixtures/tests), or (c) reshape (R04/R08 policy work — post-qualification WP already mapped). |
+| **Finding** | 8 cross-branch isolation stubs (POS family: read, create, modify, reports, inventory, customers, financial, cross-branch-admin) remain NOT VERIFIED; they were never inside the proven Core scope (round-4 §6). Waiver-ledger row NV-10 records the same stubs; this register entry gives them a defect-register identity so the Core verdict can key off it. |
+| **Evidence pointer** | `qualification/waiver-ledger.md` NV-10 row; `qualification/round-4-production-reconciliation.md` §6; `gate-a-reclassification.md` §11.5 (BRANCH_AUDIT enumeration). |
+| **WP mapping** | Principal branch-isolation decision (round-5 item 4) gates the Core verdict's recovery; R04/R08 policy reshape stays a post-qualification WP either way. |
+
+---
+
+**Core verdict (round-5):** **NOT VERIFIED** — Core was GREEN (local scope) through round 4; per the principal's item-4 directive the verdict is now NOT VERIFIED pending the branch-isolation decision (CORE-002), with R4-F3 (P0) open in parallel. Recovery path: CORE-002 disposition + R4-F3/R4-F5 decisions (R4-F1/R4-F2 mitigations prepared). All prior GREEN statements in this file's history and in `gate-a-reclassification.md` are relabeled **"repo-built database only; production not equivalent"** per item 5.
+
+---
+
+# Stage-1 item-2 change-1 registrations (2026-12-04T16:20:12Z) — principal directive: R04 reclassified decision-pending; suspected body drift investigated
+
+*Directive (2026-12-04): "R04: reclassify as 'decision pending', one row in the core register. Report: every UI and service call site of the assign-cost-centre command, whether the screen offers it on posted entries, and which function is the command versus the trigger. Show the repo-versus-production body difference in plain language and add one register row for that drift. No re-pin until I decide." Full report: `round-6-review.md` §8.5; posted-journal mutation-path enumeration: §8.6.*
+
+## CORE-003 — Cost-centre assignment on posted journal entries: repo test + UI contract vs production immutability triggers — DECISION PENDING
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | CORE-003 (Core register, Stage-1 item-2 change 1) |
+| **Severity** | **P3 — operational / assurance-integrity** (locked rubric). Failure is safe in both directions: production and the adopted repo-built database refuse the operation (no silent mis-tagging, no data corruption). Ranked above P4 because (a) the shipped UI actively offers an operation production always refuses for posted entries, and (b) the release suite carries a record pinning the non-production behaviour, so the green/red signal itself is decision-blocked until the principal rules. |
+| **Status** | **DECISION PENDING** (principal, 2026-12-04: "No re-pin until I decide."). Test `R04.FINANCIAL.ASSIGN-COST-CENTRE-COMMAND` (`tests/release/r04-roles.test.ts:789`) FAILS on the adopted corpus (raw error `P0001 Cannot modify posted journal entry JNL-…. Create a reversal instead.`) and is reclassified from "stale test" to decision-pending per that directive. |
+| **Finding** | The command `public.assign_financial_journal_cost_centre` (SECURITY DEFINER RPC; effective repo definition `20261225000002_fix_journal_source_id_uuid_cast.sql` — **byte-identical to production**, both len 2791 md5 `7714024d11bfe9d8b31eeff613b43853`) UPDATEs branch/department on the entry, every line, and the linked source document. It carries no status guard; the refusal comes from the trigger estate: `trg_journal_balance` → `check_journal_balance()` (BEFORE UPDATE on `journal_entries`; any update of a posted entry whose new status is not `'reversed'` raises P0001) and, behind it, `trg_prevent_posted_line_edit` (BEFORE DELETE OR UPDATE on `journal_lines`). Both triggers exist on production (census, §8.1 of `round-6-review.md`) and were adopted into the repo by `20270128000200`. The R04 record posts an entry as `posted` and then assigns, pinning repo-only behaviour that production never had. The UI offers the operation on posted entries: `JournalEntryDetailModal.tsx` gates the Assign affordance on `needsCostCenter` (no branch/department set) + `canAssignCenter` (role ∈ owner/admin/accountant) with **no status check** (:121-122, :243-256). The repo's own record corroborates production: `JournalRepository.post` ("A posted entry is IMMUTABLE. To correct a posted entry, create a new reversal entry.") and migration `20261015000000` (2026-09-27 prod incident: the same guard refused a posted-row UPDATE; fixed by inlining `posting_key` into the INSERT — "The posting path never UPDATEs a posted journal entry again."). Options for the principal: **(a)** re-pin the test to prod semantics (draft → assign → post; add a posted-refusal parity assertion) and status-gate the modal's Assign button; **(b)** change prod (function and/or trigger) to allow branch/department tagging on posted entries — weakens the immutability guarantee the repo's own record defends; not recommended; **(c)** prod-side carve-out for dimension-only updates. Until decided: no re-pin, no product change. |
+| **Evidence pointer** | `round-6-review.md` §8.3 (suite classification) + §8.5 (full call-site/command-vs-trigger/body report); `tests/release/r04-roles.test.ts:789`; `src/components/dashboard/JournalEntryDetailModal.tsx:121-129,243-256`; `src/dal/repositories/JournalRepository.ts:473-489`; `supabase/migrations/20261225000002_fix_journal_source_id_uuid_cast.sql`; prod `pg_proc` md5 (read-only, 2026-12-04); `supabase/migrations/20261015000000_posted_journal_posting_key_inline.sql` header; `R6-release-suite-item2.log` (FAIL record). |
+| **WP mapping** | Batch fix AFTER the principal's decision (standing rule: fixes are batched, not done during). If (a): test re-pin + modal status gate in one change. If (b)/(c): production change prepared-not-applied under the standing no-cloud-writes rule. Related: CORE-004 (drift question, refuted), R4-F2 (trigger estate). |
+
+## CORE-004 — Suspected `assign_financial_journal_cost_centre` body drift (repo vs production) — REFUTED, closed as no-op observation
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | CORE-004 (Core register, Stage-1 item-2 change 1) |
+| **Severity** | **P4 — record-correction** (locked rubric: no defect exists; this row prevents a future "fix" against a non-existent drift). |
+| **Status** | **CLOSED — refuted 2026-12-04** (registered per the principal's directive to "add one register row for that drift"; the investigation shows there is no effective drift to register, so the row records the question and its refutation). |
+| **Finding** | The earlier observation (item-2 session, carried into `round-6-review.md` §8.3) compared the **production** body against the **intermediate** migration `20261225000001_post_financial_journal_rpc.sql` (raw `v_entry.source_id ~ '^[0-9a-fA-F-]{36}$'`, len 2603, md5 `3fb0aac87d12f05b8465940d1cdcc38f`) and flagged a divergence from prod's `::text` comparison. The **effective** repo definition is `20261225000002_fix_journal_source_id_uuid_cast.sql`, which supersedes it with exactly the production form: extracted body len **2791**, md5 **`7714024d11bfe9d8b31eeff613b43853`** — identical to the production `prosrc` (read-only `pg_proc` query, 2026-12-04). Empirical confirmation on a repo-built database: assigning to an entry whose `source_id` is a uuid **succeeds** (temporary diagnostic spec, deleted after the run). The raw-regex variant therefore never exists in any built database (migrations replay in version order); §8.3 of `round-6-review.md` is corrected in the same change. The R04 FAIL is caused solely by the adopted `trg_journal_balance` trigger — see CORE-003. |
+| **Evidence pointer** | `supabase/migrations/20261225000001_post_financial_journal_rpc.sql:439-517` (superseded definition); `supabase/migrations/20261225000002_fix_journal_source_id_uuid_cast.sql:512-518` (effective, production-identical); prod md5/len query result (this session, read-only); `round-6-review.md` §8.5 (plain-language body comparison) + §8.3 (corrected classification). |
+| **WP mapping** | None — closed. Lesson recorded with R4-F6's: verify a suspected drift against the LAST definition in the migration chain, not an intermediate file. |
+
+---
+
+# Stage-1 item-2 closure record (2026-12-04T16:56:34Z) — Part A/B applied to production
+
+*Principal directive 2026-12-04: "R4-F1 and R4-F2 closed; R4-F3 mitigated (grants revoked, policy
+unchanged, tables gated for drop); patient tables off realtime closed. Note that realtime now covers
+the three stock tables only."*
+
+| Item | Disposition | Evidence |
+|---|---|---|
+| R4-F1 `find_user_by_email` | **CLOSED** | prod proacl = `postgres,service_role` only (16:47Z read-only); function absent from staging |
+| R4-F2 search_path pin | **CLOSED** (headline function) | prod proconfig = `search_path=public, pg_catalog` (16:47Z); body byte-identity (harness S1); residuals: dedup gated (DEF-12), further SD pins via adoption `…000200` (not yet applied to prod) |
+| R4-F3 out-of-band estate | **MITIGATED** (not closed) | OP-2 applied: 15/15 tables with zero anon/authenticated/PUBLIC entries (16:47Z); policy unchanged by standing decision; drop gated on backup + DEF-12 (`…000300` prepared) |
+| Patient tables off realtime | **CLOSED** | OP-3 applied: publication = `medication_batches, products, stock_movements` — the three stock tables only (prod 16:47Z; staging same) |
+
+Release chain: PR #390 (Part A → main, `2e9999e`), #391 (Part B → stacked base, `46542d2`),
+#392 (base → main, `6b08b49`); all merged by the principal; `prod-part*` branches deleted.
+Production migration history ends `20270128000000`, `20270128000100` (read-only
+`list_migrations`, 16:46Z). Full release record: `round-6-review.md` §8.8; post-apply
+audit-window check: `round-6-review.md` §8.9.

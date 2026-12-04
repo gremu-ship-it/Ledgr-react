@@ -1,0 +1,13 @@
+src/lib                  files=138  tests=1115
+src/services             files=41   tests=424
+src/components           files=61   tests=366
+src/dal                  files=44   tests=285
+src/pages                files=45   tests=240
+src/offline              files=12   tests=104
+src/hooks                files=12   tests=102
+src/__tests__            files=15   tests=76
+tests/audit              files=23   tests=35
+src/config               files=1    tests=16
+src/partner              files=1    tests=3
+src/i18n                 files=1    tests=2
+TOTAL                    files=394 tests=2768

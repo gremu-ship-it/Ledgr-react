@@ -83,6 +83,7 @@ export function normalizeInsuranceProvider(row: Partial<InsuranceProvider>): Ins
     receivable_account_id: row.receivable_account_id ?? null,
     settlement_account_id: row.settlement_account_id ?? null,
     write_off_account_id: row.write_off_account_id ?? null,
+    contact_id: row.contact_id ?? null,
     is_active: row.is_active !== false,
     created_at: String(row.created_at ?? ''),
     updated_at: String(row.updated_at ?? ''),
@@ -348,7 +349,52 @@ export async function createInsuranceProvider(
     .single();
 
   if (error) throw error;
-  return normalizeInsuranceProvider(data as Partial<InsuranceProvider>);
+  const provider = normalizeInsuranceProvider(data as Partial<InsuranceProvider>);
+
+  // HEALTH-004 Tier-1: payer invoices are issued through Ledgr Invoicing and
+  // invoices.contact_id is a NOT NULL FK to contacts, so every provider gets a
+  // customer contact it can be billed against. The provider row already exists
+  // at this point; a failed contact provisioning leaves it unlinked (retryable
+  // via the demo seed or a re-save) rather than losing the provider.
+  const contactId = await provisionProviderContact(businessId, provider);
+  if (!contactId) return provider;
+
+  const { data: linked, error: linkError } = await db
+    .from('insurance_providers')
+    .update({ contact_id: contactId, updated_at: new Date().toISOString() })
+    .eq('id', provider.id)
+    .eq('business_id', businessId)
+    .select()
+    .single();
+  if (linkError) throw linkError;
+  return normalizeInsuranceProvider(linked as Partial<InsuranceProvider>);
+}
+
+/**
+ * Creates (or reuses) the AR customer contact for an insurance provider.
+ * Returns the contact id, or null when provisioning is not possible (empty
+ * name) — callers treat null as "leave the provider unlinked".
+ */
+async function provisionProviderContact(
+  businessId: string,
+  provider: Pick<InsuranceProvider, 'id' | 'name'>,
+): Promise<string | null> {
+  const name = String(provider.name ?? '').trim();
+  if (!name) return null;
+  const { data, error } = await db
+    .from('contacts')
+    .insert({
+      business_id: businessId,
+      contact_type: 'customer',
+      name,
+      is_active: true,
+      wht_exempt: false,
+      notes: `Insurer AR contact provisioned by Ledgr (insurance provider ${provider.id}).`,
+    })
+    .select('id')
+    .single();
+  if (error) throw error;
+  return (data as { id?: string } | null)?.id ?? null;
 }
 
 export async function updateInsuranceProvider(
@@ -386,7 +432,33 @@ export async function updateInsuranceProvider(
     .single();
 
   if (error) throw error;
-  return normalizeInsuranceProvider(data as Partial<InsuranceProvider>);
+  const provider = normalizeInsuranceProvider(data as Partial<InsuranceProvider>);
+
+  // Keep the linked AR contact in step with display name and active flag: the
+  // billing picker lists contacts, so a stale contact name/flag would make the
+  // wrong (or a dead) payer selectable. Unlinked providers are skipped.
+  if (provider.contact_id) {
+    // NOTE: `provider` here is the POST-update row, so compare against the
+    // patch itself, not the row — an unconditional sync on a changed patch is
+    // a cheap no-op write when the values already match.
+    const contactPatch: UpdateDto<'contacts'> = {};
+    if (patch.name !== undefined) {
+      const nextName = String(patch.name).trim();
+      if (nextName) contactPatch.name = nextName;
+    }
+    if (patch.is_active !== undefined) {
+      contactPatch.is_active = patch.is_active;
+    }
+    if (Object.keys(contactPatch).length > 0) {
+      const { error: contactError } = await db
+        .from('contacts')
+        .update(contactPatch)
+        .eq('id', provider.contact_id)
+        .eq('business_id', businessId);
+      if (contactError) throw contactError;
+    }
+  }
+  return provider;
 }
 
 export async function setInsuranceProviderActive(

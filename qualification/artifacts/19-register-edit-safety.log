@@ -1,0 +1,11 @@
+== references to defects.md or its pinned figures in code/CI — 2026-12-04T07:12:18Z
+
+== git status (expect only docs/audit/health-vertical/defects.md + qualification/)
+ M docs/audit/health-vertical/defects.md
+ M qualification/baseline.md
+?? qualification/artifacts/17-delta-verification-verdict.md
+
+== diff stat
+ docs/audit/health-vertical/defects.md | 19 ++++++------
+ qualification/baseline.md             | 56 +++++++++++++++++++++++++++++++----
+ 2 files changed, 60 insertions(+), 15 deletions(-)

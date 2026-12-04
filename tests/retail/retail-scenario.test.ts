@@ -93,7 +93,7 @@ async function postSale(user: string, opts: Parameters<typeof salePayload>[0]) {
   const { rpcPayload } = salePayload(opts);
   (globalThis as any).__lastRpcPayload = rpcPayload;
   (globalThis as any).__lastRpcUser = user;
-  return rpc('post_pos_sale', rpcPayload, user);
+  return rpc('post_pos_sale_plan_gated', rpcPayload, user);
 }
 
 const item = (p: { id: string; name: string; price: number; qty: number; discount?: { type: 'percent'; value: number } }): PosCartItem =>
@@ -120,6 +120,11 @@ beforeAll(async () => {
   await q.query("select set_config('request.jwt.claim.sub',$1,false), set_config('request.jwt.claim.role','service_role',false)", [OWNER]);
   business = String((await q.query("select public.create_business_with_owner($1,'R13',null,null,null,false,'MWK','07-01','UTC',null,null,'Malawi',null,null,null,'INV','EXP','PAY') id",
     ['Kwacha Retail Ltd'])).rows[0].id);
+  // FIXTURE REPAIR (RETAIL-001, 2026-12-04, assertions untouched): the gated sale entry
+  // post_pos_sale_plan_gated (20261211000000_pos_phase_6e3.sql) requires the RETAIL
+  // operating model and a paid plan tier. Seeded here under the service_role claim
+  // (enforce_plan_tier_change, 20260726000002, permits the raise for service_role).
+  await q.query("update public.businesses set operating_models=ARRAY['RETAIL']::text[], plan_tier='growth', plan_expires_at='2099-01-01+00' where id=$1", [business]);
   await su();
   branch = String((await q.query('insert into public.branches(business_id,name,code) values($1,$2,$3) returning id', [business, 'Shop A', 'SA'])).rows[0].id);
   branchNoLoc = String((await q.query('insert into public.branches(business_id,name,code) values($1,$2,$3) returning id', [business, 'Shop B', 'SB'])).rows[0].id);
@@ -133,7 +138,9 @@ beforeAll(async () => {
     await q.query("insert into public.stock_movements(business_id,product_id,location_id,movement_type,movement_date,quantity,unit_cost,source_type,source_id,reference,notes) values($1,$2,$3,'opening_balance',$4,$5,$6,'manual',gen_random_uuid(),$7,'Retail scenario opening stock')",
       [business, id, location, DAY, qty, cost, `OPEN-${code}`]);
   }
-  terminal = String((await q.query('insert into public.pos_terminals(business_id,name,branch_id) values($1,$2,$3) returning id', [business, 'Till 1', branch])).rows[0].id);
+  // FIXTURE REPAIR (RETAIL-001 drift 1, 2026-12-04): pos_terminals.code is NOT NULL since
+  // 20261209000000_pos_registers_and_shifts.sql (existing rows were backfilled).
+  terminal = String((await q.query("insert into public.pos_terminals(business_id,name,branch_id,code) values($1,$2,$3,'SCENARIO-TILL-1') returning id", [business, 'Till 1', branch])).rows[0].id);
   // NOTE: no contacts exist — the first walk-in sale must still work (FIX D).
 }, 600000);
 
@@ -234,7 +241,7 @@ test('scenario 4 — credit sale (customer, receivable, no fake payment)', async
     payments: [] } as any;
   const { rpcPayload } = salePayload(saleOpts);
   (rpcPayload.invoice as Record<string, unknown>).contact_id = mary; // the till sends the selected customer
-  const r = await rpc('post_pos_sale', rpcPayload, CASHIER);
+  const r = await rpc('post_pos_sale_plan_gated', rpcPayload, CASHIER);
   const invId = String(r.id);
   const inv = (await su().then(() => q.query('select status, amount_paid, amount_due, contact_id from public.invoices where id=$1', [invId]))).rows[0];
   expect(inv.status).toBe('sent');           // credit sale stays unpaid
@@ -296,7 +303,7 @@ test('scenario 6 — price override: cashier refused, supervisor direct', async 
     items: [item({ id: products.CANDLE.id, name: products.CANDLE.name, price: 400, qty: 1 })],
     payments: [{ payment_method: 'cash', amount: 400 }],
   });
-  const ok = await rpc('post_pos_sale', rpcPayload, MANAGER);
+  const ok = await rpc('post_pos_sale_plan_gated', rpcPayload, MANAGER);
   expect(String(ok.id)).toBeTruthy();
 });
 
@@ -317,7 +324,7 @@ test('scenario 7 — insufficient stock fails safely', async () => {
 test('scenario 8/12 — replay of the same sale and client key (offline reconnect)', async () => {
   // The offline queue stores the payload at receipt time and replays THAT object.
   const rpcPayload = (globalThis as any).__s1.payload;
-  const replay = await rpc('post_pos_sale', rpcPayload, CASHIER);
+  const replay = await rpc('post_pos_sale_plan_gated', rpcPayload, CASHIER);
   expect(replay.idempotent).toBe(true);
   const s1 = (globalThis as any).__s1.invoiceId;
   expect(String(replay.id)).toBe(s1);
@@ -327,7 +334,19 @@ test('scenario 8/12 — replay of the same sale and client key (offline reconnec
   expect(await n('select count(*) n from public.journal_entries where business_id=$1 and posting_key like \'invoice:\'||$2||\':%\'', [business, s1])).toBe(3);
   const tampered = JSON.parse(JSON.stringify(rpcPayload));
   tampered.invoice.total_amount = 999;
-  await expectDenial(() => rpc('post_pos_sale', tampered, CASHIER), '22023', /mismatch/i);
+  // RETAIL-002 option (a) — principal-approved 2026-12-04: assert SQLSTATE and atomicity,
+  // NOT message text. The plan-gated wrapper pre-validates tenders
+  // (20261211000000_pos_phase_6e3.sql:373-376), so the canonical path's /mismatch/i text is
+  // shadowed; the refusal contract is now the code plus zero writes (sale, stock, journals).
+  await su();
+  const tamperInv = await n('select count(*) n from public.invoices where business_id=$1', [business]);
+  const tamperMov = await n('select count(*) n from public.stock_movements where business_id=$1', [business]);
+  const tamperJe = await n('select count(*) n from public.journal_entries where business_id=$1', [business]);
+  await expectDenial(() => rpc('post_pos_sale_plan_gated', tampered, CASHIER), '22023');
+  await su();
+  expect(await n('select count(*) n from public.invoices where business_id=$1', [business])).toBe(tamperInv);
+  expect(await n('select count(*) n from public.stock_movements where business_id=$1', [business])).toBe(tamperMov);
+  expect(await n('select count(*) n from public.journal_entries where business_id=$1', [business])).toBe(tamperJe);
 });
 
 test('scenario 9 — refund flow (approval, reversal, restock)', async () => {
@@ -428,14 +447,25 @@ test('cross-tenant and branch-location guards', async () => {
     payments: [{ payment_method: 'cash', amount: 500 }],
   });
   rpcPayload.business_id = fb;
-  await expectDenial(() => rpc('post_pos_sale', rpcPayload, FOREIGN), '22023');
+  // RETAIL-002 option (a) — principal-approved 2026-12-04: the gated wrapper's access check
+  // (can_operate_pos) fires before the canonical path's membership mismatch, so the refusal is
+  // 42501, not 22023. Assert SQLSTATE + zero writes into the foreign business; no message text.
+  await su();
+  const fkInv = await n('select count(*) n from public.invoices where business_id=$1', [fb]);
+  const fkMov = await n('select count(*) n from public.stock_movements where business_id=$1', [fb]);
+  const fkJe = await n('select count(*) n from public.journal_entries where business_id=$1', [fb]);
+  await expectDenial(() => rpc('post_pos_sale_plan_gated', rpcPayload, FOREIGN), '42501');
+  await su();
+  expect(await n('select count(*) n from public.invoices where business_id=$1', [fb])).toBe(fkInv);
+  expect(await n('select count(*) n from public.stock_movements where business_id=$1', [fb])).toBe(fkMov);
+  expect(await n('select count(*) n from public.journal_entries where business_id=$1', [fb])).toBe(fkJe);
   // Branch without a stock location: stock sale refused (owner decision, no fallback).
   const noLoc = salePayload({
     n: 31, items: [item({ id: products.CANDLE.id, name: products.CANDLE.name, price: 500, qty: 1 })],
     payments: [{ payment_method: 'cash', amount: 500 }],
   });
   (noLoc.rpcPayload.invoice as Record<string, unknown>).branch_id = branchNoLoc;
-  await expectDenial(() => rpc('post_pos_sale', noLoc.rpcPayload, MANAGER), 'P0001', /branch-location-missing/i);
+  await expectDenial(() => rpc('post_pos_sale_plan_gated', noLoc.rpcPayload, MANAGER), 'P0001', /branch-location-missing/i);
 });
 
 test('final ledger integrity — every journal entry balances', async () => {

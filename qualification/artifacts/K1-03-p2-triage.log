@@ -1,0 +1,8 @@
+== P2 triage: every unique user:pass pair in all 6162 DSN matches — 2026-12-04T10:04:09Z
+   3381 postgres:<pw>
+   1066 postgres:<password>
+    957 throwaway:throwaway
+    758 postgres:<STAGING_DB_PASSWORD>
+
+== P2: any pair NOT obviously placeholder? (filter out <...>, throwaway, postgres:postgres, changeme, test, demo)
+  (none — all placeholder/synthetic)

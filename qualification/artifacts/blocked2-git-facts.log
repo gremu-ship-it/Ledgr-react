@@ -1,0 +1,31 @@
+== tests/database *.test.js count at key shas ==
+4363e77: 12
+9414c1c: 12
+7c6731d: 21
+HEAD: 21
+
+== any tests/database spec ever DELETED? ==
+(blank = none)
+
+== full add-timeline (21 files) ==
+2026-08-15 paye_reference.test.js
+2026-08-15 rls_security.test.js
+2026-08-15 rpc_reconstruction.test.js
+2026-08-15 storage_reconstruction.test.js
+2026-08-15 view_reconstruction.test.js
+2026-08-15 workflow_accounting.test.js
+2026-08-16 phase10_integrity.test.js
+2026-08-16 phase10_remediation.test.js
+2026-08-19 phase10_2_subtype_repair.test.js
+2026-09-11 quick_save_rpc_source_uuid.test.js
+2026-09-19 pos_sale_rpc.test.js
+2026-09-19 posting_integrity_migrations.test.js
+2026-09-24 backfill_reconcile_inventory.test.js
+2026-09-24 stock_movement_balance_trigger.test.js
+2026-10-09 cron_placeholder_sweep.test.js
+2026-10-09 public_api_table_convergence.test.js
+2026-10-14 cron_jobs_apply.test.js
+2026-10-18 construction_projects_convergence.test.js
+2026-11-01 inventory_movement_integrity.test.js
+2026-11-02 profit_loss_reversal_filter.test.js
+2026-11-20 post_financial_journal_source_uuid.test.js

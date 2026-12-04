@@ -18,16 +18,25 @@ import { realSupabase } from '@/lib/supabase';
 import { repos } from '@/lib/repositories';
 import { createDatabaseFixture } from './database.mjs';
 import { seedFixture, identities, DAY, key, expected, enableRetailModel } from './fixtures';
+import type { SaleContext } from './fixtures';
 import { evidenceSuite, Blocked, safeError } from './evidence';
 
 const test=evidenceSuite('offline-indexeddb-postgres');
 let db:Awaited<ReturnType<typeof createDatabaseFixture>>;
 const rpcCalls:string[]=[];
 let orgs:Awaited<ReturnType<typeof seedFixture>>;
+// Stage-1 item-2 fix (principal, 2026-12-04): the R10.QUOTA.SERVER-* group runs
+// against its OWN organisation (seedQuotaOrg below) so the monthly usage counter
+// is never polluted by other tests' documents. The P7 cleanup helper's hard
+// DELETEs cannot coexist with the adopted production immutability triggers
+// (trg_prevent_posted_line_edit blocks deleting posted journal lines; see
+// round-6-review.md §8.3), and a dedicated org is the principal-approved fix.
+// Assertions are unchanged; only the org references inside this group move.
+let quota:SaleContext|undefined;
 let setupError='';
 let simulateFailure=false;
 beforeAll(async()=>{
-  try { db=await createDatabaseFixture(); orgs=await seedFixture(db.client); await enableRetailModel(db.client, orgs); }
+  try { db=await createDatabaseFixture(); orgs=await seedFixture(db.client); quota=await seedQuotaOrg(db.client); await enableRetailModel(db.client, orgs); await enableRetailModel(db.client, {quota} as Record<string,SaleContext>); }
   catch(e){setupError=safeError(e);}
 });
 beforeEach(async()=>{
@@ -61,11 +70,11 @@ async function requireReadback(){
   const r=await db.client.query("select has_table_privilege('authenticated','public.invoices','SELECT') and has_table_privilege('authenticated','public.invoice_lines','SELECT') ok");
   if(!r.rows[0].ok) throw new Blocked('Post-sale caller readback lacks effective invoice/line SELECT grants in migration-only profile. No fake success or privileged read substituted.');
 }
-function payload(n:number){
-  const p=buildPosSaleQueuePayload({businessId:orgs.A.business,shiftId:orgs.A.shift,cashierName:'R13 cashier',
-    customerName:'R13 synthetic customer',items:[{product_id:orgs.A.product,name:'R13 item',quantity:1,unit_price:1500,line_total:1500}],
+function payload(n:number, c:SaleContext = orgs.A){
+  const p=buildPosSaleQueuePayload({businessId:c.business,shiftId:c.shift,cashierName:'R13 cashier',
+    customerName:'R13 synthetic customer',items:[{product_id:c.product,name:'R13 item',quantity:1,unit_price:1500,line_total:1500}],
     payments:[{payment_method:'cash',amount:1500,tendered:1500}],totalPaid:1500,changeGiven:0}, {receiptNumber:`R13-OFF-${n}`});
-  p.invoice.contact_id=orgs.A.customer;p.invoice.branch_id=orgs.A.branch;p.invoice.issue_date=DAY;
+  p.invoice.contact_id=c.customer;p.invoice.branch_id=c.branch;p.invoice.issue_date=DAY;
   return p;
 }
 async function queued(n:number){
@@ -444,20 +453,56 @@ test(queueMeta('R09.QUEUE.REGRESSION.REPLAY-CONTRACT','R09.2 does not alter the 
 
 /* R10 P-D2 typed quota-denial contract — additive R10.QUOTA.* records (server metering paths + client boundary) */
 
+/**
+ * Stage-1 item-2 fix (principal, 2026-12-04): a DEDICATED organisation for the
+ * R10.QUOTA.SERVER-* group. Isolation rationale: `_ledgr_assert_usage_limit`
+ * (P5-C) counts invoices + expenses + payroll_runs per business per month, and
+ * the adopted production immutability triggers make hard-DELETE cleanup of a
+ * SHARED org's posted documents impossible (trg_prevent_posted_line_edit).
+ * A dedicated org keeps the counter deterministic without touching any other
+ * test's data. Mirrors seedFixture's per-org shape; plan tier stays default
+ * (free → limit 50) and the retail operating model is enabled by the caller.
+ */
+async function seedQuotaOrg(client: { query: (sql: string, values?: unknown[]) => Promise<{ rows: Record<string, string>[] }> }): Promise<SaleContext> {
+  const owner = identities.A_owner;
+  await client.query("select set_config('request.jwt.claim.sub',$1,false), set_config('request.jwt.claim.role','service_role',false)", [owner.id]);
+  const created = await client.query("select public.create_business_with_owner($1,'R13',null,null,null,false,'MWK','07-01','UTC',null,null,'Malawi',null,null,null,'INV','EXP','PAY') as id", ['R13 QUOTA ORG']);
+  const business = String(created.rows[0].id);
+  await client.query("select set_config('request.jwt.claim.sub','',false), set_config('request.jwt.claim.role','service_role',false)");
+  // create_business_with_owner inserted the OWNER membership; add the writer
+  // (accountant) and the POS cashier the quota records act as.
+  for (const [userId, role] of [[identities.A_accountant.id, 'accountant'], [identities.A_cashier.id, 'cashier']] as const) {
+    await client.query('insert into public.business_users(business_id,user_id,role,is_active) values($1,$2,$3,true)', [business, userId, role]);
+  }
+  const insertId = async (sql: string, values: unknown[]) => (await client.query(sql, values)).rows[0].id;
+  const branch = await insertId('insert into public.branches(business_id,name,code) values($1,$2,$3) returning id', [business, 'Q1', 'Q1']);
+  // P7 T2 / DEC-03: assigned-scope roles need an explicit branch assignment (fail-closed).
+  await client.query(
+    `update public.business_users set branch_id=$1 where business_id=$2 and role::text = any($3)`,
+    [branch, business, ['cashier', 'stock_clerk', 'branch_manager', 'sales_clerk', 'sales_manager', 'purchasing_officer', 'warehouse_worker', 'customer_service_rep']],
+  );
+  const customer = await insertId("insert into public.contacts(business_id,name,contact_type,is_active,wht_exempt) values($1,$2,'customer',true,false) returning id", [business, 'R13 quota customer']);
+  const location = await insertId('insert into public.inventory_locations(business_id,name,is_default,branch_id) values($1,$2,true,$3) returning id', [business, 'R13 quota stock', branch]);
+  const product = await insertId("insert into public.products(business_id,name,sku,sale_price,purchase_price,currency,product_type,track_inventory,sales_tax_code,purchase_tax_code) values($1,'R13 quota item',$2,1500,900,'MWK','product',true,'none','none') returning id", [business, 'R13-Q']);
+  await client.query('insert into public.inventory_balances(business_id,product_id,location_id,quantity_on_hand,quantity_reserved,average_cost) values($1,$2,$3,100,0,900)', [business, product, location]);
+  const shift = await insertId("insert into public.pos_shifts(business_id,cashier_id,cashier_name,opening_cash,status,branch_id) values($1,$2,'R13 cashier',50000,'open',$3) returning id", [business, identities.A_cashier.id, branch]);
+  return { business, customer, product, branch, shift };
+}
+
 const quotaMeta=(id:string,expectation:string)=>({id,expected:expectation,source:'supabase/migrations/20261001000000_r10_typed_quota_contract.sql + src/lib/billing/quotaContract.ts + src/offline/syncEngine.ts',remediation:'R10',layer:'disposable PostgreSQL real RPC raises (SQLSTATE via commitAsRole) + fake IndexedDB sync boundary',productionVerificationRequired:false});
 const seedUsageToLimit=async(n=50)=>{
-  // P7: make idempotent — clear ALL invoices/journals for this business/day so repeated
-  // calls in the same disposable fixture (suite) don't exceed the 50-doc limit.
-  // FK-safe: invoices -> journal_entries, so delete invoices first.
-  await db.client.query(`delete from public.invoice_payments where invoice_id in (select id from public.invoices where business_id=$1 and issue_date=$2)`, [orgs.A.business, DAY]);
-  await db.client.query(`delete from public.invoice_lines where invoice_id in (select id from public.invoices where business_id=$1 and issue_date=$2)`, [orgs.A.business, DAY]);
-  await db.client.query(`delete from public.invoices where business_id=$1 and issue_date=$2`, [orgs.A.business, DAY]);
-  await db.client.query(`delete from public.journal_lines where journal_entry_id in (select id from public.journal_entries where business_id=$1 and entry_date=$2)`, [orgs.A.business, DAY]);
-  await db.client.query(`delete from public.journal_entries where business_id=$1 and entry_date=$2`, [orgs.A.business, DAY]);
+  // Stage-1 item-2 fix: cleanup targets the DEDICATED quota organisation only,
+  // and only its countable documents (P5-C counts invoices + expenses +
+  // payroll_runs — journal rows are not counted and are never hard-deleted
+  // here: posted lines are immutable under the adopted production triggers).
+  if(!quota) throw new Blocked(`Quota organisation unavailable: ${setupError}`);
+  await db.client.query(`delete from public.invoice_payments where invoice_id in (select id from public.invoices where business_id=$1 and issue_date=$2)`, [quota.business, DAY]);
+  await db.client.query(`delete from public.invoice_lines where invoice_id in (select id from public.invoices where business_id=$1 and issue_date=$2)`, [quota.business, DAY]);
+  await db.client.query(`delete from public.invoices where business_id=$1 and issue_date=$2`, [quota.business, DAY]);
   if (n === 0) return;
   await db.client.query(`insert into public.invoices(business_id,contact_id,branch_id,invoice_number,invoice_type,status,issue_date,due_date,amount_paid,currency,original_currency,exchange_rate,original_amount,functional_currency,functional_amount,subtotal,taxable_amount,discount_amount,discount_percent,vat_amount,wht_amount,total_amount,rate_date,rate_is_stale,client_key)
     select $1,$2,$3,'R13-USG-'||gs,'sales','paid',$4,$4,0,'MWK','MWK',1,1500,'MWK',1500,1500,1500,0,0,0,0,1500,$4,false,gen_random_uuid() from generate_series(1,$5::int) gs`,
-    [orgs.A.business,orgs.A.customer,orgs.A.branch,DAY,n]);
+    [quota.business,quota.customer,quota.branch,DAY,n]);
 };
 const quotaErrorOf=(p:Promise<unknown>)=>p.then(()=>({code:null as string|null,message:'' as string})).catch((e)=>({code:(e as {code?:string}).code??null,message:(e as Error).message??''}));
 const minimalExpensePayload=(business:string,clientKey:string)=>({business_id:business,client_key:clientKey,
@@ -468,7 +513,7 @@ const minimalExpensePayload=(business:string,clientKey:string)=>({business_id:bu
 test(quotaMeta('R10.QUOTA.SERVER-POS','Quota denial from post_pos_sale carries dedicated SQLSTATE P0QLT through the actual server raise, message text unchanged'),async()=>{
   ready();await seedUsageToLimit();
   const {buildPosSaleRpcPayload}=await import('@/services/posSaleRpc');
-  const rpcPayload=buildPosSaleRpcPayload(payload(301),orgs.A.business,key(8301));
+  const rpcPayload=buildPosSaleRpcPayload(payload(301,quota!),quota!.business,key(8301));
   const err=await quotaErrorOf(db.commitAsRole('authenticated',identities.A_cashier.id,'select public.post_pos_sale_plan_gated($1::jsonb) data',[JSON.stringify(rpcPayload)]));
   expect(err.code).toBe('P0QLT');
   expect(err.message).toMatch(/^Monthly transaction limit reached \(50\)/);
@@ -476,7 +521,7 @@ test(quotaMeta('R10.QUOTA.SERVER-POS','Quota denial from post_pos_sale carries d
 
 test(quotaMeta('R10.QUOTA.SERVER-QUICKSAVE-EXPENSE','save_quick_expense asserts the same typed contract (P0QLT) inside its posting transaction'),async()=>{
   ready();await seedUsageToLimit();
-  const err=await quotaErrorOf(db.commitAsRole('authenticated',identities.A_accountant.id,'select public.save_quick_expense($1::jsonb) data',[JSON.stringify(minimalExpensePayload(orgs.A.business,key(8302)))]));
+  const err=await quotaErrorOf(db.commitAsRole('authenticated',identities.A_accountant.id,'select public.save_quick_expense($1::jsonb) data',[JSON.stringify(minimalExpensePayload(quota!.business,key(8302)))]));
   expect(err.code).toBe('P0QLT');
   expect(err.message).toMatch(/^Monthly transaction limit reached \(50\)/);
 });
@@ -485,14 +530,14 @@ test(quotaMeta('R10.QUOTA.SERVER-QUICKSAVE-SALE','save_quick_sale asserts the sa
   ready();await seedUsageToLimit();
   // Superuser setup probe (fixture layer): the sole server declaration
   // asserts P0QLT at the limit — _ledgr_* execute is restricted from clients.
-  const direct=await quotaErrorOf(db.client.query('select public._ledgr_assert_usage_limit($1::uuid) data',[orgs.A.business]));
+  const direct=await quotaErrorOf(db.client.query('select public._ledgr_assert_usage_limit($1::uuid) data',[quota!.business]));
   expect(direct.code).toBe('P0QLT');
   // Metering path: every posting path that calls the declaration inherits the
   // same signal (save_quick_sale calls _ledgr_assert_usage_limit at step 4).
   // Minimal payload matching the function's reads (top-level subtotal/vat).
-  const sale={business_id:orgs.A.business,client_key:key(8303),subtotal:1500,vat_amount:0,
+  const sale={business_id:quota!.business,client_key:key(8303),subtotal:1500,vat_amount:0,
     customer:{name:'R13 synthetic customer'},
-    invoice:{contact_id:orgs.A.customer,branch_id:orgs.A.branch,invoice_type:'sales',status:'paid',issue_date:DAY,due_date:DAY,
+    invoice:{contact_id:quota!.customer,branch_id:quota!.branch,invoice_type:'sales',status:'paid',issue_date:DAY,due_date:DAY,
       currency:'MWK',original_currency:'MWK',exchange_rate:1,original_amount:1500,functional_currency:'MWK',functional_amount:1500,
       subtotal:1500,taxable_amount:1500,discount_amount:0,discount_percent:0,wht_amount:0,total_amount:1500,rate_date:DAY,rate_is_stale:false},
     lines:[{line_number:1,description:'R13 synthetic stock item',quantity:1,unit_price:1500,line_total:1500,discount_percent:0,discount_amount:0,tax_code:'none',tax_rate:0,tax_amount:0}],
@@ -504,11 +549,12 @@ test(quotaMeta('R10.QUOTA.SERVER-QUICKSAVE-SALE','save_quick_sale asserts the sa
 test(quotaMeta('R10.QUOTA.SERVER-DISTINCT','Unrelated application P0001 raises and R08 permission denials are NOT the quota discriminator'),async()=>{
   ready();await seedUsageToLimit(0);
   // Unrelated application raise: malformed quick-expense payload (P0001).
-  const malformed=await quotaErrorOf(db.commitAsRole('authenticated',identities.A_accountant.id,'select public.save_quick_expense($1::jsonb) data',[JSON.stringify({business_id:orgs.A.business,client_key:key(8304),expense:{},lines:[],allocations:[]})]));
+  const malformed=await quotaErrorOf(db.commitAsRole('authenticated',identities.A_accountant.id,'select public.save_quick_expense($1::jsonb) data',[JSON.stringify({business_id:quota!.business,client_key:key(8304),expense:{},lines:[],allocations:[]})]));
   expect(malformed.code).toBe('P0001');
-  // R08 shift authority denial: org-B cashier has no access to org-A shift (42501).
+  // R08 shift authority denial: org-B cashier has no access to the quota
+  // organisation's shift (42501).
   const {buildPosSaleRpcPayload}=await import('@/services/posSaleRpc');
-  const denied=await quotaErrorOf(db.commitAsRole('authenticated',identities.B_cashier.id,'select public.post_pos_sale_plan_gated($1::jsonb) data',[JSON.stringify(buildPosSaleRpcPayload(payload(305),orgs.A.business,key(8305)))]));
+  const denied=await quotaErrorOf(db.commitAsRole('authenticated',identities.B_cashier.id,'select public.post_pos_sale_plan_gated($1::jsonb) data',[JSON.stringify(buildPosSaleRpcPayload(payload(305,quota!),quota!.business,key(8305)))]));
   expect(denied.code).toBe('42501');
   expect(denied.code).not.toBe('P0QLT');
 });

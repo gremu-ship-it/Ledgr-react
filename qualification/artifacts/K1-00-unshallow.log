@@ -1,0 +1,14 @@
+== git fetch --unshallow — 2026-12-04T09:56:34Z
+ * [new tag]         v1.0.1       -> v1.0.1
+ * [new tag]         v1.0.2       -> v1.0.2
+ * [new tag]         v1.0.3       -> v1.0.3
+ * [new tag]         v1.0.4       -> v1.0.4
+ * [new tag]         v1.0.5       -> v1.0.5
+
+real	0m2.623s
+user	0m1.055s
+sys	0m0.103s
+exit=0
+commits now: 1156
+all-refs commits: 1158
+shallow marker gone

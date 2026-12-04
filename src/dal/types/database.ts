@@ -26,7 +26,13 @@ type PublicSchema = GeneratedDatabase['public'];
 
 type PatchedTables = Omit<
   PublicSchema['Tables'],
-  'accounts' | 'budgets' | 'contacts' | 'invoice_lines' | 'products'
+  | 'accounts'
+  | 'budgets'
+  | 'contacts'
+  | 'invoice_lines'
+  | 'insurance_providers'
+  | 'prescriptions'
+  | 'products'
 > & {
   accounts: Omit<PublicSchema['Tables']['accounts'], 'Insert'> & {
     Insert: Omit<
@@ -57,6 +63,61 @@ type PatchedTables = Omit<
     Insert: Omit<PublicSchema['Tables']['invoice_lines']['Insert'], 'discount_percent'> & {
       discount_percent?: number;
     };
+  };
+  // HEALTH-004 Tier-1 (20270130000000_insurance_provider_contact_link.sql):
+  // providers carry the AR contact (public.contacts) their payer invoices are
+  // issued to; provisioned and synced by insuranceService.
+  insurance_providers: Omit<
+    PublicSchema['Tables']['insurance_providers'],
+    'Row' | 'Insert' | 'Update'
+  > & {
+    Row: OverrideRow<
+      PublicSchema['Tables']['insurance_providers']['Row'],
+      { contact_id: string | null }
+    >;
+    Insert: OverrideRow<
+      PublicSchema['Tables']['insurance_providers']['Insert'],
+      { contact_id?: string | null }
+    >;
+    Update: OverrideRow<
+      PublicSchema['Tables']['insurance_providers']['Update'],
+      { contact_id?: string | null }
+    >;
+  };
+  // DEF-10a server-side safety guard (20270129000000_healthcare_prescription_safety_guard.sql):
+  // the four audit columns are server-owned; the client supplies only the override
+  // justification (the actor is stamped by the trigger from auth.uid()).
+  prescriptions: Omit<
+    PublicSchema['Tables']['prescriptions'],
+    'Row' | 'Insert' | 'Update'
+  > & {
+    Row: OverrideRow<
+      PublicSchema['Tables']['prescriptions']['Row'],
+      {
+        safety_confirmed_by: string | null;
+        safety_confirmed_at: string | null;
+        safety_override_reason: string | null;
+        safety_warnings: string | null;
+      }
+    >;
+    Insert: OverrideRow<
+      PublicSchema['Tables']['prescriptions']['Insert'],
+      {
+        safety_confirmed_by?: string | null;
+        safety_confirmed_at?: string | null;
+        safety_override_reason?: string | null;
+        safety_warnings?: string | null;
+      }
+    >;
+    Update: OverrideRow<
+      PublicSchema['Tables']['prescriptions']['Update'],
+      {
+        safety_confirmed_by?: string | null;
+        safety_confirmed_at?: string | null;
+        safety_override_reason?: string | null;
+        safety_warnings?: string | null;
+      }
+    >;
   };
   products: Omit<PublicSchema['Tables']['products'], 'Insert'> & {
     Insert: Omit<
