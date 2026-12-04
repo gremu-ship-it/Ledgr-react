@@ -81,3 +81,49 @@ Authorisation facts: PR #385 (carrier of all four) merged 2026-12-03T20:51:31Z b
 ---
 
 *Register created 2026-12-04 with exactly three findings (decision-provenance rows). Subsequent Health findings append below with `date -u` timestamps.*
+---
+
+# Stage-1 item-3 addendum (2026-12-04T17:05:41Z) — DEF-10a enforced SERVER-SIDE (placeholder rules; pending clinical approval)
+
+**Directive (principal, 2026-12-04):** "Enforce the DEF-10a allergy/interaction override
+server-side, with placeholder rules marked 'pending clinical approval'."
+
+**Implemented** — migration `supabase/migrations/20270129000000_healthcare_prescription_safety_guard.sql`
+(arena branch; corpus version after Part A `…000000`, Part B `…000100`, ip_address `…000150`,
+adoption `…000200`):
+
+| Component | Detail |
+| :-- | :-- |
+| Audit columns | `prescriptions.safety_confirmed_by` (server-stamped from `auth.uid()`; an explicit mismatching actor is refused), `safety_confirmed_at`, `safety_override_reason` (≥ 3 chars), `safety_warnings` (server-computed snapshot at confirmation) |
+| Rule catalogue | `healthcare_allergy_class_groups()` (9 cross-reactivity groups) + `healthcare_drug_interaction_rules()` (7 pairs) + `healthcare_prescription_safety_warnings(patient, meds)` — faithful mirrors of `healthcareService.ts` `ALLERGY_CLASSES` / `findAllergyWarnings` / `findDrugInteractions` (substring matching both directions, normalisation, pair dedup). **PLACEHOLDER — PENDING CLINICAL APPROVAL** (DEF-10a / HEALTH-002). Not clinically validated; replace on clinical sign-off. |
+| Trigger 1 | `trg_prescriptions_safety_confirmation` — validates every confirmation stamp: authenticated actor required, justification ≥ 3 chars, **PLACEHOLDER role rule** (active `clinician` \| `medical_director` membership; HEALTH-002's "minimum role" decision remains OPEN), recomputes the warning snapshot server-side |
+| Trigger 2 | `trg_prescription_items_safety_gate` — **blocks the round-3 raw-SQL bypass**: a medication line whose resulting set trips a warning may only be written when the header already carries a server-validated confirmation; editing a medication NAME into an unsafe set is always refused (remove + re-insert after a fresh confirmation) |
+| Trigger 3 | `trg_prescriptions_safety_dispense` — moving to `dispensed`/`partially_dispensed` with unresolved warnings requires a confirmation whose snapshot still matches the current set (stale → P0001, re-confirm); `cancelled` is never blocked |
+| Trusted bypass | `service_role` claim or a direct superuser session with no JWT claims (migrations, backup/restore drills) — documented; consistent with service_role sitting above RLS |
+
+**Evidence (live PG 17.10, repo-corpus fixture):** `tests/release/healthcare-def10a-override.test.ts`
+— 11 tests green. The five client-guard tests are unchanged; the round-3 server-side records were
+**inverted in the same change** per the standing rule the old header recorded ("tests 5–7 go RED and
+the defect register must be updated in the same change"): unconfirmed allergy-conflicting raw INSERT →
+`P0001 DEF-10a guard` + zero rows persisted; the confirmed path stamps actor/clock/reason/snapshot;
+a stale confirmation is refused at dispensing and passes after the re-stamp; <3-char justification →
+P0001; a pharmacist (RLS-entitled via `pharmacy_write`) is refused by the placeholder role rule; safe
+sets are never blocked (paracetamol for the penicillin-allergic patient dispenses clean); warfarin +
+ibuprofen is blocked unconfirmed. Blast radius green: `healthcare-dispense-stock`,
+`healthcare-backup-restore-drill`, `healthcare-rbac-rls`, `healthcare-def09-bill-items`,
+`healthcare-pwa-phi-cache` (32 tests / 6 files); units `healthcareService`,
+`healthcareTypedSchemaContract`, `dataBackupService` (50 tests); `tsc -b` clean.
+
+**Service:** `saveVisitPrescription` now sends the justification on the header (insert AND update),
+clears the whole confirmation state on a clean re-save, and re-stamps once after the final
+medication set so the dispense-time snapshot covers the saved lines; typed via
+`PatchedTables.prescriptions` (`src/dal/types/database.ts`). The client guard and the
+`[Safety Override Confirmed]` notes stamp are unchanged (UI behaviour identical).
+
+**Status:** DEF-10a moves **CLIENT-SIDE ONLY → SERVER-SIDE ENFORCED** (the round-3 addendum row is
+superseded by this one). Still open: (1) **clinical approval of the placeholder rule catalogue**;
+(2) **HEALTH-002 minimum-role decision** (placeholder = clinician | medical_director);
+(3) **rollout impact for the principal:** once this migration reaches production, PRE-EXISTING
+conflicting prescriptions become non-dispensable until confirmed (enforcement by design — the
+dispense gate refuses them with a re-confirm instruction); restoring pre-guard backups containing
+conflicting lines succeeds only through the trusted service_role path (which the restore drills use).

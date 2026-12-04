@@ -1471,7 +1471,28 @@ export async function saveVisitPrescription(input: {
     prescriptionId = existing.id as string;
     const { error: updateError } = await db
       .from('prescriptions')
-      .update({ notes: effectiveNotes, doctor_id: input.doctorId, updated_at: new Date().toISOString() })
+      .update({
+        notes: effectiveNotes,
+        doctor_id: input.doctorId,
+        updated_at: new Date().toISOString(),
+        // DEF-10a server guard (20270129000000): the trigger validates the
+        // justification, stamps the actor from auth.uid() and snapshots the
+        // warnings server-side. safety_confirmed_by is deliberately nulled so
+        // the stamp re-attaches to the CURRENT authenticated actor (a re-save
+        // by a different clinician re-confirms as themselves). A clean re-save
+        // clears the whole confirmation state explicitly.
+        ...(safetyCheck.overrideSummary
+          ? {
+              safety_confirmed_by: null,
+              safety_override_reason: (input.overrideReason ?? '').trim(),
+            }
+          : {
+              safety_confirmed_by: null,
+              safety_confirmed_at: null,
+              safety_override_reason: null,
+              safety_warnings: null,
+            }),
+      })
       .eq('id', prescriptionId)
       .eq('business_id', input.businessId);
     if (updateError) throw updateError;
@@ -1491,6 +1512,14 @@ export async function saveVisitPrescription(input: {
         doctor_id: input.doctorId,
         status: 'pending',
         notes: effectiveNotes,
+        // DEF-10a server guard: justification only — the trigger stamps the
+        // authenticated actor, the confirmation time and the warning snapshot.
+        ...(safetyCheck.overrideSummary
+          ? {
+              safety_confirmed_by: null,
+              safety_override_reason: (input.overrideReason ?? '').trim(),
+            }
+          : {}),
       })
       .select('id')
       .single();
@@ -1513,6 +1542,24 @@ export async function saveVisitPrescription(input: {
     })),
   );
   if (itemsError) throw itemsError;
+
+  // DEF-10a server guard: re-stamp the confirmation AFTER the final medication
+  // set exists, so the dispense-time warning snapshot covers the saved lines
+  // (the header stamp above was computed before the lines were replaced). The
+  // trigger re-validates the justification, re-stamps the actor and recomputes
+  // the snapshot; a stale confirmation is refused at dispensing (P0001).
+  if (safetyCheck.overrideSummary) {
+    const { error: restampError } = await db
+      .from('prescriptions')
+      .update({
+        safety_confirmed_by: null,
+        safety_override_reason: (input.overrideReason ?? '').trim(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', prescriptionId)
+      .eq('business_id', input.businessId);
+    if (restampError) throw restampError;
+  }
 
   const { data, error } = await db
     .from('prescriptions')

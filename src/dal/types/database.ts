@@ -26,7 +26,7 @@ type PublicSchema = GeneratedDatabase['public'];
 
 type PatchedTables = Omit<
   PublicSchema['Tables'],
-  'accounts' | 'budgets' | 'contacts' | 'invoice_lines' | 'products'
+  'accounts' | 'budgets' | 'contacts' | 'invoice_lines' | 'prescriptions' | 'products'
 > & {
   accounts: Omit<PublicSchema['Tables']['accounts'], 'Insert'> & {
     Insert: Omit<
@@ -57,6 +57,41 @@ type PatchedTables = Omit<
     Insert: Omit<PublicSchema['Tables']['invoice_lines']['Insert'], 'discount_percent'> & {
       discount_percent?: number;
     };
+  };
+  // DEF-10a server-side safety guard (20270129000000_healthcare_prescription_safety_guard.sql):
+  // the four audit columns are server-owned; the client supplies only the override
+  // justification (the actor is stamped by the trigger from auth.uid()).
+  prescriptions: Omit<
+    PublicSchema['Tables']['prescriptions'],
+    'Row' | 'Insert' | 'Update'
+  > & {
+    Row: OverrideRow<
+      PublicSchema['Tables']['prescriptions']['Row'],
+      {
+        safety_confirmed_by: string | null;
+        safety_confirmed_at: string | null;
+        safety_override_reason: string | null;
+        safety_warnings: string | null;
+      }
+    >;
+    Insert: OverrideRow<
+      PublicSchema['Tables']['prescriptions']['Insert'],
+      {
+        safety_confirmed_by?: string | null;
+        safety_confirmed_at?: string | null;
+        safety_override_reason?: string | null;
+        safety_warnings?: string | null;
+      }
+    >;
+    Update: OverrideRow<
+      PublicSchema['Tables']['prescriptions']['Update'],
+      {
+        safety_confirmed_by?: string | null;
+        safety_confirmed_at?: string | null;
+        safety_override_reason?: string | null;
+        safety_warnings?: string | null;
+      }
+    >;
   };
   products: Omit<PublicSchema['Tables']['products'], 'Insert'> & {
     Insert: Omit<
