@@ -25,26 +25,48 @@ There are two materially different paths today:
 
 The generic reversal route is the live path to contain first. It must not be treated as a substitute for an invoice-void workflow.
 
+### 2.1 Caller and adjacent correction-path inventory
+
+The source inventory found one normal application RPC caller: `JournalRepository.reverse`, reached by the Journal detail modal. It invokes `reverse_journal_entry` first, then performs source/payment/stock follow-up outside the RPC; it is the path the guard contains. The following adjacent paths were checked so the guard is not confused with a replacement correction workflow:
+
+| Path | Generic reversal dependency | PR 1 effect |
+| :-- | :-- | :-- |
+| Manual Journal detail action | `JournalRepository.reverse` → `reverse_journal_entry` | Remains available for standalone journals. |
+| Non-demo POS Void | `void_pos_sale_command` | Uses its own atomic server command; no generic-RPC dependency. |
+| Non-demo POS return/refund | `refund_pos_sale_command` | Uses its own atomic server command; no generic-RPC dependency. |
+| Demo-only POS local void/return simulation | The local void simulation calls `repos.journal.reverse`; real sessions take the canonical commands above. | Not a production correction route; no production behavior is redirected. |
+| Payroll reversal | `reverse_pay_run` | Creates and posts its own reversal; it does not call the generic RPC. This PR retains that command and verifies it against both reconstructed and production-shaped source-ID schemas. |
+| Manufacturing work-order cancellation | `manufacturing_wo_cancel` / `_mfg_wo_post_entry` | Posts its own cancellation journals and movements; no generic-RPC dependency. |
+| Construction procurement cancellation | `cancel_construction_purchase_order` | Cancels the procurement document through its own command; no generic-RPC dependency was found. |
+| Clinic/healthcare visit flows | No call to `JournalRepository.reverse` or `reverse_journal_entry` was found in the healthcare/clinic source surface. | No route is changed by this guard. |
+| Bank reconciliation | Book-balance and candidate-line functions read journal status but do not reverse journals. | No route is changed here; their posted-only pair policy remains the later, separately reviewed bank-reconciliation PR. |
+
+No existing production command was found that needs the generic reversal for an invoice or supplier bill. The private bridge in PR 1 is deliberately ungranted and is only an internal primitive for a future authorised atomic document command; it does not make an incomplete client-side flow trusted.
+
 ## 3. PR sequence
 
-### PR 1 — live-path invoice-linked reversal refusal **only**
+### PR 1 — live-path document-lifecycle reversal refusal **only**
 
-This is the first mergeable PR and its scope is deliberately narrow.
+This is the first mergeable PR and its scope is deliberately narrow. It covers invoice-linked rows and supplier-bill rows because the read-only investigation established the same half-reversal failure mode for a supplier-bill purchase: its inventory movement remained while its inventory GL journal was reversed. It does not introduce a supplier-bill correction command.
 
 **Change**
 
 Add a server-side pre-write guard to `reverse_journal_entry`:
 
-- After authority and row-lock checks, but before creating a reversal row or changing the original, determine whether the journal is invoice-linked.
-- Detect linkage by the journal source/document relationship and by a settlement/payment link; include invoice COGS entries whose source resolves to the same invoice. Do not rely only on `invoices.journal_entry_id`, because it can point to a settlement entry.
-- If invoice-linked, raise a stable validation error (for example SQLSTATE `22023`) explaining that the entry must be corrected through the future atomic invoice-void command. The command must make **zero writes** in this case.
-- Preserve existing reversals for unrelated manual, expense, and payroll journals; preserve the existing rejection of reversal-of-a-reversal.
+- After authority and row-lock checks, but before creating a reversal row or changing the original, determine whether the journal is controlled by an invoice or supplier bill.
+- Detect invoice linkage by the journal source/document relationship and by a settlement/payment link; include invoice COGS entries whose source resolves to the same invoice. Detect supplier-bill linkage by the equivalent expense header/payment relationships. Do not rely only on `invoices.journal_entry_id`, because it can point to a settlement entry.
+- If document-lifecycle-linked, raise a stable validation error (SQLSTATE `55000`) explaining that the entry must be corrected through a document-specific atomic command. The command must make **zero writes** in this case.
+- Preserve existing reversals for unrelated manual and payroll journals; preserve the existing rejection of reversal-of-a-reversal. A private backend/transaction/original-entry marker may be established only by an authorised server command and must never be a client RPC argument.
 - Keep the guard server-side. No browser condition, client retry convention, UI hiding, or report filter is a security/integrity control.
+
+**Temporary product boundary:** until PR 2 ships, users cannot generically reverse or void a non-POS invoice/supplier-bill issuance, settlement, or COGS journal from Journals. POS Void and Refund remain available through their existing atomic commands; a safe non-POS document void or payment-reversal action is intentionally not offered yet.
+
+**UI boundary in PR 1:** the Journal detail payload does not carry the full server-side relationship set (direct source, header, payment, and posting-key links). PR 1 therefore does **not** add an incomplete browser-side classifier or claim source-aware action hiding. The guard and its explicit error remain authoritative. A later defense-in-depth UI change must consume a server-backed eligibility result and can land only after this migration; it must not use a client-supplied bypass or infer trust from a source label.
 
 **Required tests**
 
-- Issuance, receipt/settlement, and COGS journal forms for one synthetic invoice each refuse with no journal/header/payment/stock/audit delta.
-- An unrelated eligible journal still reverses normally and remains idempotently protected by the existing reversal state.
+- Issuance, receipt/settlement, and COGS journal forms for one synthetic invoice each refuse with no journal/header/payment/stock/audit delta; equivalent supplier-bill and supplier-payment forms do too.
+- An unrelated eligible manual journal still reverses normally and remains idempotently protected by the existing reversal state; POS Void and payroll's independent reversal command remain available.
 - Authentication, business/branch authority, period lock, and a simultaneous-attempt case remain fail-closed.
 - The POS atomic correction path is not silently redirected to raw journal reversal.
 
