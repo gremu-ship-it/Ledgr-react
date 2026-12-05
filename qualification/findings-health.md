@@ -128,6 +128,21 @@ conflicting prescriptions become non-dispensable until confirmed (enforcement by
 dispense gate refuses them with a re-confirm instruction); restoring pre-guard backups containing
 conflicting lines succeeds only through the trusted service_role path (which the restore drills use).
 
+**PRODUCTION-LIVE RECORD (2026-12-04, RESUME Session 2 point 3; read-only verification, not backdated).**
+Migration `20270129000000` is **APPLIED AND LIVE ON PRODUCTION**: `supabase_migrations.schema_migrations`
+contains it (read-only query 2026-12-04); all three guard triggers
+(`trg_prescriptions_safety_confirmation`, `trg_prescription_items_safety_gate`,
+`trg_prescriptions_safety_dispense`) and the single SECURITY DEFINER function
+`trg_prescriptions_safety_confirmation_fn` are present (the prod SD-function count moved
+388→389, fully explained by this migration — see the round-4 census comparison). The rule
+catalogue and the role rule remain **PLACEHOLDER / UNAPPROVED**: the migration source is
+self-marked "PENDING CLINICAL APPROVAL" and HEALTH-002's minimum-role decision is still
+OPEN — the placeholder rules are therefore **live on production without clinical approval
+and without a recorded minimum-role decision**. Prod dispensing denominator at record time:
+1 prescription / 2 items, **0 with active warnings, 0 confirmed → 0 prescriptions currently
+non-dispensable under the guard** (the rollout impact in Status item (3) is latent, not
+manifest). HEALTH-002 stays OPEN / decision-pending.
+
 ---
 
 ## HEALTH-004 — Healthcare billing "Invoice customer / payer" picker can never list patients (Demo Health prod finding, 2026-12-04; DIAGNOSIS ONLY — no fix applied)
@@ -192,7 +207,12 @@ and this row stays CLOSED (by design). Implemented on this branch:
   HEALTHCARE business for custom seeds; README documents usage. **Prod application is the principal's:**
   migration `20270130000000` (after `20270129000000`), then
   `DATABASE_URL=... node scripts/demo/run-seed.mjs 9fcd8091-5e25-4fed-bad6-609d47ebfdde --sql=seed_healthcare_payer_contacts.sql --allow-remote`
-  (expected first run: "7 patient contact(s) created, 2 provider(s) linked"; re-run: all zeros).
+    (expected first run: "7 patient contact(s) created, 2 provider(s) linked"; re-run: all zeros).
+    **PRINCIPAL DIRECTIVE (2026-12-04, RESUME Session 2 item 5): do NOT run the demo payer seed
+    on production.** The structural migration `20270130000000` is applied; the Tier-3
+    `run-seed.mjs --sql=seed_healthcare_payer_contacts.sql` step stays **NOT RUN by directive** —
+    the command above is recorded for completeness only and must not be executed against
+    production without a new written directive.
 - **Verification:** embedded-PG 17.10 harness 10/10 (column/FK/index shape; seed creates, is
   idempotent, incremental, unique index refuses double-link, same-name reuse — scratch deleted);
   `insuranceService` unit 23/23 (4 new: provisioning+link, rename sync, deactivate sync, unlinked
