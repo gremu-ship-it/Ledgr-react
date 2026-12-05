@@ -138,3 +138,11 @@ Exit criteria (test-plan §3 Gate A): *every vertical's chain PASS on live engin
 | `qualification/probes/vitest.config.ts` | standalone probe config |
 | `qualification/findings-retail.md` | RETAIL-001 (P2, OPEN) — new per-vertical register |
 | `qualification/findings-core.md` | CORE-001 (P2, OPEN) — cited |
+
+---
+
+## Addendum — subsequent Gate C legacy-database port status
+
+This document's R13 counts, `LEGACY.*` statements, and NOT-VERIFIED wording are the **as-executed Gate A historical record** and remain intact. Subsequent Gate C evidence first executed all 21 historical database sources through the controlled local adapter at **13 PASS / 8 explicit current-contract BLOCKED / 0 unclassified** (`qualification/artifacts/R7-legacy-database-ports.json`; historical aggregation `R7-release-legacy-aggregation.json`).
+
+**Post-D current state (not a rewrite of Gate A):** all 21 sources still execute locally, now at **13 PASS / 7 ordinary release BLOCKED / 1 strict CORE-005 expected failure**. `workflow_accounting.test.js` is required to fail for its exact audit-chain verifier reason in a dedicated CI contract rather than being counted as release BLOCKED. The current release aggregation is **1103 PASS / 0 FAIL / 47 BLOCKED** (exit 2); the scheduled nightly validates the committed set and fails unknown/stale entries (`qualification/artifacts/R7-release-session2-post-d-aggregation.json`). This resolves only the accounting posture; it does not close NV-05, CORE-001, CORE-005, or the remaining port/reconciliation work.

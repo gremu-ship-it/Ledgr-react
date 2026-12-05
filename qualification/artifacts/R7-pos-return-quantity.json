@@ -1,0 +1,28 @@
+[
+  {
+    "id": "POS.RETURN.LINE-OVERRETURN",
+    "expected": "A request to return more than a sold invoice-line quantity is refused with SQLSTATE 22023 before the correction delegate; pos_returns, line audit, correction, stock, journal and payment counts are unchanged.",
+    "remediation": "POS return command",
+    "source": "supabase/migrations/20261210000001_pos_return_command.sql; supabase/migrations/20260928000002_r07_correction_commands.sql; supabase/migrations/20261014000001_live_uuid_shape_pos_commands.sql",
+    "layer": "Isolated PostgreSQL 17 full migration replay; synthetic retail tenant; original sale as authenticated cashier and return attempt as authenticated admin; observer reads after commit/rolled-back denial.",
+    "environment": "local",
+    "customerDataTouched": false,
+    "customerDataCouldBeAffectedIfDeployed": true,
+    "productionVerificationRequired": true,
+    "status": "PASS",
+    "actual": "Expected assertion observed in the labeled local layer."
+  },
+  {
+    "id": "POS.RETURN.ORIGINAL-ISSUE-COST",
+    "expected": "A valid POS return restocks at the original outbound stock-movement unit cost, even after the catalog purchase price changes; it does not value the return at the current product price.",
+    "remediation": "POS return command",
+    "source": "supabase/migrations/20261210000001_pos_return_command.sql; supabase/migrations/20260928000002_r07_correction_commands.sql; supabase/migrations/20261014000001_live_uuid_shape_pos_commands.sql",
+    "layer": "Isolated PostgreSQL 17 full migration replay; synthetic retail tenant; original sale as authenticated cashier and return attempt as authenticated admin; observer reads after commit/rolled-back denial.",
+    "environment": "local",
+    "customerDataTouched": false,
+    "customerDataCouldBeAffectedIfDeployed": true,
+    "productionVerificationRequired": true,
+    "status": "PASS",
+    "actual": "Expected assertion observed in the labeled local layer."
+  }
+]

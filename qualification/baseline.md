@@ -220,6 +220,18 @@ All CI runs since job introduction (`2026-09-22`, commit `4363e77`) through `202
 
 *Addendum B recorded 2026-12-04 (`date -u`), Phase 1.5 amendments, before Gate A completes. No product code, tests, migrations, or CI configuration were modified.*
 
+### B.5 Pre-D controlled legacy-port execution (recorded after the historical snapshot)
+
+**Preservation of the historical record:** B.1–B.4 describe the repository and CI history as it stood when this appendix was recorded. In particular, their blanket `LEGACY.<spec>` and “never executed in CI” statements are not rewritten: no post-change CI run is claimed here.
+
+At this pre-D refresh, the local release harness mapped `legacy-database-ports.test.ts` in `gate.mjs` and ran every one of the 21 standalone `tests/database/*.test.js` sources serially through the owned-fixture adapter. **Pre-D refresh (2026-12-04): 13 PASS / 8 explicit BLOCKED / 0 unclassified**; the per-source record is `qualification/artifacts/R7-legacy-database-ports.json` and the current-contract port matrix is `qualification/legacy-database-porting-triage.md`. The earlier 10 PASS / 11 BLOCKED snapshot is retained as historical evidence. This discharges the former *unattempted local execution* condition, not the then-eight remaining port/reconciliation obligations and not production equivalence.
+
+A historical full `npm run test:release` aggregation emitted exactly those **21** `LEGACY.PORT.*` rows (**13 PASS / 8 BLOCKED**) and **zero** generic `LEGACY.<spec>` fallback/duplicate rows. The sanitized historical inspection is `qualification/artifacts/R7-release-legacy-aggregation.json`; its **pre-Session-2** overall result was **1092 PASS / 2 FAIL / 48 BLOCKED** with command exit **1**, from then-open `MFG.RETEX.OVERRETURN-CLAMP` and decision-pending `R04.FINANCIAL.ASSIGN-COST-CENTRE-COMMAND`. It remains evidence of aggregation behavior, **not** a green release claim.
+
+**Session-2 pre-D refresh (2026-12-04):** after the repository remediations for MFG-001 and CORE-003, a fresh default-profile full aggregation was **1103 PASS / 0 FAIL / 48 BLOCKED** (command exit **2**, BLOCKED-only). The sanitized summary is `qualification/artifacts/R7-release-session2-aggregation.json`; it records the two repaired outcomes as PASS. This historical snapshot predates the deliberate CORE-005 expected-failure extraction.
+
+**Post-D refresh (2026-12-04):** `workflow_accounting.test.js` is no longer a release-evidence BLOCKED row. The strict CORE-005 contract separately requires its exact audit-chain verifier failure, while the release aggregation is **1103 PASS / 0 FAIL / 47 BLOCKED** (exit **2**). Scheduled nightly validates a committed 47-ID allowlist: unknown BLOCKED IDs and allowlisted IDs that no longer remain BLOCKED fail; the reviewed current set does not. Sanitized summary: `qualification/artifacts/R7-release-session2-post-d-aggregation.json`. This remains local disposable evidence, not production equivalence.
+
 ---
 
 ## Addendum C — Round 4: deploy-posture premise SUPERSEDED + live-on-production snapshot (recorded 2026-12-04T14:18Z)

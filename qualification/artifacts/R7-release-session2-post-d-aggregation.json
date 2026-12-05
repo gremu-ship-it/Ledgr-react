@@ -1,0 +1,32 @@
+{
+  "kind": "sanitized post-D local R13 release-evidence summary",
+  "environment": "local",
+  "productionVerified": false,
+  "executionTarget": "commit d826920dd4c40777ad7af4f841e1f37a65ef5056 (D: deploy/nightly, expected-failure contracts, and portable legacy PostgreSQL resolution)",
+  "command": "npm run test:release",
+  "commandExit": 2,
+  "ciShapedReplay": {
+    "setup": "Fresh checkout: npm ci --ignore-scripts --no-audit --no-fund; npm rebuild @embedded-postgres/linux-x64; hydrate local pg_cron/pg_net stubs",
+    "result": "npm run test:release exited 2 with PASS=1103, FAIL=0, BLOCKED=47 after the legacy scripts resolved @embedded-postgres/linux-x64 from the installed package rather than a machine-specific path"
+  },
+  "databaseProfile": "migration-only public grants; synthetic Auth/Storage; disabled pg_cron/pg_net",
+  "overallCounts": {
+    "PASS": 1103,
+    "FAIL": 0,
+    "BLOCKED": 47,
+    "NOT APPLICABLE": 0
+  },
+  "blockedOutcomeCount": 47,
+  "expectedFailureContracts": [
+    {
+      "finding": "CORE-005",
+      "source": "tests/database/workflow_accounting.test.js",
+      "result": "required nonzero audit-chain failure observed separately; not a release-evidence BLOCKED row"
+    }
+  ],
+  "nightlyAllowlist": {
+    "committedEntries": 47,
+    "verifierResult": "all observed BLOCKED IDs were allowlisted and every allowlisted ID remained BLOCKED"
+  },
+  "note": "Local disposable evidence only. No cloud environment was contacted or changed. The ordinary release command exits 2 because reviewed BLOCKED evidence remains; the scheduled CI verifier accepts only the committed reviewed set and fails unknown or stale entries."
+}

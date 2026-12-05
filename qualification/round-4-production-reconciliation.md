@@ -255,3 +255,14 @@ The principal offered: *write real cross-branch isolation tests replacing the 8 
 * **New findings are routed, not registered in the LOCKED SSOT:** R4-F1…R4-F6 (§3) go to the principal for decision; `docs/audit/health-vertical/defects.md` untouched.
 * **Verdicts:** unchanged (§header). Health stays NOT VERIFIED (DEF-12/NV-08 open P0); NV-10 does not alter Core's GREEN (local scope).
 * Round-3 record of work: `qualification/gate-a-reclassification.md` §12 + `qualification/artifacts/R3-migration-security-live-supabase.log` (commit `03e4640`). Round-4 live-evidence transcript: `qualification/artifacts/R4-production-reconciliation-live.log`.
+
+---
+
+## Addendum — 2026-12-04 current production snapshot (short, read-only)
+
+This addendum is a later metadata check, not a rewrite of the historical 239-migration record above. It performed **no production or staging write** and read no application rows.
+
+* Production Supabase project `hsuhuvuxfuufrlejsatw` (**Ledgr**) reports `ACTIVE_HEALTHY`, PostgreSQL **17.6.1.155**. Catalog metadata shows **245** applied migrations through `20270130000000`, **203** public tables, and **389** public `SECURITY DEFINER` functions. This is catalog parity metadata only, not function-body/schema parity proof.
+* The five reviewed RPCs exist with the expected signatures, are `SECURITY DEFINER`, and grant `authenticated` EXECUTE: `manufacturing_wo_record_return`, `return_construction_materials_to_store`, `process_pos_return_command`, `refund_pos_sale_command`, and `dispense_prescription_item`.
+* Project health reports Auth, DB, REST, Storage, and Realtime `ACTIVE_HEALTHY`; Realtime detail simultaneously reports `db_connected:false`, `replication_connected:false`, `connected_cluster:0`. Record that contradiction as platform health metadata, **not** an end-to-end realtime test.
+* Vercel's current production deployment is `READY`/`PROMOTED` at `ledgr-react-nt7kkv1qf-gremu.vercel.app`, commit `c5d4e4e8635e01a1b1a32836942ed0d2c5075007`. It aligns the deployed frontend to this checkout's base commit but does not establish database function-body parity or resolve prior history discrepancies.
