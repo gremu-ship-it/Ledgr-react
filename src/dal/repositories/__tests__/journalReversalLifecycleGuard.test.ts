@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { JournalRepository } from '../JournalRepository';
+import { ValidationError } from '../../errors/RepositoryError';
 import type { Database, Row } from '../../types/database';
 
 const LIFECYCLE_REFUSAL =
@@ -39,13 +40,22 @@ describe('JournalRepository lifecycle reversal refusal', () => {
     const client = { from, rpc } as unknown as SupabaseClient<Database>;
     const repo = new JournalRepository(client);
 
-    await expect(repo.reverse(
-      'journal-1',
-      'JNL-REV-1',
-      '2026-12-05',
-      'actor-1',
-      'Synthetic lifecycle refusal',
-    )).rejects.toThrow(`Database error in journal_entries: ${LIFECYCLE_REFUSAL}`);
+    let refusal: unknown;
+    try {
+      await repo.reverse(
+        'journal-1',
+        'JNL-REV-1',
+        '2026-12-05',
+        'actor-1',
+        'Synthetic lifecycle refusal',
+      );
+    } catch (error) {
+      refusal = error;
+    }
+
+    expect(refusal).toBeInstanceOf(ValidationError);
+    expect((refusal as Error).message).toBe(LIFECYCLE_REFUSAL);
+    expect((refusal as Error).message).not.toContain('Database error in journal_entries:');
 
     // The one read is the pre-RPC status check. No findByIdWithLines(),
     // payment lookup/back-out, document void, stock reversal, or audit write
@@ -58,6 +68,17 @@ describe('JournalRepository lifecycle reversal refusal', () => {
       p_entry_number: 'JNL-REV-1',
       p_reversal_date: '2026-12-05',
       p_reason: 'Synthetic lifecycle refusal',
+    });
+  });
+
+  it('uses the one read-only server predicate for document-control eligibility', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+    const repo = new JournalRepository({ rpc } as unknown as SupabaseClient<Database>);
+
+    await expect(repo.isDocumentControlled('journal-controlled-1')).resolves.toBe(true);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith('is_journal_entry_document_controlled', {
+      p_journal_entry_id: 'journal-controlled-1',
     });
   });
 });

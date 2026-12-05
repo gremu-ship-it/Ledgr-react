@@ -42,6 +42,15 @@ describe('toRepositoryError', () => {
     expect(err).toBeInstanceOf(UnauthorizedError);
   });
 
+  it('surfaces server-authored lifecycle refusals without a database prefix', () => {
+    const message = 'This journal is controlled by an invoice or supplier bill and cannot be reversed on its own.';
+    const err = toRepositoryError('journal_entries', { code: '55000', message });
+
+    expect(err).toBeInstanceOf(ValidationError);
+    expect(err.message).toBe(message);
+    expect(err.message).not.toContain('Database error in journal_entries:');
+  });
+
   it('maps unknown codes to DatabaseError', () => {
     const err = toRepositoryError('stock_movements', { code: 'XX000', message: 'boom' });
     expect(err).toBeInstanceOf(DatabaseError);
