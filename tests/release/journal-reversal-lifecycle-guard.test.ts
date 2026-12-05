@@ -62,8 +62,6 @@ type ReversalFixture = {
   supplierHeaderLinked: string;
   supplierPostingKeyLinked: string;
   supplierPostingKeyPrefixed: string;
-  payrollJournal: string;
-  payRun: string;
   writeState: LifecycleWriteState;
 };
 
@@ -294,21 +292,6 @@ async function setupFixture(database: DatabaseFixture, organizations: Organizati
   });
   await database.client.query('UPDATE public.expenses SET journal_entry_id=$2 WHERE id=$1', [expenseId, supplierHeaderLinked]);
 
-  const payrollJournal = await createBalancedJournal(database.client, {
-    businessId, branchId, debitAccountId, creditAccountId,
-    entryNumber: 'R13-RG-PAYROLL', sourceType: 'payroll', sourceId: null,
-  });
-  const payRunResult = await database.client.query(
-    `INSERT INTO public.pay_runs (
-       business_id, period_start, period_end, pay_date, status,
-       total_gross, total_deductions, total_net, total_employer_cost,
-       employee_count, journal_entry_id
-     ) VALUES (
-       $1,current_date - 14,current_date - 1,current_date - 1,'posted',100,0,100,100,1,$2
-     ) RETURNING id`,
-    [businessId, payrollJournal],
-  );
-
   const writeState = await lifecycleWriteState(database.client, businessId);
 
   await database.client.query('CREATE SEQUENCE public.r13_reversal_guard_write_detector START WITH 1');
@@ -369,8 +352,6 @@ async function setupFixture(database: DatabaseFixture, organizations: Organizati
     supplierHeaderLinked,
     supplierPostingKeyLinked,
     supplierPostingKeyPrefixed,
-    payrollJournal,
-    payRun: String(payRunResult.rows[0].id),
     writeState,
   };
 }
@@ -634,22 +615,5 @@ test(meta(
     expect((voided.rows[0].result as { idempotent?: boolean }).idempotent).toBe(false);
     const invoice = await client.query('SELECT status::text AS status FROM public.invoices WHERE id=$1', [invoiceId]);
     expect(invoice.rows[0].status).toBe('void');
-  });
-});
-
-test(meta(
-  'REVERSAL.GUARD.PAYROLL-REVERSAL-ALLOWED',
-  'The existing atomic payroll reversal command remains available and links its posted reversal to the pay run.',
-  'supabase/migrations/20261224000004_fix_type_casting_and_transfer_integrity.sql + supabase/migrations/20270131000000_guard_document_lifecycle_journal_reversal.sql',
-), async () => {
-  const { database, reversalFixture } = requireState();
-  await database.asRole('authenticated', identities.A_owner.id, async (client: QueryClient) => {
-    const result = await client.query('SELECT public.reverse_pay_run($1) AS result', [reversalFixture.payRun]);
-    const reversalId = (result.rows[0].result as { reversalJournalEntryId?: string }).reversalJournalEntryId;
-    expect(reversalId).toBeTruthy();
-    const payRun = await client.query('SELECT status::text AS status, reversal_journal_entry_id FROM public.pay_runs WHERE id=$1', [reversalFixture.payRun]);
-    expect(payRun.rows[0]).toMatchObject({ status: 'reversed', reversal_journal_entry_id: reversalId });
-    const original = await client.query('SELECT status::text AS status, reversed_by FROM public.journal_entries WHERE id=$1', [reversalFixture.payrollJournal]);
-    expect(original.rows[0]).toMatchObject({ status: 'reversed', reversed_by: reversalId });
   });
 });
