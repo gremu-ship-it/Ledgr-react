@@ -12,6 +12,10 @@ import { Blocked, evidenceSuite, safeError } from './evidence';
 
 const test = evidenceSuite('journal-reversal-lifecycle-guard');
 const LAYER = 'real disposable PostgreSQL17 full migration replay; synthetic documents; authenticated role-bound calls; non-transactional journal-write detector';
+const LIFECYCLE_REFUSAL_MESSAGE =
+  'This journal is controlled by an invoice or supplier bill and cannot be reversed on its own. ' +
+  'For a POS sale, use POS Void or Refund. For a non-POS invoice or supplier bill, ' +
+  'the safe atomic document-void or payment-reversal action is not available yet.';
 const meta = (id: string, expected: string, source: string) => ({
   id,
   expected,
@@ -423,8 +427,7 @@ async function expectLifecycleRefusal(entryId: string, entryNumber: string): Pro
   const before = await lifecycleWriteState(database.client, organizations.A.business);
   const error = await genericReversalError(entryId, entryNumber);
   expect(error.code).toBe('55000');
-  expect(error.message).toMatch(/controlled by an invoice or supplier bill/i);
-  expect(error.message).toMatch(/not available yet/i);
+  expect(error.message).toBe(LIFECYCLE_REFUSAL_MESSAGE);
   expect(await lifecycleWriteState(database.client, organizations.A.business)).toEqual(before);
 }
 
@@ -577,7 +580,7 @@ test(meta(
   const beforeClientAttempt = await lifecycleWriteState(database.client, organizations.A.business);
   const stillRefused = await genericReversalError(reversalFixture.invoiceReceipt, 'R13-RG-CLIENT-STILL-REFUSED');
   expect(stillRefused.code).toBe('55000');
-  expect(stillRefused.message).toMatch(/controlled by an invoice or supplier bill/i);
+  expect(stillRefused.message).toBe(LIFECYCLE_REFUSAL_MESSAGE);
   expect(await lifecycleWriteState(database.client, organizations.A.business)).toEqual(beforeClientAttempt);
 
   await database.asRole('authenticated', identities.A_owner.id, async (client: QueryClient) => {
