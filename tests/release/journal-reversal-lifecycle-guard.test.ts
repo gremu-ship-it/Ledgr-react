@@ -509,7 +509,7 @@ test(meta(
   'No client-callable bypass argument exists. Authenticated and service roles have no execute privilege on the private bridge or context table, while a test-only server-owned command can establish and clear its backend/transaction marker.',
   'supabase/migrations/20270131000000_guard_document_lifecycle_journal_reversal.sql',
 ), async () => {
-  const { database, reversalFixture } = requireState();
+  const { database, organizations, reversalFixture } = requireState();
   const privileges = await database.client.query(`
     SELECT
       pg_get_function_arguments('public.reverse_journal_entry(uuid,text,date,text)'::regprocedure) AS generic_arguments,
@@ -526,7 +526,7 @@ test(meta(
   expect(row.authenticated_context_insert).toBe(false);
   expect(row.service_context_insert).toBe(false);
 
-  let denied: { code?: string } | undefined;
+  let bridgeDenied: { code?: string } | undefined;
   try {
     await database.asRole(
       'authenticated', identities.A_owner.id,
@@ -534,9 +534,51 @@ test(meta(
       [reversalFixture.invoiceIssuance, 'R13-RG-NO-BRIDGE', 'R13 synthetic caller probe'],
     );
   } catch (error) {
-    denied = error as { code?: string };
+    bridgeDenied = error as { code?: string };
   }
-  expect(denied?.code).toBe('42501');
+  expect(bridgeDenied?.code).toBe('42501');
+
+  // An authenticated RPC client has no route to establish the marker: the
+  // context table rejects the insert, and a made-up RPC flag is not part of
+  // reverse_journal_entry's fixed four-argument signature. After both
+  // attempts, the ordinary generic call is still refused by the lifecycle
+  // guard rather than acquiring a client-supplied bypass.
+  let markerInsertDenied: { code?: string } | undefined;
+  try {
+    await database.asRole(
+      'authenticated', identities.A_owner.id,
+      `INSERT INTO public._ledgr_journal_command_context (
+         backend_pid, transaction_id, original_journal_entry_id
+       ) VALUES (pg_backend_pid(), txid_current(), $1)`,
+      [reversalFixture.invoiceReceipt],
+    );
+  } catch (error) {
+    markerInsertDenied = error as { code?: string };
+  }
+  expect(markerInsertDenied?.code).toBe('42501');
+
+  let flagAttemptDenied: { code?: string; message?: string } | undefined;
+  try {
+    await database.asRole(
+      'authenticated', identities.A_owner.id,
+      'SELECT public.reverse_journal_entry($1,$2,current_date,$3,$4)',
+      [
+        reversalFixture.invoiceReceipt,
+        'R13-RG-CLIENT-FLAG',
+        'R13 synthetic client bypass attempt',
+        true,
+      ],
+    );
+  } catch (error) {
+    flagAttemptDenied = error as { code?: string; message?: string };
+  }
+  expect(flagAttemptDenied?.code).toBe('42883');
+
+  const beforeClientAttempt = await lifecycleWriteState(database.client, organizations.A.business);
+  const stillRefused = await genericReversalError(reversalFixture.invoiceReceipt, 'R13-RG-CLIENT-STILL-REFUSED');
+  expect(stillRefused.code).toBe('55000');
+  expect(stillRefused.message).toMatch(/controlled by an invoice or supplier bill/i);
+  expect(await lifecycleWriteState(database.client, organizations.A.business)).toEqual(beforeClientAttempt);
 
   await database.asRole('authenticated', identities.A_owner.id, async (client: QueryClient) => {
     const result = await client.query(
