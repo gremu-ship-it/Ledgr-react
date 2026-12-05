@@ -94,4 +94,58 @@ describe('JournalEntryDetailModal document-control eligibility', () => {
     expect(await screen.findByRole('button', { name: 'Reverse Entry' })).toBeTruthy();
     expect(repository.journal.isDocumentControlled).toHaveBeenCalledWith(ENTRY_ID);
   });
+
+  it('hides cost-centre assignment for a posted unallocated journal and guides reverse/repost', async () => {
+    repository.journal.isDocumentControlled.mockResolvedValue(false);
+    repository.journal.findByIdWithLines.mockResolvedValue({
+      entry: {
+        id: ENTRY_ID,
+        business_id: BUSINESS_ID,
+        status: 'posted',
+        description: 'Posted journal without allocation',
+        entry_number: 'JNL-002',
+        entry_date: '2026-12-05',
+        source_type: 'manual',
+        source_id: null,
+        branch_id: null,
+        department_id: null,
+        period_id: null,
+        reversal_of: null,
+        reversed_by: null,
+      },
+      lines: [],
+    });
+    renderModal();
+
+    expect(await screen.findByText('Reverse and repost required')).toBeTruthy();
+    expect(screen.getByText('Posted journals are immutable. Reverse and repost this entry to correct its cost centre.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Assign' })).toBeNull();
+    expect(screen.queryByText('Assign Cost / Revenue Center')).toBeNull();
+    expect(repository.journal.assignCostCentre).not.toHaveBeenCalled();
+  });
+
+  it('continues to offer cost-centre assignment for an unallocated draft journal', async () => {
+    repository.journal.findByIdWithLines.mockResolvedValue({
+      entry: {
+        id: ENTRY_ID,
+        business_id: BUSINESS_ID,
+        status: 'draft',
+        description: 'Draft journal without allocation',
+        entry_number: 'JNL-003',
+        entry_date: '2026-12-05',
+        source_type: 'manual',
+        source_id: null,
+        branch_id: null,
+        department_id: null,
+        period_id: null,
+        reversal_of: null,
+        reversed_by: null,
+      },
+      lines: [],
+    });
+    renderModal();
+
+    expect(await screen.findByRole('button', { name: 'Assign' })).toBeTruthy();
+    expect(screen.queryByText('Reverse and repost required')).toBeNull();
+  });
 });

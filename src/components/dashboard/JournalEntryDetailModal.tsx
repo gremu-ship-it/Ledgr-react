@@ -129,7 +129,12 @@ export function JournalEntryDetailModal({ entryId, onClose }: JournalEntryDetail
   const canActuallyReverse = isPotentiallyReversible && isDocumentControlled === false;
 
   const needsCostCenter = data?.entry && !data.entry.branch_id && !data.entry.department_id;
-  const canAssignCenter = data?.entry && (role === 'owner' || role === 'admin' || role === 'accountant');
+  // Cost-centre assignment belongs only to drafts. Posted and reversed journal
+  // entries are immutable; the database trigger estate remains the enforcement
+  // boundary, but do not offer an operation the server will correctly refuse.
+  const isPostedEntry = data?.entry.status === 'posted';
+  const canAssignCenter = data?.entry.status === 'draft'
+    && (role === 'owner' || role === 'admin' || role === 'accountant');
 
   const assignCenterMutation = useMutation({
     mutationFn: async () => {
@@ -266,6 +271,16 @@ export function JournalEntryDetailModal({ entryId, onClose }: JournalEntryDetail
                 </div>
               )}
 
+              {needsCostCenter && isPostedEntry && (
+                <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2" role="note">
+                  <MapPin className="h-4 w-4 shrink-0 text-amber-600" />
+                  <div>
+                    <p className="text-xs font-semibold text-amber-800">Reverse and repost required</p>
+                    <p className="text-[11px] text-amber-700">Posted journals are immutable. Reverse and repost this entry to correct its cost centre.</p>
+                  </div>
+                </div>
+              )}
+
               {!needsCostCenter && data.entry.status === 'posted' && (
                 <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-gray-500">
                   {data.entry.branch_id && branches.find((b) => b.id === data.entry.branch_id) && (
@@ -282,7 +297,7 @@ export function JournalEntryDetailModal({ entryId, onClose }: JournalEntryDetail
                 </div>
               )}
 
-              {showAssignCenter && (
+              {showAssignCenter && canAssignCenter && (
                 <div className="mt-3 rounded-xl border border-gray-200 p-3">
                   <p className="mb-2 text-xs font-semibold text-gray-600">Assign Cost / Revenue Center</p>
                   <div className="grid grid-cols-2 gap-3">
