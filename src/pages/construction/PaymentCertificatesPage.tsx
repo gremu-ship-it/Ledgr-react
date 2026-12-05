@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { CalendarDays, FileCheck2, Plus, Printer, ReceiptText } from 'lucide-react';
 import type { Project, ProjectValuationDocument } from '@/dal/repositories/ProjectRepository';
 import type { PaymentCertificate, PaymentCertificateStatus } from '@/dal/repositories/ConstructionCertificatesRepository';
+import { ValidationError } from '@/dal/errors/RepositoryError';
 import { repos } from '@/lib/repositories';
 import { printElementRef } from '@/services/reportPrintService';
 import { formatMoney } from '@/lib/construction/constructionWorkspaceView';
@@ -26,7 +27,7 @@ function today() {
 }
 
 function mutationErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message.trim() ? error.message : fallback;
+  return error instanceof ValidationError && error.message.trim() ? error.message : fallback;
 }
 
 async function allProjects(businessId: string): Promise<Project[]> {
