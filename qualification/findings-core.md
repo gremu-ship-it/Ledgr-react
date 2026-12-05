@@ -9,23 +9,25 @@
 
 ---
 
-## CORE-001 — R13 release-evidence job structurally passes CI on BLOCKED(2); 21 legacy DB specs never execute in CI
+## CORE-001 — R13 release-evidence job structurally passes CI on BLOCKED(2); historical legacy DB coverage remains only partially current-contract qualified
 
 | Field | Value |
 | :-- | :-- |
 | **ID** | CORE-001 |
 | **Severity** | **P2 — operational / assurance-integrity** (locked rubric). Not P1: the pass-mapping is deliberate and documented in `ci.yml` ("documented gate, not a defect"), and no data exposure is implied. Ranked above ordinary P2 because it undermines the trust basis of every green CI signal across all verticals. |
-| **Status** | **OPEN** |
-| **Finding** | `tests/release/run.mjs` unconditionally emits a `LEGACY.<spec>` **BLOCKED** outcome for every `tests/database/*.test.js` present at the run's tree (12 at job introduction `4363e77` 2026-09-22; **21 at HEAD**; files added monotonically, none ever deleted). `gate.mjs#evidenceExit` returns **2** whenever any BLOCKED and no FAIL. `.github/workflows/ci.yml` (release-evidence job, "Run isolated release evidence") maps **rc=2 → `exit 0`** (since `9414c1c`, 2026-09-23, "ci: allow BLOCKED evidence gate to pass"). Consequences: (1) the job **can never exit 0** — its green UI state means "no FAIL", **not** "all live checks executed"; (2) the **21 legacy DB specs have never run green in CI** (dormant assurance, R-06); (3) the `assertLocalOnly` refusal path (`run.mjs` line 10: external DB configuration or stray args → `exit 2`) **also surfaces as CI green** — an environmental refusal is indistinguishable from a pass in the UI. |
-| **Evidence pointer** | `qualification/baseline.md` **Addendum B** (enumeration of all CI runs since 2026-09-22 at run+job level; per-run BLOCKED derivation; log-level non-retrievability recorded as an environment constraint — job logs redirect to `*.blob.core.windows.net`, outside sandbox egress); `qualification/artifacts/blocked2-jobs-sweep.sh|.log`, `blocked2-jobs.tsv`, `blocked2-artifacts.tsv`, attempt-1 `blocked2-ci-sweep.sh|.log`; `ci.yml` lines ~100–115; `tests/release/run.mjs`, `gate.mjs`, `safety.mjs`. |
-| **WP mapping** | Interim engagement control: `test-plan.md` §1.6 — BLOCKED(2) is **never** a qualification PASS (recorded as NOT-VERIFIED/BLOCKED with reason). Remediation path: LEGACY.* outcomes carry `remediation: 'R13'`; **Gate C executes all 21 dormant specs** for evidence (binding amendment; triaged product-defect vs stale-test). **CI rewiring (fail-on-BLOCKED or an explicit per-check suppression ledger) is deferred to a post-qualification WP recommendation — not done in-run** (binding amendment). Canary class owner: **J6** (evidence canary, owning gate K/K2). Risk register: **R-13**; related R-06 (dormant assurance), R-12 (canaries). |
-| **NV linkage** | NV-05 (`construction_projects_convergence.test.js`, LEGACY-BLOCKED) stays OPEN until executed in Gate C. |
+| **Status** | **OPEN** — Gate C execution removed the former “never attempted” condition, but eight of 21 historical contracts remain BLOCKED and the CI `rc=2 → green` mapping is unchanged. |
+| **Finding** | At job introduction (`4363e77`, 2026-09-22), `run.mjs` emitted a blanket `LEGACY.<spec>` BLOCKED row for every dormant standalone script (12 then; 21 at HEAD). The earlier controlled snapshot was 10 PASS / 11 BLOCKED. **Current refresh, 2026-12-04:** the local-only owned-fixture launcher executes all **21/21** sources sequentially at **13 PASS / 8 BLOCKED / 0 unclassified**; the eight blocks are explicit current-contract ports/reconciliation, not silent passes or unclassified product defects. `gate.mjs#evidenceExit` still returns **2** whenever a BLOCKED result exists and no FAIL, while `.github/workflows/ci.yml` maps **rc=2 → `exit 0`** (since `9414c1c`, 2026-09-23). Therefore a green release-evidence UI still means “no FAIL,” not “all qualification checks current and executed”; the local-only refusal path can also surface as rc=2/green. |
+| **Evidence pointer** | Historical CI evidence: `qualification/baseline.md` **Addendum B**; `qualification/artifacts/blocked2-jobs-sweep.sh|.log`, `blocked2-jobs.tsv`, `blocked2-artifacts.tsv`, attempt-1 `blocked2-ci-sweep.sh|.log`; `ci.yml` lines ~100–115. **Current Gate C local evidence:** `qualification/artifacts/R7-legacy-database-ports.json` (13 PASS / 8 BLOCKED), `qualification/artifacts/R7-release-legacy-aggregation.json` (one controlled row/source; no generic duplicates; full run 1092 PASS / 2 FAIL / 48 BLOCKED), `qualification/legacy-database-porting-triage.md`, `tests/release/legacy-database-runner.mjs`, `tests/release/legacy-database-ports.test.ts`, `tests/release/run.mjs`. |
+| **WP mapping** | Interim engagement control: `test-plan.md` §1.6 — BLOCKED(2) is **never** a qualification PASS. Complete intentional current-contract ports/reconciliation for the eight named scripts; assess any resulting product failure separately rather than masking it as a historical-script result. **CI rewiring (fail-on-BLOCKED or an explicit per-check suppression ledger) remains deferred to a post-qualification WP recommendation — not done in-run** (binding amendment). Canary class owner: **J6** (evidence canary, owning gate K/K2). Risk register: **R-13**; related R-06 (dormant assurance), R-12 (canaries). |
+| **NV linkage** | NV-05 (`construction_projects_convergence.test.js`) was executed in Gate C but is **BLOCKED** on an obsolete partial-apply/current-migration contract mismatch; it remains OPEN pending its deliberate convergence-scenario port. |
 
 **Disposition rule:** CORE-001 is a qualification finding about the *assurance system*, not a product defect; it does not block any gate verdict by itself, but every gate that consumes R13 evidence must record BLOCKED outcomes as BLOCKED rows (never PASS) per §1.6, and Phase 3 vetting re-checks that no gate silently consumed a BLOCKED result as green.
 
 ---
 
-*Register created 2026-12-04 with exactly one finding (CORE-001). Subsequent Core findings append below with `date -u` timestamps.*## K1-F01 — gitleaks not available in CI or the qualification sandbox; manual battery is the scanner of record
+*Register created 2026-12-04 with exactly one finding (CORE-001). Subsequent Core findings append below with `date -u` timestamps.*
+
+## K1-F01 — gitleaks not available in CI or the qualification sandbox; manual battery is the scanner of record
 
 | Field | Value |
 | :-- | :-- |
@@ -131,9 +133,9 @@
 | **ID** | CORE-002 (NV-10 linkage) |
 | **Severity** | **P2 — assurance-integrity** (locked rubric; operational/assurance). NOT VERIFIED ≠ defect proven: no failure evidence exists; the defect class (cross-branch read/write/visibility) is simply **unproven** for the 8 POS-family surfaces, and the repo's own `BRANCH_AUDIT` test strings are the standing admission. |
 | **Status** | **OPEN** — disposition required from the principal: (a) accept NOT VERIFIED for the family, or (b) commission evidence (branch-scoped fixtures/tests), or (c) reshape (R04/R08 policy work — post-qualification WP already mapped). |
-| **Finding** | 8 cross-branch isolation stubs (POS family: read, create, modify, reports, inventory, customers, financial, cross-branch-admin) remain NOT VERIFIED; they were never inside the proven Core scope (round-4 §6). Waiver-ledger row NV-10 records the same stubs; this register entry gives them a defect-register identity so the Core verdict can key off it. |
-| **Evidence pointer** | `qualification/waiver-ledger.md` NV-10 row; `qualification/round-4-production-reconciliation.md` §6; `gate-a-reclassification.md` §11.5 (BRANCH_AUDIT enumeration). |
-| **WP mapping** | Principal branch-isolation decision (round-5 item 4) gates the Core verdict's recovery; R04/R08 policy reshape stays a post-qualification WP either way. |
+| **Finding** | 8 cross-branch isolation stubs (POS family: read, create, modify, reports, inventory, customers, financial, cross-branch-admin) remain NOT VERIFIED; they were never inside the proven Core scope (round-4 §6). Waiver-ledger row NV-10 records the same stubs; this register entry gives them a defect-register identity so the Core verdict can key off it. A later **contract** probe is deliberately narrower: it verifies the current DEC-03/enforcing/non-enforcing rules, not a false app-wide isolation promise. |
+| **Evidence pointer** | `qualification/waiver-ledger.md` NV-10 row; `qualification/round-4-production-reconciliation.md` §6; `gate-a-reclassification.md` §11.5 (BRANCH_AUDIT enumeration); **current local contract evidence:** `tests/release/core-branch-contract.test.ts`, **5/5 PASS** (`CORE.BRANCH.DEC03.MATRIX`, sales-invoice scope, inventory/location boundary, POS shift-vs-terminal distinction, journal command-only denial), sanitized `qualification/artifacts/R7-core-branch-contract.json`. Crucially, that probe confirms an A1 cashier cannot read an A2 shift but *can* read the A2 terminal register under its member-read policy; it records the mixed contract rather than relabeling it as isolation. |
+| **WP mapping** | Principal branch-isolation decision (round-5 item 4) gates the Core verdict's recovery; R04/R08 policy reshape stays a post-qualification WP either way. The contract probe is regression evidence only and does not close NV-10/CORE-002. |
 
 ---
 
@@ -187,3 +189,46 @@ Release chain: PR #390 (Part A → main, `2e9999e`), #391 (Part B → stacked ba
 Production migration history ends `20270128000000`, `20270128000100` (read-only
 `list_migrations`, 16:46Z). Full release record: `round-6-review.md` §8.8; post-apply
 audit-window check: `round-6-review.md` §8.9.
+
+---
+
+# R7 current-contract registration (2026-12-04) — legacy workflow audit verification
+
+## CORE-005 — Current audit writers and the authoritative verifier use incompatible chain contracts
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | CORE-005 |
+| **Severity** | **P1 — financial-integrity / assurance**. Financial and operational records are written to an append-only audit log, but the exposed authoritative verifier rejects fresh trigger-written financial records. No unauthorized write or production impact is asserted here; the severity reflects the inability to establish integrity of the affected current audit evidence. |
+| **Status** | **FAIL — production verifier unavailable.** Production read-only investigation reproduced an authorised verifier failure before any result rows (`42883`: the verifier passes UUID `audit_log.resource_id` to the text-only `audit_chain_hash` signature). The source-level Audit Log error handling is mitigated in `20ca634`: a verifier error is explicitly unavailable, cannot claim a verified chain in PDF output, and writes `unavailable` in CSV. This does not repair the verifier or audit-chain contract. No migration, trigger, function, production data, or cloud configuration was changed in this qualification work. |
+| **Finding** | `workflow_accounting.test.js` was ported to current command-only journal posting and trigger-derived stock behavior. Those legs pass, but `public.verify_audit_chain(business_id)` marked **354 of 356** fresh synthetic audit rows invalid, including `journal_entries` (6), `journal_lines` (13), and `invoices` (2). The current adopted `public.log_table_change()` takes its predecessor from the same `business_id` **and `resource_type`** and hashes `GENESIS/previous-hash + resource id + operation + new-values + timestamp`. In contrast, `public.verify_audit_chain()` walks a **business-wide** predecessor chain and recomputes `public.audit_chain_hash()` over a different canonical field set. The verifier therefore cannot validate the trigger writer's records even on a new owned database. This is not fixed by narrowing the workflow assertion, ignoring invalid records, or introducing a private test-only verifier. |
+| **Evidence pointer** | Direct local controlled run of `tests/database/workflow_accounting.test.js`: 245 migrations replayed; **15 pass / 1 fail**; sanitized suite disposition in `qualification/artifacts/R7-legacy-database-ports.json` after current manifest validation; detailed current matrix in `qualification/legacy-database-porting-triage.md`. Writer: `supabase/migrations/20270128000200_round5_adopt_prod_protective_triggers.sql` (`log_table_change`). Verifier/canonical hash: `supabase/migrations/20261220000000_audit_triggers_and_verifier_fix.sql` and `20260815000000_phase8b_reconstruct_rpcs.sql`. |
+| **WP mapping** | Product/security decision and batched remediation after qualification: adopt one auditable contract. Either make trigger writers use the business-wide canonical `audit_chain_hash` contract, or deliberately redefine/version the verifier to validate the adopted per-resource writer contract and preserve/explicitly migrate historical audit semantics. Re-run current writer + verifier coverage, including financial trigger rows, before closing. Do **not** delete/rewire historical audit rows, weaken append-only controls, or turn this FAIL into PASS without that reconciliation. Production read-only evidence now confirms verifier unavailability; no cloud operation is requested by this finding. |
+
+**Relationship:** CORE-005 is distinct from CORE-001's release-signaling finding and R4-F2's search-path/duplicate-trigger record. It is the current local writer/verifier incompatibility exposed during the legacy workflow port. The production read-only result is additionally a deterministic runtime failure, not a cast-only defect: the current writer's per-resource hash/predecessor contract also differs from the verifier's business-wide canonical contract. CORE-001 remains OPEN; CORE-005 is a product-defect FAIL, not a BLOCKED outcome.
+
+---
+
+## CORE-006 — Sent/paid invoices can lack an issuance journal; negative-AR investigation open
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | CORE-006 |
+| **Severity** | **P0 — financial integrity.** The principal has confirmed that the affected production population includes real customers. Issued or paid customer invoices can lack the corresponding issuance-side AR/revenue journal, making invoice and general-ledger states diverge. |
+| **Status** | **OPEN — confirmed real-customer production impact; Core NOT VERIFIED.** No corrections, postings, status changes, or backfills are authorised for affected customers. Remediation must be server-side and prospective; any historical remediation requires a separate authorised reconciliation decision. |
+| **Finding** | The production read-only scan found paid invoices whose direct `journal_entry_id` is null and for which no non-settlement invoice-source journal exists. The negative trade-receivables case is explained in part by this missing-issuance population plus a settlement journal: payment settlement reduces 1131 even where the issuance debit never posted. This is distinct from CONSTR-001, for which real-business construction exposure was not evidenced. |
+| **Evidence pointer** | Session A2 and Session B production read-only invoice/AR lifecycle scans. The invoice-payment command accepts a locked invoice in any status except `void`/`credit_note`; it does not require an issuance journal. It updates status and posts the settlement atomically, and only fills an otherwise-null `invoices.journal_entry_id` with that settlement entry. Customer identities, document identifiers, dates, counts, and financial values were reported directly to the principal and deliberately are not repeated in this repository register. |
+| **WP mapping** | Session B design/reconciliation: decide and implement a server-side issuance/settlement invariant that preserves idempotency and period-lock atomicity. A narrow guard refusing payment merely because `journal_entry_id` is null is unsafe: it would block valid draft-payment paths and misclassify invoices whose field points to a settlement entry rather than an issuance entry. Establish issuance evidence by deterministic posting key/source, prevent future payment without issued evidence, and test general invoice, construction, quick-sale/POS, healthcare, offline replay, partial payment, and period-lock paths. Historical records remain read-only unless separately authorised. |
+
+---
+
+## CORE-007 — Production/repository audit-log `resource_id` type drift
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | CORE-007 |
+| **Severity** | **P2 — operational / assurance integrity.** The schema drift directly causes the deployed verifier's unresolved function call and makes generated client types inaccurate for this column. |
+| **Status** | **OPEN — documentation of production-versus-repository drift; no schema change made.** |
+| **Finding** | Production `public.audit_log.resource_id` is nullable `uuid`; the repository base schema and generated client type declare nullable `text`. The verified default-level difference is `occurred_at`: production supplies `now()` while the repository base declaration has no default. The repository's later IP-address-nullability migration aligns that attribute, so it is not an outstanding difference. |
+| **Evidence pointer** | Session A2 production `information_schema.columns` comparison against the repository's `20250101000000_base_schema.sql` and later migrations, 2026-12-04. Production verifier failure occurs where its text-only hash helper receives the UUID column without an explicit cast. |
+| **WP mapping** | Do not apply a cast-only verifier repair. In the mandated versioned cut-over design, record which verifier/hash contract applies to each resource/time range, retain all historical audit rows unchanged, and align the schema/type contract with an explicit compatibility plan and regression coverage. |
