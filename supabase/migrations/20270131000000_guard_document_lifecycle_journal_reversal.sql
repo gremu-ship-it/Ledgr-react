@@ -19,7 +19,13 @@
 -- client roles, and is deleted before the bridge returns.
 -- ============================================================================
 
-CREATE TABLE IF NOT EXISTS public._ledgr_journal_command_context (
+-- `ledgr_private` was introduced for other one-use command contexts. Restate
+-- the boundary here so this migration remains safe on a reconstructed schema
+-- and its marker never becomes part of the API-exposed `public` catalog.
+CREATE SCHEMA IF NOT EXISTS ledgr_private;
+REVOKE ALL ON SCHEMA ledgr_private FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TABLE IF NOT EXISTS ledgr_private.journal_command_context (
   backend_pid integer NOT NULL,
   transaction_id bigint NOT NULL,
   original_journal_entry_id uuid NOT NULL REFERENCES public.journal_entries(id) ON DELETE CASCADE,
@@ -27,10 +33,10 @@ CREATE TABLE IF NOT EXISTS public._ledgr_journal_command_context (
   PRIMARY KEY (backend_pid, transaction_id, original_journal_entry_id)
 );
 
-ALTER TABLE public._ledgr_journal_command_context ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public._ledgr_journal_command_context FROM PUBLIC, anon, authenticated, service_role;
+ALTER TABLE ledgr_private.journal_command_context ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE ledgr_private.journal_command_context FROM PUBLIC, anon, authenticated, service_role;
 
-COMMENT ON TABLE public._ledgr_journal_command_context IS
+COMMENT ON TABLE ledgr_private.journal_command_context IS
   'Private transaction-local marker for an authorised document-lifecycle command invoking reverse_journal_entry. No client role receives table or bridge execution privileges.';
 
 CREATE OR REPLACE FUNCTION public.reverse_journal_entry(
@@ -111,7 +117,7 @@ BEGIN
   -- request after a pooled connection is reused.
   SELECT EXISTS (
     SELECT 1
-    FROM public._ledgr_journal_command_context c
+    FROM ledgr_private.journal_command_context c
     WHERE c.backend_pid = pg_backend_pid()
       AND c.transaction_id = txid_current()
       AND c.original_journal_entry_id = v_original.id
@@ -253,7 +259,7 @@ GRANT EXECUTE ON FUNCTION public.reverse_journal_entry(uuid, text, date, text) T
 COMMENT ON FUNCTION public.reverse_journal_entry(uuid, text, date, text) IS
   'Reverses a standalone posted journal atomically. Invoice- and supplier-bill-controlled entries are refused unless an internal, authorised document-lifecycle command establishes the private transaction marker.';
 
-CREATE OR REPLACE FUNCTION public._ledgr_run_trusted_journal_command(
+CREATE OR REPLACE FUNCTION ledgr_private.run_trusted_journal_command(
   p_original_id uuid,
   p_entry_number text,
   p_reversal_date date,
@@ -271,7 +277,7 @@ BEGIN
   -- This function deliberately has no grants. A public SECURITY DEFINER
   -- document command may call it only after it has checked its own authority
   -- and will make all document/payment/stock changes in the same transaction.
-  INSERT INTO public._ledgr_journal_command_context (
+  INSERT INTO ledgr_private.journal_command_context (
     backend_pid, transaction_id, original_journal_entry_id
   ) VALUES (
     pg_backend_pid(), txid_current(), p_original_id
@@ -285,14 +291,14 @@ BEGIN
       p_reason
     ) INTO v_result;
   EXCEPTION WHEN OTHERS THEN
-    DELETE FROM public._ledgr_journal_command_context
+    DELETE FROM ledgr_private.journal_command_context
     WHERE backend_pid = pg_backend_pid()
       AND transaction_id = txid_current()
       AND original_journal_entry_id = p_original_id;
     RAISE;
   END;
 
-  DELETE FROM public._ledgr_journal_command_context
+  DELETE FROM ledgr_private.journal_command_context
   WHERE backend_pid = pg_backend_pid()
     AND transaction_id = txid_current()
     AND original_journal_entry_id = p_original_id;
@@ -301,10 +307,10 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public._ledgr_run_trusted_journal_command(uuid, text, date, text)
+REVOKE ALL ON FUNCTION ledgr_private.run_trusted_journal_command(uuid, text, date, text)
   FROM PUBLIC, anon, authenticated, service_role;
 
-COMMENT ON FUNCTION public._ledgr_run_trusted_journal_command(uuid, text, date, text) IS
+COMMENT ON FUNCTION ledgr_private.run_trusted_journal_command(uuid, text, date, text) IS
   'Private bridge for an authorised SECURITY DEFINER document-lifecycle command. It establishes and clears the non-client-callable transaction marker consumed by reverse_journal_entry.';
 
 -- The current payroll command does not use the generic journal RPC; retain

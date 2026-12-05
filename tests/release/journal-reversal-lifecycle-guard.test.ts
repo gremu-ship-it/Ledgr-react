@@ -340,14 +340,14 @@ async function setupFixture(database: DatabaseFixture, organizations: Organizati
       v_result jsonb;
       v_marker_count integer;
     BEGIN
-      SELECT public._ledgr_run_trusted_journal_command(
+      SELECT ledgr_private.run_trusted_journal_command(
         p_original_id,
         'R13-RG-TRUSTED',
         current_date,
         'R13 synthetic server command'
       ) INTO v_result;
       SELECT count(*) INTO v_marker_count
-      FROM public._ledgr_journal_command_context;
+      FROM ledgr_private.journal_command_context;
       RETURN v_result || jsonb_build_object('markerCount', v_marker_count);
     END;
     $$;
@@ -516,10 +516,10 @@ test(meta(
   const privileges = await database.client.query(`
     SELECT
       pg_get_function_arguments('public.reverse_journal_entry(uuid,text,date,text)'::regprocedure) AS generic_arguments,
-      has_function_privilege('authenticated', 'public._ledgr_run_trusted_journal_command(uuid,text,date,text)', 'execute') AS authenticated_bridge_execute,
-      has_function_privilege('service_role', 'public._ledgr_run_trusted_journal_command(uuid,text,date,text)', 'execute') AS service_bridge_execute,
-      has_table_privilege('authenticated', 'public._ledgr_journal_command_context', 'insert') AS authenticated_context_insert,
-      has_table_privilege('service_role', 'public._ledgr_journal_command_context', 'insert') AS service_context_insert
+      has_function_privilege('authenticated', 'ledgr_private.run_trusted_journal_command(uuid,text,date,text)', 'execute') AS authenticated_bridge_execute,
+      has_function_privilege('service_role', 'ledgr_private.run_trusted_journal_command(uuid,text,date,text)', 'execute') AS service_bridge_execute,
+      has_table_privilege('authenticated', 'ledgr_private.journal_command_context', 'insert') AS authenticated_context_insert,
+      has_table_privilege('service_role', 'ledgr_private.journal_command_context', 'insert') AS service_context_insert
   `);
   const row = privileges.rows[0];
   expect(String(row.generic_arguments)).not.toMatch(/trusted|bypass|allow/i);
@@ -533,7 +533,7 @@ test(meta(
   try {
     await database.asRole(
       'authenticated', identities.A_owner.id,
-      'SELECT public._ledgr_run_trusted_journal_command($1,$2,current_date,$3)',
+      'SELECT ledgr_private.run_trusted_journal_command($1,$2,current_date,$3)',
       [reversalFixture.invoiceIssuance, 'R13-RG-NO-BRIDGE', 'R13 synthetic caller probe'],
     );
   } catch (error) {
@@ -550,7 +550,7 @@ test(meta(
   try {
     await database.asRole(
       'authenticated', identities.A_owner.id,
-      `INSERT INTO public._ledgr_journal_command_context (
+      `INSERT INTO ledgr_private.journal_command_context (
          backend_pid, transaction_id, original_journal_entry_id
        ) VALUES (pg_backend_pid(), txid_current(), $1)`,
       [reversalFixture.invoiceReceipt],
