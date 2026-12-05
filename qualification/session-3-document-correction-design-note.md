@@ -1,35 +1,40 @@
 # Session 3 — Document-Correction Command Design Note
 
-**Date:** 2026-12-05 UTC
-**Status:** design only. No migration, implementation, production action, historical correction, frontend PR, merge, or deployment is authorised pending explicit approval.
+**Status:** design only. No migration, command/frontend implementation, production correction, merge, or deployment is authorised without explicit approval.
 
-## Scope and invariant
+## Boundary and atomic rule
 
-Session 3 is limited to `void_invoice`, `reverse_invoice_payment`, and `void_supplier_bill`; existing generic-reversal containment and POS Void/Refund stay unchanged. A supported correction changes its document, journals, payment state, stock effect, and audit evidence in **one transaction**, or changes nothing. Posted journals are never edited or deleted: the command posts complete mirrors and refuses incomplete or ambiguous evidence before writing.
+Session 3 is limited to `void_invoice`, `reverse_invoice_payment`, and `void_supplier_bill`. Each authorised command locks its complete causal set and either posts every required mirror, updates the document/payment state, and writes its evidence in one transaction, or writes nothing. Posted journals are never edited or deleted.
 
-Each command authenticates, re-authorises, locks its causal set deterministically, enforces period controls, and stores a durable `(business, command kind, command key)` idempotency record. The private trusted-journal bridge is usable only after those checks; a client cannot supply a bypass marker.
+- **`reverse_invoice_payment`** handles one active, row-backed invoice payment: mirror its settlement journal, retain the original `invoice_payments` row with a reversal link, and recompute invoice paid/status state. It refuses a missing, duplicate, reversed, conflicting, or ambiguous settlement.
+- **`void_invoice`** requires ordinary row-backed payments to be reversed first. For a Quick Income auto-paid invoice with no payment row, it mirrors the complete sale and receipt pair (plus any eligible COGS/stock effects) exactly once; it creates no payment row and the receipt mirror is the only refund effect.
+- **`void_supplier_bill`** never reverses a paid supplier bill or invents a supplier-payment reversal. It can void an unpaid bill, and it can void a Quick Expense `receipt` only when that receipt has no `expense_payments` row and unambiguous settlement journal(s). Every such journal, and eligible purchase-stock effects, are in the same mirror set. A paid bill is refused regardless of whether historical data happens to contain an `expense_payments` row. `reverse_supplier_payment` is the next command after this session.
 
-| Command | Supported result | Refuse before mutation |
-| :-- | :-- | :-- |
-| `reverse_invoice_payment` | Locks an active linked payment, invoice, and settlement journal; posts one mirror; retains payment evidence with a reversal link; recomputes `amount_paid` and status atomically. | Missing/ambiguous settlement, already reversed payment, closed original payment period, or authority/branch failure. |
-| `void_invoice` | After standard payments are reversed, mirrors complete issuance/COGS/eligible-stock effects and sets the canonical void state without writing computed `amount_due`. It also supports the canonical Quick Income receipt-pair below. | One-sided evidence, downstream stock, special lifecycle, closed original period, or an unsupported payment/refund shape. |
-| `void_supplier_bill` | For an unpaid `expenses`/`expense_lines` bill with classifiable journals and purchase movements, mirrors journals, voids the bill, and reverses eligible purchase stock at original cost. | Supplier payment, GRNI/receipt match, downstream stock, missing/ambiguous link, or closed original period. No supplier-payment reversal is invented. |
+All mirrors use the command date, or a caller-supplied date validated in an **open** accounting period. A closed original document, payment, or stock period is not itself a refusal reason; a missing/closed target period is.
 
-## Required decision rules
+## Deterministic gates, authority, and refusals
 
-- **Paid-sale cash:** `reverse_invoice_payment` posts the sole receipt mirror—the one cash/refund effect. It never also posts a separate refund journal. A different tender/account or unconfirmed refund is refused for a future explicit refund/credit-note workflow.
-- **Quick Income:** the auto-paid shape has `invoice:<id>:sale` and `invoice:<id>:receipt` journals but no payment row. `reverse_invoice_payment` refuses it. `void_invoice` supports it only when both entries and eligible COGS/stock are complete; it mirrors sale and receipt once, adds no payment row, and uses the receipt mirror as the sole refund effect. Missing receipt evidence or a different/unconfirmed refund is refused.
-- **Half-reversed documents:** never guess or complete a missing half. All three commands refuse with zero writes; the dry run marks them `missing or one-sided evidence` / `historical reconciliation required`.
-- **Supplier stock sold, consumed, or transferred:** `void_supplier_bill` refuses it; an approved supplier-credit/stock-adjustment process is outside this session.
-- **Closed original period:** refuse. These commands do not use a current-date mirror to bypass a closed original document, payment, or stock period. Reopening or a separately authorised open-period adjustment is outside Session 3.
-- **Refused types:** POS invoices (use POS Void/Refund), construction-retention invoices, insurance-claim invoices, and credit notes need their own lifecycle commands.
-- **Authority, reason, audit:** only a platform admin or active business `owner`, `admin`, or `accountant` in permitted branch scope may call a command; a nonblank reason is mandatory. In the same transaction record `invoice_voided`, `invoice_payment_reversed`, or `supplier_bill_voided` with actor, reason, command key, prior/result state, and linked journal/payment/stock identifiers. This does not claim Audit Log chain verification while the verifier is unavailable.
-- **Replay and races:** same key and payload returns the committed result; a mismatched replay fails. Causal locks and the unique command record make a concurrent different-key request see the completed correction and refuse—never duplicate mirrors.
+Quick shapes resolve first by expected posting key where present and otherwise by same-business source linkage plus the required ledger signature: income sale (receivable debit/income credit), income receipt (cash debit/receivable credit), or expense settlement (cash credit). Key and source evidence must agree and identify one active, non-reversed journal per required role. Missing, duplicate, cross-document, conflicting, or half-reversed evidence fails closed as **historical reconciliation required**; these commands never repair a partial prior reversal.
 
-## Non-mutating dry-run for the two real businesses
+Only an active business `owner`, `admin`, or `accountant` in branch scope may call a command—no cashier, manager, operational role, or platform shortcut. The request requires one category (`entered in error`, `cancelled and refunded`, or `other`) and nonblank free text. An accepted first execution creates **exactly one** audit entry with actor, category/text, command key, prior/result state, and mirror links; an idempotent replay returns that result without another audit entry.
 
-Before enabling a command, run a per-business **read-only** dry run for the two principal-designated real businesses. It joins document headers/lines, payments, journal links/posting keys, reversal pairs, and stock movements—without RPCs, `FOR UPDATE`, DML, seed data, configuration change, or document action.
+Refuse and direct the user as follows: POS invoices → **POS Void/Refund**; construction valuation or retention-release invoices → **construction workflow**; insurance-claim-linked invoices → **insurance claim workflow**; credit notes and every further intentionally excluded lifecycle shape → their **designated correction route**. Stock also fails closed: for example, an invoice that shipped tracked stock and whose stock was later transferred or sold cannot be voided; a supplier bill/receipt whose purchased stock was later consumed, sold, or transferred cannot be voided. No stock or journal mirror is posted in either case.
 
-Classify each candidate as `eligible`, `reverse payment first`, `unsupported/special lifecycle`, `missing or one-sided evidence`, or `historical reconciliation required`; reconcile expected journal/stock deltas but do not apply them. Repository reporting contains only per-business category counts; document IDs, customer data, values, and treatment remain in the principal’s private worksheet. No bulk execution, backfill, status rewrite, or correction follows: every future live correction needs separate written accounting authorisation.
+## Payment retention and reporting gate
 
-**Approval requested:** approve this boundary and dry-run posture before any implementation begins.
+The implementation must add a payment reversal link (proposed: `invoice_payments.reversal_journal_entry_id`, plus reversal timestamp metadata) rather than delete the original payment row. The production audit found no current payment-reversal link and no current exclusion in these direct reporting/operational-reporting readers: `v_ai_kpis`; `generate_cash_forecast`; `get_dashboard_metrics`; `get_portfolio_summary`; `get_project_pnl`; `get_pos_owner_analytics`; `get_pos_shift_report`; `get_pos_shift_report_details`; and `close_pos_shift_command`.
+
+Therefore this note makes **no claim of current reporting compliance**. Approved implementation must make all nine read only rows whose reversal link is null, with an acceptance test covering every reader. Payment history and backup/export retain and label the reversed row; they do not filter it away.
+
+## Read-only production aggregate
+
+The aggregate used only counts for the two designated real businesses—no customer data, document identifiers, or monetary values. “Structural eligible” still excludes target-date/period, authority, reason, and execution-time race checks; it is not approval to correct anything.
+
+| Anonymised business | Quick Income: settlement/no row → structural eligible | Quick Expense: settlement/no row → structural eligible | Paid supplier bills: with row / without row |
+| :-- | --: | --: | --: |
+| Business 1 | 6 → 6 | 7 → 7 | 0 / 0 |
+| Business 2 | 515 → 27 | 432 → 432 | 1 / 0 |
+
+## Deferred screens
+
+If implementation is later approved, invoice/bill pages will gain contextual **Void** and **Reverse payment** actions; the journal footer will give document-controlled cancellation/support guidance; and Audit Log/PDF wording will say verification is unavailable until rebuilt, without “try again later.” `S3-DEMO-001` remains preserved. This note does not approve implementation or historical correction.
