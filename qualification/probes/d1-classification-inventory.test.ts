@@ -55,7 +55,25 @@ import { beforeAll, afterAll, test, expect } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { createDatabaseFixture } from '../../tests/release/database.mjs';
 
-type Q = { query: (sql: string, values?: unknown[]) => Promise<{ rows: Record<string, any>[] }> };
+type Row = Record<string, unknown>;
+type Q = { query: (sql: string, values?: unknown[]) => Promise<{ rows: Row[] }> };
+type ClassificationColumn = {
+  column: string;
+  type: string;
+  not_null: unknown;
+  classification: ColClass;
+  basis: string;
+};
+type InventoryTable = {
+  table: string;
+  kind: unknown;
+  rls_enabled: unknown;
+  force_rls: unknown;
+  policy_count: number;
+  classification: ColClass;
+  column_count: number;
+  columns: ClassificationColumn[];
+};
 let db: Awaited<ReturnType<typeof createDatabaseFixture>>;
 let q: Q;
 
@@ -132,7 +150,7 @@ test('D1 — full-platform sensitivity classification inventory (188-table censu
   for (const col of cols) byTable.get(col.table_name)!.push(col);
 
   // ── 3. Classify every column; roll up table class ──────────────────────────
-  const inventory: any[] = [];
+  const inventory: InventoryTable[] = [];
   const classCounts: Record<string, number> = { PHI: 0, CREDENTIAL: 0, FINANCIAL: 0, PII: 0, OPERATIONAL: 0 };
   const columnClassCounts: Record<string, number> = { ...classCounts };
   for (const t of baseTables) {
@@ -158,8 +176,8 @@ test('D1 — full-platform sensitivity classification inventory (188-table censu
   console.log(`[D1] tables classified: ${JSON.stringify(classCounts)}`);
   console.log(`[D1] columns classified: ${JSON.stringify(columnClassCounts)}`);
   console.log(`[D1] PHI tables (${phiTables.length}): ${phiTables.join(', ')}`);
-  const credHits = inventory.filter((t) => t.columns.some((c: any) => c.classification === 'CREDENTIAL'))
-    .map((t) => `${t.table}(${t.columns.filter((c: any) => c.classification === 'CREDENTIAL').map((c: any) => c.column).join(',')})`);
+  const credHits = inventory.filter((t) => t.columns.some((c) => c.classification === 'CREDENTIAL'))
+    .map((t) => `${t.table}(${t.columns.filter((c) => c.classification === 'CREDENTIAL').map((c) => c.column).join(',')})`);
   console.log(`[D1] tables with CREDENTIAL columns (${credHits.length}): ${credHits.join('; ')}`);
 
   // ── 5. Write artifacts ─────────────────────────────────────────────────────
