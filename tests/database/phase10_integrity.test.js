@@ -1,4 +1,3 @@
-// R13 legacy-port: CommonJS runtime, paths, data directory, and port are supplied by tests/release/legacy-database-runner.mjs.
 // Phase 10 audit — focused integrity tests: discount reconciliation,
 // concurrency (document numbering), hostile inputs, inventory identity.
 const EP = require('embedded-postgres').default;
@@ -6,12 +5,12 @@ const { Client } = require('pg');
 const fs = require('fs');
 const path = require('path');
 
-const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54329);
-const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.resolve(process.cwd(), 'supabase/migrations');
+const PORT = 54329;
+const MIG_DIR = '/home/user/Ledgr-react/supabase/migrations';
 
 async function main() {
-  const PG = new EP({ databaseDir: process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/pgtest/data-audit', user: 'postgres', password: 'postgres', port: PORT, persistent: true });
-  fs.rmSync(process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/pgtest/data-audit', { recursive: true, force: true });
+  const PG = new EP({ databaseDir: '/tmp/pgtest/data-audit', user: 'postgres', password: 'postgres', port: PORT, persistent: true });
+  fs.rmSync('/tmp/pgtest/data-audit', { recursive: true, force: true });
   await PG.initialise();
   await PG.start();
   const c = new Client({ host: '127.0.0.1', port: PORT, user: 'postgres', password: 'postgres', database: 'postgres' });
@@ -35,9 +34,9 @@ async function main() {
     GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
     GRANT ALL ON storage.objects TO anon, authenticated, service_role;
     GRANT ALL ON storage.buckets TO anon, authenticated, service_role;`);
-  const EXT = path.resolve(process.cwd(), 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension');
+  const EXT = '/tmp/pgtest/node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension';
   fs.writeFileSync(path.join(EXT, 'pg_cron.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
-  fs.writeFileSync(path.join(EXT, 'pg_cron--1.0.sql'), "create schema if not exists cron;\ncreate sequence if not exists cron.jobid_seq;\ncreate table if not exists cron.job (\n  jobid bigint primary key default nextval('cron.jobid_seq'),\n  schedule text not null,\n  command text not null,\n  nodename text default 'localhost',\n  nodeport integer default 5432,\n  database text default current_database(),\n  username text default current_user,\n  active boolean default true,\n  jobname text\n);\ncreate unique index if not exists cron_job_name_user_uniq on cron.job (jobname, username) where jobname is not null;\ncreate or replace function cron.schedule(name text, schedule text, command text) returns bigint language plpgsql as $$\ndeclare v bigint;\nbegin\n  select jobid into v from cron.job where jobname=$1 and username=current_user;\n  if v is null then\n    insert into cron.job (jobname,schedule,command,username,active) values ($1,$2,$3,current_user,true) returning jobid into v;\n  else\n    update cron.job set schedule=$2, command=$3 where jobid=v;\n  end if;\n  return v;\nend $$;\ncreate or replace function cron.alter_job(job_id bigint, schedule text default null, command text default null, database text default null, username text default null, active boolean default null) returns void language sql as $$\n  update cron.job set schedule=coalesce($2,schedule), command=coalesce($3,command), database=coalesce($4,database), username=coalesce($5,username), active=coalesce($6,active) where jobid=$1\n$$;\ncreate or replace function cron.unschedule(job_name text) returns boolean language plpgsql as $$ begin delete from cron.job where jobname=$1 and username=current_user; return found; end $$;\ncreate or replace function cron.unschedule(job_id bigint) returns boolean language plpgsql as $$ begin delete from cron.job where jobid=$1; return found; end $$;\n");
+  fs.writeFileSync(path.join(EXT, 'pg_cron--1.0.sql'), "create schema if not exists cron; create table if not exists cron.job (jobid bigint primary key, schedule text, command text, active boolean default true); create sequence if not exists cron.jobid_seq; create or replace function cron.schedule(name text, schedule text, command text) returns bigint language plpgsql as $$ declare v bigint; begin insert into cron.job values (nextval('cron.jobid_seq'), schedule, command, true) returning jobid into v; return v; end $$;\n");
   fs.writeFileSync(path.join(EXT, 'pg_net.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
   fs.writeFileSync(path.join(EXT, 'pg_net--1.0.sql'), "create schema if not exists net; create type net.http_response as (status integer, message text, body text); create or replace function net.http_post(url text, headers jsonb default '{}', body jsonb default '{}', timeout_milliseconds integer default 5000) returns net.http_response language sql stable as $$ select null::integer, null::text, null::text $$;\n");
   await c.query(`CREATE EXTENSION pg_cron; CREATE EXTENSION pg_net; CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions; CREATE EXTENSION IF NOT EXISTS pg_trgm;
@@ -93,19 +92,13 @@ async function main() {
     const a1131 = await acc('1131'), a4110 = await acc('4110'), a4130 = await acc('4130'), a2121 = await acc('2121');
     const inv = (await asUser(`insert into public.invoices (business_id, contact_id, invoice_number, invoice_type, status, issue_date, due_date, currency, exchange_rate, total_amount, amount_paid, subtotal, vat_amount, wht_amount, taxable_amount, discount_amount, discount_percent, ar_account_id, revenue_account_id)
       values ($1,$2,'A-INV-001','invoice','sent','2026-08-01','2026-08-15','MWK',1,47587.50,0,40500,7087.50,0,40500,4500,10,$3,$4) returning id`, [biz, cust, a1131, a4110])).rows[0].id;
-    // Journal tables are deliberately command-only. The historical direct
-    // header/line fixture bypassed balancing, period-lock and audit controls;
-    // seed the same balanced posting through the current financial command.
-    const journalLines = JSON.stringify([
-      { account_id: a1131, is_debit: true, amount: 47587.50, amount_base: 47587.50, description: 'receivable', tax_code: 'none', tax_amount: 0 },
-      { account_id: a4110, is_debit: false, amount: 45000, amount_base: 45000, description: 'revenue gross', tax_code: 'none', tax_amount: 0 },
-      { account_id: a4130, is_debit: true, amount: 4500, amount_base: 4500, description: 'discount allowed', tax_code: 'none', tax_amount: 0 },
-      { account_id: a2121, is_debit: false, amount: 7087.50, amount_base: 7087.50, description: 'VAT', tax_code: 'vat_standard', tax_amount: 7087.50 },
-    ]);
-    const je = (await asUser(`select public.post_financial_journal(
-        $1::uuid, '2026-08-01'::date, 'Invoice A-INV-001', 'A-INV-001',
-        'invoice', $2, $3::jsonb, 'MWK', 1, null, null, 'posted', 'AUDIT-JE-1', $4
-      ) as id`, [biz, inv, journalLines, `phase10-audit:${inv}`])).rows[0].id;
+    const je = (await asUser(`insert into public.journal_entries (business_id, entry_date, entry_number, description, currency, exchange_rate, status, source_type, source_id)
+      values ($1,'2026-08-01','AUDIT-JE-1','Invoice A-INV-001','MWK',1,'posted','invoice',$2) returning id`, [biz, inv])).rows[0].id;
+    await asUser(`insert into public.journal_lines (business_id, journal_entry_id, account_id, line_number, is_debit, amount, amount_base, currency, exchange_rate, description, reconciled, tax_code, tax_amount)
+      values ($1,$2,$3,1,true,47587.50,47587.50,'MWK',1,'receivable',false,'none',0),
+             ($1,$2,$4,2,false,45000,45000,'MWK',1,'revenue gross',false,'none',0),
+             ($1,$2,$5,3,true,4500,4500,'MWK',1,'discount allowed',false,'none',0),
+             ($1,$2,$6,4,false,7087.50,7087.50,'MWK',1,'VAT',false,'vat_standard',7087.50)`, [biz, je, a1131, a4110, a4130, a2121]);
     await asUser(`update public.invoices set journal_entry_id=$1 where id=$2`, [je, inv]);
     // balance check
     const bal = (await q(`select sum(case when is_debit then amount_base else -amount_base end)::numeric as net from public.journal_lines where journal_entry_id=$1`, [je])).rows[0];

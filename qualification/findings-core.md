@@ -9,25 +9,23 @@
 
 ---
 
-## CORE-001 — R13 release-evidence job structurally passes CI on BLOCKED(2); historical legacy DB coverage remains only partially current-contract qualified
+## CORE-001 — R13 release-evidence job structurally passes CI on BLOCKED(2); 21 legacy DB specs never execute in CI
 
 | Field | Value |
 | :-- | :-- |
 | **ID** | CORE-001 |
 | **Severity** | **P2 — operational / assurance-integrity** (locked rubric). Not P1: the pass-mapping is deliberate and documented in `ci.yml` ("documented gate, not a defect"), and no data exposure is implied. Ranked above ordinary P2 because it undermines the trust basis of every green CI signal across all verticals. |
-| **Status** | **OPEN** — Gate C execution removed the former “never attempted” condition, but eight of 21 historical contracts remain BLOCKED and the CI `rc=2 → green` mapping is unchanged. |
-| **Finding** | At job introduction (`4363e77`, 2026-09-22), `run.mjs` emitted a blanket `LEGACY.<spec>` BLOCKED row for every dormant standalone script (12 then; 21 at HEAD). The earlier controlled snapshot was 10 PASS / 11 BLOCKED. **Current refresh, 2026-12-04:** the local-only owned-fixture launcher executes all **21/21** sources sequentially at **13 PASS / 8 BLOCKED / 0 unclassified**; the eight blocks are explicit current-contract ports/reconciliation, not silent passes or unclassified product defects. `gate.mjs#evidenceExit` still returns **2** whenever a BLOCKED result exists and no FAIL, while `.github/workflows/ci.yml` maps **rc=2 → `exit 0`** (since `9414c1c`, 2026-09-23). Therefore a green release-evidence UI still means “no FAIL,” not “all qualification checks current and executed”; the local-only refusal path can also surface as rc=2/green. |
-| **Evidence pointer** | Historical CI evidence: `qualification/baseline.md` **Addendum B**; `qualification/artifacts/blocked2-jobs-sweep.sh|.log`, `blocked2-jobs.tsv`, `blocked2-artifacts.tsv`, attempt-1 `blocked2-ci-sweep.sh|.log`; `ci.yml` lines ~100–115. **Current Gate C local evidence:** `qualification/artifacts/R7-legacy-database-ports.json` (13 PASS / 8 BLOCKED), `qualification/artifacts/R7-release-legacy-aggregation.json` (one controlled row/source; no generic duplicates; full run 1092 PASS / 2 FAIL / 48 BLOCKED), `qualification/legacy-database-porting-triage.md`, `tests/release/legacy-database-runner.mjs`, `tests/release/legacy-database-ports.test.ts`, `tests/release/run.mjs`. |
-| **WP mapping** | Interim engagement control: `test-plan.md` §1.6 — BLOCKED(2) is **never** a qualification PASS. Complete intentional current-contract ports/reconciliation for the eight named scripts; assess any resulting product failure separately rather than masking it as a historical-script result. **CI rewiring (fail-on-BLOCKED or an explicit per-check suppression ledger) remains deferred to a post-qualification WP recommendation — not done in-run** (binding amendment). Canary class owner: **J6** (evidence canary, owning gate K/K2). Risk register: **R-13**; related R-06 (dormant assurance), R-12 (canaries). |
-| **NV linkage** | NV-05 (`construction_projects_convergence.test.js`) was executed in Gate C but is **BLOCKED** on an obsolete partial-apply/current-migration contract mismatch; it remains OPEN pending its deliberate convergence-scenario port. |
+| **Status** | **OPEN** |
+| **Finding** | `tests/release/run.mjs` unconditionally emits a `LEGACY.<spec>` **BLOCKED** outcome for every `tests/database/*.test.js` present at the run's tree (12 at job introduction `4363e77` 2026-09-22; **21 at HEAD**; files added monotonically, none ever deleted). `gate.mjs#evidenceExit` returns **2** whenever any BLOCKED and no FAIL. `.github/workflows/ci.yml` (release-evidence job, "Run isolated release evidence") maps **rc=2 → `exit 0`** (since `9414c1c`, 2026-09-23, "ci: allow BLOCKED evidence gate to pass"). Consequences: (1) the job **can never exit 0** — its green UI state means "no FAIL", **not** "all live checks executed"; (2) the **21 legacy DB specs have never run green in CI** (dormant assurance, R-06); (3) the `assertLocalOnly` refusal path (`run.mjs` line 10: external DB configuration or stray args → `exit 2`) **also surfaces as CI green** — an environmental refusal is indistinguishable from a pass in the UI. |
+| **Evidence pointer** | `qualification/baseline.md` **Addendum B** (enumeration of all CI runs since 2026-09-22 at run+job level; per-run BLOCKED derivation; log-level non-retrievability recorded as an environment constraint — job logs redirect to `*.blob.core.windows.net`, outside sandbox egress); `qualification/artifacts/blocked2-jobs-sweep.sh|.log`, `blocked2-jobs.tsv`, `blocked2-artifacts.tsv`, attempt-1 `blocked2-ci-sweep.sh|.log`; `ci.yml` lines ~100–115; `tests/release/run.mjs`, `gate.mjs`, `safety.mjs`. |
+| **WP mapping** | Interim engagement control: `test-plan.md` §1.6 — BLOCKED(2) is **never** a qualification PASS (recorded as NOT-VERIFIED/BLOCKED with reason). Remediation path: LEGACY.* outcomes carry `remediation: 'R13'`; **Gate C executes all 21 dormant specs** for evidence (binding amendment; triaged product-defect vs stale-test). **CI rewiring (fail-on-BLOCKED or an explicit per-check suppression ledger) is deferred to a post-qualification WP recommendation — not done in-run** (binding amendment). Canary class owner: **J6** (evidence canary, owning gate K/K2). Risk register: **R-13**; related R-06 (dormant assurance), R-12 (canaries). |
+| **NV linkage** | NV-05 (`construction_projects_convergence.test.js`, LEGACY-BLOCKED) stays OPEN until executed in Gate C. |
 
 **Disposition rule:** CORE-001 is a qualification finding about the *assurance system*, not a product defect; it does not block any gate verdict by itself, but every gate that consumes R13 evidence must record BLOCKED outcomes as BLOCKED rows (never PASS) per §1.6, and Phase 3 vetting re-checks that no gate silently consumed a BLOCKED result as green.
 
 ---
 
-*Register created 2026-12-04 with exactly one finding (CORE-001). Subsequent Core findings append below with `date -u` timestamps.*
-
-## K1-F01 — gitleaks not available in CI or the qualification sandbox; manual battery is the scanner of record
+*Register created 2026-12-04 with exactly one finding (CORE-001). Subsequent Core findings append below with `date -u` timestamps.*## K1-F01 — gitleaks not available in CI or the qualification sandbox; manual battery is the scanner of record
 
 | Field | Value |
 | :-- | :-- |
@@ -133,9 +131,9 @@
 | **ID** | CORE-002 (NV-10 linkage) |
 | **Severity** | **P2 — assurance-integrity** (locked rubric; operational/assurance). NOT VERIFIED ≠ defect proven: no failure evidence exists; the defect class (cross-branch read/write/visibility) is simply **unproven** for the 8 POS-family surfaces, and the repo's own `BRANCH_AUDIT` test strings are the standing admission. |
 | **Status** | **OPEN** — disposition required from the principal: (a) accept NOT VERIFIED for the family, or (b) commission evidence (branch-scoped fixtures/tests), or (c) reshape (R04/R08 policy work — post-qualification WP already mapped). |
-| **Finding** | 8 cross-branch isolation stubs (POS family: read, create, modify, reports, inventory, customers, financial, cross-branch-admin) remain NOT VERIFIED; they were never inside the proven Core scope (round-4 §6). Waiver-ledger row NV-10 records the same stubs; this register entry gives them a defect-register identity so the Core verdict can key off it. A later **contract** probe is deliberately narrower: it verifies the current DEC-03/enforcing/non-enforcing rules, not a false app-wide isolation promise. |
-| **Evidence pointer** | `qualification/waiver-ledger.md` NV-10 row; `qualification/round-4-production-reconciliation.md` §6; `gate-a-reclassification.md` §11.5 (BRANCH_AUDIT enumeration); **current local contract evidence:** `tests/release/core-branch-contract.test.ts`, **5/5 PASS** (`CORE.BRANCH.DEC03.MATRIX`, sales-invoice scope, inventory/location boundary, POS shift-vs-terminal distinction, journal command-only denial), sanitized `qualification/artifacts/R7-core-branch-contract.json`. Crucially, that probe confirms an A1 cashier cannot read an A2 shift but *can* read the A2 terminal register under its member-read policy; it records the mixed contract rather than relabeling it as isolation. |
-| **WP mapping** | Principal branch-isolation decision (round-5 item 4) gates the Core verdict's recovery; R04/R08 policy reshape stays a post-qualification WP either way. The contract probe is regression evidence only and does not close NV-10/CORE-002. |
+| **Finding** | 8 cross-branch isolation stubs (POS family: read, create, modify, reports, inventory, customers, financial, cross-branch-admin) remain NOT VERIFIED; they were never inside the proven Core scope (round-4 §6). Waiver-ledger row NV-10 records the same stubs; this register entry gives them a defect-register identity so the Core verdict can key off it. |
+| **Evidence pointer** | `qualification/waiver-ledger.md` NV-10 row; `qualification/round-4-production-reconciliation.md` §6; `gate-a-reclassification.md` §11.5 (BRANCH_AUDIT enumeration). |
+| **WP mapping** | Principal branch-isolation decision (round-5 item 4) gates the Core verdict's recovery; R04/R08 policy reshape stays a post-qualification WP either way. |
 
 ---
 
@@ -189,114 +187,3 @@ Release chain: PR #390 (Part A → main, `2e9999e`), #391 (Part B → stacked ba
 Production migration history ends `20270128000000`, `20270128000100` (read-only
 `list_migrations`, 16:46Z). Full release record: `round-6-review.md` §8.8; post-apply
 audit-window check: `round-6-review.md` §8.9.
-
----
-
-# R7 current-contract registration (2026-12-04) — legacy workflow audit verification
-
-## CORE-005 — Current audit writers and the authoritative verifier use incompatible chain contracts
-
-| Field | Value |
-| :-- | :-- |
-| **ID** | CORE-005 |
-| **Severity** | **P1 — financial-integrity / assurance**. Financial and operational records are written to an append-only audit log, but the exposed authoritative verifier rejects fresh trigger-written financial records. No unauthorized write or production impact is asserted here; the severity reflects the inability to establish integrity of the affected current audit evidence. |
-| **Status** | **FAIL — production verifier unavailable.** Production read-only investigation reproduced an authorised verifier failure before any result rows (`42883`: the verifier passes UUID `audit_log.resource_id` to the text-only `audit_chain_hash` signature). The source-level Audit Log error handling is mitigated in `20ca634`: a verifier error is explicitly unavailable, cannot claim a verified chain in PDF output, and writes `unavailable` in CSV. This does not repair the verifier or audit-chain contract. No migration, trigger, function, production data, or cloud configuration was changed in this qualification work. |
-| **Finding** | `workflow_accounting.test.js` was ported to current command-only journal posting and trigger-derived stock behavior. Those legs pass, but `public.verify_audit_chain(business_id)` marked **354 of 356** fresh synthetic audit rows invalid, including `journal_entries` (6), `journal_lines` (13), and `invoices` (2). The current adopted `public.log_table_change()` takes its predecessor from the same `business_id` **and `resource_type`** and hashes `GENESIS/previous-hash + resource id + operation + new-values + timestamp`. In contrast, `public.verify_audit_chain()` walks a **business-wide** predecessor chain and recomputes `public.audit_chain_hash()` over a different canonical field set. The verifier therefore cannot validate the trigger writer's records even on a new owned database. This is not fixed by narrowing the workflow assertion, ignoring invalid records, or introducing a private test-only verifier. |
-| **Evidence pointer** | Direct local controlled run of `tests/database/workflow_accounting.test.js`: 245 migrations replayed; **15 pass / 1 fail**; sanitized suite disposition in `qualification/artifacts/R7-legacy-database-ports.json` after current manifest validation; detailed current matrix in `qualification/legacy-database-porting-triage.md`. Writer: `supabase/migrations/20270128000200_round5_adopt_prod_protective_triggers.sql` (`log_table_change`). Verifier/canonical hash: `supabase/migrations/20261220000000_audit_triggers_and_verifier_fix.sql` and `20260815000000_phase8b_reconstruct_rpcs.sql`. |
-| **WP mapping** | Product/security decision and batched remediation after qualification: adopt one auditable contract. Either make trigger writers use the business-wide canonical `audit_chain_hash` contract, or deliberately redefine/version the verifier to validate the adopted per-resource writer contract and preserve/explicitly migrate historical audit semantics. Re-run current writer + verifier coverage, including financial trigger rows, before closing. Do **not** delete/rewire historical audit rows, weaken append-only controls, or turn this FAIL into PASS without that reconciliation. Production read-only evidence now confirms verifier unavailability; no cloud operation is requested by this finding. |
-
-**Relationship:** CORE-005 is distinct from CORE-001's release-signaling finding and R4-F2's search-path/duplicate-trigger record. It is the current local writer/verifier incompatibility exposed during the legacy workflow port. The production read-only result is additionally a deterministic runtime failure, not a cast-only defect: the current writer's per-resource hash/predecessor contract also differs from the verifier's business-wide canonical contract. CORE-001 remains OPEN; CORE-005 is a product-defect FAIL, not a BLOCKED outcome.
-
----
-
-## CORE-006 — Invoice headers can lack issuance evidence; negative trade debtors are driven by reversed sale journals, not builder drafts
-
-| Field | Value |
-| :-- | :-- |
-| **ID** | CORE-006 |
-| **Severity** | **P0 — financial integrity.** The principal has confirmed real-customer production impact. Invoice headers and their AR/revenue evidence can diverge, so customer-document and general-ledger states cannot be treated as interchangeable. |
-| **Status** | **OPEN — confirmed real-customer production impact; Core NOT VERIFIED.** No corrections, postings, status changes, reversals, voids, or backfills are authorised for affected customers. Remediation must be server-side and prospective; any historical remediation requires a separate authorised reconciliation decision. |
-| **Finding** | The production read-only scan found paid headers with no issuance-side AR/revenue journal evidence. It also corrected the negative-trade-debtors explanation: **draft builder entries are not ledger postings and do not drive the signed ledger bridge.** The negative balance is driven by invoice sale journals that were marked `reversed` while related receipt-side entries remained posted (with the mirror-image receipt-reversed/sale-remains condition also present). Under the accounting bridge, both `posted` and `reversed` journal entries are included so a complete original/reversal pair nets to zero; a one-sided reversal leaves the surviving side. Missing issuance evidence remains a distinct header/ledger integrity condition, not the explanation for that negative balance. This is distinct from CONSTR-001, for which real-business construction exposure was not evidenced. |
-| **Evidence pointer** | Read-only production invoice/AR lifecycle and journal-status scans; report-rule classification recorded in the private principal worksheet. The current payment command locks the invoice, validates amount/status, posts a keyed settlement atomically, and can populate an otherwise-null `invoices.journal_entry_id` with that settlement entry; that field is therefore not reliable issuance evidence. Customer identities, document identifiers, dates, counts, and financial values were reported directly to the principal and deliberately are not repeated in this repository register. |
-| **WP mapping** | Establish deterministic issuance evidence by posting key/source rather than `invoices.journal_entry_id`; preserve idempotency and period-lock atomicity; and test general invoice, construction, quick-sale/POS, healthcare, offline replay, partial payment, reversal, void, and period-lock paths. A narrow payment guard based only on a null `journal_entry_id` is unsafe: it can block valid draft-payment paths and misclassify a settlement pointer as issuance. Historical records remain read-only unless separately authorised. |
-
----
-
-## CORE-007 — Production/repository audit-log `resource_id` type drift
-
-| Field | Value |
-| :-- | :-- |
-| **ID** | CORE-007 |
-| **Severity** | **P2 — operational / assurance integrity.** The schema drift directly causes the deployed verifier's unresolved function call and makes generated client types inaccurate for this column. |
-| **Status** | **OPEN — documentation of production-versus-repository drift; no schema change made.** |
-| **Finding** | Production `public.audit_log.resource_id` is nullable `uuid`; the repository base schema and generated client type declare nullable `text`. The verified default-level difference is `occurred_at`: production supplies `now()` while the repository base declaration has no default. The repository's later IP-address-nullability migration aligns that attribute, so it is not an outstanding difference. |
-| **Evidence pointer** | Session A2 production `information_schema.columns` comparison against the repository's `20250101000000_base_schema.sql` and later migrations, 2026-12-04. Production verifier failure occurs where its text-only hash helper receives the UUID column without an explicit cast. |
-| **WP mapping** | Do not apply a cast-only verifier repair. In the mandated versioned cut-over design, record which verifier/hash contract applies to each resource/time range, retain all historical audit rows unchanged, and align the schema/type contract with an explicit compatibility plan and regression coverage. |
-
----
-
-# R7 invoice/reversal read-only production registrations (2026-12-04)
-
-*Scope of this record: observed production state and repository/live-function definition review only. No customer identifiers, document identifiers, balances, account values, actor names, production DML, RPC mutation, backfill, posting, void, reversal, or configuration change is recorded here.*
-
-## CORE-008 — Invoice-linked reversals and generic void handling can leave one-sided accounting, header/ledger divergence, and a misleading bank-reconciliation book balance
-
-| Field | Value |
-| :-- | :-- |
-| **ID** | CORE-008 |
-| **Severity** | **P0 — financial integrity.** The principal has confirmed real-customer production impact. A customer-facing reconciliation surface can retain the posted reversal side while excluding the original marked `reversed`, and observed invoice histories include one-sided reversal/void outcomes. |
-| **Status** | **OPEN — Core NOT VERIFIED.** Production investigation was read-only. No historical correction is authorised. |
-| **Finding** | `reverse_journal_entry` atomically creates and posts a mirror entry and marks one original journal `reversed`, but it is not an invoice-void command. The generic client path invokes that RPC and then performs payment back-out, header status mutation, source voiding, stock work, and audit work in later calls; some of those steps are separately error-handled or best-effort. It is therefore not one server transaction for an invoice lifecycle. The canonical POS-only `void_pos_sale_command` is a different, server-side atomic correction command and does not provide a general-invoice void path. Independently, `get_bank_gl_book_balance` and `get_bank_reconciliation_gl_lines` filter `je.status = 'posted'`: they exclude an original after it becomes `reversed` but retain the posted mirror. This is not a literal double count; it is a unilateral reversal effect in bank-reconciliation figures. |
-| **Evidence pointer** | Read-only production `pg_get_functiondef` for `reverse_journal_entry`, `void_pos_sale_command`, `get_bank_gl_book_balance`, and `get_bank_reconciliation_gl_lines`; repository: `src/dal/repositories/JournalRepository.ts`, `src/services/posService.ts`, and `supabase/migrations/20261110000001_p4b2_bank_reconciliation_matching.sql`. The private worksheet records the observed header/ledger patterns without reproducing customer data here. |
-| **WP mapping** | First mergeable PR: **only** a server-side live-path reversal guard that refuses an invoice-linked journal reversal before it can write a one-sided pair, with zero-write/authorisation/period-lock regression coverage. Subsequent separately reviewed PRs: an atomic generic invoice-void command; consistent bank-reconciliation treatment; and a header-vs-ledger integrity check. Do not make client-side orchestration, report-only filtering, or a historical-data repair the substitute for the guard. |
-
----
-
-## CORE-009 — Historical overpayment remains visible; the current payment command refuses it, but prior/direct paths were not equivalent
-
-| Field | Value |
-| :-- | :-- |
-| **ID** | CORE-009 |
-| **Severity** | **P1 — financial integrity.** A paid invoice can retain a negative amount due when legacy payment rows exceed its invoice total. |
-| **Status** | **OPEN — historical reconciliation decision required; no production mutation authorised.** |
-| **Finding** | The read-only production evidence shows an historical four-payment sequence that exceeds its invoice total. Its payment rows lack the current command's client key and settlement-journal link and predate that command's introduction. The current `record_invoice_payment(jsonb, uuid)` locks the invoice and rejects a positive amount greater than the outstanding balance plus the documented tolerance, before inserting a payment or posting settlement. Therefore the present command is not evidence that the historic overpayment was accepted by it; the historical/direct-write path must remain separately reconciled. |
-| **Evidence pointer** | Read-only production payment-row/timestamp/linkage scan; repository/live definition `supabase/migrations/20261011000002_ic_atomic_payment_commands.sql` and `src/dal/repositories/InvoiceRepository.ts`. Customer identifiers and values are intentionally omitted. |
-| **WP mapping** | Preserve the locked overpayment refusal across all payment entry points; add concurrent/no-write rejection coverage and a reconciliation report for pre-command rows. Do not silently clamp, delete, rewrite, or reclassify historical payments without an authorised accounting decision. |
-
----
-
-## R7 read-only investigation addendum — reversal status semantics, bank sweep, stock/GL causes, past-period comparison, and AR ageing (2026-12-04)
-
-*The queries for this addendum were read-only production catalog/aggregation queries. It contains no customer names, invoice numbers, customer balances, document identifiers, or actor identities. No production mutation was performed.*
-
-| Register row | Surface / scope | Classification | Read-only result | Evidence / follow-up |
-| :-- | :-- | :-- | :-- | :-- |
-| R7-STATUS-001 | `get_trial_balance`, `v_trial_balance`, statement-of-financial-position, inventory-ledger, and inventory-variance paths | **Mixed; see row detail** | Trial-balance and statement-of-financial-position paths explicitly aggregate `posted` + `reversed`, so complete original/mirror pairs net while a one-sided reversal remains economically visible. The inventory ledger path does likewise. `v_inventory_ledger_variance` **appears** to restrict a `LEFT JOIN journal_entries` to those statuses, but its unconditional `journal_lines` join still sums lines from journal entries outside that status condition; it is therefore not an effective two-status filter. | `pg_get_functiondef` / live view-definition review and repository `FinancialStatementRepository` / `inventoryJournalService` scan. Current investigated 114x activity happened to have no other-status effect; that data-state observation does not repair the view defect. |
-| R7-STATUS-002 | `get_profit_loss_trial_balance`, P&L, Branch Performance, budget actuals | **Reversal pairs removed** | P&L subtracts both an original marked `reversed` and its posted `reversal_of` mirror after taking the trial balance. Branch Performance and budget actuals use equivalent original/mirror exclusions. | Function/source review; past-month quantified comparison below. |
-| R7-STATUS-003 | Bank book balance, reconciliation GL lines, unreconciled GL lines, WHT schedule, fixed-asset capitalisation lookup, AI duplicate-journal input | **Posted-only** | Each named surface filters journal entries to `posted`; a generic reversal therefore excludes the original. A posted mirror can remain when it touches that surface, subject to the individual surface's linkage logic. The per-surface rows below are the required register; this aggregate is only a summary. | Live `pg_get_functiondef` plus source review. |
-| R7-STATUS-004 | `v_cash_flow`, financial-statement cash flow, `v_ai_cash_movements`, AI negative-cash component, `PeriodRepository.getSummary`, FX revaluation inputs | **Both sides counted** | The relevant view/repository definitions include `posted` and `reversed`; `v_cash_flow` additionally carries reversal linkage for classification. `v_ai_anomalies` is mixed: its large-transaction component is posted-only while its negative-cash component includes both statuses. | Live view definitions and repository scan. |
-| R7-BANK-001 | All-business mapped-bank-account sweep | **No observed reversed-bank impact** | A read-only aggregate across every `bank_accounts` mapping found no reversed bank-account journal entries or lines, no legacy-reconciled/matched reversed bank lines, and no completed mapped-bank statement whose posted-only book balance differed from its posted-plus-reversed comparison. The current database has one active mapped bank account and no completed mapped-bank statements; the zero-effect result is therefore an observation, not a paired-treatment policy decision. | Read-only all-business aggregate; later bank-reconciliation PR still needs an approved paired-treatment rule and regression test. |
-| R7-STOCK-001 | Two observed stock/GL variances | **Causal decomposition** | One variance is fully explained, to currency precision, by a reversed supplier-bill expense journal whose purchase stock movement remained after the inventory GL journal was reversed. In the other business, the reversed supplier-bill purchase movements and their reversed inventory GL net to a negligible rounding difference, so they do **not** explain that business's remaining variance; the residual needs a separate reconciliation and has not been repaired. Exact financial values and entry identifiers were reported directly to the principal only. | Read-only source/movement/journal aggregates; no customer or document identifiers recorded. This establishes the same supplier-bill half-reversal failure mode and supports including supplier bills in the guard. |
-| R7-PL-001 | Past-month P&L versus trial balance | **Different intentional pair treatment, quantified privately** | The reviewed past-month comparison showed a non-zero income-side difference caused by reversal-pair treatment; expense-side difference was zero. The pair-removed P&L excludes both sides while trial balance includes both. Exact financial values and entry identifiers were reported directly to the principal only. | Read-only aggregate and pair scan; no customer or document data recorded. |
-| R7-AR-001 | `v_ar_ageing` void-invoice test | **No observed void invoice retaining amount due** | The join of the ageing view to invoices returned zero void-invoice rows and zero non-zero void amounts due. The view itself restricts invoice status to `sent`, `partially_paid`, and `overdue`, so void invoices are structurally excluded. | Read-only join and live view definition. |
-| R7-ACTOR-001 | Reversal actor business membership | **Yes** | The investigated reversal actor actively belongs to another business. | Answer intentionally limited to the requested yes/no; identity remains private. |
-
-### Per posted-only surface register
-
-| Register row | Posted-only surface | Pair consequence | Evidence / owner follow-up |
-| :-- | :-- | :-- | :-- |
-| R7-POSTED-001 | `get_bank_gl_book_balance(uuid,uuid,date)` | Drops the reversed original; a posted mirror remains only if it is linked to the bank account. | Live function definition; later bank-reconciliation PR. |
-| R7-POSTED-002 | `get_bank_reconciliation_gl_lines(uuid,uuid,date,date)` | The candidate list drops the reversed original; posted-mirror treatment depends on its candidate linkage. | Live function definition; later bank-reconciliation PR. |
-| R7-POSTED-003 | `get_unreconciled_gl_lines(uuid,uuid,date,date)` | The unreconciled list drops the reversed original; posted-mirror treatment depends on its line linkage. | Live function definition; later bank-reconciliation PR. |
-| R7-POSTED-004 | WHT Schedule (`WhtSchedulePage`) | Includes posted tax lines only, so a posted mirror can remain without the original. | Source query joins `journal_entries` with `status = 'posted'`. |
-| R7-POSTED-005 | Fixed-asset capitalisation lookup (`findCapitalisedAssetIds`) | The lookup omits a reversed acquisition journal; treatment of a separately posted mirror needs fixed-asset workflow review. | `FixedAssetsJournalService.ts`; review separately with fixed-asset workflow owner. |
-| R7-POSTED-006 | AI duplicate-journal input (`aiRepository`) | Duplicate detection sees only posted entries. | `aiRepository.ts`; AI display is not an accounting correction control. |
-| R7-POSTED-007 | `v_ai_anomalies` large-transaction component | Its large-transaction branch is posted-only; the separate negative-cash branch includes both statuses, so the view is mixed rather than uniformly posted-only. | Live view definition; AI surface owner. |
-
-### Surfaces with no journal-status predicate
-
-VAT return/tax-return/remittance and aged-payables/upcoming-payables surfaces filter their own tax, invoice, or expense document statuses rather than `journal_entries.status`; they are not classified as posted-only/both-sides/pair-removed journal surfaces. `v_ar_ageing` is likewise invoice-status based and structurally excludes void invoices. Report exports inherit the source report's query semantics; no separate export-only journal-status filter was found.
-
-### Current Core disposition (R7 invoice/reversal update)
-
-**Core remains NOT VERIFIED.** CORE-006 and CORE-008 are open P0 financial-integrity findings with confirmed real-customer impact; CORE-009 and the existing CORE-001/002/005/007 records remain independently open. The register records no production remediation in this session.

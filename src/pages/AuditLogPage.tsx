@@ -257,12 +257,7 @@ export function AuditLogPage() {
   });
 
   // ── Chain verification query ──────────────────────────────────
-  const {
-    data: chainData,
-    isLoading: chainLoading,
-    isError: chainError,
-    refetch: refetchChain,
-  } = useQuery({
+  const { data: chainData, isLoading: chainLoading, refetch: refetchChain } = useQuery({
     queryKey: ['audit_chain', businessId, resourceType],
     queryFn: () => auditRepo.verifyChain(businessId!, resourceType || undefined),
     enabled: Boolean(businessId) && showVerify,
@@ -285,37 +280,31 @@ export function AuditLogPage() {
     staleTime: 5 * 60_000,
   });
 
-  const verificationUnavailable = showVerify && chainError;
-  // Do not retain a prior successful result after a later verifier failure:
-  // it is no longer a conclusion about the current verification attempt.
-  const visibleChainData = verificationUnavailable ? undefined : chainData;
-
   // Chain lookup map for O(1) access — memoised so its identity is stable
   // across renders and downstream useCallback dependencies don't change on
   // every render.
   const chainMap = useMemo(
     () => new Map<number, ChainVerificationResult>(
-      (visibleChainData ?? []).map((r) => [r.id, r]),
+      (chainData ?? []).map((r) => [r.id, r]),
     ),
-    [visibleChainData],
+    [chainData],
   );
 
   const totalPages = Math.ceil((logData?.count ?? 0) / PAGE_SIZE);
-  const tamperCount = showVerify && !verificationUnavailable
-    ? (visibleChainData ?? []).filter((r) => !r.chain_valid).length
+  const tamperCount = showVerify
+    ? (chainData ?? []).filter((r) => !r.chain_valid).length
     : 0;
 
-  // Push notifications only for a completed verifier result. A verifier error
-  // is not evidence that the chain is intact or tampered with.
+  // Push notifications when chain verification finishes
   useEffect(() => {
-    if (!showVerify || verificationUnavailable || !chainData || !businessId) return;
+    if (!showVerify || !chainData || !businessId) return;
 
     if (tamperCount > 0) {
       pushAuditChainWarning(tamperCount, businessId);
     } else if (chainData.length > 0) {
       pushAuditVerified(businessId);
     }
-  }, [businessId, chainData, tamperCount, showVerify, verificationUnavailable]);
+  }, [businessId, chainData, tamperCount, showVerify]);
 
   // ── PDF Export (Signed for auditors) ─────────────────────────
   const handleExportPDF = useCallback(() => {
@@ -347,7 +336,7 @@ export function AuditLogPage() {
       <div class="meta">
         Business: ${esc(currentBusiness?.business?.name) || '—'}<br>
         Generated: ${esc(new Date().toISOString())}<br>
-        Entries: ${logData.data.length} • Chain verification: ${verificationUnavailable ? 'UNAVAILABLE' : showVerify ? (tamperCount === 0 ? 'VERIFIED' : 'VIOLATIONS') : 'NOT VERIFIED'}
+        Entries: ${logData.data.length} • Chain verified: ${showVerify ? (tamperCount === 0 ? 'YES' : 'NO — VIOLATIONS') : 'NOT VERIFIED'}
       </div>
       <table>
         <thead>
@@ -359,9 +348,7 @@ export function AuditLogPage() {
         <tbody>
           ${logData.data.map(e => {
             const chain = chainMap.get(e.id as unknown as number);
-            const status = verificationUnavailable
-              ? 'UNAVAILABLE'
-              : chain ? (chain.chain_valid ? 'VALID' : 'TAMPERED') : '—';
+            const status = chain ? (chain.chain_valid ? 'VALID' : 'TAMPERED') : '—';
             return `
               <tr>
                 <td>${esc(fmtDate(e.occurred_at))}</td>
@@ -413,7 +400,7 @@ export function AuditLogPage() {
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     }
-  }, [logData, currentBusiness, showVerify, tamperCount, chainMap, verificationUnavailable]);
+  }, [logData, currentBusiness, showVerify, tamperCount, chainMap]);
 
   // ── CSV Export ────────────────────────────────────────────────
   const handleExportCSV = useCallback(() => {
@@ -435,7 +422,7 @@ export function AuditLogPage() {
         (e.changed_fields ?? []).join('; '),
         e.entry_hash ?? '',
         e.prev_hash ?? '',
-        verificationUnavailable ? 'unavailable' : chain ? (chain.chain_valid ? 'VALID' : 'TAMPERED') : '',
+        chain ? (chain.chain_valid ? 'VALID' : 'TAMPERED') : '',
       ].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',');
     });
 
@@ -447,7 +434,7 @@ export function AuditLogPage() {
     a.download = `ledgr_audit_log_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-  }, [logData, chainMap, verificationUnavailable]);
+  }, [logData, chainMap]);
 
   if (!businessId) {
     return (
@@ -511,21 +498,8 @@ export function AuditLogPage() {
           </div>
         </div>
 
-        {/* Verification unavailable is distinct from a detected integrity violation. */}
-        {verificationUnavailable && (
-          <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4" role="status">
-            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600" />
-            <div>
-              <p className="text-sm font-bold text-amber-900">Verification unavailable</p>
-              <p className="text-xs text-amber-800">
-                The audit chain could not be verified. No conclusion about integrity is available; try again later or contact your system administrator.
-              </p>
-            </div>
-          </div>
-        )}
-
         {/* Tamper alert */}
-        {showVerify && !verificationUnavailable && tamperCount > 0 && (
+        {showVerify && tamperCount > 0 && (
           <div className="flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-5 py-4">
             <AlertTriangle className="h-5 w-5 shrink-0 text-red-500" />
             <div>
@@ -540,7 +514,7 @@ export function AuditLogPage() {
         )}
 
         {/* Chain OK banner */}
-        {showVerify && !chainLoading && !verificationUnavailable && tamperCount === 0 && (chainData?.length ?? 0) > 0 && (
+        {showVerify && !chainLoading && tamperCount === 0 && (chainData?.length ?? 0) > 0 && (
           <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3">
             <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-500" />
             <p className="text-sm font-semibold text-emerald-800">
@@ -665,8 +639,8 @@ export function AuditLogPage() {
           {[
             { label: 'Total Entries', value: logData?.count ?? '—', icon: FileText, color: 'text-gray-900' },
             { label: 'Shown',         value: logData?.data.length ?? '—', icon: Eye, color: 'text-brand-700' },
-            { label: 'Verified',      value: showVerify ? (verificationUnavailable ? 'unavailable' : (chainData?.length ?? '—')) : '—', icon: CheckCircle2, color: verificationUnavailable ? 'text-amber-700' : 'text-emerald-700' },
-            { label: 'Violations',    value: showVerify ? (verificationUnavailable ? 'unavailable' : tamperCount) : '—', icon: AlertTriangle, color: verificationUnavailable ? 'text-amber-700' : tamperCount > 0 ? 'text-red-600' : 'text-gray-400' },
+            { label: 'Verified',      value: showVerify ? (chainData?.length ?? '—') : '—', icon: CheckCircle2, color: 'text-emerald-700' },
+            { label: 'Violations',    value: showVerify ? tamperCount : '—', icon: AlertTriangle, color: tamperCount > 0 ? 'text-red-600' : 'text-gray-400' },
           ].map((stat) => {
             const Icon = stat.icon;
             return (

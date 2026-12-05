@@ -138,9 +138,3 @@ Exit criteria (test-plan §3 Gate A): *every vertical's chain PASS on live engin
 | `qualification/probes/vitest.config.ts` | standalone probe config |
 | `qualification/findings-retail.md` | RETAIL-001 (P2, OPEN) — new per-vertical register |
 | `qualification/findings-core.md` | CORE-001 (P2, OPEN) — cited |
-
----
-
-## Addendum — subsequent Gate C legacy-database port status
-
-This document's R13 counts, `LEGACY.*` statements, and NOT-VERIFIED wording are the **as-executed Gate A historical record** and remain intact. Subsequent Gate C current evidence refresh (2026-12-04) executes all 21 historical database sources through the controlled local adapter: **13 PASS / 8 explicit current-contract BLOCKED / 0 unclassified** (`qualification/artifacts/R7-legacy-database-ports.json`; `qualification/legacy-database-porting-triage.md`). The fresh full R13 aggregation independently produced exactly those 21 `LEGACY.PORT.*` rows and no generic legacy fallback duplicates (`qualification/artifacts/R7-release-legacy-aggregation.json`; overall **1092 PASS / 2 FAIL / 48 BLOCKED**, exit 1). This resolves only the historical sources' local execution gap; it does not close NV-05, CORE-001, CORE-005, the eight remaining ports/reconciliations, or CI's BLOCKED→green signaling issue.

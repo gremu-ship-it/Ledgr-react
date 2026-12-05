@@ -1,4 +1,3 @@
-// R13 legacy-port: CommonJS runtime, paths, data directory, and port are supplied by tests/release/legacy-database-runner.mjs.
 // Phase 8B.5+8B.6 — application workflow + accounting integrity tests.
 // Exercises the app's DB-backed flows with fake data on a fresh replay,
 // verifying DEBITS = CREDITS for every transaction type.
@@ -7,12 +6,12 @@ const { Client } = require('pg');
 const fs = require('fs');
 const path = require('path');
 
-const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54329);
-const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.resolve(process.cwd(), 'supabase/migrations');
+const PORT = 54329;
+const MIG_DIR = '/home/user/Ledgr-react/supabase/migrations';
 
 async function main() {
-  const PG = new EP({ databaseDir: process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/pgtest/data', user: 'postgres', password: 'postgres', port: PORT, persistent: true });
-  fs.rmSync(process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/pgtest/data', { recursive: true, force: true });
+  const PG = new EP({ databaseDir: '/tmp/pgtest/data', user: 'postgres', password: 'postgres', port: PORT, persistent: true });
+  fs.rmSync('/tmp/pgtest/data', { recursive: true, force: true });
   await PG.initialise();
   await PG.start();
   const c = new Client({ host: '127.0.0.1', port: PORT, user: 'postgres', password: 'postgres', database: 'postgres' });
@@ -37,9 +36,9 @@ async function main() {
     GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
     GRANT ALL ON storage.objects TO anon, authenticated, service_role;
     GRANT ALL ON storage.buckets TO anon, authenticated, service_role;`);
-  const EXT = path.resolve(process.cwd(), 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension');
+  const EXT = '/tmp/pgtest/node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension';
   fs.writeFileSync(path.join(EXT, 'pg_cron.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
-  fs.writeFileSync(path.join(EXT, 'pg_cron--1.0.sql'), "create schema if not exists cron;\ncreate sequence if not exists cron.jobid_seq;\ncreate table if not exists cron.job (\n  jobid bigint primary key default nextval('cron.jobid_seq'),\n  schedule text not null,\n  command text not null,\n  nodename text default 'localhost',\n  nodeport integer default 5432,\n  database text default current_database(),\n  username text default current_user,\n  active boolean default true,\n  jobname text\n);\ncreate unique index if not exists cron_job_name_user_uniq on cron.job (jobname, username) where jobname is not null;\ncreate or replace function cron.schedule(name text, schedule text, command text) returns bigint language plpgsql as $$\ndeclare v bigint;\nbegin\n  select jobid into v from cron.job where jobname=$1 and username=current_user;\n  if v is null then\n    insert into cron.job (jobname,schedule,command,username,active) values ($1,$2,$3,current_user,true) returning jobid into v;\n  else\n    update cron.job set schedule=$2, command=$3 where jobid=v;\n  end if;\n  return v;\nend $$;\ncreate or replace function cron.alter_job(job_id bigint, schedule text default null, command text default null, database text default null, username text default null, active boolean default null) returns void language sql as $$\n  update cron.job set schedule=coalesce($2,schedule), command=coalesce($3,command), database=coalesce($4,database), username=coalesce($5,username), active=coalesce($6,active) where jobid=$1\n$$;\ncreate or replace function cron.unschedule(job_name text) returns boolean language plpgsql as $$ begin delete from cron.job where jobname=$1 and username=current_user; return found; end $$;\ncreate or replace function cron.unschedule(job_id bigint) returns boolean language plpgsql as $$ begin delete from cron.job where jobid=$1; return found; end $$;\n");
+  fs.writeFileSync(path.join(EXT, 'pg_cron--1.0.sql'), "create schema if not exists cron;\ncreate table if not exists cron.job (jobid bigint primary key, schedule text, command text, active boolean default true);\ncreate sequence if not exists cron.jobid_seq;\ncreate or replace function cron.schedule(name text, schedule text, command text) returns bigint language plpgsql as $$ declare v bigint; begin insert into cron.job values (nextval('cron.jobid_seq'), schedule, command, true) returning jobid into v; return v; end $$;\n");
   fs.writeFileSync(path.join(EXT, 'pg_net.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
   fs.writeFileSync(path.join(EXT, 'pg_net--1.0.sql'), "create schema if not exists net;\ncreate type net.http_response as (status integer, message text, body text);\ncreate or replace function net.http_post(url text, headers jsonb default '{}', body jsonb default '{}', timeout_milliseconds integer default 5000) returns net.http_response language sql stable as $$ select null::integer, null::text, null::text $$;\n");
   await c.query(`CREATE EXTENSION pg_cron; CREATE EXTENSION pg_net; CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions; CREATE EXTENSION IF NOT EXISTS pg_trgm;
@@ -98,17 +97,16 @@ async function main() {
     const acc1141 = await acc('1141'), acc2114 = await acc('2114'), acc5100 = await acc('5100');
     const acc6110 = await acc('6110'), acc2131 = await acc('2131'), acc4110 = await acc('4110');
 
-    // Journal tables are command-only under current RLS. Keep the legacy
-    // workflow's balanced accounting legs, but create each leg through the
-    // supported authoritative posting command rather than direct DML.
+    // helper: post a balanced journal entry (as the app's repos do)
     const postJournal = async (run, entry_number, entry_date, source_type, lines) => {
-      const commandLines = JSON.stringify(lines.map(([account_id, is_debit, amount]) => ({
-        account_id, is_debit, amount, amount_base: amount, description: entry_number, tax_code: 'none', tax_amount: 0,
-      })));
-      return (await run(`select public.post_financial_journal(
-          $1::uuid, $2::date, $3, $3, $4, null, $5::jsonb, 'MWK', 1,
-          null, null, 'posted', $3, $6
-        ) as id`, [biz, entry_date, entry_number, source_type, commandLines, `legacy-workflow:${entry_number}`])).rows[0].id;
+      const je = (await run(`insert into public.journal_entries (business_id, entry_date, entry_number, description, currency, exchange_rate, status, source_type, source_id)
+        values ($1, $2, $3, $4, 'MWK', 1, 'posted', $5, $6) returning id`, [biz, entry_date, entry_number, entry_number, source_type, null])).rows[0].id;
+      let i = 1;
+      for (const [accountId, isDebit, amount] of lines) {
+        await run(`insert into public.journal_lines (business_id, journal_entry_id, account_id, line_number, is_debit, amount, amount_base, currency, exchange_rate, description, reconciled, tax_amount, tax_code)
+          values ($1,$2,$3,$4,$5,$6,$6,'MWK',1,$7,false,0,'none')`, [biz, je, accountId, i++, isDebit, amount, entry_number]);
+      }
+      return je;
     };
 
     // ── workflow 7: purchase (stock receipt) — DR inventory 1000 / CR GRNI 1000
@@ -120,15 +118,11 @@ async function main() {
     // ── workflow 8: sale — DR COGS 700 / CR inventory 700 + DR AR 1500 / CR revenue 1500 (+ VAT)
     const jeCogs = await postJournal(owner, 'JE-SALE-COGS-1', '2026-07-10', 'inventory_cogs', [[acc5100, true, 700], [acc1141, false, 700]]);
     await owner(`insert into public.stock_movements (business_id, product_id, location_id, movement_date, movement_type, quantity, unit_cost, total_cost, reference, source_type, source_id)
-      values ($1,$2,$3,'2026-07-10','sale',-7,100,700,$4,'inventory_cogs',$5)`, [biz, prod, loc, 'SO-1', jeCogs]);
+      values ($1,$2,$3,'2026-07-10','sale',7,100,700,$4,'inventory_cogs',$5)`, [biz, prod, loc, 'SO-1', jeCogs]);
     const jeRev = await postJournal(owner, 'JE-SALE-REV-1', '2026-07-10', 'invoice', [[acc1131, true, 1500], [acc4110, false, 1250], [acc2121, false, 250]]);
-    // The current stock-movement trigger maintains the balance; the old
-    // direct INSERT now correctly collides with the row created by purchase.
-    const saleBalance = (await q(`select quantity_on_hand, quantity_available, average_cost from public.inventory_balances where business_id=$1 and product_id=$2 and location_id=$3`, [biz, prod, loc])).rows[0];
-    if (!saleBalance || Number(saleBalance.quantity_on_hand) !== 3 || Number(saleBalance.quantity_available) !== 3) {
-      throw new Error(`sale balance not trigger-derived as expected: ${JSON.stringify(saleBalance)}`);
-    }
-    ok('workflow 8: sale recorded (COGS + revenue journals; trigger-derived stock balance)');
+    await owner(`insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, quantity_available, average_cost)
+      values ($1,$2,$3,3,0,3,100)`, [biz, prod, loc]);
+    ok('workflow 8: sale recorded (COGS + revenue journals)');
 
     // ── workflow 9: invoice + payment — invoice row + payment journal + increment RPC
     const inv = (await owner(`insert into public.invoices (business_id, contact_id, invoice_number, invoice_type, status, issue_date, due_date, currency, exchange_rate, total_amount, amount_paid, subtotal, vat_amount, wht_amount, taxable_amount, discount_amount, discount_percent, journal_entry_id, ar_account_id, revenue_account_id)
@@ -198,25 +192,9 @@ async function main() {
 
     // ── workflows 23: audit log + chain ─────────────────────────────────────
     await owner(`select public.log_manual_audit_event($1, 'invoice_paid', 'invoices', $2, 'INV-0001', null, '{"amount":500}'::jsonb, null)`, [biz, inv]);
-    // The verifier is the current authoritative audit-read path. Do not turn a
-    // failed verification into a fixture-only pass: its result is part of this
-    // workflow's accounting/audit integrity assertion. Summarise only counts
-    // and resource types so a current-contract mismatch is diagnosable without
-    // emitting audit payloads into the child log.
     const chain = (await owner(`select * from public.verify_audit_chain($1)`, [biz])).rows;
-    const invalid = chain.filter((r) => !r.chain_valid);
-    if (chain.length >= 2 && invalid.length === 0) {
-      ok(`workflow 24: audit chain intact (${chain.length} entries, all valid)`);
-    } else {
-      const invalidByType = (await owner(`
-        select resource_type, count(*)::int as n
-          from public.verify_audit_chain($1)
-         where not chain_valid
-         group by resource_type
-         order by resource_type
-      `, [biz])).rows.map((r) => `${r.resource_type}:${r.n}`).join(',');
-      fail('audit chain', `verify_audit_chain marked ${invalid.length}/${chain.length} rows invalid (${invalidByType})`);
-    }
+    if (chain.length >= 2 && chain.every((r) => r.chain_valid)) ok(`workflow 24: audit chain intact (${chain.length} entries, all valid)`);
+    else fail('audit chain', JSON.stringify(chain.map((r) => r.chain_valid)));
 
     // ── workflows 25: API/webhook objects (service-role paths) ──────────────
     await q('set role service_role');

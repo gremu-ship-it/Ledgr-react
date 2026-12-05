@@ -1,4 +1,3 @@
-// R13 legacy-port: configurable local fixture settings are supplied by tests/release/legacy-database-runner.mjs.
 // Phase 8B.1 — replay all migrations + functional tests of reconstructed RPCs.
 import EPkg from 'embedded-postgres';
 import { Client } from 'pg';
@@ -8,7 +7,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const EP = EPkg.default ?? EPkg;
-const REPO_ROOT = process.env.LEDGR_REPO_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const requireFromHere = createRequire(import.meta.url);
 
 function extensionDir() {
@@ -31,12 +30,12 @@ function extensionDir() {
   return path.join(native, 'share/postgresql/extension');
 }
 
-const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54329);
-const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.join(REPO_ROOT, 'supabase/migrations');
+const PORT = 54329;
+const MIG_DIR = path.join(REPO_ROOT, 'supabase/migrations');
 
 async function main() {
-  const PG = new EP({ databaseDir: process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/pgtest/data', user: 'postgres', password: 'postgres', port: PORT, persistent: true });
-  fs.rmSync(process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/pgtest/data', { recursive: true, force: true });
+  const PG = new EP({ databaseDir: '/tmp/pgtest/data', user: 'postgres', password: 'postgres', port: PORT, persistent: true });
+  fs.rmSync('/tmp/pgtest/data', { recursive: true, force: true });
   await PG.initialise();
   await PG.start();
   const c = new Client({ host: '127.0.0.1', port: PORT, user: 'postgres', password: 'postgres', database: 'postgres' });

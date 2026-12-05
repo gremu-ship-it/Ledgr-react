@@ -1,4 +1,3 @@
-// R13 legacy-port: configurable local fixture settings are supplied by tests/release/legacy-database-runner.mjs.
 // Regression test: `post_financial_journal` vs both shapes of
 // journal_entries.source_id.
 //
@@ -37,9 +36,9 @@ import { fileURLToPath } from 'node:url';
 
 const EP = EPkg.default ?? EPkg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54334);
-const DATA_DIR = process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/pgtest-journal-source/data';
-const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.resolve(__dirname, '../../supabase/migrations');
+const PORT = 54334;
+const DATA_DIR = '/tmp/pgtest-journal-source/data';
+const MIG_DIR = path.resolve(__dirname, '../../supabase/migrations');
 const FIX_FILE = '20261225000002_fix_journal_source_id_uuid_cast.sql';
 // `@embedded-postgres/linux-x64` does not export ./package.json, so locate the
 // bundled PostgreSQL extension directory from the repository root instead.

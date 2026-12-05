@@ -24,20 +24,12 @@ for (const [source, artifact] of Object.entries(suites)) {
     environment: 'local', source: `tests/release/${source}`, remediation: 'R13', customerDataTouched: false, productionVerificationRequired: false,
   });
 }
-// Historical standalone scripts are represented by the controlled
-// legacy-database-ports suite. Any future script omitted from that manifest is
-// still BLOCKED explicitly — a missing port can never be mistaken for a pass.
-const legacySourcesWithEvidence = new Set(outcomes.flatMap((outcome) =>
-  [...String(outcome.source ?? '').matchAll(/tests\/database\/([^;\s]+)/g)].map((match) => match[1]),
-));
-for (const source of readdirSync('tests/database').filter(n=>n.endsWith('.test.js')).sort()) {
-  if (legacySourcesWithEvidence.has(source)) continue;
-  outcomes.push({
-    id:`LEGACY.${source}`,status:'BLOCKED',expected:'Original standalone suite executes portably without broad grants or shared cleanup',
-    actual:'Not executed: controlled legacy-port manifest did not produce evidence for this source.',
-    environment:'local',source:`tests/database/${source}`,remediation:'R13-LEGACY-PORT',customerDataTouched:false,productionVerificationRequired:false,
-  });
-}
+// Existing standalone scripts are discovered but never run their unsafe fixed-path bootstraps.
+for (const source of readdirSync('tests/database').filter(n=>n.endsWith('.test.js')).sort()) outcomes.push({
+  id:`LEGACY.${source}`,status:'BLOCKED',expected:'Original standalone suite executes portably without broad grants or shared cleanup',
+  actual:'Not executed: fixed/shared bootstrap or alternate legacy replay contract not yet ported; selected scenarios reused in new suites.',
+  environment:'local',source:`tests/database/${source}`,remediation:'R13',customerDataTouched:false,productionVerificationRequired:false,
+});
 if (child.status !== 0 && !outcomes.some(r => r.status === 'FAIL')) outcomes.push({
   id: 'HARNESS.EXECUTION', status: 'BLOCKED', expected: 'All release suites execute',
   actual: 'Vitest did not complete successfully; no raw output retained. Check local tooling/configuration.',

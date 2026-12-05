@@ -1,4 +1,3 @@
-// R13 legacy-port: configurable local fixture settings are supplied by tests/release/legacy-database-runner.mjs.
 // Pre-deploy verification for the posting-integrity migrations.
 //
 // The deploy pipeline runs `supabase db push`, and CI does not execute SQL at
@@ -72,8 +71,8 @@ function extensionDir() {
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54334);
-const DATA_DIR = process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/pgtest-postintegrity/data';
+const PORT = 54334;
+const DATA_DIR = '/tmp/pgtest-postintegrity/data';
 const MIG_DIR =
   process.env.LEDGR_MIGRATIONS_DIR ?? path.resolve(__dirname, '../../supabase/migrations');
 const NEW_MIGRATIONS = [

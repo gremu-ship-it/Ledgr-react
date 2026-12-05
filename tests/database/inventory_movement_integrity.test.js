@@ -1,16 +1,14 @@
-// R13 legacy-port: configurable local data directory and port for tests/release/legacy-database-runner.mjs.
 // Focused Postgres integration test for the additive inventory integrity migration.
 // Run with: node tests/database/inventory_movement_integrity.test.js
 import EmbeddedPostgresPkg from 'embedded-postgres';
 import { Client } from 'pg';
 import fs from 'node:fs';
-import path from 'node:path';
 
 const EmbeddedPostgres = EmbeddedPostgresPkg.default ?? EmbeddedPostgresPkg;
-const port = Number(process.env.LEDGR_LEGACY_PORT || 55379);
-const dataDir = process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/ledgr-inventory-integrity-test';
+const port = 55379;
+const dataDir = '/tmp/ledgr-inventory-integrity-test';
 const migration = fs.readFileSync(
-  path.join(process.env.LEDGR_MIGRATIONS_DIR || path.resolve(process.cwd(), 'supabase/migrations'), '20261130000000_inventory_movement_integrity.sql'),
+  new URL('../../supabase/migrations/20261130000000_inventory_movement_integrity.sql', import.meta.url),
   'utf8',
 );
 const assert = (condition, message) => {
