@@ -31,7 +31,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabaseFixture } from '../../tests/release/database.mjs';
 
 type Db = Awaited<ReturnType<typeof createDatabaseFixture>>;
-type Q = { query: (sql: string, values?: unknown[]) => Promise<{ rows: Record<string, any>[]; rowCount?: number | null }> };
+type Row = Record<string, unknown>;
+type QueryResult = { rows: Row[]; rowCount?: number | null };
+type QueryClient = { query: (sql: string, values?: unknown[]) => Promise<QueryResult> };
+type Q = QueryClient;
 
 const OWNER_A = randomUUID();
 const OWNER_B = randomUUID();
@@ -73,13 +76,13 @@ const SURFACES: Record<string, readonly string[]> = {
   CREDENTIAL: ['webhooks', 'api_keys', 'api_usage'],
 };
 
-const outcome = async (fn: () => Promise<{ rows?: Record<string, any>[]; rowCount?: number | null }>) => {
+const outcome = async (fn: () => Promise<{ rows?: Row[]; rowCount?: number | null }>) => {
   try {
     const r = await fn();
     return { denied: false, state: 'OK', rows: r.rows?.length ?? 0, rowCount: r.rowCount ?? null, data: r.rows ?? [] };
   } catch (err) {
     const state = stateOf(err);
-    return { denied: DENIAL_STATES.has(state), state, rows: 0, rowCount: 0, data: [] as Record<string, any>[] };
+    return { denied: DENIAL_STATES.has(state), state, rows: 0, rowCount: 0, data: [] as Row[] };
   }
 };
 
@@ -260,10 +263,10 @@ describe('D2.1 — anonymous-key probes (FIRST per round-3 item 8)', () => {
     for (const [surface, tables] of Object.entries(SURFACES)) {
       for (const table of tables) {
         const read = await outcome(() =>
-          db.asRole('anon', null, (c: any) => c.query(`select * from public.${table} limit 50`)));
+          db.asRole('anon', null, (c: QueryClient) => c.query(`select * from public.${table} limit 50`)));
         const ins = await minimalInsert(table);
         const write = ins.sql
-          ? await outcome(() => db.asRole('anon', null, (c: any) => c.query(ins.sql as string)))
+          ? await outcome(() => db.asRole('anon', null, (c: QueryClient) => c.query(ins.sql as string)))
           : { denied: false, state: `INCONCLUSIVE:${ins.inconclusive}`, rows: 0, rowCount: 0 };
         const readOutcome = read.denied ? `DENIED(${read.state})` : read.rows === 0 ? 'EMPTY' : `LEAK:${read.rows}`;
         const writeOutcome = write.denied ? `DENIED(${write.state})` : write.state === 'OK' ? 'ACCEPTED-FINDING' : write.state;
@@ -282,7 +285,7 @@ describe('D2.2 — cross-organisation probes (FIRST per round-3 item 8)', () => 
     for (const [surface, tables] of Object.entries(SURFACES)) {
       for (const table of tables) {
         const r = await outcome(() =>
-          db.asRole('authenticated', OWNER_A, (c: any) => c.query(`select * from public.${table} where business_id=$1`, [bizB])));
+          db.asRole('authenticated', OWNER_A, (c: QueryClient) => c.query(`select * from public.${table} where business_id=$1`, [bizB])));
         const leaked = !r.denied && r.rows > 0;
         report[`${surface}.${table}`] = leaked
           ? `LEAK:${r.rows}`
@@ -297,17 +300,17 @@ describe('D2.2 — cross-organisation probes (FIRST per round-3 item 8)', () => 
 
   it('org-A owner cannot UPDATE org-B patients, cannot INSERT into org-B, and the sentinel row is untouched', async () => {
     const update = await outcome(() =>
-      db.asRole('authenticated', OWNER_A, (c: any) =>
+      db.asRole('authenticated', OWNER_A, (c: QueryClient) =>
         c.query(`update public.patients set first_name='pwned' where id=$1`, [patB])));
     expect(update.rowCount === 0 || update.denied, 'cross-org UPDATE patients').toBe(true);
 
     const insert = await outcome(() =>
-      db.asRole('authenticated', OWNER_A, (c: any) =>
+      db.asRole('authenticated', OWNER_A, (c: QueryClient) =>
         c.query(`insert into public.patients(business_id,mrn,first_name,last_name) values($1,'D2X-XORG','X','Y')`, [bizB])));
     expect(insert.denied || insert.state !== 'OK', 'cross-org INSERT patients').toBe(true);
 
     // Absence-of-writes re-read under org-B ownership (asRole rolled back anyway).
-    const after = await db.asRole('authenticated', OWNER_B, (c: any) =>
+    const after = await db.asRole('authenticated', OWNER_B, (c: QueryClient) =>
       c.query(`select first_name, mrn from public.patients where id=$1`, [patB]));
     expect(after.rows[0].first_name).toBe(SENTINELS.name);
     expect(after.rows[0].mrn).toBe(SENTINELS.mrn);
@@ -315,15 +318,15 @@ describe('D2.2 — cross-organisation probes (FIRST per round-3 item 8)', () => 
 
   it('org-A owner cannot read org-B sentinel rows by primary key (IDOR shape)', async () => {
     const r1 = await outcome(() =>
-      db.asRole('authenticated', OWNER_A, (c: any) =>
+      db.asRole('authenticated', OWNER_A, (c: QueryClient) =>
         c.query(`select * from public.prescription_items where id=$1`, [rxItemB])));
     expect(r1.denied || r1.rows === 0, 'IDOR prescription_items').toBe(true);
     const r2 = await outcome(() =>
-      db.asRole('authenticated', OWNER_A, (c: any) =>
+      db.asRole('authenticated', OWNER_A, (c: QueryClient) =>
         c.query(`select * from public.webhooks where id=$1`, [webhookB])));
     expect(r2.denied || r2.rows === 0, 'IDOR webhooks').toBe(true);
     const r3 = await outcome(() =>
-      db.asRole('authenticated', OWNER_A, (c: any) =>
+      db.asRole('authenticated', OWNER_A, (c: QueryClient) =>
         c.query(`select * from public.expenses where id=$1`, [expenseB])));
     expect(r3.denied || r3.rows === 0, 'IDOR expenses').toBe(true);
   });
@@ -402,7 +405,7 @@ describe('D2.3 — SECURITY DEFINER sweep (FIRST per round-3 item 8)', () => {
       const call = `select public.${fn.name}(${filled.join(', ')})`;
       called += 1;
       for (const [role, uid] of [['anon', null], ['authenticated', OWNER_A]] as const) {
-        const r = await outcome(() => db.asRole(role, uid, (c: any) => c.query(call)));
+        const r = await outcome(() => db.asRole(role, uid, (c: QueryClient) => c.query(call)));
         if (r.state === '57014') { timeout += 1; continue; }
         if (r.denied || r.state !== 'OK') { denied += 1; continue; }
         if (role === 'anon') anonOk += 1; else authOk += 1;
@@ -435,7 +438,7 @@ describe('D2.4 — the 10 zero-policy tables (LAST per round-3 item 8)', () => {
     const svcReport: Record<string, string> = {};
     for (const table of ZERO_POLICY) {
       const r = await outcome(() =>
-        db.asRole('authenticated', OWNER_A, (c: any) => c.query(`select * from public.${table} limit 10`)));
+        db.asRole('authenticated', OWNER_A, (c: QueryClient) => c.query(`select * from public.${table} limit 10`)));
       readReport[table] = r.denied ? `DENIED(${r.state})` : r.rows === 0 ? 'EMPTY' : `LEAK:${r.rows}`;
       expect(r.denied || r.rows === 0, `zero-policy read ${table}`).toBe(true);
 
@@ -452,7 +455,7 @@ describe('D2.4 — the 10 zero-policy tables (LAST per round-3 item 8)', () => {
     for (const table of ZERO_POLICY) {
       const ins = await minimalInsert(table);
       const w = ins.sql
-        ? await outcome(() => db.asRole('authenticated', OWNER_A, (c: any) => c.query(ins.sql as string)))
+        ? await outcome(() => db.asRole('authenticated', OWNER_A, (c: QueryClient) => c.query(ins.sql as string)))
         : { denied: false, state: `INCONCLUSIVE:${ins.inconclusive}`, rows: 0, rowCount: 0 };
       // Zero policies + RLS on ⇒ default deny (42501). A constraint error before
       // the RLS check (23502/23503/23505) is recorded as REJECTED-PRE-RLS, not

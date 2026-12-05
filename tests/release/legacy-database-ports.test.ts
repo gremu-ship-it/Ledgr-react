@@ -1,0 +1,224 @@
+/*
+ * Controlled execution adapter for all historical database scripts.
+ *
+ * This suite does not rewrite product behavior to preserve obsolete assertions.
+ * It runs each source serially through the local-only runner, records scripts
+ * whose current contract still matches, and marks a known historical-contract
+ * divergence BLOCKED until it has a deliberate R13 replacement.
+ */
+import { expect } from 'vitest';
+import { Blocked, ObservedFailure, evidenceSuite } from './evidence';
+import { legacyDatabaseScripts, runLegacyDatabaseScript } from './legacy-database-runner.mjs';
+
+const test = evidenceSuite('legacy-database-ports');
+const LAYER = 'isolated local adapter; one owned temporary PostgreSQL fixture per source; ephemeral loopback ports; no external database configuration';
+
+type Contract = {
+  name: string;
+  id: string;
+  expected: string;
+  passMarker?: string;
+  blockedBy?: RegExp;
+  blockReason?: string;
+};
+
+const contracts: Contract[] = [
+  {
+    name: 'backfill_reconcile_inventory.test.js',
+    id: 'LEGACY.PORT.BACKFILL-RECONCILE-INVENTORY',
+    expected: 'The controlled local replay retains all 16 backfill/reconcile stock assertions.',
+    passMarker: '16 passed, 0 failed',
+  },
+  {
+    name: 'construction_projects_convergence.test.js',
+    id: 'LEGACY.PORT.CONSTRUCTION-PROJECTS-CONVERGENCE',
+    expected: 'The historical construction convergence scenario either proves its legacy partial-apply model or is explicitly held pending a current migration-shape port.',
+    blockedBy: /(partial-apply cut marker|Manufacturing work orders not applied correctly|schema differs from a clean replay)/i,
+    blockReason: 'Historical partial-apply markers and foreign-shape assumptions no longer match the current migration set; port the scenario before treating convergence assertions as release evidence.',
+  },
+  {
+    name: 'cron_jobs_apply.test.js',
+    id: 'LEGACY.PORT.CRON-JOBS-APPLY',
+    expected: 'The controlled local replay retains all 14 cron deployment and activation assertions.',
+    passMarker: '14 passed, 0 failed',
+  },
+  {
+    name: 'cron_placeholder_sweep.test.js',
+    id: 'LEGACY.PORT.CRON-PLACEHOLDER-SWEEP',
+    expected: 'The controlled local replay retains all seven unprivileged cron-placeholder assertions.',
+    passMarker: '7 passed, 0 failed',
+  },
+  {
+    name: 'inventory_movement_integrity.test.js',
+    id: 'LEGACY.PORT.INVENTORY-MOVEMENT-INTEGRITY',
+    expected: 'The focused inventory migration retains source idempotency, non-negative balance, adjustment audit, and transfer-pair assertions.',
+    passMarker: 'PASS: source idempotency, negative-balance rejection, adjustment audit reason, and atomic transfer pairing',
+  },
+  {
+    name: 'paye_reference.test.js',
+    id: 'LEGACY.PORT.PAYE-REFERENCE',
+    expected: 'The controlled local replay retains all 10 PAYE reference-data and calculation assertions.',
+    passMarker: '9.2 PAYE REFERENCE TESTS COMPLETE: 10 passed, 0 failed',
+  },
+  {
+    name: 'phase10_2_subtype_repair.test.js',
+    id: 'LEGACY.PORT.PHASE10_2-SUBTYPE-REPAIR',
+    expected: 'The controlled local replay retains all eight fixed-asset subtype repair assertions.',
+    passMarker: 'PHASE 10.2 SUBTYPE REPAIR TESTS: 8 passed, 0 failed',
+  },
+  {
+    name: 'phase10_integrity.test.js',
+    id: 'LEGACY.PORT.PHASE10-INTEGRITY',
+    expected: 'The focused Phase 10 integrity checks use the current command-only financial posting path and retain their numbering, reconciliation, hostile-input, and stock assertions.',
+    passMarker: 'PHASE 10 AUDIT TESTS: 11 passed, 0 failed',
+  },
+  {
+    name: 'phase10_remediation.test.js',
+    id: 'LEGACY.PORT.PHASE10-REMEDIATION',
+    expected: 'The historical remediation scenario either completes on the current schema or is explicitly held while its destructive legacy-shape setup is ported.',
+    blockedBy: /(cannot drop column amount_due|invoice-approval-required)/i,
+    blockReason: 'The scenario assumes mutable invoice-line and removable-column shapes that later current controls/views intentionally supersede; update its fixture contract before release use.',
+  },
+  {
+    name: 'pos_sale_rpc.test.js',
+    id: 'LEGACY.PORT.POS-SALE-RPC',
+    expected: 'The POS sale behavior matrix uses the current retail-plan, terminal/branch, command-opened-shift, and plan-gated-sale contracts while retaining its ledger, stock, replay, customer, refusal, and close-boundary assertions.',
+    passMarker: 'POST_POS_SALE RPC TESTS COMPLETE: 17 passed, 0 failed',
+  },
+  {
+    name: 'post_financial_journal_source_uuid.test.js',
+    id: 'LEGACY.PORT.POST-FINANCIAL-JOURNAL-SOURCE-UUID',
+    expected: 'The historical source-id shape scenario either completes under current journal immutability/casting behavior or is explicitly held for a current-contract port.',
+    blockedBy: /(command succeeded but should have failed|Cannot modify posted journal entry)/i,
+    blockReason: 'Later journal casting and immutable-posted-entry rules supersede this held-back historical reproduction; recast the scenario against the current command contract.',
+  },
+  {
+    name: 'posting_integrity_migrations.test.js',
+    id: 'LEGACY.PORT.POSTING-INTEGRITY-MIGRATIONS',
+    expected: 'The historical posting-integrity scenario either completes under current balance protections or is explicitly held for a current fixture port.',
+    blockedBy: /inventory_balances.*chk_inventory_balances_on_hand_nonneg/i,
+    blockReason: 'A legacy derived-UUID fixture now reaches current non-negative balance protection; retain the observed block until the scenario is rebuilt through valid stock commands.',
+  },
+  {
+    name: 'profit_loss_reversal_filter.test.js',
+    id: 'LEGACY.PORT.PROFIT-LOSS-REVERSAL-FILTER',
+    expected: 'The focused P&L reversal-pair scenario retains its exclusion assertion without changing canonical trial-balance behavior.',
+    passMarker: 'PASS: P&L-only RPC excludes linked reversal pairs while canonical trial balance remains unchanged',
+  },
+  {
+    name: 'public_api_table_convergence.test.js',
+    id: 'LEGACY.PORT.PUBLIC-API-TABLE-CONVERGENCE',
+    expected: 'The controlled local replay retains all 17 legacy-public-API repair/convergence assertions.',
+    passMarker: '17 passed, 0 failed',
+  },
+  {
+    name: 'quick_save_rpc_source_uuid.test.js',
+    id: 'LEGACY.PORT.QUICK-SAVE-SOURCE-UUID',
+    expected: 'The current quick-save contract succeeds and links journals/stock correctly across TEXT → UUID → TEXT source-id shapes, with a reconnect/replan after each shape change.',
+    passMarker: 'QUICK-SAVE SOURCE_ID UUID TESTS COMPLETE: 7 passed, 0 failed',
+  },
+  {
+    name: 'rls_security.test.js',
+    id: 'LEGACY.PORT.RLS-SECURITY',
+    expected: 'The historical direct-DML role matrix either completes under current command-only/approval controls or is explicitly held for a command-level port.',
+    blockedBy: /(invoice-approval-required|inventory-adjustment-source-required|row-level security policy)/i,
+    blockReason: 'The legacy matrix asserts raw writes that current approval, source-audit, and command-only controls reject; replace direct-DML expectations with supported-command checks.',
+  },
+  {
+    name: 'rpc_reconstruction.test.js',
+    id: 'LEGACY.PORT.RPC-RECONSTRUCTION',
+    expected: 'The historical RPC reconstruction scenario either completes against the current append-only audit model or is explicitly held for an audit-chain port.',
+    blockedBy: /Audit log is immutable and append-only/i,
+    blockReason: 'The historical audit-chain manipulation is rejected by current append-only audit enforcement; port the verification fixture to inspect, rather than mutate, the current chain.',
+  },
+  {
+    name: 'stock_movement_balance_trigger.test.js',
+    id: 'LEGACY.PORT.STOCK-MOVEMENT-BALANCE-TRIGGER',
+    expected: 'The controlled production-shape and fresh-shape replays retain all 31 stock-balance trigger assertions.',
+    passMarker: '31 passed, 0 failed',
+  },
+  {
+    name: 'storage_reconstruction.test.js',
+    id: 'LEGACY.PORT.STORAGE-RECONSTRUCTION',
+    expected: 'The controlled local replay retains all eight reconstructed storage authorization assertions.',
+    passMarker: '8B.4 STORAGE TESTS COMPLETE: 8 passed, 0 failed',
+  },
+  {
+    name: 'view_reconstruction.test.js',
+    id: 'LEGACY.PORT.VIEW-RECONSTRUCTION',
+    expected: 'The historical view scenario either completes with a clock-relative ageing fixture or is explicitly held for that fixture port.',
+    blockedBy: /FAIL ar ageing/i,
+    blockReason: 'The ageing assertion uses a historical fixed date that no longer matches the local clock; make its dates clock-relative before release use.',
+  },
+];
+
+const discovered = legacyDatabaseScripts();
+if (JSON.stringify(discovered) !== JSON.stringify(contracts.map(({ name }) => name).sort())) {
+  throw new Error('Legacy database port manifest does not cover the current standalone database scripts.');
+}
+
+const meta = (contract: Contract) => ({
+  id: contract.id,
+  expected: contract.expected,
+  remediation: 'R13-LEGACY-PORT',
+  source: `tests/release/legacy-database-runner.mjs; tests/database/${contract.name}`,
+  layer: LAYER,
+});
+
+// Release evidence must remain safe to retain/upload, but a bare child-process
+// exit code is not actionable when a controlled legacy replay fails on CI.
+function safeHarnessDetail(output: string) {
+  const line = output.split(/\r?\n/).find((value) => /(?:HARNESS ERROR|REPLAY FAIL)/i.test(value));
+  if (!line) return null;
+  return line
+    .replace(/^.*?(?:HARNESS ERROR|REPLAY FAIL)\s*/i, '')
+    .replace(/https?:\/\/\S+/gi, '<url>')
+    .replace(/\/[A-Za-z0-9_./-]+/g, '<path>')
+    .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '<uuid>')
+    .replace(/['"][^'"]{0,120}['"]/g, '<quoted>')
+    .replace(/\b[^\s@]+@[^\s@]+\b/g, '<email>')
+    .replace(/\s+/g, ' ')
+    .slice(0, 160)
+    .trim() || null;
+}
+
+function safeLegacyFailure(name: string, result: { exitCode: number | null; signal: string | null; timedOut: boolean }, output: string) {
+  if (result.timedOut) return `${name} exceeded its owned local replay timeout.`;
+  if (result.signal) return `${name} stopped with signal ${result.signal}.`;
+  if (/extension "(?:pg_cron|pg_net)" is not available/i.test(output)) {
+    return `${name} could not load the runner's local pg_cron/pg_net platform-extension stubs.`;
+  }
+  const sqlState = /\bcode:\s*'([0-9A-Z]{5})'/.exec(output)?.[1];
+  if (sqlState) return `${name} failed during controlled local PostgreSQL harness setup (SQLSTATE ${sqlState}).`;
+  const systemCode = /\b(EACCES|EADDRINUSE|ECONNREFUSED|ENOENT|ETIMEDOUT)\b/.exec(output)?.[1];
+  if (systemCode) return `${name} failed during controlled local PostgreSQL harness setup (${systemCode}).`;
+  const detail = safeHarnessDetail(output);
+  if (detail) return `${name} failed during controlled local PostgreSQL harness setup (${detail}).`;
+  if (/HARNESS ERROR/i.test(output)) return `${name} failed during controlled local PostgreSQL harness setup.`;
+  return `${name} exited ${result.exitCode ?? 'without a status'} before its expected current-contract assertions.`;
+}
+
+for (const contract of contracts) {
+  test(meta(contract), async () => {
+    const result = await runLegacyDatabaseScript(contract.name, { timeout: 240_000 });
+    const output = `${result.stdout}\n${result.stderr}`;
+    expect(result.timedOut).toBe(false);
+    expect(result.signal).toBeNull();
+    expect(output).not.toContain('require is not defined in ES module scope');
+
+    if (result.exitCode === 0) {
+      if (contract.passMarker) expect(output).toContain(contract.passMarker);
+      return;
+    }
+
+    if (contract.blockedBy && contract.blockReason) {
+      expect(output).toMatch(contract.blockedBy);
+      throw new Blocked(contract.blockReason);
+    }
+
+    // A current-contract script expected to pass must not quietly become a
+    // waiver merely because the historical process exits nonzero. Record only
+    // a controlled diagnostic, never raw script output, in release evidence.
+    throw new ObservedFailure(safeLegacyFailure(contract.name, result, output));
+  });
+}

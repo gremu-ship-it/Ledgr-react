@@ -490,8 +490,10 @@ export class JournalRepository extends BaseRepository<'journal_entries'> {
    * committed to the ledger.
    */
   /**
-   * Assigns a branch / department (cost or revenue centre) to an entry, all of
-   * its lines, and the linked source document if there is one.
+   * Assigns a branch / department (cost or revenue centre) to a draft entry,
+   * all of its lines, and the linked source document if there is one. Posted
+   * journals are immutable at the database trigger boundary; the UI directs a
+   * correction to reverse/repost instead of calling this command.
    *
    * Lives here rather than in the modal so the writes are tenant-scoped and
    * type-checked: the previous inline version reached through

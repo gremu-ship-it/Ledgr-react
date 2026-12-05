@@ -1,14 +1,16 @@
+// R13 legacy-port: configurable local data directory and port for tests/release/legacy-database-runner.mjs.
 // Focused PostgreSQL test for the P&L-only reversed-pair RPC.
 // Run with: node tests/database/profit_loss_reversal_filter.test.js
 import EmbeddedPostgresPkg from 'embedded-postgres';
 import { Client } from 'pg';
 import fs from 'node:fs';
+import path from 'node:path';
 
 const EmbeddedPostgres = EmbeddedPostgresPkg.default ?? EmbeddedPostgresPkg;
-const port = 55380;
-const dataDir = '/tmp/ledgr-pnl-reversal-test';
+const port = Number(process.env.LEDGR_LEGACY_PORT || 55380);
+const dataDir = process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/ledgr-pnl-reversal-test';
 const migration = fs.readFileSync(
-  new URL('../../supabase/migrations/20261130000001_profit_loss_exclude_reversal_pairs.sql', import.meta.url),
+  path.join(process.env.LEDGR_MIGRATIONS_DIR || path.resolve(process.cwd(), 'supabase/migrations'), '20261130000001_profit_loss_exclude_reversal_pairs.sql'),
   'utf8',
 );
 const assert = (condition, message) => {

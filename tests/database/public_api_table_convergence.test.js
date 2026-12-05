@@ -1,3 +1,4 @@
+// R13 legacy-port: configurable local fixture settings are supplied by tests/release/legacy-database-runner.mjs.
 // Pre-deploy verification for the legacy public-API table repair
 // (20261018000000_repair_legacy_public_api_tables.sql).
 //
@@ -75,8 +76,9 @@ const MIG_DIR =
 const BASE_MIGRATION = '20250101000000_base_schema.sql';
 const REPAIR_MIGRATION = '20261018000000_repair_legacy_public_api_tables.sql';
 
-const LEGACY = { label: 'legacy-prod', port: 54341, dir: '/tmp/pgtest-publicapi-legacy/data' };
-const FRESH = { label: 'fresh', port: 54342, dir: '/tmp/pgtest-publicapi-fresh/data' };
+const LEGACY_ROOT = process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/pgtest-publicapi';
+const LEGACY = { label: 'legacy-prod', port: Number(process.env.LEDGR_LEGACY_PORT || 54341), dir: path.join(LEGACY_ROOT, 'legacy') };
+const FRESH = { label: 'fresh', port: Number(process.env.LEDGR_LEGACY_PORT_SECOND || 54342), dir: path.join(LEGACY_ROOT, 'fresh') };
 
 const TABLES = ['api_keys', 'webhooks', 'webhook_deliveries'];
 

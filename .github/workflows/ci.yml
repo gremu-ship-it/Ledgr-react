@@ -7,8 +7,9 @@ name: CI
 # every push.
 #
 # Gate policy (see deploy.yml for the deployment half of the pipeline):
-#   * pull_request  -> typecheck + lint + unit tests + build
-#   * push main     -> same checks (acts as the pre-deploy safety net)
+#   * pull_request  -> typecheck + lint + unit tests + build; never a deployment
+#   * push main     -> same checks; an internal successful CI run can deploy staging
+#   * schedule      -> full healthcare matrix plus release-evidence allowlist drift checks
 
 on:
   pull_request:
@@ -91,8 +92,10 @@ jobs:
           cache: npm
       - name: Install locked test tooling without lifecycle scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Hydrate packaged PostgreSQL symlinks (Linux runner only)
-        run: npm rebuild @embedded-postgres/linux-x64
+      - name: Hydrate packaged PostgreSQL symlinks and local platform stubs (Linux runner only)
+        run: |
+          npm rebuild @embedded-postgres/linux-x64
+          node --input-type=module -e "import { hydrateLocalPlatformExtensionStubs } from './tests/release/legacy-database-runner.mjs'; hydrateLocalPlatformExtensionStubs();"
       - name: Verify generated Database types match migrations
         run: node scripts/database/generate-db-types.mjs --check
       - name: Typecheck release harness
@@ -105,6 +108,22 @@ jobs:
           rc=$?
           set -e
           if [ $rc -eq 1 ]; then
+            evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+            if [ -n "$evidence" ]; then
+              node - "$evidence" <<'NODE'
+              const fs = require('node:fs');
+              const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+              for (const outcome of evidence.outcomes ?? []) {
+                if (outcome.status !== 'FAIL') continue;
+                const actual = String(outcome.actual ?? 'unspecified failure')
+                  .replace(/[\r\n]/g, ' ')
+                  .replace(/::/g, ': :');
+                console.error(`::error title=Release evidence ${outcome.id}::${actual}`);
+              }
+          NODE
+            else
+              echo "::error::FAIL detected (exit 1), but no sanitized evidence.json was produced"
+            fi
             echo "::error::FAIL detected (exit 1) — failing CI"
             exit 1
           elif [ $rc -eq 2 ]; then
@@ -129,6 +148,25 @@ jobs:
           path: .cache/r13/ledgr-r13-*/evidence.json
           if-no-files-found: error
           retention-days: 7
+
+  expected-failure-contracts:
+    name: Expected-failure contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Known defects are exercised separately from release BLOCKED accounting.
+    # This job is green only when each source is red for its exact contract.
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: npm
+      - name: Install locked test tooling without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Hydrate packaged PostgreSQL symlinks (Linux runner only)
+        run: npm rebuild @embedded-postgres/linux-x64
+      - name: Require CORE-005 to fail for the audit-verifier contract reason
+        run: node scripts/ci/verify-expected-failure-contracts.mjs
 
   healthcare-nightly:
     name: Nightly healthcare live-gate (full RLS matrix, concurrency races & Chromium PWA)
@@ -159,6 +197,31 @@ jobs:
             tests/release/healthcare-races-appointments-invoices.test.ts \
             tests/release/healthcare-inpatient-adt.test.ts \
             tests/release/healthcare-insurance-claims.test.ts
+      # The scheduled run accepts only the reviewed committed exception list.
+      # It fails if evidence gains a BLOCKED row, or if a listed row resolves
+      # but has not been removed from the allowlist. Manual dispatch remains
+      # diagnostic-only and does not enforce this recurring-drift contract.
+      - name: Verify scheduled release-evidence blocked allowlist
+        if: github.event_name == 'schedule'
+        run: |
+          set +e
+          npm run test:release
+          rc=$?
+          set -e
+          if [ "$rc" -eq 1 ]; then
+            echo "::error::release evidence contains a FAIL outcome"
+            exit 1
+          fi
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
+            echo "::error::release evidence exited unexpectedly: ${rc}"
+            exit "$rc"
+          fi
+          evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+          if [ -z "$evidence" ]; then
+            echo "::error::release evidence did not produce sanitized evidence.json"
+            exit 1
+          fi
+          node scripts/ci/verify-release-blocked-allowlist.mjs "$evidence"
       - name: Retain sanitized evidence, including failures
         if: always()
         uses: actions/upload-artifact@v7

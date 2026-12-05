@@ -1,3 +1,4 @@
+// R13 legacy-port: configurable local fixture settings are supplied by tests/release/legacy-database-runner.mjs.
 // End-to-end verification of the deploy's pg_cron step:
 // scripts/ci/apply-cron-jobs.sh + scripts/cron-jobs.sql.
 //
@@ -79,8 +80,8 @@ const ROOT = path.resolve(__dirname, '../..');
 const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR ?? path.join(ROOT, 'supabase/migrations');
 const APPLY_SCRIPT = path.join(ROOT, 'scripts/ci/apply-cron-jobs.sh');
 const CRON_SQL = path.join(ROOT, 'scripts/cron-jobs.sql');
-const PORT = 54362;
-const DATA_DIR = '/tmp/pgtest-cron-apply/data';
+const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54362);
+const DATA_DIR = process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/pgtest-cron-apply/data';
 
 // The role the Management API (and `supabase db push`) acts as. Deliberately
 // NOT a superuser, so cron.alter_job's ownership rule is exercised.

@@ -735,7 +735,7 @@ export type Database = {
           entry_hash: string | null
           event_type: string
           id: number
-          ip_address: string
+          ip_address: string | null
           new_values: Json | null
           notes: string | null
           occurred_at: string
@@ -755,7 +755,7 @@ export type Database = {
           entry_hash?: string | null
           event_type: string
           id?: number
-          ip_address: string
+          ip_address?: string | null
           new_values?: Json | null
           notes?: string | null
           occurred_at: string
@@ -775,7 +775,7 @@ export type Database = {
           entry_hash?: string | null
           event_type?: string
           id?: number
-          ip_address?: string
+          ip_address?: string | null
           new_values?: Json | null
           notes?: string | null
           occurred_at?: string
@@ -6947,6 +6947,7 @@ export type Database = {
           billing_address: string | null
           business_id: string
           contact_email: string | null
+          contact_id: string | null
           contact_person: string | null
           contact_phone: string | null
           created_at: string
@@ -6967,6 +6968,7 @@ export type Database = {
           billing_address?: string | null
           business_id: string
           contact_email?: string | null
+          contact_id?: string | null
           contact_person?: string | null
           contact_phone?: string | null
           created_at?: string
@@ -6987,6 +6989,7 @@ export type Database = {
           billing_address?: string | null
           business_id?: string
           contact_email?: string | null
+          contact_id?: string | null
           contact_person?: string | null
           contact_phone?: string | null
           created_at?: string
@@ -7008,6 +7011,13 @@ export type Database = {
             columns: ["business_id"]
             isOneToOne: false
             referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "insurance_providers_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
             referencedColumns: ["id"]
           },
           {
@@ -11765,6 +11775,10 @@ export type Database = {
           id: string
           notes: string | null
           patient_id: string
+          safety_confirmed_at: string | null
+          safety_confirmed_by: string | null
+          safety_override_reason: string | null
+          safety_warnings: string | null
           status: string
           updated_at: string
           visit_id: string
@@ -11779,6 +11793,10 @@ export type Database = {
           id?: string
           notes?: string | null
           patient_id: string
+          safety_confirmed_at?: string | null
+          safety_confirmed_by?: string | null
+          safety_override_reason?: string | null
+          safety_warnings?: string | null
           status?: string
           updated_at?: string
           visit_id: string
@@ -11793,6 +11811,10 @@ export type Database = {
           id?: string
           notes?: string | null
           patient_id?: string
+          safety_confirmed_at?: string | null
+          safety_confirmed_by?: string | null
+          safety_override_reason?: string | null
+          safety_warnings?: string | null
           status?: string
           updated_at?: string
           visit_id?: string
@@ -15135,6 +15157,18 @@ export type Database = {
         Args: { p_user_email_or_id: string; p_business_id: string; p_role?: string }
         Returns: { out_user_id: string; out_business_id: string; out_role: string; out_action: string }[]
       }
+      healthcare_allergy_class_groups: {
+        Args: Record<PropertyKey, never>
+        Returns: string[][]
+      }
+      healthcare_drug_interaction_rules: {
+        Args: Record<PropertyKey, never>
+        Returns: { a: string[]; b: string[]; severity: string; message: string }[]
+      }
+      healthcare_prescription_safety_warnings: {
+        Args: { p_patient_id: string; p_medication_names: string[] | null }
+        Returns: string[]
+      }
       hold_pos_order_command: {
         Args: { p_business_id: string; p_shift_id: string; p_payload: Json | null }
         Returns: Json
@@ -15153,6 +15187,10 @@ export type Database = {
       }
       is_business_member: {
         Args: { p_business_id: string }
+        Returns: boolean
+      }
+      is_journal_entry_document_controlled: {
+        Args: { p_journal_entry_id: string }
         Returns: boolean
       }
       is_partner_admin: {

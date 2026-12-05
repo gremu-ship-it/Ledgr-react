@@ -101,7 +101,7 @@ beforeAll(async () => {
   await q.query(
     "select public.create_business_with_owner($1,'R13',null,null,null,false,'MWK','07-01','UTC',null,null,'Malawi',null,null,null,'INV','EXP','PAY') id",
     ['DEF-10A Clinic Ltd'],
-  ).then((r) => { business = String(r.rows[0].id); });
+  ).then((r: { rows: Array<{ id: string }> }) => { business = String(r.rows[0].id); });
   await su();
   // create_business_with_owner already inserted the OWNER membership row.
   // Mirrors healthcare-rbac-rls.test.ts seeding for an assigned clinical role:
@@ -281,7 +281,7 @@ describe('DEF-10a — prescription safety override: client guard + server-side c
         where table_schema='public' and table_name='prescriptions'
           and column_name in ('safety_confirmed_by','safety_confirmed_at','safety_override_reason','safety_warnings')
         order by column_name`,
-    )).rows.map((r) => r.column_name as string);
+    )).rows.map((r: { column_name: string }) => r.column_name);
     expect(cols).toEqual(['safety_confirmed_at', 'safety_confirmed_by', 'safety_override_reason', 'safety_warnings']);
     // The audit trail lives on the header only — items carry no safety columns.
     const itemCols = (await q.query(
@@ -302,7 +302,7 @@ describe('DEF-10a — prescription safety override: client guard + server-side c
           and tgname in ('trg_prescriptions_safety_confirmation',
                          'trg_prescriptions_safety_dispense',
                          'trg_prescription_items_safety_gate')`,
-    )).rows.map((r) => r.tgname as string).sort();
+    )).rows.map((r: { tgname: string }) => r.tgname).sort();
     // Sorted in JS on both sides: DB collation of '_' vs 's' is not stable
     // across initialisation locales, the SET of names is what matters.
     expect(triggers).toEqual([
@@ -320,7 +320,7 @@ describe('DEF-10a — prescription safety override: client guard + server-side c
                           'trg_prescription_items_safety_gate_fn',
                           'trg_prescriptions_safety_dispense_fn')
         order by proname`,
-    )).rows.map((r) => r.proname as string);
+    )).rows.map((r: { proname: string }) => r.proname);
     expect(fns).toHaveLength(6);
   });
 
