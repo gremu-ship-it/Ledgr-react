@@ -1,3 +1,4 @@
+// R13 legacy-port: configurable local fixture settings are supplied by tests/release/legacy-database-runner.mjs.
 // Pre-deploy verification for the convergent construction project migrations
 // (20261028000000 Phase A, 20261030000000 BOQ, 20261031000001 valuations).
 //
@@ -51,7 +52,10 @@ const ROOT = path.resolve(__dirname, '../..');
 const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR ?? path.join(ROOT, 'supabase/migrations');
 const BOOTSTRAP = path.join(ROOT, 'tests/release/bootstrap.sql');
 
-const SERVER = { port: Number(process.env.LEDGR_CONVERGENCE_PORT ?? 54461), dir: '/tmp/pgtest-construction-convergence/data' };
+const SERVER = {
+  port: Number(process.env.LEDGR_LEGACY_PORT ?? process.env.LEDGR_CONVERGENCE_PORT ?? 54461),
+  dir: process.env.LEDGR_LEGACY_DATA_DIR ?? '/tmp/pgtest-construction-convergence/data',
+};
 const DATABASES = {
   clean: 'convergence_clean',
   handApplied: 'convergence_hand_applied',

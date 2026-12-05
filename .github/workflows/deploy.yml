@@ -3,9 +3,16 @@ name: Deploy
 # ---------------------------------------------------------------------------
 # Deployment pipeline
 #
-#   * push to `main`           -> deploy to STAGING (automatic)
-#   * push of a tag `v*`       -> deploy to PRODUCTION (manual approval gate)
-#   * workflow_dispatch        -> manual re-deploy of staging or production
+#   * successful internal CI push to `main` -> deploy to STAGING (automatic)
+#   * workflow_dispatch                     -> explicit manual re-deploy of staging or production
+#
+# Automatic staging deployment is intentionally triggered by CI's completed
+# workflow, not directly by a push. Its job predicate requires a successful
+# `push` CI run, `head_branch == main`, and both workflow repositories to equal
+# this repository; PR and fork runs cannot deploy. Production remains manual.
+# A failed or cancelled CI run therefore never reaches a database/frontend
+# deployment. Manual dispatch remains an explicit operator action and retains
+# the environment's approval controls.
 #
 # Production uses a GitHub Environment named `Production` that has a "Required
 # reviewers" protection rule, which gives the manual approval gate the prompt
@@ -21,9 +28,12 @@ name: Deploy
 # ---------------------------------------------------------------------------
 
 on:
-  push:
+  # Filter at the event boundary, then repeat all trust checks on the job.
+  # The job predicate is authoritative for PR/fork rejection.
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       environment:
@@ -46,6 +56,9 @@ concurrency:
 env:
   # Shared Vercel org; project id is swapped per environment below.
   VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+  # workflow_run's GITHUB_SHA is the default-branch tip, not necessarily the
+  # commit CI tested. Build, migrate, and verify the CI-tested SHA instead.
+  DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
   # =========================================================================
@@ -54,7 +67,12 @@ jobs:
   deploy-staging:
     name: Deploy to staging
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.repository.full_name == github.repository &&
+       github.event.workflow_run.head_repository.full_name == github.repository) ||
       (github.event_name == 'workflow_dispatch' && inputs.environment == 'staging')
     runs-on: ubuntu-latest
     environment:
@@ -88,6 +106,8 @@ jobs:
       SUPABASE_ENV_LABEL: staging
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
       - uses: actions/setup-node@v7
         with:
           node-version: 22.x
@@ -174,7 +194,7 @@ jobs:
             exit 1
           fi
           # Build and validate the exact release artifact before touching the DB.
-          export VITE_APP_VERSION="$GITHUB_SHA"
+          export VITE_APP_VERSION="$DEPLOY_SHA"
           export VITE_MIGRATION_TARGET="$MIGRATION_TARGET"
           vercel_build_log="$(mktemp)"
           set +e
@@ -197,8 +217,8 @@ jobs:
             exit 1
           fi
           read -r built_commit built_target <<< "$version_values"
-          if [[ "$built_commit" != "$GITHUB_SHA" || "$built_target" != "$MIGRATION_TARGET" ]]; then
-            echo "::error::Vercel build artifact has commit=${built_commit} migrationTarget=${built_target}; expected ${GITHUB_SHA} / ${MIGRATION_TARGET}. Refusing to migrate."
+          if [[ "$built_commit" != "$DEPLOY_SHA" || "$built_target" != "$MIGRATION_TARGET" ]]; then
+            echo "::error::Vercel build artifact has commit=${built_commit} migrationTarget=${built_target}; expected ${DEPLOY_SHA} / ${MIGRATION_TARGET}. Refusing to migrate."
             exit 1
           fi
           echo "Vercel credentials valid; linked staging project ${VERCEL_PROJECT_ID}; prebuilt artifact verified."
@@ -367,7 +387,7 @@ jobs:
               if [[ -n "$body" ]] && printf '%s' "$body" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{JSON.parse(d)}catch{process.exit(1)}})'; then
                 commit="$(printf '%s' "$body" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const j=JSON.parse(d);console.log(j.commit ?? "")})')"
                 target="$(printf '%s' "$body" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const j=JSON.parse(d);console.log(j.migrationTarget ?? "")})')"
-                if [[ "$commit" == "$GITHUB_SHA" && "$target" == "$MIGRATION_TARGET" ]]; then
+                if [[ "$commit" == "$DEPLOY_SHA" && "$target" == "$MIGRATION_TARGET" ]]; then
                   echo "${label}: commit=${commit} migrationTarget=${target}"
                   echo "$body"
                   echo "Frontend ${commit} live; expects migration ${target} (verified on DB)."
@@ -377,11 +397,11 @@ jobs:
                 commit="(unreadable)"; target="(unreadable)"
               fi
               if (( i < attempts )); then
-                echo "Attempt ${i}/${attempts}: ${label} ${url} serves commit=${commit} migrationTarget=${target}; waiting for ${GITHUB_SHA} ..."
+                echo "Attempt ${i}/${attempts}: ${label} ${url} serves commit=${commit} migrationTarget=${target}; waiting for ${DEPLOY_SHA} ..."
                 sleep 10
               fi
             done
-            echo "::error::${label} ${url} reports commit=${commit} migrationTarget=${target}; expected ${GITHUB_SHA} / ${MIGRATION_TARGET} (after ${attempts} attempts, ~3 min)."
+            echo "::error::${label} ${url} reports commit=${commit} migrationTarget=${target}; expected ${DEPLOY_SHA} / ${MIGRATION_TARGET} (after ${attempts} attempts, ~3 min)."
             return 1
           }
           # The immutable deployment URL can be access-protected by Vercel; its
@@ -413,13 +433,11 @@ jobs:
           if-no-files-found: warn
 
   # =========================================================================
-  # PRODUCTION — only on a `v*` tag, behind a manual approval gate
+  # PRODUCTION — explicit manual dispatch only, behind its environment gate
   # =========================================================================
   deploy-production:
     name: Deploy to production
-    if: >-
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-      (github.event_name == 'workflow_dispatch' && inputs.environment == 'production')
+    if: github.event_name == 'workflow_dispatch' && inputs.environment == 'production'
     runs-on: ubuntu-latest
     environment:
       name: Production

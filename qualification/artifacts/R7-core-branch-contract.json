@@ -1,0 +1,67 @@
+[
+  {
+    "id": "CORE.BRANCH.DEC03.MATRIX",
+    "expected": "DEC-03 holds at runtime: a branch-assigned cashier reaches only its assigned A1 branch (not A2, NULL, or another business); owner spans own-business A1/A2/NULL; an unlisted NULL-assignment viewer follows the documented legacy org-wide rule.",
+    "remediation": "CORE-BRANCH-CONTRACT-2026-12-04",
+    "source": "supabase/migrations/20261007000000_p5d_branch_scope_remediation.sql; supabase/migrations/20260930000000_r08_till_context.sql; supabase/migrations/20261218000000_role_aware_financial_rls.sql",
+    "layer": "isolated PostgreSQL 17 full migration replay; synthetic two-branch business; authenticated role/JWT simulation; each role probe rolls back",
+    "environment": "local",
+    "customerDataTouched": false,
+    "customerDataCouldBeAffectedIfDeployed": true,
+    "productionVerificationRequired": true,
+    "status": "PASS",
+    "actual": "Expected assertion observed in the labeled local layer."
+  },
+  {
+    "id": "CORE.BRANCH.SALES-INVOICE-SCOPE",
+    "expected": "An A1-assigned cashier reads and can create only same-business A1 sales invoices; its A2 invoice is RLS-invisible and a direct A2 insert is refused 42501 before persistence.",
+    "remediation": "CORE-BRANCH-CONTRACT-2026-12-04",
+    "source": "supabase/migrations/20261007000000_p5d_branch_scope_remediation.sql; supabase/migrations/20260930000000_r08_till_context.sql; supabase/migrations/20261218000000_role_aware_financial_rls.sql",
+    "layer": "isolated PostgreSQL 17 full migration replay; synthetic two-branch business; authenticated role/JWT simulation; each role probe rolls back",
+    "environment": "local",
+    "customerDataTouched": false,
+    "customerDataCouldBeAffectedIfDeployed": true,
+    "productionVerificationRequired": true,
+    "status": "PASS",
+    "actual": "Expected assertion observed in the labeled local layer."
+  },
+  {
+    "id": "CORE.BRANCH.INVENTORY-LOCATION-SCOPE",
+    "expected": "An A1-assigned stock clerk reaches only A1 through can_access_location and inventory_locations RLS. Raw inventory balance/movement table access is additionally denied 42501 by current table grants, so it cannot be used as a direct A2 read/write route; its installed RLS policies still carry the location-derived predicate.",
+    "remediation": "CORE-BRANCH-CONTRACT-2026-12-04",
+    "source": "supabase/migrations/20261007000000_p5d_branch_scope_remediation.sql; supabase/migrations/20260930000000_r08_till_context.sql; supabase/migrations/20261218000000_role_aware_financial_rls.sql",
+    "layer": "isolated PostgreSQL 17 full migration replay; synthetic two-branch business; authenticated role/JWT simulation; each role probe rolls back",
+    "environment": "local",
+    "customerDataTouched": false,
+    "customerDataCouldBeAffectedIfDeployed": true,
+    "productionVerificationRequired": true,
+    "status": "PASS",
+    "actual": "Expected assertion observed in the labeled local layer."
+  },
+  {
+    "id": "CORE.BRANCH.POS-SHIFT-VS-TERMINAL",
+    "expected": "The till family’s shift row is branch-scoped (A1 cashier cannot read A2; owner can), while the current POS terminal register intentionally remains member-visible across A1/A2. The latter is a documented non-enforcing contract row, not an isolation PASS.",
+    "remediation": "CORE-BRANCH-CONTRACT-2026-12-04",
+    "source": "supabase/migrations/20261007000000_p5d_branch_scope_remediation.sql; supabase/migrations/20260930000000_r08_till_context.sql; supabase/migrations/20261218000000_role_aware_financial_rls.sql",
+    "layer": "isolated PostgreSQL 17 full migration replay; synthetic two-branch business; authenticated role/JWT simulation; each role probe rolls back",
+    "environment": "local",
+    "customerDataTouched": false,
+    "customerDataCouldBeAffectedIfDeployed": true,
+    "productionVerificationRequired": true,
+    "status": "PASS",
+    "actual": "Expected assertion observed in the labeled local layer."
+  },
+  {
+    "id": "CORE.BRANCH.JOURNAL-COMMAND-ONLY",
+    "expected": "Direct journal DML is refused 42501 even for an own-business org-wide accountant and an A2 branch target; command-only RLS prevents a caller from treating raw table access as a cross-branch write route.",
+    "remediation": "CORE-BRANCH-CONTRACT-2026-12-04",
+    "source": "supabase/migrations/20261007000000_p5d_branch_scope_remediation.sql; supabase/migrations/20260930000000_r08_till_context.sql; supabase/migrations/20261218000000_role_aware_financial_rls.sql",
+    "layer": "isolated PostgreSQL 17 full migration replay; synthetic two-branch business; authenticated role/JWT simulation; each role probe rolls back",
+    "environment": "local",
+    "customerDataTouched": false,
+    "customerDataCouldBeAffectedIfDeployed": true,
+    "productionVerificationRequired": true,
+    "status": "PASS",
+    "actual": "Expected assertion observed in the labeled local layer."
+  }
+]

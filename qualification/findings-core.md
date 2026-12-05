@@ -9,32 +9,34 @@
 
 ---
 
-## CORE-001 — R13 release-evidence job structurally passes CI on BLOCKED(2); 21 legacy DB specs never execute in CI
+## CORE-001 — R13 release-evidence job structurally passes CI on BLOCKED(2); historical legacy DB coverage remains only partially current-contract qualified
 
 | Field | Value |
 | :-- | :-- |
 | **ID** | CORE-001 |
 | **Severity** | **P2 — operational / assurance-integrity** (locked rubric). Not P1: the pass-mapping is deliberate and documented in `ci.yml` ("documented gate, not a defect"), and no data exposure is implied. Ranked above ordinary P2 because it undermines the trust basis of every green CI signal across all verticals. |
-| **Status** | **OPEN** |
-| **Finding** | `tests/release/run.mjs` unconditionally emits a `LEGACY.<spec>` **BLOCKED** outcome for every `tests/database/*.test.js` present at the run's tree (12 at job introduction `4363e77` 2026-09-22; **21 at HEAD**; files added monotonically, none ever deleted). `gate.mjs#evidenceExit` returns **2** whenever any BLOCKED and no FAIL. `.github/workflows/ci.yml` (release-evidence job, "Run isolated release evidence") maps **rc=2 → `exit 0`** (since `9414c1c`, 2026-09-23, "ci: allow BLOCKED evidence gate to pass"). Consequences: (1) the job **can never exit 0** — its green UI state means "no FAIL", **not** "all live checks executed"; (2) the **21 legacy DB specs have never run green in CI** (dormant assurance, R-06); (3) the `assertLocalOnly` refusal path (`run.mjs` line 10: external DB configuration or stray args → `exit 2`) **also surfaces as CI green** — an environmental refusal is indistinguishable from a pass in the UI. |
-| **Evidence pointer** | `qualification/baseline.md` **Addendum B** (enumeration of all CI runs since 2026-09-22 at run+job level; per-run BLOCKED derivation; log-level non-retrievability recorded as an environment constraint — job logs redirect to `*.blob.core.windows.net`, outside sandbox egress); `qualification/artifacts/blocked2-jobs-sweep.sh|.log`, `blocked2-jobs.tsv`, `blocked2-artifacts.tsv`, attempt-1 `blocked2-ci-sweep.sh|.log`; `ci.yml` lines ~100–115; `tests/release/run.mjs`, `gate.mjs`, `safety.mjs`. |
-| **WP mapping** | Interim engagement control: `test-plan.md` §1.6 — BLOCKED(2) is **never** a qualification PASS (recorded as NOT-VERIFIED/BLOCKED with reason). Remediation path: LEGACY.* outcomes carry `remediation: 'R13'`; **Gate C executes all 21 dormant specs** for evidence (binding amendment; triaged product-defect vs stale-test). **CI rewiring (fail-on-BLOCKED or an explicit per-check suppression ledger) is deferred to a post-qualification WP recommendation — not done in-run** (binding amendment). Canary class owner: **J6** (evidence canary, owning gate K/K2). Risk register: **R-13**; related R-06 (dormant assurance), R-12 (canaries). |
-| **NV linkage** | NV-05 (`construction_projects_convergence.test.js`, LEGACY-BLOCKED) stays OPEN until executed in Gate C. |
+| **Status** | **OPEN** — Gate C execution removed the former “never attempted” condition. Seven ordinary legacy contracts remain release BLOCKED, `CORE-005` is a separately enforced expected failure, and ordinary PR/main release evidence retains its documented `rc=2 → green` mapping. |
+| **Finding** | At job introduction (`4363e77`, 2026-09-22), `run.mjs` emitted a blanket `LEGACY.<spec>` BLOCKED row for every dormant standalone script (12 then; 21 at HEAD). The earlier controlled snapshot was 10 PASS / 11 BLOCKED. **Post-D refresh, 2026-12-04:** all **21/21** historical sources execute locally: **13 PASS / 7 release BLOCKED / 1 strict CORE-005 expected failure / 0 unclassified**. The expected-failure job requires `workflow_accounting.test.js` to fail with the specific audit-chain verifier reason; a pass, crash, or wrong failure reason fails CI. Release evidence is **1103 PASS / 0 FAIL / 47 BLOCKED** (exit 2). `gate.mjs#evidenceExit` still returns **2** whenever a BLOCKED result exists and no FAIL, while the ordinary release-evidence job maps **rc=2 → `exit 0`**. Scheduled nightly now compares evidence to a committed 47-ID allowlist: unknown BLOCKED rows and allowlisted rows that are no longer BLOCKED fail, while the reviewed set remains non-failing. |
+| **Evidence pointer** | Historical CI evidence: `qualification/baseline.md` **Addendum B**; `qualification/artifacts/blocked2-jobs-sweep.sh|.log`, `blocked2-jobs.tsv`, `blocked2-artifacts.tsv`, attempt-1 `blocked2-ci-sweep.sh|.log`. Historical pre-D matrix: `qualification/artifacts/R7-legacy-database-ports.json` and `R7-release-legacy-aggregation.json`. **Post-D local evidence:** `qualification/artifacts/R7-release-session2-post-d-aggregation.json`; `qualification/legacy-database-porting-triage.md`; `tests/release/expected-failure-contracts.mjs`; `scripts/ci/verify-expected-failure-contracts.mjs`; `tests/release/nightly-blocked-allowlist.mjs`; and `scripts/ci/verify-release-blocked-allowlist.mjs`. |
+| **WP mapping** | Interim engagement control: `test-plan.md` §1.6 — BLOCKED(2) is **never** a qualification PASS. Complete intentional current-contract ports/reconciliation for the seven ordinary legacy scripts; assess any resulting product failure separately rather than masking it. `CORE-005` stays red-for-the-required-reason until a product reconciliation makes it legitimately pass and then moves it back through reviewed evidence. The scheduled allowlist is an explicit drift ledger, not a suppression. Canary class owner: **J6** (evidence canary, owning gate K/K2). Risk register: **R-13**; related R-06 (dormant assurance), R-12 (canaries). |
+| **NV linkage** | NV-05 (`construction_projects_convergence.test.js`) was executed in Gate C but is **BLOCKED** on an obsolete partial-apply/current-migration contract mismatch; it remains OPEN pending its deliberate convergence-scenario port. |
 
 **Disposition rule:** CORE-001 is a qualification finding about the *assurance system*, not a product defect; it does not block any gate verdict by itself, but every gate that consumes R13 evidence must record BLOCKED outcomes as BLOCKED rows (never PASS) per §1.6, and Phase 3 vetting re-checks that no gate silently consumed a BLOCKED result as green.
 
 ---
 
-*Register created 2026-12-04 with exactly one finding (CORE-001). Subsequent Core findings append below with `date -u` timestamps.*## K1-F01 — gitleaks not available in CI or the qualification sandbox; manual battery is the scanner of record
+*Register created 2026-12-04 with exactly one finding (CORE-001). Subsequent Core findings append below with `date -u` timestamps.*
+
+## K1-F01 — sandbox gitleaks limitation; main CI secret scan verified
 
 | Field | Value |
 | :-- | :-- |
 | **ID** | K1-F01 |
 | **Severity** | **P4 — tooling gap** (locked rubric: documentation/tooling). Not P3: no exposure is implied; the manual battery plus the round-3 canary proof (`K1-R3-canary-P2-P10.log`, 10/10 DETECTED) currently provides equivalent coverage of the committed patterns. |
-| **Status** | **OPEN** (registered at Gate K v1, 2026-12-04; round-3 decision appended 2026-12-04T13:54Z per artifact timestamps) |
-| **Finding** | The approved scanner gitleaks could not be installed: release assets redirect to `objects.githubusercontent.com` (outside sandbox egress); npm `gitleaks` v1.0.0 is an unrelated 2020 project; no PyPI/Go route. Secret scanning therefore depends on the manual grep battery. Round-3 update: `api.github.com` release metadata IS reachable (latest v8.30.1; asset `gitleaks_8.30.1_linux_x64.tar.gz` confirmed), but the asset host remains outside the allow-list — decision: qualification continues on the manual battery with proven per-pattern detection power; gitleaks CI stays a release-owner WP. |
-| **Evidence pointer** | `qualification/gate-k.md` §1, §3b(b); `qualification/artifacts/K1-01-gitleaks-install.log`; `../.gitleaks.toml` header. |
-| **WP mapping** | Post-qualification WP: add a gitleaks CI job using the committed `.gitleaks.toml`; re-run K1 under gitleaks once release-asset access exists. No-fixes rule: not done in-run. |
+| **Status** | **CLOSED — main CI verification.** The sandbox cannot install the CLI under its egress policy, but that is no longer a CI coverage gap. |
+| **Finding** | The approved scanner gitleaks cannot be installed in this sandbox because release assets redirect outside its egress allow-list; npm/PyPI alternatives are not the approved scanner. That local limitation remains documented, but `main` carries the full-history CI workflow `.github/workflows/secret-scan.yml`, using the pinned gitleaks action and Gitleaks 8.30.1. |
+| **Evidence pointer** | Read-only `origin/main` verification: `.github/workflows/secret-scan.yml` (`Secret scan (gitleaks)`). Latest main run: GitHub Actions **47517321006**, successful, for `e2ff7ff74a22e13051116552e3531127dac99030`. Earlier manual-battery evidence remains at `qualification/gate-k.md` §1/§3b(b) and `qualification/artifacts/K1-01-gitleaks-install.log`. |
+| **WP mapping** | Closed as a CI-coverage finding. Retain the workflow and investigate only if its scheduled or main-branch runs fail. |
 
 ---
 
@@ -44,10 +46,10 @@
 | :-- | :-- |
 | **ID** | K1-F02 |
 | **Severity** | **P4 — hygiene gap** (locked rubric). Not P3: no live credential exists anywhere in history (K1-05 proves zero committed `.env*` paths beyond the two placeholder templates); this is a prevention gap, not an exposure. |
-| **Status** | **OPEN** (registered round-3, 2026-12-04) |
-| **Finding** | `git check-ignore -v` at `08830b4`: `.gitignore` lines 28–30 cover `.env`, `.env.local`, `.env.production`; line 14 `*.local` covers `.env.*.local` and `env.local`. **Not covered:** `.env.development`, `.env.test`, `.env.staging`, `.env.backup` — a developer creating any variant with real values gets no ignore protection and could commit it. Mitigating facts: the round-3 ENVKEY canary pattern would flag committed literals, and P10 history scanning is clean. |
-| **Evidence pointer** | `qualification/artifacts/K1-R3-check-ignore.log` (per-variant check-ignore output + finding text); `qualification/gate-k.md` §3b(e). |
-| **WP mapping** | Release owner's call: add the missing variant lines, or replace `.gitignore` 28–30 with `.env*` + `!.env.example`. No-fixes rule: not done in-run. |
+| **Status** | **CLOSED — main ignore-rule verification.** |
+| **Finding** | The former gap is closed by `origin/main:.gitignore`: `.env` and `.env.*` ignore every ordinary environment-file variant, while `!**/.env.example` deliberately retains only example files. This covers `.env.development`, `.env.test`, `.env.staging`, `.env.backup`, local variants, and future dotted variants. |
+| **Evidence pointer** | Read-only `origin/main` verification of `.gitignore` lines 28–32: `.env`, `.env.*`, and `!**/.env.example`; prior per-variant evidence remains `qualification/artifacts/K1-R3-check-ignore.log`. |
+| **WP mapping** | Closed. Preserve the broad ignore rule and its explicit example-file exception. |
 
 ---
 
@@ -68,7 +70,7 @@
 | **Status** | **MITIGATED** (2026-12-04, principal directive; not closed). OP-2 APPLIED to production via PR #390/#392 (migration `20270128000000_round5_partA_revoke_and_realtime.sql`, in `main` since `6b08b49`); read-only verification 2026-12-04T16:47Z: all 15 tables present, each relacl = `postgres` + `service_role` only — zero anon/authenticated/PUBLIC entries. **Policy UNCHANGED** per the standing principal decision ("R4-F3: no policy change") — the broken-tenant predicate on `inpatient_admissions`/`inpatient_daily_rounds` stays; the policy reshape remains an open decision. Tables **gated for drop**: `qualification/prepared-migrations/20270128000300_round5_drop_outofband_tables_prepared.sql` awaits backup + release window (DEF-12 restore drill). **Patient tables off realtime: CLOSED** — OP-3 applied; `supabase_realtime` now publishes exactly three stock tables: `medication_batches`, `products`, `stock_movements` (verified prod 16:47Z; staging shows the same three). Degradation documented in-file: healthcare stations fall back to refetch/poll (20 s) for the unpublished tables. Staging re-check 16:57Z: the 15 out-of-band tables are ABSENT from staging (smaller estate; nothing to remediate there). |
 | **Finding** | 15 prod-only tables (round-4 §3.2): none repo-created, none referenced by `src/`; 11 carry `SELECT,INSERT,UPDATE,DELETE,REFERENCES,TRIGGER` grants to BOTH `anon` and `authenticated`; 4 carry none. `inpatient_admissions`/`inpatient_daily_rounds` additionally carry the broken-tenant RLS policy (HEALTH-001 family). Realtime publishes 4 patient tables to all subscribers (round-4 §4; prepared OP-4). |
 | **Evidence pointer** | round-4 §3.2 census (table-by-table grants/RLS/replica-identity); `round-5-review.md` §2b (row counts, owning business, created date); `R4-production-reconciliation-live.log` Addendum J/K. |
-| **WP mapping** | Principal approval → apply OP-2/OP-4 (prepared file); then decide policy reshape; then decide the estate's fate (adopt into repo vs decommission — no DROPs without an explicit decision). Related: HEALTH-001/002/003 (findings-health.md round-4 record), R4-F5. |
+| **WP mapping** | The residual drop is assigned to **Session R**, which may start only after the principal records the restore drill. Session R prepares the drop migration and validation only; the principal applies it. Policy reshape and estate fate remain separate principal decisions. Related: HEALTH-001/002/003 and R4-F5. |
 
 ## R4-F5 — No reviewer gate on Production: AI-authored changes merged and dispatched to production under a single shared admin account with no independent human authorisation
 
@@ -76,10 +78,10 @@
 | :-- | :-- |
 | **ID** | R4-F5 (CORE register, round-5) |
 | **Severity** | **P1 — operational / assurance-integrity** (locked rubric: no direct patient/financial impact; ranks with the P1 tier as a control-plane defect that invalidates the human-oversight premise of the deploy model). |
-| **Status** | **OPEN — decision required** (principal; round-4 §5 + round-5 §1). |
+| **Status** | **OPEN — owner: principal; decision required.** The principal owns repository/environment reviewer governance. |
 | **Finding** | Round-5 §1 (verified): `gh` authenticates as **`gremu-ship-it`** (User type) via `GH_TOKEN`, repo permission **admin** — can merge PRs and dispatch workflows. All five PRs #385–#389 originate from Arena sandbox branches and carry AI co-author trailers (#385 ×46 `arena-agent`; #386 ×1; #387 ×2; #388 ×1; #389 ×1 `Arena ai <ai@arena.ai>` + ×1 `arena-agent`); all five were **merged by `gremu-ship-it`**; production dispatches (runs 47268587654, 47274559182, 47304338693) were triggered by `gremu-ship-it`. The `Production` environment has **no required reviewers**; the account is shared by human and agent sessions and GitHub cannot distinguish them (no org audit log — user account). This session performed **no** merges/dispatches; provenance of the three runs beyond the account is unprovable (stated, not speculated). |
 | **Evidence pointer** | `round-5-review.md` §1 (auth status, permission probe, per-PR trailer census, run attribution); round-4 §5 (Deploy workflow posture, run table); `round-4-production-reconciliation.md` header addendum. |
-| **WP mapping** | Principal decision: branch protection + required reviewers on `main`; a GitHub Environment with required reviewers on `Production`; distinct identities (or documented human sign-off) for merge/dispatch; A.4's human-execution premise otherwise stays moot (baseline Addendum C.1). |
+| **WP mapping** | **Owner: principal.** Principal decision: branch protection + required reviewers on `main`; a GitHub Environment with required reviewers on `Production`; distinct identities (or documented human sign-off) for merge/dispatch; A.4's human-execution premise otherwise stays moot (baseline Addendum C.1). |
 
 ## R4-F1 — `find_user_by_email(text)` executable by `anon`, `authenticated`, and PUBLIC
 
@@ -101,7 +103,7 @@
 | **Status** | **CLOSED** (2026-12-04, principal directive) — for the headline function. The `log_table_change` search_path pin APPLIED to production via PR #391/#392 (migration `20270128000100_round5_partB_log_table_change_search_path.sql`); read-only verification 16:47Z: proconfig = `search_path=public, pg_catalog`, body untouched (ALTER FUNCTION only; `prosrc` byte-identity proven by harness scenario S1). Rollback = `RESET`, documented in-file. **Residuals tracked under their own gates — not reopened:** (1) doubled triggers (4 tables, ~8,442 duplicate rows) stay until the DEF-12 restore drill; prepared `qualification/prepared-migrations/20270128000400_round6_dedup_audit_triggers_prepared.sql`; recorded difference in `round-6-review.md` §8.1. (2) The further ~10 prod-only SD functions remain unpinned until the corpus adoption `supabase/migrations/20270128000200_round5_adopt_prod_protective_triggers.sql` is applied to production (arena branch; PRs opened separately — see §8.9 closure record). Staging re-check 16:57Z: `log_table_change` ABSENT from staging (0 triggers) — the doubling is a production-estate property only. |
 | **Finding** | `log_table_change()`: SECURITY DEFINER, `proconfig` NULL, 16 attached triggers (`audit_*`/`trg_audit_*` across 13 tables), doubled on expenses/invoices/journal_entries/payroll_runs. Round-5 §2e duplicate census (key `business_id,resource_type,resource_id,event_type,occurred_at`): expenses 2,244 excess rows · invoices 1,575 (8 groups n≥3 — same-transaction caveat) · journal_entries 4,602 · payroll_runs 21 · **total 8,442**. 10 further prod-only SD functions unpinned (round-4 §3.3). |
 | **Evidence pointer** | `round-4-production-reconciliation.md` §3.3; `round-5-review.md` §2d/§2e; prepared OP-3 (exact function text + guard + check + rollback). |
-| **WP mapping** | Principal approval → apply OP-3. Trigger de-duplication: needs the 16-trigger inventory + a drop decision + a re-verification pass on `verify_audit_chain` (which the repo's own migration `20261220000000` owns). Related: R4-F3 (TRIGGER grant), R4-F5. |
+| **WP mapping** | The headline pin is closed. The residual duplicate-trigger cleanup and remaining `search_path` pinning are assigned to **Session R**, which may start only after the principal records the restore drill. Session R prepares and validates migrations only; the principal applies them. Related: R4-F3 and R4-F5. |
 
 ## R4-F4 — Stale 8-argument `create_project`/`update_project`/`find_or_create_project` overloads callable by `authenticated` (live DB content ≠ repo content)
 
@@ -109,10 +111,10 @@
 | :-- | :-- |
 | **ID** | R4-F4 (CORE register, round-5) |
 | **Severity** | **P3 — financial-integrity adjacent / operational** (locked rubric). The 9-arg overloads are the current API (`ProjectRepository` 9/9 call sites, live); the 8-arg overloads are callable by `authenticated` and bypass nothing today, but they are a latent API-divergence hazard and — more importantly — **proof that applied DB content diverges from repo content** (a governance finding in its own right). |
-| **Status** | **OPEN** (decision: drop or re-align the stale overloads; no DROP prepared — outside the approved scope). |
+| **Status** | **OPEN — Session R, not before the principal records the restore drill.** Prepared migrations only; the principal applies them. |
 | **Finding** | Live prod ACLs (2026-12-04, both overloads shown): 8-arg `create_project`/`update_project`/`find_or_create_project` and 9-arg `create_project`/`update_project` all executable by `postgres, service_role, authenticated`. Repo's current definitions are the 9-arg forms; the 8-arg forms exist only out-of-band (round-4 §3.3). |
 | **Evidence pointer** | round-4 §3.3 (stale-overload row); `round-5-review.md` §2a (ACL re-read); `R4-production-reconciliation-live.log` Addendum K. |
-| **WP mapping** | Fold into the estate-reconciliation decision with R4-F3 (adopt-into-repo vs decommission). No writes before approval. |
+| **WP mapping** | Session **R** only after the principal records the restore drill: prepare the stale-overload disposition/migration and its validation. Prepared migrations only; the principal applies them. |
 
 ## R4-F6 — WITHDRAWN (registered 2026-12-04, withdrawn same day on round-5 §2c evidence) — retained here for the record
 
@@ -130,10 +132,10 @@
 | :-- | :-- |
 | **ID** | CORE-002 (NV-10 linkage) |
 | **Severity** | **P2 — assurance-integrity** (locked rubric; operational/assurance). NOT VERIFIED ≠ defect proven: no failure evidence exists; the defect class (cross-branch read/write/visibility) is simply **unproven** for the 8 POS-family surfaces, and the repo's own `BRANCH_AUDIT` test strings are the standing admission. |
-| **Status** | **OPEN** — disposition required from the principal: (a) accept NOT VERIFIED for the family, or (b) commission evidence (branch-scoped fixtures/tests), or (c) reshape (R04/R08 policy work — post-qualification WP already mapped). |
-| **Finding** | 8 cross-branch isolation stubs (POS family: read, create, modify, reports, inventory, customers, financial, cross-branch-admin) remain NOT VERIFIED; they were never inside the proven Core scope (round-4 §6). Waiver-ledger row NV-10 records the same stubs; this register entry gives them a defect-register identity so the Core verdict can key off it. |
-| **Evidence pointer** | `qualification/waiver-ledger.md` NV-10 row; `qualification/round-4-production-reconciliation.md` §6; `gate-a-reclassification.md` §11.5 (BRANCH_AUDIT enumeration). |
-| **WP mapping** | Principal branch-isolation decision (round-5 item 4) gates the Core verdict's recovery; R04/R08 policy reshape stays a post-qualification WP either way. |
+| **Status** | **OPEN — principal decision prerequisite; Session 8 follows that decision.** The five current contract tests remain; this row does not authorise a false isolation claim or a policy change. |
+| **Finding** | 8 cross-branch isolation stubs (POS family: read, create, modify, reports, inventory, customers, financial, cross-branch-admin) remain NOT VERIFIED; they were never inside the proven Core scope (round-4 §6). Waiver-ledger row NV-10 records the same stubs; this register entry gives them a defect-register identity so the Core verdict can key off it. A later **contract** probe is deliberately narrower: it verifies the current DEC-03/enforcing/non-enforcing rules, not a false app-wide isolation promise. |
+| **Evidence pointer** | `qualification/waiver-ledger.md` NV-10 row; `qualification/round-4-production-reconciliation.md` §6; `gate-a-reclassification.md` §11.5 (BRANCH_AUDIT enumeration); **current local contract evidence:** `tests/release/core-branch-contract.test.ts`, **5/5 PASS** (`CORE.BRANCH.DEC03.MATRIX`, sales-invoice scope, inventory/location boundary, POS shift-vs-terminal distinction, journal command-only denial), sanitized `qualification/artifacts/R7-core-branch-contract.json`. Crucially, that probe confirms an A1 cashier cannot read an A2 shift but *can* read the A2 terminal register under its member-read policy; it records the mixed contract rather than relabeling it as isolation. |
+| **WP mapping** | **Owner: principal for the contract decision.** In Session **8**, after that decision, record the branch contract, correct only screen text that promises a restriction the database does not enforce, and retain the five contract tests. R04/R08 policy reshape stays separately scoped; the current contract probe is regression evidence only and does not itself close NV-10/CORE-002. |
 
 ---
 
@@ -145,16 +147,16 @@
 
 *Directive (2026-12-04): "R04: reclassify as 'decision pending', one row in the core register. Report: every UI and service call site of the assign-cost-centre command, whether the screen offers it on posted entries, and which function is the command versus the trigger. Show the repo-versus-production body difference in plain language and add one register row for that drift. No re-pin until I decide." Full report: `round-6-review.md` §8.5; posted-journal mutation-path enumeration: §8.6.*
 
-## CORE-003 — Cost-centre assignment on posted journal entries: repo test + UI contract vs production immutability triggers — DECISION PENDING
+## CORE-003 — Cost-centre assignment on posted journal entries: draft-only UI and parity test — CLOSED (repository remediation)
 
 | Field | Value |
 | :-- | :-- |
 | **ID** | CORE-003 (Core register, Stage-1 item-2 change 1) |
-| **Severity** | **P3 — operational / assurance-integrity** (locked rubric). Failure is safe in both directions: production and the adopted repo-built database refuse the operation (no silent mis-tagging, no data corruption). Ranked above P4 because (a) the shipped UI actively offers an operation production always refuses for posted entries, and (b) the release suite carries a record pinning the non-production behaviour, so the green/red signal itself is decision-blocked until the principal rules. |
-| **Status** | **DECISION PENDING** (principal, 2026-12-04: "No re-pin until I decide."). Test `R04.FINANCIAL.ASSIGN-COST-CENTRE-COMMAND` (`tests/release/r04-roles.test.ts:789`) FAILS on the adopted corpus (raw error `P0001 Cannot modify posted journal entry JNL-…. Create a reversal instead.`) and is reclassified from "stale test" to decision-pending per that directive. |
-| **Finding** | The command `public.assign_financial_journal_cost_centre` (SECURITY DEFINER RPC; effective repo definition `20261225000002_fix_journal_source_id_uuid_cast.sql` — **byte-identical to production**, both len 2791 md5 `7714024d11bfe9d8b31eeff613b43853`) UPDATEs branch/department on the entry, every line, and the linked source document. It carries no status guard; the refusal comes from the trigger estate: `trg_journal_balance` → `check_journal_balance()` (BEFORE UPDATE on `journal_entries`; any update of a posted entry whose new status is not `'reversed'` raises P0001) and, behind it, `trg_prevent_posted_line_edit` (BEFORE DELETE OR UPDATE on `journal_lines`). Both triggers exist on production (census, §8.1 of `round-6-review.md`) and were adopted into the repo by `20270128000200`. The R04 record posts an entry as `posted` and then assigns, pinning repo-only behaviour that production never had. The UI offers the operation on posted entries: `JournalEntryDetailModal.tsx` gates the Assign affordance on `needsCostCenter` (no branch/department set) + `canAssignCenter` (role ∈ owner/admin/accountant) with **no status check** (:121-122, :243-256). The repo's own record corroborates production: `JournalRepository.post` ("A posted entry is IMMUTABLE. To correct a posted entry, create a new reversal entry.") and migration `20261015000000` (2026-09-27 prod incident: the same guard refused a posted-row UPDATE; fixed by inlining `posting_key` into the INSERT — "The posting path never UPDATEs a posted journal entry again."). Options for the principal: **(a)** re-pin the test to prod semantics (draft → assign → post; add a posted-refusal parity assertion) and status-gate the modal's Assign button; **(b)** change prod (function and/or trigger) to allow branch/department tagging on posted entries — weakens the immutability guarantee the repo's own record defends; not recommended; **(c)** prod-side carve-out for dimension-only updates. Until decided: no re-pin, no product change. |
-| **Evidence pointer** | `round-6-review.md` §8.3 (suite classification) + §8.5 (full call-site/command-vs-trigger/body report); `tests/release/r04-roles.test.ts:789`; `src/components/dashboard/JournalEntryDetailModal.tsx:121-129,243-256`; `src/dal/repositories/JournalRepository.ts:473-489`; `supabase/migrations/20261225000002_fix_journal_source_id_uuid_cast.sql`; prod `pg_proc` md5 (read-only, 2026-12-04); `supabase/migrations/20261015000000_posted_journal_posting_key_inline.sql` header; `R6-release-suite-item2.log` (FAIL record). |
-| **WP mapping** | Batch fix AFTER the principal's decision (standing rule: fixes are batched, not done during). If (a): test re-pin + modal status gate in one change. If (b)/(c): production change prepared-not-applied under the standing no-cloud-writes rule. Related: CORE-004 (drift question, refuted), R4-F2 (trigger estate). |
+| **Severity** | **P3 — operational / assurance-integrity** (locked rubric). The pre-remediation defect safely failed at the database layer, but the UI offered an operation production always refused and the release suite asserted the opposite behavior. |
+| **Status** | **CLOSED — repository remediation verified locally; production deployment is not implied.** Session 2 status-gates the assignment affordance, gives a posted unallocated journal reverse/repost guidance, and re-pins R04 to draft assignment plus production-parity posted refusal. |
+| **Finding** | The command `public.assign_financial_journal_cost_centre` (SECURITY DEFINER RPC; effective repo definition `20261225000002_fix_journal_source_id_uuid_cast.sql` — **byte-identical to production**, both len 2791 md5 `7714024d11bfe9d8b31eeff613b43853`) updates branch/department on the entry, every line, and the linked source document. It deliberately carries no status guard: production parity comes from `trg_journal_balance` → `check_journal_balance()` (BEFORE UPDATE on `journal_entries`; a posted entry update other than reversal raises `P0001`) and `trg_prevent_posted_line_edit` (BEFORE DELETE OR UPDATE on lines). Both triggers were adopted into the repo by `20270128000200`. **Session 2 correction:** `JournalEntryDetailModal` permits Assign only for an unallocated non-posted entry; for an unallocated posted entry it hides Assign and states “Reverse and repost required.” R04 now proves draft → assign → post, then expects the trigger's `P0001` refusal and unchanged entry/line allocation. No production function/trigger change, historical correction, or cloud mutation was made. |
+| **Evidence pointer** | Historical analysis: `round-6-review.md` §8.3/§8.5; production `pg_proc` md5 (read-only, 2026-12-04); `supabase/migrations/20261015000000_posted_journal_posting_key_inline.sql`. Session-2 code/tests: `src/components/dashboard/JournalEntryDetailModal.tsx`; `src/components/dashboard/__tests__/JournalEntryDetailModal.test.tsx`; `src/dal/repositories/JournalRepository.ts`; `tests/release/r04-roles.test.ts` (`R04.FINANCIAL.ASSIGN-COST-CENTRE-COMMAND`); `20261225000002` and `20270128000200`. Real PostgreSQL 17 full replay: R04 **19/19 PASS** in default and **19/19 PASS** in `LEDGR_R13_LIVE_UUID_SHAPE=1`; sanitized artifacts `qualification/artifacts/R7-core003-r04-default.json` and `qualification/artifacts/R7-core003-r04-live-uuid.json`. Focused UI test: **4/4 PASS**. |
+| **WP mapping** | Closed for the settled Session-2 option (a). Keep reverse/repost as the posted-journal correction path; any proposal to weaken immutability or create a dimension-only carve-out requires a new separately approved finding/scope. Related: CORE-004 (refuted) and R4-F2 (trigger estate). |
 
 ## CORE-004 — Suspected `assign_financial_journal_cost_centre` body drift (repo vs production) — REFUTED, closed as no-op observation
 
@@ -187,3 +189,150 @@ Release chain: PR #390 (Part A → main, `2e9999e`), #391 (Part B → stacked ba
 Production migration history ends `20270128000000`, `20270128000100` (read-only
 `list_migrations`, 16:46Z). Full release record: `round-6-review.md` §8.8; post-apply
 audit-window check: `round-6-review.md` §8.9.
+
+---
+
+# R7 current-contract registration (2026-12-04) — legacy workflow audit verification
+
+## CORE-005 — Current audit writers and the authoritative verifier use incompatible chain contracts
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | CORE-005 |
+| **Severity** | **P1 — financial-integrity / assurance**. Financial and operational records are written to an append-only audit log, but the exposed authoritative verifier rejects fresh trigger-written financial records. No unauthorized write or production impact is asserted here; the severity reflects the inability to establish integrity of the affected current audit evidence. |
+| **Status** | **FAIL — production verifier unavailable.** Production read-only investigation reproduced an authorised verifier failure before any result rows (`42883`: the verifier passes UUID `audit_log.resource_id` to the text-only `audit_chain_hash` signature). The source-level Audit Log error handling is mitigated in `20ca634`: a verifier error is explicitly unavailable, cannot claim a verified chain in PDF output, and writes `unavailable` in CSV. This does not repair the verifier or audit-chain contract. No migration, trigger, function, production data, or cloud configuration was changed in this qualification work. |
+| **Finding** | `workflow_accounting.test.js` was ported to current command-only journal posting and trigger-derived stock behavior. Those legs pass, but `public.verify_audit_chain(business_id)` marked **354 of 356** fresh synthetic audit rows invalid, including `journal_entries` (6), `journal_lines` (13), and `invoices` (2). The current adopted `public.log_table_change()` takes its predecessor from the same `business_id` **and `resource_type`** and hashes `GENESIS/previous-hash + resource id + operation + new-values + timestamp`. In contrast, `public.verify_audit_chain()` walks a **business-wide** predecessor chain and recomputes `public.audit_chain_hash()` over a different canonical field set. The verifier therefore cannot validate the trigger writer's records even on a new owned database. This is not fixed by narrowing the workflow assertion, ignoring invalid records, or introducing a private test-only verifier. |
+| **Evidence pointer** | Direct local controlled run of `tests/database/workflow_accounting.test.js`: 245 migrations replayed; **15 pass / 1 fail**. Post-D it is owned by `tests/release/expected-failure-contracts.mjs` and `scripts/ci/verify-expected-failure-contracts.mjs`, which require exit 1 plus the precise `verify_audit_chain marked … rows invalid` reason; it is deliberately absent from release BLOCKED accounting. Post-D summary: `qualification/artifacts/R7-release-session2-post-d-aggregation.json`; detailed matrix: `qualification/legacy-database-porting-triage.md`. Writer: `supabase/migrations/20270128000200_round5_adopt_prod_protective_triggers.sql` (`log_table_change`). Verifier/canonical hash: `supabase/migrations/20261220000000_audit_triggers_and_verifier_fix.sql` and `20260815000000_phase8b_reconstruct_rpcs.sql`. |
+| **WP mapping** | Product/security decision and batched remediation after qualification: adopt one auditable contract. Either make trigger writers use the business-wide canonical `audit_chain_hash` contract, or deliberately redefine/version the verifier to validate the adopted per-resource writer contract and preserve/explicitly migrate historical audit semantics. Re-run current writer + verifier coverage, including financial trigger rows, before closing. Do **not** delete/rewire historical audit rows, weaken append-only controls, or turn this FAIL into PASS without that reconciliation. Production read-only evidence now confirms verifier unavailability; no cloud operation is requested by this finding. |
+
+**Relationship:** CORE-005 is distinct from CORE-001's release-signaling finding and R4-F2's search-path/duplicate-trigger record. It is the current local writer/verifier incompatibility exposed during the legacy workflow port. The production read-only result is additionally a deterministic runtime failure, not a cast-only defect: the current writer's per-resource hash/predecessor contract also differs from the verifier's business-wide canonical contract. CORE-001 remains OPEN; CORE-005 is a product-defect FAIL, not a BLOCKED outcome.
+
+---
+
+## CORE-006 — Invoice headers can lack issuance evidence; negative trade debtors are driven by reversed sale journals, not builder drafts
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | CORE-006 |
+| **Severity** | **P0 — financial integrity.** The principal has confirmed real-customer production impact. Invoice headers and their AR/revenue evidence can diverge, so customer-document and general-ledger states cannot be treated as interchangeable. |
+| **Status** | **OPEN — confirmed real-customer production impact; Core NOT VERIFIED.** No corrections, postings, status changes, reversals, voids, or backfills are authorised for affected customers. Remediation must be server-side and prospective; any historical remediation requires a separate authorised reconciliation decision. |
+| **Finding** | The production read-only scan found paid headers with no issuance-side AR/revenue journal evidence. It also corrected the negative-trade-debtors explanation: **draft builder entries are not ledger postings and do not drive the signed ledger bridge.** The negative balance is driven by invoice sale journals that were marked `reversed` while related receipt-side entries remained posted (with the mirror-image receipt-reversed/sale-remains condition also present). Under the accounting bridge, both `posted` and `reversed` journal entries are included so a complete original/reversal pair nets to zero; a one-sided reversal leaves the surviving side. Missing issuance evidence remains a distinct header/ledger integrity condition, not the explanation for that negative balance. This is distinct from CONSTR-001, for which real-business construction exposure was not evidenced. |
+| **Evidence pointer** | Read-only production invoice/AR lifecycle and journal-status scans; report-rule classification recorded in the private principal worksheet. The current payment command locks the invoice, validates amount/status, posts a keyed settlement atomically, and can populate an otherwise-null `invoices.journal_entry_id` with that settlement entry; that field is therefore not reliable issuance evidence. Customer identities, document identifiers, dates, counts, and financial values were reported directly to the principal and deliberately are not repeated in this repository register. |
+| **WP mapping** | Establish deterministic issuance evidence by posting key/source rather than `invoices.journal_entry_id`; preserve idempotency and period-lock atomicity; and test general invoice, construction, quick-sale/POS, healthcare, offline replay, partial payment, reversal, void, and period-lock paths. A narrow payment guard based only on a null `journal_entry_id` is unsafe: it can block valid draft-payment paths and misclassify a settlement pointer as issuance. Historical records remain read-only unless separately authorised. |
+
+---
+
+## CORE-007 — Production/repository audit-log `resource_id` type drift
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | CORE-007 |
+| **Severity** | **P2 — operational / assurance integrity.** The schema drift directly causes the deployed verifier's unresolved function call and makes generated client types inaccurate for this column. |
+| **Status** | **OPEN — documentation of production-versus-repository drift; no schema change made.** |
+| **Finding** | Production `public.audit_log.resource_id` is nullable `uuid`; the repository base schema and generated client type declare nullable `text`. The verified default-level difference is `occurred_at`: production supplies `now()` while the repository base declaration has no default. The repository's later IP-address-nullability migration aligns that attribute, so it is not an outstanding difference. |
+| **Evidence pointer** | Session A2 production `information_schema.columns` comparison against the repository's `20250101000000_base_schema.sql` and later migrations, 2026-12-04. Production verifier failure occurs where its text-only hash helper receives the UUID column without an explicit cast. |
+| **WP mapping** | Do not apply a cast-only verifier repair. In the mandated versioned cut-over design, record which verifier/hash contract applies to each resource/time range, retain all historical audit rows unchanged, and align the schema/type contract with an explicit compatibility plan and regression coverage. |
+
+---
+
+# R7 invoice/reversal read-only production registrations (2026-12-04)
+
+*Scope of this record: observed production state and repository/live-function definition review only. No customer identifiers, document identifiers, balances, account values, actor names, production DML, RPC mutation, backfill, posting, void, reversal, or configuration change is recorded here.*
+
+## CORE-008 — Invoice-linked reversals and generic void handling can leave one-sided accounting, header/ledger divergence, and a misleading bank-reconciliation book balance
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | CORE-008 |
+| **Severity** | **P0 — financial integrity.** The principal has confirmed real-customer production impact. A customer-facing reconciliation surface can retain the posted reversal side while excluding the original marked `reversed`, and observed invoice histories include one-sided reversal/void outcomes. |
+| **Status** | **OPEN — Core NOT VERIFIED.** Production investigation was read-only. No historical correction is authorised. |
+| **Finding** | `reverse_journal_entry` atomically creates and posts a mirror entry and marks one original journal `reversed`, but it is not an invoice-void command. The generic client path invokes that RPC and then performs payment back-out, header status mutation, source voiding, stock work, and audit work in later calls; some of those steps are separately error-handled or best-effort. It is therefore not one server transaction for an invoice lifecycle. The canonical POS-only `void_pos_sale_command` is a different, server-side atomic correction command and does not provide a general-invoice void path. Independently, `get_bank_gl_book_balance` and `get_bank_reconciliation_gl_lines` filter `je.status = 'posted'`: they exclude an original after it becomes `reversed` but retain the posted mirror. This is not a literal double count; it is a unilateral reversal effect in bank-reconciliation figures. |
+| **Evidence pointer** | Read-only production `pg_get_functiondef` for `reverse_journal_entry`, `void_pos_sale_command`, `get_bank_gl_book_balance`, and `get_bank_reconciliation_gl_lines`; repository: `src/dal/repositories/JournalRepository.ts`, `src/services/posService.ts`, and `supabase/migrations/20261110000001_p4b2_bank_reconciliation_matching.sql`. The private worksheet records the observed header/ledger patterns without reproducing customer data here. |
+| **WP mapping** | First mergeable PR: **only** a server-side live-path reversal guard that refuses an invoice-linked journal reversal before it can write a one-sided pair, with zero-write/authorisation/period-lock regression coverage. Subsequent separately reviewed PRs: an atomic generic invoice-void command; consistent bank-reconciliation treatment; and a header-vs-ledger integrity check. Do not make client-side orchestration, report-only filtering, or a historical-data repair the substitute for the guard. |
+
+---
+
+## CORE-009 — Historical overpayment remains visible; the current payment command refuses it, but prior/direct paths were not equivalent
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | CORE-009 |
+| **Severity** | **P1 — financial integrity.** A paid invoice can retain a negative amount due when legacy payment rows exceed its invoice total. |
+| **Status** | **OPEN — historical reconciliation decision required; no production mutation authorised.** |
+| **Finding** | The read-only production evidence shows an historical four-payment sequence that exceeds its invoice total. Its payment rows lack the current command's client key and settlement-journal link and predate that command's introduction. The current `record_invoice_payment(jsonb, uuid)` locks the invoice and rejects a positive amount greater than the outstanding balance plus the documented tolerance, before inserting a payment or posting settlement. Therefore the present command is not evidence that the historic overpayment was accepted by it; the historical/direct-write path must remain separately reconciled. |
+| **Evidence pointer** | Read-only production payment-row/timestamp/linkage scan; repository/live definition `supabase/migrations/20261011000002_ic_atomic_payment_commands.sql` and `src/dal/repositories/InvoiceRepository.ts`. Customer identifiers and values are intentionally omitted. |
+| **WP mapping** | Preserve the locked overpayment refusal across all payment entry points; add concurrent/no-write rejection coverage and a reconciliation report for pre-command rows. Do not silently clamp, delete, rewrite, or reclassify historical payments without an authorised accounting decision. |
+
+---
+
+## R7 read-only investigation addendum — reversal status semantics, bank sweep, stock/GL causes, past-period comparison, and AR ageing (2026-12-04)
+
+*The queries for this addendum were read-only production catalog/aggregation queries. It contains no customer names, invoice numbers, customer balances, document identifiers, or actor identities. No production mutation was performed.*
+
+| Register row | Surface / scope | Classification | Read-only result | Evidence / follow-up |
+| :-- | :-- | :-- | :-- | :-- |
+| R7-STATUS-001 | `get_trial_balance`, `v_trial_balance`, statement-of-financial-position, inventory-ledger, and inventory-variance paths | **Mixed; see row detail** | Trial-balance and statement-of-financial-position paths explicitly aggregate `posted` + `reversed`, so complete original/mirror pairs net while a one-sided reversal remains economically visible. The inventory ledger path does likewise. `v_inventory_ledger_variance` **appears** to restrict a `LEFT JOIN journal_entries` to those statuses, but its unconditional `journal_lines` join still sums lines from journal entries outside that status condition; it is therefore not an effective two-status filter. | `pg_get_functiondef` / live view-definition review and repository `FinancialStatementRepository` / `inventoryJournalService` scan. Current investigated 114x activity happened to have no other-status effect; that data-state observation does not repair the view defect. |
+| R7-STATUS-002 | `get_profit_loss_trial_balance`, P&L, Branch Performance, budget actuals | **Reversal pairs removed** | P&L subtracts both an original marked `reversed` and its posted `reversal_of` mirror after taking the trial balance. Branch Performance and budget actuals use equivalent original/mirror exclusions. | Function/source review; past-month quantified comparison below. |
+| R7-STATUS-003 | Bank book balance, reconciliation GL lines, unreconciled GL lines, WHT schedule, fixed-asset capitalisation lookup, AI duplicate-journal input | **Posted-only** | Each named surface filters journal entries to `posted`; a generic reversal therefore excludes the original. A posted mirror can remain when it touches that surface, subject to the individual surface's linkage logic. The per-surface rows below are the required register; this aggregate is only a summary. | Live `pg_get_functiondef` plus source review. |
+| R7-STATUS-004 | `v_cash_flow`, financial-statement cash flow, `v_ai_cash_movements`, AI negative-cash component, `PeriodRepository.getSummary`, FX revaluation inputs | **Both sides counted** | The relevant view/repository definitions include `posted` and `reversed`; `v_cash_flow` additionally carries reversal linkage for classification. `v_ai_anomalies` is mixed: its large-transaction component is posted-only while its negative-cash component includes both statuses. | Live view definitions and repository scan. |
+| R7-BANK-001 | All-business mapped-bank-account sweep | **No observed reversed-bank impact** | A read-only aggregate across every `bank_accounts` mapping found no reversed bank-account journal entries or lines, no legacy-reconciled/matched reversed bank lines, and no completed mapped-bank statement whose posted-only book balance differed from its posted-plus-reversed comparison. The current database has one active mapped bank account and no completed mapped-bank statements; the zero-effect result is therefore an observation, not a paired-treatment policy decision. | Read-only all-business aggregate; later bank-reconciliation PR still needs an approved paired-treatment rule and regression test. |
+| R7-STOCK-001 | Two observed stock/GL variances | **Causal decomposition** | One variance is fully explained, to currency precision, by a reversed supplier-bill expense journal whose purchase stock movement remained after the inventory GL journal was reversed. In the other business, the reversed supplier-bill purchase movements and their reversed inventory GL net to a negligible rounding difference, so they do **not** explain that business's remaining variance; the residual needs a separate reconciliation and has not been repaired. Exact financial values and entry identifiers were reported directly to the principal only. | Read-only source/movement/journal aggregates; no customer or document identifiers recorded. This establishes the same supplier-bill half-reversal failure mode and supports including supplier bills in the guard. |
+| R7-PL-001 | Past-month P&L versus trial balance | **Different intentional pair treatment, quantified privately** | The reviewed past-month comparison showed a non-zero income-side difference caused by reversal-pair treatment; expense-side difference was zero. The pair-removed P&L excludes both sides while trial balance includes both. Exact financial values and entry identifiers were reported directly to the principal only. | Read-only aggregate and pair scan; no customer or document data recorded. |
+| R7-AR-001 | `v_ar_ageing` void-invoice test | **No observed void invoice retaining amount due** | The join of the ageing view to invoices returned zero void-invoice rows and zero non-zero void amounts due. The view itself restricts invoice status to `sent`, `partially_paid`, and `overdue`, so void invoices are structurally excluded. | Read-only join and live view definition. |
+| R7-ACTOR-001 | Reversal actor business membership | **Yes** | The investigated reversal actor actively belongs to another business. | Answer intentionally limited to the requested yes/no; identity remains private. |
+
+### Per posted-only surface register
+
+| Register row | Posted-only surface | Pair consequence | Evidence / owner follow-up |
+| :-- | :-- | :-- | :-- |
+| R7-POSTED-001 | `get_bank_gl_book_balance(uuid,uuid,date)` | Drops the reversed original; a posted mirror remains only if it is linked to the bank account. | Live function definition; later bank-reconciliation PR. |
+| R7-POSTED-002 | `get_bank_reconciliation_gl_lines(uuid,uuid,date,date)` | The candidate list drops the reversed original; posted-mirror treatment depends on its candidate linkage. | Live function definition; later bank-reconciliation PR. |
+| R7-POSTED-003 | `get_unreconciled_gl_lines(uuid,uuid,date,date)` | The unreconciled list drops the reversed original; posted-mirror treatment depends on its line linkage. | Live function definition; later bank-reconciliation PR. |
+| R7-POSTED-004 | WHT Schedule (`WhtSchedulePage`) | Includes posted tax lines only, so a posted mirror can remain without the original. | Source query joins `journal_entries` with `status = 'posted'`. |
+| R7-POSTED-005 | Fixed-asset capitalisation lookup (`findCapitalisedAssetIds`) | The lookup omits a reversed acquisition journal; treatment of a separately posted mirror needs fixed-asset workflow review. | `FixedAssetsJournalService.ts`; review separately with fixed-asset workflow owner. |
+| R7-POSTED-006 | AI duplicate-journal input (`aiRepository`) | Duplicate detection sees only posted entries. | `aiRepository.ts`; AI display is not an accounting correction control. |
+| R7-POSTED-007 | `v_ai_anomalies` large-transaction component | Its large-transaction branch is posted-only; the separate negative-cash branch includes both statuses, so the view is mixed rather than uniformly posted-only. | Live view definition; AI surface owner. |
+
+### Surfaces with no journal-status predicate
+
+VAT return/tax-return/remittance and aged-payables/upcoming-payables surfaces filter their own tax, invoice, or expense document statuses rather than `journal_entries.status`; they are not classified as posted-only/both-sides/pair-removed journal surfaces. `v_ar_ageing` is likewise invoice-status based and structurally excludes void invoices. Report exports inherit the source report's query semantics; no separate export-only journal-status filter was found.
+
+### Current Core disposition (R7 invoice/reversal update)
+
+**Core remains NOT VERIFIED.** CORE-006 and CORE-008 are open P0 financial-integrity findings with confirmed real-customer impact; CORE-009 and the existing CORE-001/002/005/007 records remain independently open. The register records no production remediation in this session.
+
+---
+
+# Session 1 — Record and Status addendum (2026-12-04 UTC)
+
+**Record boundary.** This is a sanitized decision and evidence record. It contains no customer names, document identifiers, balances, actor identities, or production-row detail. It records no production mutation, historical correction, posting, void, status change, or backfill. A stated decision is not a waiver and does not close an open finding until its stated acceptance evidence exists.
+
+| Register reference | Session-1 decision or correction of record | Status and planned closing session |
+| :-- | :-- | :-- |
+| **CORE-003** | **Settled decision:** posted journals are never edited. A cost-centre correction uses reverse/repost; the UI must not offer assignment on a posted entry and must guide the user to that workflow. | **CLOSED (repository remediation only)** — Session **2** status-gated the modal and re-pinned R04 to draft assignment plus posted `P0001` refusal; default and live-UUID PostgreSQL evidence are 19/19 each. No cloud mutation is implied. |
+| **CORE-006** | **Correction of record:** draft builder rows do not explain the signed accounting bridge. The relevant condition is missing issuance evidence and/or a one-sided reversal. Historical correction remains separately authorised accounting work; the prospective remedy must be a server-side issuance/payment boundary, not a client-only inference. | **OPEN P0** — Session **6** (issuance/payment gate), with the document-command foundation in Session 3. |
+| **CORE-008** | **Settled scope:** document-controlled journals remain unavailable to generic reversal. The first production containment is verified separately below; it is not a complete invoice/supplier-bill correction command. Bank-reconciliation handling must use an explicit paired reversal policy, not a posted-only shortcut. | **OPEN P0** — Sessions **3–5**: atomic document commands first, then the shared reversal/report policy. |
+| **CORE-009** | Historical payment exceptions remain visible for reconciliation; they are not silently clamped, deleted, rewritten, or reclassified. The current command's prospective refusal must be retained and expanded to every supported entry point with zero-write and concurrency evidence. | **OPEN P1** — Session **6**. |
+| **R7-PL-001** | **Rule A settled:** a reversal leaves the original reporting month unchanged and is counted in the reversal's dated month. The current pair-removal P&L behaviour is therefore a change target, not the approved future policy. | **OPEN** — Session **4** accountant worksheet/review, then Session **5** shared helper/view implementation and regression proof. |
+| **R7-POSTED-001 / 002 / 003** | Bank book balance, reconciliation candidates, and unreconciled lines require the same explicit reversal-pair policy. No report filter or historical reconciliation change is authorised in Session 1. | **OPEN** — Session **4** worksheet/review, then Session **5** implementation after the Rule-A review. |
+| **R7-POSTED-004** | The withholding-tax schedule must not silently retain only one side of a reversal. Its dated-period treatment will follow the approved Rule-A policy and be tested as a reporting contract. | **OPEN** — Session **4** worksheet/review, then Session **5** implementation if the shared policy applies. |
+| **R7-STATUS-001** | The inventory-variance view's apparent journal-status restriction is ineffective because its line join is not bounded by that status condition. The prior no-effect observation is not a repair. | **OPEN** — Session **5**, after Session-4 P&L review; fix and test the view using the shared reversal policy. |
+| **CORE-007 / audit-log column drift** | `audit_log.ip_address` nullability is aligned by existing migration `20270128000150`; that alignment does **not** resolve the separate `resource_id` uuid/text drift or the writer/verifier contract in CORE-005. No cast-only repair is approved. | **OPEN** for the remaining `resource_id`/contract work — Session **8** audit batch. |
+| **S1-DB-001** | **Read-only production verification:** migration `20270201000000_journal_document_control_eligibility` is present. The public eligibility RPC has `authenticated` and `service_role` execute only; `PUBLIC` and `anon` do not. The private helper has no execute grant to `PUBLIC`, `anon`, `authenticated`, or `service_role`. Both are SECURITY DEFINER with `search_path=public, pg_temp`, matching the migration's grant/security contract. | **VERIFIED read-only** — evidence only; it neither completes CORE-008 nor substitutes for a production workflow demonstration. |
+
+**Session-1 consequence:** the correction programme remains prospective and command-led. The user’s stated merge/deployment status and independently observed deployment evidence are recorded separately in `qualification/waiver-ledger.md`; they are not used as a substitute for the open-row closure evidence above.
+
+---
+
+## Session 2 placement amendment — R7 severities (2026-12-04 UTC)
+
+| R7 row | Severity | Scope / placement |
+| :-- | :-: | :-- |
+| **R7-PL-001** | **P1** | Rule-A P&L change: Session 4 worksheet/review, then Session 5 implementation. |
+| **R7-POSTED-001** | **P2** | Bank book-balance reversal treatment: Session 4, then Session 5. |
+| **R7-POSTED-002** | **P2** | Bank-reconciliation candidate treatment: Session 4, then Session 5. |
+| **R7-POSTED-003** | **P2** | Unreconciled-GL-line treatment: Session 4, then Session 5. |
+| **R7-POSTED-004** | **P2** | Withholding-tax schedule treatment: Session 4, then Session 5. |
+| **R7-STATUS-001** | **P2** | Inventory-variance view: Session 5 after the Session-4 P&L review. |
+
+The ratings classify reporting and reconciliation defects only; they do not authorise any historical rewrite or production correction.

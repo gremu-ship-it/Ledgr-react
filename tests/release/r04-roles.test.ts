@@ -563,7 +563,7 @@ test(meta('R04.FINANCIAL.READ-HELPER-DEFINITION', 'can_read_financial_data carri
 // The command itself, and the type fix that redefines it for the live
 // database's uuid-shaped source_id / created_by / posted_by columns.
 const COMMAND_MIGRATION =
-  'supabase/migrations/20261225000001_post_financial_journal_rpc.sql + 20261225000002_fix_journal_source_id_uuid_cast.sql';
+  'supabase/migrations/20261225000001_post_financial_journal_rpc.sql + 20261225000002_fix_journal_source_id_uuid_cast.sql + 20270128000200_round5_adopt_prod_protective_triggers.sql';
 
 const COMMAND_SQL = `select public.post_financial_journal(
   $1::uuid, $2::date, $3, null, $4, null, $5::jsonb, 'MWK', 1, null, null, $6, null, null
@@ -600,7 +600,7 @@ async function inRolledBackTx(uid: string, probe: () => Promise<void>) {
 }
 
 /** A refused statement aborts its transaction; fence it with a savepoint. */
-async function refusedInRoleTx(expected: '42501' | '22023', run: () => Promise<unknown>) {
+async function refusedInRoleTx(expected: '42501' | '22023' | 'P0001', run: () => Promise<unknown>) {
   await db.client.query('savepoint r04_command');
   try {
     await refusedWith(expected, run);
@@ -610,7 +610,7 @@ async function refusedInRoleTx(expected: '42501' | '22023', run: () => Promise<u
 }
 
 /** A refused command aborts its transaction; expect the given SQLSTATE. */
-async function refusedWith(expected: '42501' | '22023', run: () => Promise<unknown>) {
+async function refusedWith(expected: '42501' | '22023' | 'P0001', run: () => Promise<unknown>) {
   let caught: { code?: string } | undefined;
   try { await run(); } catch (e) { caught = e as { code?: string }; }
   if (!caught) throw new Error(`Expected SQLSTATE ${expected} but the command succeeded.`);
@@ -786,16 +786,18 @@ test(meta('R04.FINANCIAL.POST-DRAFT-JOURNAL-COMMAND', 'Drafts post through post_
   });
 });
 
-test(meta('R04.FINANCIAL.ASSIGN-COST-CENTRE-COMMAND', 'Cost centres are assigned through assign_financial_journal_cost_centre: a financial writer may tag an entry and all of its lines, an operational role may not, and a branch from another business is refused', COMMAND_MIGRATION), async () => {
+test(meta('R04.FINANCIAL.ASSIGN-COST-CENTRE-COMMAND', 'Cost centres are assigned through assign_financial_journal_cost_centre while a journal is draft: a financial writer may tag the entry and all of its lines, an operational role or foreign branch is refused, and the adopted production trigger estate refuses a posted-entry re-tag with P0001', COMMAND_MIGRATION), async () => {
   ready();
   const [debit, credit] = await accountPair();
 
   await inRolledBackTx(identities.A_accountant.id, async () => {
-    const posted = await db.client.query(COMMAND_SQL, [
-      orgs.A.business, DAY, 'R04 cost centre', 'manual', balancedLines(debit, credit), 'posted',
+    const drafted = await db.client.query(COMMAND_SQL, [
+      orgs.A.business, DAY, 'R04 cost centre', 'manual', balancedLines(debit, credit), 'draft',
     ]);
-    const entryId = String(posted.rows[0].id);
+    const entryId = String(drafted.rows[0].id);
 
+    // Draft assignment remains the supported command path. The entry and every
+    // line are kept in step before the draft is posted.
     const assigned = await db.client.query(
       'select public.assign_financial_journal_cost_centre($1::uuid, $2::uuid, null) ok',
       [entryId, orgs.A.branch],
@@ -825,9 +827,30 @@ test(meta('R04.FINANCIAL.ASSIGN-COST-CENTRE-COMMAND', 'Cost centres are assigned
     ));
     await db.client.query('rollback to savepoint r04_cost_tenant');
 
+    // Production's protective trigger contract is now replayed locally. Once
+    // posted, even a financial writer cannot re-tag the entry: reverse/repost
+    // is the correction path, and the default trigger SQLSTATE is P0001.
+    const posted = await db.client.query(
+      'select public.post_draft_financial_journal($1::uuid, $2) ok', [entryId, identities.A_accountant.id],
+    );
+    expect(String(posted.rows[0].ok)).toBe(entryId);
+    expect((await db.client.query(
+      'select status::text from public.journal_entries where id=$1', [entryId],
+    )).rows[0].status).toBe('posted');
+
+    await db.client.query('savepoint r04_cost_posted');
+    await refusedWith('P0001', () => db.client.query(
+      'select public.assign_financial_journal_cost_centre($1::uuid, null, null)', [entryId],
+    ));
+    await db.client.query('rollback to savepoint r04_cost_posted');
+
     expect((await db.client.query(
       'select branch_id from public.journal_entries where id=$1', [entryId],
     )).rows[0].branch_id).toBe(orgs.A.branch);
+    expect((await db.client.query(
+      'select count(*)::int n from public.journal_lines where journal_entry_id=$1 and branch_id=$2',
+      [entryId, orgs.A.branch],
+    )).rows[0].n).toBe(2);
   });
 });
 

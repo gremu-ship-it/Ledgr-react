@@ -1,0 +1,24 @@
+{
+  "kind": "sanitized Session-2 local R13 release-evidence summary",
+  "environment": "local",
+  "productionVerified": false,
+  "executionTarget": "uncommitted Session-2 worktree based on 45e3ed9bf8af52cd9c28dbe5c4e32ec7eeb4c3b0",
+  "command": "npm run test:release",
+  "commandExit": 2,
+  "ciInterpretation": "BLOCKED-only exit is mapped to CI success by .github/workflows/ci.yml; FAIL exit 1 is not present.",
+  "databaseProfile": "migration-only public grants; synthetic Auth/Storage; disabled pg_cron/pg_net",
+  "overallCounts": {
+    "PASS": 1103,
+    "FAIL": 0,
+    "BLOCKED": 48,
+    "NOT APPLICABLE": 0
+  },
+  "relevantOutcomes": {
+    "MFG.RETEX.CONCURRENT-OVERRETURN": "PASS",
+    "MFG.RETEX.OVERRETURN-CLAMP": "PASS",
+    "R04.FINANCIAL.ASSIGN-COST-CENTRE-COMMAND": "PASS"
+  },
+  "blockedOutcomeCount": 48,
+  "failOutcomeIds": [],
+  "note": "The full default-profile run contains only local disposable evidence. The MFG-001 and CORE-003 focused database suites were additionally run under LEDGR_R13_LIVE_UUID_SHAPE=1; see their paired artifacts."
+}

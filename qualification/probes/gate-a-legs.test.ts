@@ -29,7 +29,10 @@ import { buildPosSaleQueuePayload, calculateCartTotals } from '@/services/posSer
 import { buildPosSaleRpcPayload } from '@/services/posSaleRpc';
 import type { PosCartItem, PosSalePayload } from '@/types/pos';
 
-type Q = { query: (sql: string, values?: unknown[]) => Promise<{ rows: Record<string, any>[] }> };
+type Row = Record<string, unknown>;
+type Q = { query: (sql: string, values?: unknown[]) => Promise<{ rows: Row[] }> };
+type JournalLine = { code: string; amount: number | string; is_debit: boolean };
+type RpcResult = Record<string, unknown>;
 let db: Awaited<ReturnType<typeof createDatabaseFixture>>;
 let q: Q;
 
@@ -46,9 +49,9 @@ async function as(user: string | null) {
   if (user) await q.query('set role authenticated');
 }
 const su = () => as(null);
-const rpc = <T = any>(fn: string, payload: unknown, user: string): Promise<T> =>
+const rpc = <T = RpcResult>(fn: string, payload: unknown, user: string): Promise<T> =>
   (as(user).then(() => q.query(`select public.${fn}($1::jsonb) r`, [JSON.stringify(payload)])) as Promise<{ rows: { r: T }[] }>).then((r) => r.rows[0].r);
-const rpcArgs = <T = any>(fnAndArgs: string, user: string, values: unknown[] = []): Promise<T> =>
+const rpcArgs = <T = RpcResult>(fnAndArgs: string, user: string, values: unknown[] = []): Promise<T> =>
   (as(user).then(() => q.query(`select ${fnAndArgs} r`, values)) as Promise<{ rows: { r: T }[] }>).then((r) => r.rows[0].r);
 async function expectDenial(fn: () => Promise<unknown>, code: string, message?: RegExp) {
   let caught: { code?: string; message?: string } | undefined;
@@ -63,8 +66,8 @@ const item = (p: { id: string; name: string; price: number; qty: number }): PosC
   ({ product_id: p.id, name: p.name, quantity: p.qty, unit_price: p.price,
      line_total: Math.round(p.qty * p.price * 100) / 100, discount: null } as PosCartItem);
 /** Manufacturing RPCs run as the AUTHENTICATED owner (spec pattern: commitScalar → db.asRole + commit). */
-const mfgRpc = async (sql: string, values: unknown[] = []): Promise<Record<string, any>> => {
-  const res = await db.asRole('authenticated', M_OWNER, sql, values, true) as { rows: Record<string, any>[] };
+const mfgRpc = async (sql: string, values: unknown[] = []): Promise<RpcResult> => {
+  const res = await db.asRole('authenticated', M_OWNER, sql, values, true) as { rows: Row[] };
   return res.rows[0] ?? {};
 };
 const journalLines = async (postingKeyLike: string, business: string) => { await su(); return q.query(
@@ -235,7 +238,7 @@ describe('Gate A.1 / L1 — POS held-order lifecycle (R-04 gap)', () => {
     expect(stock).toBe(98); // 100 − 2
     const cogs = await journalLines(`invoice:${invId}:cogs`, R.business);
     console.log(`[L1.6] COGS lines=${JSON.stringify(cogs.rows)}`);
-    expect(cogs.rows.map((l: any) => [l.code, Number(l.amount), l.is_debit]).sort()).toEqual([['1141', 600, false], ['5100', 600, true]]); // 2×300 cost
+    expect(cogs.rows.map((l) => { const line = l as unknown as JournalLine; return [line.code, Number(line.amount), line.is_debit]; }).sort()).toEqual([['1141', 600, false], ['5100', 600, true]]); // 2×300 cost
     const heldRow = (await su().then(() => q.query('select status from public.pos_held_orders where id=$1', [heldId]))).rows[0];
     console.log(`[L1.6] held-order row status after completion=${heldRow.status} (recorded; sale path has no held linkage)`);
   });
@@ -314,12 +317,12 @@ describe('Gate A.1 / L2 — MFG output → sale COGS tie (R-04 gap)', () => {
     const fgLeft = Number((await su().then(() => q.query('select coalesce(sum(quantity_on_hand),0) n from public.inventory_balances where product_id=$1', [M.fg]))).rows[0].n);
     expect(fgLeft).toBe(9); // 10 − 1
     const cogs = await journalLines(`invoice:${invId}:cogs`, M.business);
-    const cogsDebit = cogs.rows.find((l: any) => l.is_debit);
+    const cogsDebit = cogs.rows.find((l) => (l as unknown as JournalLine).is_debit) as JournalLine | undefined;
     console.log(`[L2.2] COGS lines=${JSON.stringify(cogs.rows)} — measured COGS=${cogsDebit?.amount} (production cost=400, purchase-price fallback=999)`);
     expect(cogs.rows.length).toBeGreaterThan(0); // COGS recognized at all
     expect(Number(cogsDebit?.amount)).toBe(400); // ← the R-04 tie: production cost, not 999
     // inventory side of the COGS entry credits the FG stock account
-    expect(cogs.rows.map((l: any) => [l.code, Number(l.amount), l.is_debit]).sort()).toEqual([['1141', 400, false], ['5100', 400, true]]);
+    expect(cogs.rows.map((l) => { const line = l as unknown as JournalLine; return [line.code, Number(line.amount), line.is_debit]; }).sort()).toEqual([['1141', 400, false], ['5100', 400, true]]);
   });
 
   test('L2.3 cancel-path negative — a second WO cancelled after release posts no completion journals', async () => {

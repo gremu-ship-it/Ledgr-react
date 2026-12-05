@@ -14,10 +14,10 @@
 | :-- | :-- |
 | **ID** | HEALTH-001 |
 | **Severity** | **P2 — operational / assurance (decision governance).** The implemented policy is conservative (full branch isolation); the gap is provenance, not behavior. Patient-safety relevance: indirect (scoping integrity). |
-| **Status** | **OPEN — decision pending** (marked per principal directive 2026-12-04 item 2) |
+| **Status** | **OPEN — owner: principal; decision pending.** No agent policy determination is implied. |
 | **Finding** | The DEF-03 remediation (WP-15, `e6645e1`, migration `20270124000000`) implemented "branch = site" scoping across 21 healthcare operational tables and lifted the interim WP-18 2nd-branch guard (`b7c40c9`). The audit itself recorded the governing questions as **open**: `docs/audit/health-vertical/questions-for-product-team.md` §2 row "Production `Demo company Ltd` & `Demo Health` disposition … confirm `WP-18` interim guard semantics" and Decision 4 (auto-bind `billing_clerk` to default `branch_id` vs explicit selection per invite) — **As-Of 2026-12-03T13:55Z, no answers recorded anywhere in the repo** (defects.md, executive-summary.md, PR #388/#389 bodies checked). The implementation commits carry the `arena-agent` co-author trailer; no principal decision record exists. |
 | **Evidence pointer** | `docs/audit/health-vertical/questions-for-product-team.md:22-23,39`; `docs/audit/health-vertical/defects.md:61` (DEF-03 row); `git show e6645e1 --stat`, `git show b7c40c9 --stat` (co-author trailers); `qualification/gate-a-reclassification.md` §11.2. |
-| **WP mapping** | Post-qualification: release owner (Alexander Gremu) records the site-scoping policy decision (WP-18 guard semantics + billing_clerk binding rule) in writing; then this row closes. No code change implied unless the decision differs from the implemented conservative policy. |
+| **WP mapping** | **Owner: principal.** The principal records the site-scoping policy decision (WP-18 guard semantics + billing_clerk binding rule) in writing; then this row closes. No code change implied unless the decision differs from the implemented conservative policy. |
 
 ## HEALTH-002 — DEF-10a override rules: the "minimum role allowed to override" decision is unanswered
 
@@ -25,10 +25,10 @@
 | :-- | :-- |
 | **ID** | HEALTH-002 |
 | **Severity** | **P2 — operational / assurance (decision governance), patient-safety-relevant.** The implemented rules are strictly conservative (signature-locked confirmation + mandatory clinical reason + notes stamping); the unanswered question is *who* may override, which bounds who can lawfully bypass the safety block. |
-| **Status** | **OPEN — decision pending** (per principal directive 2026-12-04 item 2) |
+| **Status** | **OPEN — owner: principal; decision pending.** No agent clinical-policy determination is implied. |
 | **Finding** | `questions-for-product-team.md` §2 row "Allergy/interaction override & lab immutability — **Confirm minimum role allowed to override severe allergy/interaction warnings (`doctor`/`medical_director` + mandatory reason)** and verified lab addendum flow" — **no answer recorded**. The WP-07 implementation (`dfc4b5a`, agent-co-authored) enforces confirmation + mandatory reason (`assertPrescriptionSafetyConfirmed`, `[Safety Override Confirmed]` notes stamp) but does **not** implement a role restriction on who may confirm — any prescriber-capable user with the confirmation UI can override with a reason. The audit question remains open. |
 | **Evidence pointer** | `docs/audit/health-vertical/questions-for-product-team.md:44`; `docs/audit/health-vertical/defects.md:74` (DEF-10a row); `dfc4b5a8` diff (`ConsultationRoomPage.tsx:680-900`, `healthcareService.ts`); `qualification/gate-a-reclassification.md` §11.2. |
-| **WP mapping** | Post-qualification: release owner records the minimum-role decision (doctor/medical_director vs any prescriber) in writing; if narrower than implemented, a follow-up WP adds the role gate. |
+| **WP mapping** | **Owner: principal.** The principal records the minimum-role decision (doctor/medical_director vs any prescriber) in writing; if narrower than implemented, a follow-up WP adds the role gate. |
 
 ## HEALTH-003 — DEF-19 tax-policy decision (MRA treatment) is not attributed to the principal
 
@@ -36,10 +36,10 @@
 | :-- | :-- |
 | **ID** | HEALTH-003 |
 | **Severity** | **P2 — operational / assurance (decision governance), financial-integrity-relevant.** The implemented default is the conservative one (`exempt`, `MEDICAL_TAX_RATE = 0` preserved); the gap is that the tax-treatment policy is an unrecorded implementation choice. |
-| **Status** | **OPEN — decision pending** (per principal directive 2026-12-04 item 2) |
+| **Status** | **OPEN — owner: principal; decision pending.** No agent tax-policy determination is implied. |
 | **Finding** | `questions-for-product-team.md` Decision 3 asks whether clinical services remain `vat_exempt` while pharmacy OTC drugs/devices honor `products.sales_tax_code`, or whether all licensed clinic charges are exempt (MRA rules) — **no answer recorded**. WP-19a (`0d31b32`, migration `20270126000000`, `src/lib/healthcare/tax.ts`) implemented a configurable `healthcare_tax_mode` defaulting to `'exempt'` with `MEDICAL_TAX_RATE = 0` preserved for statutory exempt mode. Choosing the default and the configurability is a policy decision; the repo records it only as implementation, agent-co-authored. (Gate E — Malawi tax — will exercise the modes; the decision provenance gap is registered here.) |
 | **Evidence pointer** | `docs/audit/health-vertical/questions-for-product-team.md:17-19`; `docs/audit/health-vertical/defects.md:87` (DEF-19 row); `0d31b32b` diff; `qualification/gate-a-reclassification.md` §11.2. |
-| **WP mapping** | Post-qualification: release owner records the MRA tax-treatment decision in writing before Gate E; if the decision differs from the `exempt` default, a follow-up WP changes the mode/columns. |
+| **WP mapping** | **Owner: principal.** The principal records the MRA tax-treatment decision in writing before Gate E; if the decision differs from the `exempt` default, a follow-up WP changes the mode/columns. |
 
 ---
 
@@ -128,6 +128,21 @@ conflicting prescriptions become non-dispensable until confirmed (enforcement by
 dispense gate refuses them with a re-confirm instruction); restoring pre-guard backups containing
 conflicting lines succeeds only through the trusted service_role path (which the restore drills use).
 
+**PRODUCTION-LIVE RECORD (2026-12-04, RESUME Session 2 point 3; read-only verification, not backdated).**
+Migration `20270129000000` is **APPLIED AND LIVE ON PRODUCTION**: `supabase_migrations.schema_migrations`
+contains it (read-only query 2026-12-04); all three guard triggers
+(`trg_prescriptions_safety_confirmation`, `trg_prescription_items_safety_gate`,
+`trg_prescriptions_safety_dispense`) and the single SECURITY DEFINER function
+`trg_prescriptions_safety_confirmation_fn` are present (the prod SD-function count moved
+388→389, fully explained by this migration — see the round-4 census comparison). The rule
+catalogue and the role rule remain **PLACEHOLDER / UNAPPROVED**: the migration source is
+self-marked "PENDING CLINICAL APPROVAL" and HEALTH-002's minimum-role decision is still
+OPEN — the placeholder rules are therefore **live on production without clinical approval
+and without a recorded minimum-role decision**. Prod dispensing denominator at record time:
+1 prescription / 2 items, **0 with active warnings, 0 confirmed → 0 prescriptions currently
+non-dispensable under the guard** (the rollout impact in Status item (3) is latent, not
+manifest). HEALTH-002 stays OPEN / decision-pending.
+
 ---
 
 ## HEALTH-004 — Healthcare billing "Invoice customer / payer" picker can never list patients (Demo Health prod finding, 2026-12-04; DIAGNOSIS ONLY — no fix applied)
@@ -192,7 +207,12 @@ and this row stays CLOSED (by design). Implemented on this branch:
   HEALTHCARE business for custom seeds; README documents usage. **Prod application is the principal's:**
   migration `20270130000000` (after `20270129000000`), then
   `DATABASE_URL=... node scripts/demo/run-seed.mjs 9fcd8091-5e25-4fed-bad6-609d47ebfdde --sql=seed_healthcare_payer_contacts.sql --allow-remote`
-  (expected first run: "7 patient contact(s) created, 2 provider(s) linked"; re-run: all zeros).
+    (expected first run: "7 patient contact(s) created, 2 provider(s) linked"; re-run: all zeros).
+    **PRINCIPAL DIRECTIVE (2026-12-04, RESUME Session 2 item 5): do NOT run the demo payer seed
+    on production.** The structural migration `20270130000000` is applied; the Tier-3
+    `run-seed.mjs --sql=seed_healthcare_payer_contacts.sql` step stays **NOT RUN by directive** —
+    the command above is recorded for completeness only and must not be executed against
+    production without a new written directive.
 - **Verification:** embedded-PG 17.10 harness 10/10 (column/FK/index shape; seed creates, is
   idempotent, incremental, unique index refuses double-link, same-name reuse — scratch deleted);
   `insuranceService` unit 23/23 (4 new: provisioning+link, rename sync, deactivate sync, unlinked
@@ -201,3 +221,12 @@ and this row stays CLOSED (by design). Implemented on this branch:
   `20270127000000` (guard `20270129000000` + staged `20270128000150/000200` were missing; all four
   plus `20270130000000` now registered); release specs `database.test.ts` +
   `healthcare-insurance-claims.test.ts` 44 passed / 13 skipped; `tsc -b` clean; translationCoverage 2/2.
+
+---
+
+## Session 1 data-minimisation decision (2026-12-04 UTC)
+
+| Register reference | Settled decision | Status and planned closing session |
+| :-- | :-- | :-- |
+| **HEALTH-004 / patient-contact naming** | A patient-contact name must **not** contain a medical-record number. This supersedes the earlier disambiguation convention recorded above for future work. The contact-linkage behaviour, structural migration, and any demo-seed action are not changed by this record; no seed is authorised for production. | **OPEN** — Session **8** healthcare/audit batch must update the prefill/seed contract and add privacy regression evidence before closure. |
+| **WP-20 / legacy inpatient RPC fallback** | The post-promotion cleanup is moved to **Session 8**, in a PR containing only this fix. It remains conditional on the documented promotion/hypercare prerequisites; no fallback removal is performed in Session 2. | **OPEN** — Session **8**, one PR for WP-20 only. |

@@ -40,8 +40,6 @@ type Db = Awaited<ReturnType<typeof createDatabaseFixture>>;
 
 const OWNER = randomUUID();
 const PATIENT = randomUUID();
-const DAY = new Date().toISOString().slice(0, 10);
-
 let db: Db;
 let q: Db['client'];
 let business = '';
