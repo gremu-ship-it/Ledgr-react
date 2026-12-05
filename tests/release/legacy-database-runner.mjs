@@ -15,10 +15,66 @@ import { basename, join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { assertLocalOnly } from './safety.mjs';
+import { isExpectedFailureLegacyDatabaseSource } from './expected-failure-contracts.mjs';
 
 const root = resolve(new URL('../../', import.meta.url).pathname);
 const legacyDirectory = join(root, 'tests/database');
 const migrationDirectory = join(root, 'supabase/migrations');
+
+// The embedded PostgreSQL package deliberately ships no Supabase-only
+// pg_cron/pg_net extensions. Every legacy replay needs these local API stubs
+// before migrations can be applied. Keep this in the controlled runner rather
+// than relying on an earlier test having leaked files into node_modules.
+const localPlatformExtensionStubs = {
+  'pg_cron.control': "comment='local stub'\ndefault_version='1.0'\nrelocatable=true\n",
+  'pg_cron--1.0.sql': `create schema if not exists cron;
+create sequence if not exists cron.jobid_seq;
+create table if not exists cron.job (
+  jobid bigint primary key default nextval('cron.jobid_seq'),
+  schedule text not null,
+  command text not null,
+  nodename text default 'localhost',
+  nodeport integer default 5432,
+  database text default current_database(),
+  username text default current_user,
+  active boolean default true,
+  jobname text
+);
+create unique index if not exists cron_job_name_user_uniq on cron.job (jobname, username) where jobname is not null;
+create or replace function cron.schedule(name text, schedule text, command text) returns bigint language plpgsql as $$
+declare v bigint;
+begin
+  select jobid into v from cron.job where jobname=$1 and username=current_user;
+  if v is null then
+    insert into cron.job (jobname, schedule, command, username, active) values ($1, $2, $3, current_user, true) returning jobid into v;
+  else
+    update cron.job set schedule=$2, command=$3 where jobid=v;
+  end if;
+  return v;
+end $$;
+create or replace function cron.alter_job(job_id bigint, schedule text default null, command text default null, database text default null, username text default null, active boolean default null) returns void language sql as $$
+  update cron.job set schedule=coalesce($2,schedule), command=coalesce($3,command), database=coalesce($4,database), username=coalesce($5,username), active=coalesce($6,active) where jobid=$1
+$$;
+create or replace function cron.unschedule(job_name text) returns boolean language plpgsql as $$ begin delete from cron.job where jobname=$1 and username=current_user; return found; end $$;
+create or replace function cron.unschedule(job_id bigint) returns boolean language plpgsql as $$ begin delete from cron.job where jobid=$1; return found; end $$;
+`,
+  'pg_net.control': "comment='local stub'\ndefault_version='1.0'\nrelocatable=true\n",
+  'pg_net--1.0.sql': `create schema if not exists net;
+create type net.http_response as (status integer, message text, body text);
+create or replace function net.http_post(url text, headers jsonb default '{}', body jsonb default '{}', timeout_milliseconds integer default 5000) returns net.http_response language sql stable as $$ select null::integer, null::text, null::text $$;
+`,
+};
+
+export function hydrateLocalPlatformExtensionStubs(
+  extensionDirectory = join(root, 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension'),
+) {
+  mkdirSync(extensionDirectory, { recursive: true });
+  for (const [name, contents] of Object.entries(localPlatformExtensionStubs)) {
+    const path = join(extensionDirectory, name);
+    // Never replace a real packaged extension; only fill the known local gap.
+    if (!existsSync(path)) writeFileSync(path, contents);
+  }
+}
 
 function port() {
   return new Promise((resolvePort, reject) => {
@@ -71,6 +127,7 @@ export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) 
     const path = join(extensionDirectory, name);
     return { name, existed: existsSync(path), contents: existsSync(path) ? readFileSync(path) : null };
   });
+  hydrateLocalPlatformExtensionStubs(extensionDirectory);
   const env = {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
@@ -119,5 +176,12 @@ export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) 
   }
 }
 
-export const legacyDatabaseScripts = () => readdirSync(legacyDirectory)
-  .filter((name) => name.endsWith('.test.js')).sort();
+/**
+ * Ordinary release evidence excludes sources owned by the red-for-right-reason
+ * contract job. Those sources are still run locally by that job; they cannot
+ * disappear from CI merely because they are not counted as BLOCKED evidence.
+ */
+export const legacyDatabaseScripts = ({ includeExpectedFailureContracts = false } = {}) => readdirSync(legacyDirectory)
+  .filter((name) => name.endsWith('.test.js'))
+  .filter((name) => includeExpectedFailureContracts || !isExpectedFailureLegacyDatabaseSource(name))
+  .sort();

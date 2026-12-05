@@ -185,8 +185,17 @@ describe('deploy.yml: post-migration maintenance cannot strand the frontend', ()
     });
   }
 
-  it('staging and production run the identical version check', () => {
-    expect(runBlock(step('production', 'frontend_verify'))).toBe(runBlock(step('staging', 'frontend_verify')));
+  it('staging verifies the CI-tested SHA while manual production verifies its dispatch SHA', () => {
+    const staging = runBlock(step('staging', 'frontend_verify'));
+    const production = runBlock(step('production', 'frontend_verify'));
+    expect(staging).toContain('$DEPLOY_SHA');
+    expect(production).toContain('$GITHUB_SHA');
+    // The mechanism remains identical; only the event-appropriate expected
+    // commit differs. workflow_run must use the CI-tested head SHA, while a
+    // manual production dispatch uses its own checked-out GitHub SHA.
+    expect(production.replaceAll('GITHUB_SHA', 'EXPECTED_SHA')).toBe(
+      staging.replaceAll('DEPLOY_SHA', 'EXPECTED_SHA'),
+    );
   });
 });
 
@@ -279,6 +288,7 @@ describe('canonical frontend version check verifies the promoted prebuilt releas
       FRONTEND_URL: url,
       VERCEL_DEPLOYMENT_URL: DEPLOYMENT_URL,
       GITHUB_SHA: SHA,
+      DEPLOY_SHA: SHA,
       MIGRATION_TARGET: TARGET,
       SUPABASE_ENV_LABEL: 'staging',
       GITHUB_RUN_ID: '1',

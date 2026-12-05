@@ -7,7 +7,7 @@
  * divergence BLOCKED until it has a deliberate R13 replacement.
  */
 import { expect } from 'vitest';
-import { Blocked, evidenceSuite } from './evidence';
+import { Blocked, ObservedFailure, evidenceSuite } from './evidence';
 import { legacyDatabaseScripts, runLegacyDatabaseScript } from './legacy-database-runner.mjs';
 
 const test = evidenceSuite('legacy-database-ports');
@@ -150,13 +150,6 @@ const contracts: Contract[] = [
     blockedBy: /FAIL ar ageing/i,
     blockReason: 'The ageing assertion uses a historical fixed date that no longer matches the local clock; make its dates clock-relative before release use.',
   },
-  {
-    name: 'workflow_accounting.test.js',
-    id: 'LEGACY.PORT.WORKFLOW-ACCOUNTING',
-    expected: 'The workflow/accounting scenario uses current command-only journals and trigger-derived stock, and the authoritative audit verifier validates the resulting financial audit rows.',
-    blockedBy: /FAIL audit chain :: verify_audit_chain marked/i,
-    blockReason: 'Fresh current replay exposes an audit-contract divergence: log_table_change writes per-resource hashes with a different payload while verify_audit_chain recomputes the business-wide audit_chain_hash contract. Its current financial trigger rows are invalid to the verifier; retain BLOCKED pending product-level writer/verifier reconciliation, not a fixture relaxation.',
-  },
 ];
 
 const discovered = legacyDatabaseScripts();
@@ -171,6 +164,39 @@ const meta = (contract: Contract) => ({
   source: `tests/release/legacy-database-runner.mjs; tests/database/${contract.name}`,
   layer: LAYER,
 });
+
+// Release evidence must remain safe to retain/upload, but a bare child-process
+// exit code is not actionable when a controlled legacy replay fails on CI.
+function safeHarnessDetail(output: string) {
+  const line = output.split(/\r?\n/).find((value) => /(?:HARNESS ERROR|REPLAY FAIL)/i.test(value));
+  if (!line) return null;
+  return line
+    .replace(/^.*?(?:HARNESS ERROR|REPLAY FAIL)\s*/i, '')
+    .replace(/https?:\/\/\S+/gi, '<url>')
+    .replace(/\/[A-Za-z0-9_./-]+/g, '<path>')
+    .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '<uuid>')
+    .replace(/['"][^'"]{0,120}['"]/g, '<quoted>')
+    .replace(/\b[^\s@]+@[^\s@]+\b/g, '<email>')
+    .replace(/\s+/g, ' ')
+    .slice(0, 160)
+    .trim() || null;
+}
+
+function safeLegacyFailure(name: string, result: { exitCode: number | null; signal: string | null; timedOut: boolean }, output: string) {
+  if (result.timedOut) return `${name} exceeded its owned local replay timeout.`;
+  if (result.signal) return `${name} stopped with signal ${result.signal}.`;
+  if (/extension "(?:pg_cron|pg_net)" is not available/i.test(output)) {
+    return `${name} could not load the runner's local pg_cron/pg_net platform-extension stubs.`;
+  }
+  const sqlState = /\bcode:\s*'([0-9A-Z]{5})'/.exec(output)?.[1];
+  if (sqlState) return `${name} failed during controlled local PostgreSQL harness setup (SQLSTATE ${sqlState}).`;
+  const systemCode = /\b(EACCES|EADDRINUSE|ECONNREFUSED|ENOENT|ETIMEDOUT)\b/.exec(output)?.[1];
+  if (systemCode) return `${name} failed during controlled local PostgreSQL harness setup (${systemCode}).`;
+  const detail = safeHarnessDetail(output);
+  if (detail) return `${name} failed during controlled local PostgreSQL harness setup (${detail}).`;
+  if (/HARNESS ERROR/i.test(output)) return `${name} failed during controlled local PostgreSQL harness setup.`;
+  return `${name} exited ${result.exitCode ?? 'without a status'} before its expected current-contract assertions.`;
+}
 
 for (const contract of contracts) {
   test(meta(contract), async () => {
@@ -191,7 +217,8 @@ for (const contract of contracts) {
     }
 
     // A current-contract script expected to pass must not quietly become a
-    // waiver merely because the historical process exits nonzero.
-    expect(result.exitCode).toBe(0);
+    // waiver merely because the historical process exits nonzero. Record only
+    // a controlled diagnostic, never raw script output, in release evidence.
+    throw new ObservedFailure(safeLegacyFailure(contract.name, result, output));
   });
 }

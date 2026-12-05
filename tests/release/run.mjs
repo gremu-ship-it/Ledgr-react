@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertLocalOnly } from './safety.mjs';
 import { evidenceExit, suites } from './gate.mjs';
+import { isExpectedFailureLegacyDatabaseSource } from './expected-failure-contracts.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 try { assertLocalOnly(process.env, process.argv.slice(2)); }
 catch { console.error('BLOCKED: R13 accepts only local disposable runs; external configuration refused.'); process.exit(2); }
@@ -27,10 +28,13 @@ for (const [source, artifact] of Object.entries(suites)) {
 // Historical standalone scripts are represented by the controlled
 // legacy-database-ports suite. Any future script omitted from that manifest is
 // still BLOCKED explicitly — a missing port can never be mistaken for a pass.
+// Deliberately red sources are the sole exception: the expected-failure CI job
+// executes them and rejects a pass, setup crash, or wrong failure reason.
 const legacySourcesWithEvidence = new Set(outcomes.flatMap((outcome) =>
   [...String(outcome.source ?? '').matchAll(/tests\/database\/([^;\s]+)/g)].map((match) => match[1]),
 ));
 for (const source of readdirSync('tests/database').filter(n=>n.endsWith('.test.js')).sort()) {
+  if (isExpectedFailureLegacyDatabaseSource(source)) continue;
   if (legacySourcesWithEvidence.has(source)) continue;
   outcomes.push({
     id:`LEGACY.${source}`,status:'BLOCKED',expected:'Original standalone suite executes portably without broad grants or shared cleanup',

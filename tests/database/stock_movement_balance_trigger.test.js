@@ -51,24 +51,12 @@ const requireFromHere = createRequire(import.meta.url);
  * `create extension` fails with "extension is not available".
  */
 function extensionDir() {
-  const roots = [];
-  try {
-    const entry = requireFromHere.resolve('embedded-postgres');
-    const marker = `${path.sep}embedded-postgres${path.sep}`;
-    const at = entry.lastIndexOf(marker);
-    if (at !== -1) {
-      roots.push(path.join(entry.slice(0, at + marker.length - 1), 'node_modules/@embedded-postgres/linux-x64/native'));
-      roots.push(path.join(path.dirname(entry.slice(0, at)), '@embedded-postgres/linux-x64/native'));
-    }
-  } catch {
-    /* fall through to the well-known locations */
-  }
-  roots.push(
-    '/home/user/Ledgr-react/node_modules/@embedded-postgres/linux-x64/native',
-    '/tmp/node_modules/@embedded-postgres/linux-x64/native',
-  );
-  const native = roots.find((dir) => fs.existsSync(path.join(dir, 'bin/postgres')));
-  assert(native, `could not find the bundled Postgres (looked in ${roots.join(', ')})`);
+  // Resolve the optional platform package itself, rather than guessing a
+  // workspace path. The latter only worked in a checkout that happened to be
+  // located at /home/user/Ledgr-react and failed on GitHub-hosted runners.
+  const entry = requireFromHere.resolve('@embedded-postgres/linux-x64');
+  const native = path.resolve(path.dirname(entry), '..', 'native');
+  assert(fs.existsSync(path.join(native, 'bin/postgres')), 'could not find the bundled Postgres native directory');
   return path.join(native, 'share/postgresql/extension');
 }
 
