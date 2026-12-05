@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import en from '@/i18n/locales/en.json';
+import { toRepositoryError } from '@/dal/errors/RepositoryError';
 import { useAppStore } from '@/store/useAppStore';
 
 const mocks = vi.hoisted(() => ({
@@ -167,7 +168,7 @@ describe('PaymentCertificatesPage', () => {
       paid_amount: 0,
       paid_date: null,
     }]);
-    mocks.cancelCertificate.mockRejectedValue(new Error(message));
+    mocks.cancelCertificate.mockRejectedValue(toRepositoryError('payment_certificates', { code: '55000', message }));
     renderPage();
     await screen.findByRole('option', { name: project.name });
     fireEvent.change(screen.getByLabelText(en.construction.certificates.selectProject), { target: { value: project.id } });
@@ -175,5 +176,29 @@ describe('PaymentCertificatesPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: en.construction.certificates.cancelCertificate }));
     expect((await screen.findByRole('alert')).textContent).toBe(message);
     expect(screen.queryByText(en.construction.certificates.errors.cancelFailed)).toBeNull();
+  });
+
+  it('uses generic cancellation text for a non-validation database error without schema details', async () => {
+    const databaseMessage = 'null value in column "paid_amount" of relation "payment_certificates" violates not-null constraint';
+    mocks.listCertificates.mockResolvedValue([{
+      ...certificate,
+      status: 'issued',
+      paid_amount: 0,
+      paid_date: null,
+    }]);
+    mocks.cancelCertificate.mockRejectedValue(toRepositoryError('payment_certificates', {
+      code: '23502',
+      message: databaseMessage,
+    }));
+    renderPage();
+    await screen.findByRole('option', { name: project.name });
+    fireEvent.change(screen.getByLabelText(en.construction.certificates.selectProject), { target: { value: project.id } });
+
+    fireEvent.click(await screen.findByRole('button', { name: en.construction.certificates.cancelCertificate }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(en.construction.certificates.errors.cancelFailed);
+    expect(alert.textContent).not.toContain('payment_certificates');
+    expect(alert.textContent).not.toContain('paid_amount');
+    expect(screen.queryByText(databaseMessage)).toBeNull();
   });
 });
