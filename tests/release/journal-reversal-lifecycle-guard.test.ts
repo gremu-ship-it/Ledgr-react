@@ -412,6 +412,55 @@ async function expectLifecycleRefusal(entryId: string, entryNumber: string): Pro
   expect(await lifecycleWriteState(database.client, organizations.A.business)).toEqual(before);
 }
 
+async function isDocumentControlled(entryId: string): Promise<boolean> {
+  const { database } = requireState();
+  const result = await database.asRole(
+    'authenticated',
+    identities.A_owner.id,
+    'SELECT public.is_journal_entry_document_controlled($1) AS document_controlled',
+    [entryId],
+  );
+  return result.rows[0].document_controlled === true;
+}
+
+test(meta(
+  'REVERSAL.UI.ELIGIBILITY.SERVER-PREDICATE',
+  'The read-only server predicate reports document control for every guarded invoice/supplier-bill shape and false for a manual journal; anon cannot execute it.',
+  'supabase/migrations/20270201000000_journal_document_control_eligibility.sql',
+), async () => {
+  const { database, reversalFixture } = requireState();
+  const controlled = [
+    reversalFixture.invoiceIssuance,
+    reversalFixture.invoiceReceipt,
+    reversalFixture.invoiceCogs,
+    reversalFixture.invoiceHeaderLinked,
+    reversalFixture.invoicePostingKeyLinked,
+    reversalFixture.invoicePostingKeyPrefixed,
+    reversalFixture.supplierBill,
+    reversalFixture.supplierPayment,
+    reversalFixture.supplierHeaderLinked,
+    reversalFixture.supplierPostingKeyLinked,
+    reversalFixture.supplierPostingKeyPrefixed,
+  ];
+
+  for (const entryId of controlled) {
+    expect(await isDocumentControlled(entryId)).toBe(true);
+  }
+  expect(await isDocumentControlled(reversalFixture.manual)).toBe(false);
+
+  const privileges = await database.client.query(`
+    SELECT
+      has_function_privilege('anon', 'public.is_journal_entry_document_controlled(uuid)', 'execute') AS anon_execute,
+      has_function_privilege('authenticated', 'public.is_journal_entry_document_controlled(uuid)', 'execute') AS authenticated_execute,
+      has_function_privilege('service_role', 'public.is_journal_entry_document_controlled(uuid)', 'execute') AS service_role_execute
+  `);
+  expect(privileges.rows[0]).toEqual({
+    anon_execute: false,
+    authenticated_execute: true,
+    service_role_execute: true,
+  });
+});
+
 test(meta(
   'REVERSAL.GUARD.INVOICE.SHAPES.ZERO-WRITE',
   'The generic command refuses synthetic invoice issuance, payment-settlement, and COGS journals before any lifecycle write; originals remain posted and no reversal rows exist.',
