@@ -25,6 +25,10 @@ function today() {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
+function mutationErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message.trim() ? error.message : fallback;
+}
+
 async function allProjects(businessId: string): Promise<Project[]> {
   const projects: Project[] = [];
   for (let page = 0; page < 100; page += 1) {
@@ -56,7 +60,7 @@ export function PaymentCertificatesPage() {
   const [otherDeductions, setOtherDeductions] = useState('0');
   const [dueDateInputs, setDueDateInputs] = useState<Record<string, string>>({});
   const [paymentInputs, setPaymentInputs] = useState<Record<string, string>>({});
-  const [errorKey, setErrorKey] = useState('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const projectsQuery = useQuery({
     queryKey: ['construction', 'certificate-projects', businessId],
@@ -115,15 +119,15 @@ export function PaymentCertificatesPage() {
     onSuccess: () => {
       setShowCreate(false);
       setSelectedValuationId('');
-      setErrorKey('');
+      setErrorMessage(null);
       refresh();
     },
-    onError: () => setErrorKey(`${k}.errors.createFailed`),
+    onError: (error) => setErrorMessage(mutationErrorMessage(error, t(`${k}.errors.createFailed`))),
   });
   const issueMutation = useMutation({
     mutationFn: ({ id, dueDate }: { id: string; dueDate: string | null }) => repos.certificates.issue(id, dueDate),
     onSuccess: refresh,
-    onError: () => setErrorKey(`${k}.errors.issueFailed`),
+    onError: (error) => setErrorMessage(mutationErrorMessage(error, t(`${k}.errors.issueFailed`))),
   });
   const paymentMutation = useMutation({
     mutationFn: ({ id, amount }: { id: string; amount: number }) => repos.certificates.recordPayment(id, amount, today()),
@@ -131,12 +135,12 @@ export function PaymentCertificatesPage() {
       setPaymentInputs((current) => ({ ...current, [id]: '' }));
       refresh();
     },
-    onError: () => setErrorKey(`${k}.errors.paymentFailed`),
+    onError: (error) => setErrorMessage(mutationErrorMessage(error, t(`${k}.errors.paymentFailed`))),
   });
   const cancelMutation = useMutation({
     mutationFn: (id: string) => repos.certificates.cancel(id),
     onSuccess: refresh,
-    onError: () => setErrorKey(`${k}.errors.cancelFailed`),
+    onError: (error) => setErrorMessage(mutationErrorMessage(error, t(`${k}.errors.cancelFailed`))),
   });
 
   const liveCertificates = certificates.filter((row) => row.status !== 'cancelled');
@@ -152,7 +156,7 @@ export function PaymentCertificatesPage() {
     setAdvanceRecovery('0');
     setPenaltyDeductions('0');
     setOtherDeductions('0');
-    setErrorKey('');
+    setErrorMessage(null);
     setShowCreate(true);
   };
 
@@ -164,7 +168,7 @@ export function PaymentCertificatesPage() {
 
   const submitCreate = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setErrorKey('');
+    setErrorMessage(null);
     createMutation.mutate();
   };
 
@@ -213,7 +217,7 @@ export function PaymentCertificatesPage() {
         {!projectsQuery.isLoading && (projectsQuery.data?.length ?? 0) === 0 ? <p className="mt-2 text-sm text-gray-500">{t(`${k}.noProjects`)}</p> : null}
       </section>
 
-      {errorKey ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{t(errorKey)}</p> : null}
+      {errorMessage ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{errorMessage}</p> : null}
       {projectId ? (
         <div ref={certificateReportRef} className="space-y-6">
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label={t(`${k}.summaryLabel`)}>
@@ -294,7 +298,7 @@ export function PaymentCertificatesPage() {
                 <AmountPreview label={t(`${k}.netAmount`)} value={formatMoney(netPreview, currency)} />
               </dl>
             ) : null}
-            {errorKey ? <p role="alert" className="text-sm text-red-700">{t(errorKey)}</p> : null}
+            {errorMessage ? <p role="alert" className="text-sm text-red-700">{errorMessage}</p> : null}
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" onClick={() => setShowCreate(false)} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700">{t(`${k}.cancel`)}</button>
               <button type="submit" disabled={!selectedValuationId || netPreview < 0 || createMutation.isPending} className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{createMutation.isPending ? t(`${k}.creating`) : t(`${k}.create`)}</button>

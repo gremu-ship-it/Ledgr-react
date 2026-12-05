@@ -46,7 +46,8 @@ describe('manufacturing foundation migration contract', () => {
     // production hardening (audit_log ip_address nullable; protective-trigger
     // adoption) for PRs #393/#394; 20270129000000 adds the DEF-10a prescription
     // safety guard; 20270130000000 links insurance providers to their AR customer
-    // contact (HEALTH-004 Tier-1).
+    // contact (HEALTH-004 Tier-1); 20270201000000 adds the journal document-control
+    // eligibility RPC.
     // Keep the migration head list below aligned with both lines.
     expect([
       '20261224000003',
@@ -136,6 +137,7 @@ describe('manufacturing foundation migration contract', () => {
       '20270128000200',
       '20270129000000',
       '20270130000000',
+      '20270201000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

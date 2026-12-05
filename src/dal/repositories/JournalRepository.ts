@@ -61,6 +61,34 @@ export class JournalRepository extends BaseRepository<'journal_entries'> {
   }
 
   /**
+   * Returns the server's read-only lifecycle classification for a journal.
+   *
+   * The browser deliberately receives only this boolean. Invoice, supplier
+   * bill, payment, header-link, and posting-key rules remain in the database,
+   * where reverse_journal_entry still enforces them at write time.
+   */
+  async isDocumentControlled(id: string): Promise<boolean> {
+    // The migration has not been reflected into generated Supabase types yet.
+    // Keep the untyped boundary narrow and retain normal repository errors.
+    const rpc = this.client.rpc as unknown as (
+      fn: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
+    const { data, error } = await rpc('is_journal_entry_document_controlled', {
+      p_journal_entry_id: id,
+    });
+
+    if (error) throw toRepositoryError('journal_entries', error);
+    if (typeof data !== 'boolean') {
+      throw new ValidationError(
+        'journal_entries',
+        'Document-control eligibility command returned no result.',
+      );
+    }
+    return data;
+  }
+
+  /**
    * Find the entry a keyed posting already made, if any.
    *
    * Posting functions are retried (a lost response, a queue replay, a

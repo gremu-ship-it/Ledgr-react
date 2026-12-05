@@ -37,6 +37,20 @@ export function JournalEntryDetailModal({ entryId, onClose }: JournalEntryDetail
     queryFn: () => repos.journal.findByIdWithLines(entryId),
   });
 
+  const isPotentiallyReversible =
+    canReverse &&
+    data?.entry.status === 'posted' &&
+    !data.entry.reversal_of &&
+    !data.entry.reversed_by;
+
+  const { data: isDocumentControlled } = useQuery({
+    queryKey: ['journal_entry_document_controlled', data?.entry.id],
+    queryFn: () => repos.journal.isDocumentControlled(data!.entry.id),
+    // The button remains hidden until the server supplies the read-only
+    // classification. No invoice/bill lifecycle rules are duplicated here.
+    enabled: isPotentiallyReversible,
+  });
+
   const { data: accounts = [] } = useQuery({
     queryKey: ['accounts', data?.entry.business_id],
     queryFn: () => repos.account.findByBusiness(data!.entry.business_id),
@@ -112,11 +126,7 @@ export function JournalEntryDetailModal({ entryId, onClose }: JournalEntryDetail
     }
   }
 
-  const canActuallyReverse =
-    canReverse &&
-    data?.entry.status === 'posted' &&
-    !data.entry.reversal_of &&
-    !data.entry.reversed_by;
+  const canActuallyReverse = isPotentiallyReversible && isDocumentControlled === false;
 
   const needsCostCenter = data?.entry && !data.entry.branch_id && !data.entry.department_id;
   const canAssignCenter = data?.entry && (role === 'owner' || role === 'admin' || role === 'accountant');

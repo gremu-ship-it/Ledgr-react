@@ -1,10 +1,13 @@
 import { supabase } from '@/lib/supabase';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../types/database';
+import { toRepositoryError } from '../errors/RepositoryError';
 
 type Tables = Database['public']['Tables'];
 type PublicFunctions = Database['public']['Functions'];
 type Client = SupabaseClient<Database>;
+
+const RESOURCE = 'payment_certificates';
 
 export type PaymentCertificateStatus = 'draft' | 'issued' | 'paid' | 'partially_paid' | 'cancelled';
 export type PaymentCertificate = Omit<Tables['payment_certificates']['Row'], 'status'> & {
@@ -33,7 +36,7 @@ export class ConstructionCertificatesRepository {
       .eq('business_id', businessId)
       .eq('project_id', projectId)
       .order('certificate_number', { ascending: true });
-    if (error) throw error;
+    if (error) throw toRepositoryError(RESOURCE, error);
     return (data ?? []) as PaymentCertificate[];
   }
 
@@ -45,7 +48,7 @@ export class ConstructionCertificatesRepository {
       p_penalty_deductions: input.penaltyDeductions,
       p_other_deductions: input.otherDeductions,
     } satisfies PublicFunctions['create_certificate_from_valuation']['Args']);
-    if (result.error) throw result.error;
+    if (result.error) throw toRepositoryError(RESOURCE, result.error);
     if (!result.data) throw new Error('Payment certificate was not created.');
     return result.data;
   }
@@ -55,7 +58,7 @@ export class ConstructionCertificatesRepository {
       p_certificate_id: certificateId,
       p_payment_due_date: paymentDueDate,
     } satisfies PublicFunctions['issue_payment_certificate']['Args']);
-    if (result.error) throw result.error;
+    if (result.error) throw toRepositoryError(RESOURCE, result.error);
     if (!result.data) throw new Error('Payment certificate was not issued.');
     return result.data;
   }
@@ -66,7 +69,7 @@ export class ConstructionCertificatesRepository {
       p_amount: amount,
       p_paid_date: paidDate,
     } satisfies PublicFunctions['record_payment_certificate_payment']['Args']);
-    if (result.error) throw result.error;
+    if (result.error) throw toRepositoryError(RESOURCE, result.error);
     if (!result.data) throw new Error('Payment was not recorded.');
     return result.data;
   }
@@ -75,7 +78,7 @@ export class ConstructionCertificatesRepository {
     const result = await this.db.rpc('cancel_payment_certificate', {
       p_certificate_id: certificateId,
     } satisfies PublicFunctions['cancel_payment_certificate']['Args']);
-    if (result.error) throw result.error;
+    if (result.error) throw toRepositoryError(RESOURCE, result.error);
     if (!result.data) throw new Error('Payment certificate was not cancelled.');
     return result.data;
   }

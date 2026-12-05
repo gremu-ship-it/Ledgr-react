@@ -42,6 +42,20 @@ describe('toRepositoryError', () => {
     expect(err).toBeInstanceOf(UnauthorizedError);
   });
 
+  it('passes every server-authored 55000 state refusal through verbatim', () => {
+    const messages = [
+      'This journal is controlled by an invoice or supplier bill and cannot be reversed on its own.',
+      'Only unpaid draft or issued certificates can be cancelled.',
+    ];
+
+    for (const message of messages) {
+      const err = toRepositoryError('journal_entries', { code: '55000', message });
+      expect(err).toBeInstanceOf(ValidationError);
+      expect(err.message).toBe(message);
+      expect(err.message).not.toContain('Database error in journal_entries:');
+    }
+  });
+
   it('maps unknown codes to DatabaseError', () => {
     const err = toRepositoryError('stock_movements', { code: 'XX000', message: 'boom' });
     expect(err).toBeInstanceOf(DatabaseError);
