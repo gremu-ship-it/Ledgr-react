@@ -145,6 +145,10 @@ Evidence base: read-only `pg_policies` captures on production, 2026-12-04 (27 po
 
 **Mismatch risk:** the UI advertises org-wide/"All branches" views over surfaces whose enforcement is mixed — some branch-enforced (journal reads), some capability-gated-only (payroll, pos_terminals), some structurally org-wide (contacts, products). The contract must state per surface which of the three it is, so copy like "All Branches" / "org-wide, if permitted" is never read as a promise of row-level branch isolation where none exists — and so the decision-point rows (§2.3) get an explicit principal ruling rather than silent divergence. This record supplies the corrected evidence; **no policy or UI change is made in round 6** (items 2 and 4 both freeze enforcement state).
 
+### 2.5 Core item 6 execution addendum — contract tests, not an isolation reclassification (2026-12-04)
+
+`tests/release/core-branch-contract.test.ts` ran **5/5 PASS** on the full local replay; sanitized results are `qualification/artifacts/R7-core-branch-contract.json`. It verifies the DEC-03 role/null matrix, A1 cashier sales-invoice scope/zero-write A2 denial, `can_access_location` + inventory-location scope (with raw balance/movement access denied by table grants), POS shift scope versus the deliberately member-visible terminal register, and journal command-only denial. The A2 terminal visibility is an intentionally asserted **non-enforcing** row, not a green isolation claim. The suite supplements the static/read-only policy evidence above; it neither changes policy nor closes CORE-002/NV-10 or the eight broader `BRANCH.*` BLOCKED stubs.
+
 ---
 
 ## §3 Item 3 — Minimum GitHub permissions for push + PR only
@@ -225,6 +229,8 @@ Evidence: prod trigger census 2026-12-04 (exact same-function duplicates verifie
 | `accounts`, `business_users`, `businesses`, `fixed_assets`, `journal_lines`, `payroll_employee_lines`, `tax_configurations` | single triggers each (`audit_accounts`, `audit_business_users`, `trg_audit_businesses`, `audit_fixed_assets`, `trg_audit_journal_lines`, `trg_audit_payroll_employee_lines`, `trg_audit_tax_configurations`) | kept as-is | — | nothing to decide |
 
 **Zero `audit_log` rows are deleted.** The drops affect future writes only; the 8,442 historical duplicate rows (round-5 §2e: expenses 2,244 · invoices 1,575 · journal_entries 4,602 · payroll_runs 21) are retained as history and remain covered by the immutability trigger. Each drop is guarded, noticed, and carries a commented exact-definition rollback in the adoption file.
+
+**Current-evidence addendum (2026-12-04; no historical record rewritten):** the per-business/resource sequence described above is the `log_table_change` writer's own contract, not proof that the repository's authoritative `verify_audit_chain` can validate it. The current local workflow port replays all 245 migrations and finds that verifier rejects fresh trigger-written financial rows because it instead recomputes the business-wide `audit_chain_hash` contract. This writer/verifier incompatibility is registered as **CORE-005** and leaves the workflow port explicitly BLOCKED; no trigger, verifier, migration, cloud, or audit row was changed here.
 
 ---
 

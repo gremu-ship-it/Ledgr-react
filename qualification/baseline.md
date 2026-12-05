@@ -220,6 +220,14 @@ All CI runs since job introduction (`2026-09-22`, commit `4363e77`) through `202
 
 *Addendum B recorded 2026-12-04 (`date -u`), Phase 1.5 amendments, before Gate A completes. No product code, tests, migrations, or CI configuration were modified.*
 
+### B.5 Current-state note — controlled legacy-port execution (recorded after the historical snapshot)
+
+**Preservation of the historical record:** B.1–B.4 describe the repository and CI history as it stood when this appendix was recorded. In particular, their blanket `LEGACY.<spec>` and “never executed in CI” statements are not rewritten: no post-change CI run is claimed here.
+
+The current local release harness now maps `legacy-database-ports.test.ts` in `gate.mjs` and runs every one of the 21 standalone `tests/database/*.test.js` sources serially through the owned-fixture adapter. **Current refresh (2026-12-04): 13 PASS / 8 explicit BLOCKED / 0 unclassified**; the per-source record is `qualification/artifacts/R7-legacy-database-ports.json` and the current-contract port matrix is `qualification/legacy-database-porting-triage.md`. The earlier 10 PASS / 11 BLOCKED snapshot is retained as historical evidence. This discharges the former *unattempted local execution* condition, not the eight remaining port/reconciliation obligations and not production equivalence.
+
+A fresh full `npm run test:release` aggregation emitted exactly those **21** `LEGACY.PORT.*` rows (**13 PASS / 8 BLOCKED**) and **zero** generic `LEGACY.<spec>` fallback/duplicate rows. The sanitized aggregation inspection is `qualification/artifacts/R7-release-legacy-aggregation.json`; its current overall result is **1092 PASS / 2 FAIL / 48 BLOCKED** with command exit **1**. The separately visible failures remain `MFG.RETEX.OVERRETURN-CLAMP` and decision-pending `R04.FINANCIAL.ASSIGN-COST-CENTRE-COMMAND`; this is evidence of aggregation behavior, **not** a green release claim. The CI `rc=2 → green` signaling issue remains OPEN when a run has BLOCKED results and no FAIL.
+
 ---
 
 ## Addendum C — Round 4: deploy-posture premise SUPERSEDED + live-on-production snapshot (recorded 2026-12-04T14:18Z)

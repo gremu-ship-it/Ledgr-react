@@ -9,8 +9,9 @@
  *             conversion guards (buy / double / dismissed / unknown), the
  *             superseded-BOM → re-run correction loop, and the dismiss correction
  *             path enforced by the column-level UPDATE grant.
- *   Returns:  refusal battery (qty, unknown WO, non-component, draft, cancelled),
- *             the over-return clamp (measured leniency), double-return (no
+ *   Returns:  refusal battery (qty, unknown WO, non-component, draft, cancelled,
+ *             completed), the principal-approved over-return refusal/zero-write
+ *             acceptance target (currently FAIL: MFG-001), double-return (no
  *             idempotency key — measured), closed-period refusal + restoration,
  *             and cancel-after-return (the transaction-netted correction path,
  *             incl. the idempotent second cancel).
@@ -22,7 +23,7 @@
 import { afterAll, beforeAll, expect } from 'vitest';
 import { createDatabaseFixture } from './database.mjs';
 import { identities, seedFixture } from './fixtures';
-import { Blocked, evidenceSuite, safeError } from './evidence';
+import { Blocked, ObservedFailure, evidenceSuite, safeError } from './evidence';
 
 const test = evidenceSuite('manufacturing-exception-correction');
 const meta = (id: string, expected: string) => ({
@@ -383,7 +384,7 @@ async () => {
 // ── Return exception paths ──────────────────────────────────────────────────
 
 test(meta('MFG.RETEX.REFUSALS',
-  'manufacturing_wo_record_return refuses: non-positive quantities (22023 "greater than zero"), an unknown WO (P0002), a product that is not a component (22023), a draft WO and a cancelled WO (22023 "released or in-progress").'),
+  'manufacturing_wo_record_return refuses: non-positive quantities (22023 "greater than zero"), an unknown WO (P0002), a product that is not a component (22023), and draft, cancelled, or completed WOs (22023 "released or in-progress").'),
 async () => {
   ready();
   const output = await newProduct('ret-output', 'finished_good');
@@ -402,10 +403,16 @@ async () => {
   await consume(cancelled, component, 6);
   await commitScalar('select public.manufacturing_wo_cancel($1)', [cancelled]);
   await refusal((c) => c.query('select public.manufacturing_wo_record_return($1,null,$2,$3,null,null)', [cancelled, component, 1]), '22023', 'this one is cancelled');
+  // Principal disposition for MFG-001 also requires the bound to remain safe
+  // after completion. The current lifecycle rejects a completed WO outright;
+  // pin that fail-closed behaviour until a batch-fix decision changes it.
+  const completed = await newWo(output, 1);
+  await db!.client.query("update public.manufacturing_work_orders set status='completed' where id=$1", [completed]);
+  await refusal((c) => c.query('select public.manufacturing_wo_record_return($1,null,$2,$3,null,null)', [completed, component, 1]), '22023', 'released or in-progress');
 });
 
 test(meta('MFG.RETEX.OVERRETURN-CLAMP',
-  'Measured leniency: a return LARGER than the consumption succeeds — the consumed counter clamps at GREATEST(x,0)=0, the inbound movement and the return journal post at the FULL returned quantity (stock ends 4 above baseline), and the journal is balanced at qty×price. There is no cap against issued quantity.'),
+  'MFG-001 accepted disposition (a): a return above net consumption for THIS component line must refuse SQLSTATE 22023 and leave the consumed counter, stock, material transactions and return journal unchanged (zero writes). The batch fix must hold the component row lock so concurrent returns cannot exceed the same bound.'),
 async () => {
   ready();
   const output = await newProduct('over-output', 'finished_good');
@@ -414,18 +421,39 @@ async () => {
   await seedStock(component, 10);
   const wo = await newWo(output, 1);
   await consume(wo, component, 6);
-  expect(await stockOf(component)).toBe(4);
-  await returnMat(wo, component, 10);
-  expect(await consumedOf(wo, component)).toBe(0);
-  expect(await stockOf(component)).toBe(14);
-  const txns = (await db!.client.query(
-    "select quantity::numeric q from public.manufacturing_material_transactions where work_order_id=$1 and transaction_type='return'", [wo],
-  )).rows;
-  expect(txns.map((t: any) => Number(t.q))).toEqual([10]);
-  const journal = await journalByDescription(`Work order ${await woNumberOf(wo)} — materials returned from production`);
-  expect(journal).toBeTruthy();
-  expect(journal!.dr).toBe(100);
-  expect(journal!.cr).toBe(100);
+  const returnDescription = `Work order ${await woNumberOf(wo)} — materials returned from production`;
+  const before = {
+    consumed: await consumedOf(wo, component),
+    stock: await stockOf(component),
+    transactions: Number((await db!.client.query(
+      "select count(*)::int n from public.manufacturing_material_transactions where work_order_id=$1 and transaction_type='return'", [wo],
+    )).rows[0].n),
+    journals: Number((await db!.client.query(
+      'select count(*)::int n from public.journal_entries where description=$1', [returnDescription],
+    )).rows[0].n),
+  };
+  let caught: { code?: string; message?: string } | undefined;
+  try { await returnMat(wo, component, 10); }
+  catch (error) { caught = error as { code?: string; message?: string }; }
+  const after = {
+    consumed: await consumedOf(wo, component),
+    stock: await stockOf(component),
+    transactions: Number((await db!.client.query(
+      "select count(*)::int n from public.manufacturing_material_transactions where work_order_id=$1 and transaction_type='return'", [wo],
+    )).rows[0].n),
+    journals: Number((await db!.client.query(
+      'select count(*)::int n from public.journal_entries where description=$1', [returnDescription],
+    )).rows[0].n),
+  };
+  if (!caught) {
+    throw new ObservedFailure(
+      `Over-return was accepted; required SQLSTATE 22023. before=${JSON.stringify(before)} after=${JSON.stringify(after)}.`,
+    );
+  }
+  if (caught.code !== '22023') {
+    throw new ObservedFailure(`Over-return refused with ${caught.code ?? 'no SQLSTATE'}; required SQLSTATE 22023.`);
+  }
+  expect(after).toEqual(before);
 });
 
 test(meta('MFG.RETEX.DOUBLE-RETURN',

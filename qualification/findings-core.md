@@ -209,16 +209,16 @@ audit-window check: `round-6-review.md` §8.9.
 
 ---
 
-## CORE-006 — Sent/paid invoices can lack an issuance journal; negative-AR investigation open
+## CORE-006 — Invoice headers can lack issuance evidence; negative trade debtors are driven by reversed sale journals, not builder drafts
 
 | Field | Value |
 | :-- | :-- |
 | **ID** | CORE-006 |
-| **Severity** | **P0 — financial integrity.** The principal has confirmed that the affected production population includes real customers. Issued or paid customer invoices can lack the corresponding issuance-side AR/revenue journal, making invoice and general-ledger states diverge. |
-| **Status** | **OPEN — confirmed real-customer production impact; Core NOT VERIFIED.** No corrections, postings, status changes, or backfills are authorised for affected customers. Remediation must be server-side and prospective; any historical remediation requires a separate authorised reconciliation decision. |
-| **Finding** | The production read-only scan found paid invoices whose direct `journal_entry_id` is null and for which no non-settlement invoice-source journal exists. The negative trade-receivables case is explained in part by this missing-issuance population plus a settlement journal: payment settlement reduces 1131 even where the issuance debit never posted. This is distinct from CONSTR-001, for which real-business construction exposure was not evidenced. |
-| **Evidence pointer** | Session A2 and Session B production read-only invoice/AR lifecycle scans. The invoice-payment command accepts a locked invoice in any status except `void`/`credit_note`; it does not require an issuance journal. It updates status and posts the settlement atomically, and only fills an otherwise-null `invoices.journal_entry_id` with that settlement entry. Customer identities, document identifiers, dates, counts, and financial values were reported directly to the principal and deliberately are not repeated in this repository register. |
-| **WP mapping** | Session B design/reconciliation: decide and implement a server-side issuance/settlement invariant that preserves idempotency and period-lock atomicity. A narrow guard refusing payment merely because `journal_entry_id` is null is unsafe: it would block valid draft-payment paths and misclassify invoices whose field points to a settlement entry rather than an issuance entry. Establish issuance evidence by deterministic posting key/source, prevent future payment without issued evidence, and test general invoice, construction, quick-sale/POS, healthcare, offline replay, partial payment, and period-lock paths. Historical records remain read-only unless separately authorised. |
+| **Severity** | **P0 — financial integrity.** The principal has confirmed real-customer production impact. Invoice headers and their AR/revenue evidence can diverge, so customer-document and general-ledger states cannot be treated as interchangeable. |
+| **Status** | **OPEN — confirmed real-customer production impact; Core NOT VERIFIED.** No corrections, postings, status changes, reversals, voids, or backfills are authorised for affected customers. Remediation must be server-side and prospective; any historical remediation requires a separate authorised reconciliation decision. |
+| **Finding** | The production read-only scan found paid headers with no issuance-side AR/revenue journal evidence. It also corrected the negative-trade-debtors explanation: **draft builder entries are not ledger postings and do not drive the signed ledger bridge.** The negative balance is driven by invoice sale journals that were marked `reversed` while related receipt-side entries remained posted (with the mirror-image receipt-reversed/sale-remains condition also present). Under the accounting bridge, both `posted` and `reversed` journal entries are included so a complete original/reversal pair nets to zero; a one-sided reversal leaves the surviving side. Missing issuance evidence remains a distinct header/ledger integrity condition, not the explanation for that negative balance. This is distinct from CONSTR-001, for which real-business construction exposure was not evidenced. |
+| **Evidence pointer** | Read-only production invoice/AR lifecycle and journal-status scans; report-rule classification recorded in the private principal worksheet. The current payment command locks the invoice, validates amount/status, posts a keyed settlement atomically, and can populate an otherwise-null `invoices.journal_entry_id` with that settlement entry; that field is therefore not reliable issuance evidence. Customer identities, document identifiers, dates, counts, and financial values were reported directly to the principal and deliberately are not repeated in this repository register. |
+| **WP mapping** | Establish deterministic issuance evidence by posting key/source rather than `invoices.journal_entry_id`; preserve idempotency and period-lock atomicity; and test general invoice, construction, quick-sale/POS, healthcare, offline replay, partial payment, reversal, void, and period-lock paths. A narrow payment guard based only on a null `journal_entry_id` is unsafe: it can block valid draft-payment paths and misclassify a settlement pointer as issuance. Historical records remain read-only unless separately authorised. |
 
 ---
 
@@ -232,3 +232,39 @@ audit-window check: `round-6-review.md` §8.9.
 | **Finding** | Production `public.audit_log.resource_id` is nullable `uuid`; the repository base schema and generated client type declare nullable `text`. The verified default-level difference is `occurred_at`: production supplies `now()` while the repository base declaration has no default. The repository's later IP-address-nullability migration aligns that attribute, so it is not an outstanding difference. |
 | **Evidence pointer** | Session A2 production `information_schema.columns` comparison against the repository's `20250101000000_base_schema.sql` and later migrations, 2026-12-04. Production verifier failure occurs where its text-only hash helper receives the UUID column without an explicit cast. |
 | **WP mapping** | Do not apply a cast-only verifier repair. In the mandated versioned cut-over design, record which verifier/hash contract applies to each resource/time range, retain all historical audit rows unchanged, and align the schema/type contract with an explicit compatibility plan and regression coverage. |
+
+---
+
+# R7 invoice/reversal read-only production registrations (2026-12-04)
+
+*Scope of this record: observed production state and repository/live-function definition review only. No customer identifiers, document identifiers, balances, account values, actor names, production DML, RPC mutation, backfill, posting, void, reversal, or configuration change is recorded here.*
+
+## CORE-008 — Invoice-linked reversals and generic void handling can leave one-sided accounting, header/ledger divergence, and a misleading bank-reconciliation book balance
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | CORE-008 |
+| **Severity** | **P0 — financial integrity.** The principal has confirmed real-customer production impact. A customer-facing reconciliation surface can retain the posted reversal side while excluding the original marked `reversed`, and observed invoice histories include one-sided reversal/void outcomes. |
+| **Status** | **OPEN — Core NOT VERIFIED.** Production investigation was read-only. No historical correction is authorised. |
+| **Finding** | `reverse_journal_entry` atomically creates and posts a mirror entry and marks one original journal `reversed`, but it is not an invoice-void command. The generic client path invokes that RPC and then performs payment back-out, header status mutation, source voiding, stock work, and audit work in later calls; some of those steps are separately error-handled or best-effort. It is therefore not one server transaction for an invoice lifecycle. The canonical POS-only `void_pos_sale_command` is a different, server-side atomic correction command and does not provide a general-invoice void path. Independently, `get_bank_gl_book_balance` and `get_bank_reconciliation_gl_lines` filter `je.status = 'posted'`: they exclude an original after it becomes `reversed` but retain the posted mirror. This is not a literal double count; it is a unilateral reversal effect in bank-reconciliation figures. |
+| **Evidence pointer** | Read-only production `pg_get_functiondef` for `reverse_journal_entry`, `void_pos_sale_command`, `get_bank_gl_book_balance`, and `get_bank_reconciliation_gl_lines`; repository: `src/dal/repositories/JournalRepository.ts`, `src/services/posService.ts`, and `supabase/migrations/20261110000001_p4b2_bank_reconciliation_matching.sql`. The private worksheet records the observed header/ledger patterns without reproducing customer data here. |
+| **WP mapping** | First mergeable PR: **only** a server-side live-path reversal guard that refuses an invoice-linked journal reversal before it can write a one-sided pair, with zero-write/authorisation/period-lock regression coverage. Subsequent separately reviewed PRs: an atomic generic invoice-void command; consistent bank-reconciliation treatment; and a header-vs-ledger integrity check. Do not make client-side orchestration, report-only filtering, or a historical-data repair the substitute for the guard. |
+
+---
+
+## CORE-009 — Historical overpayment remains visible; the current payment command refuses it, but prior/direct paths were not equivalent
+
+| Field | Value |
+| :-- | :-- |
+| **ID** | CORE-009 |
+| **Severity** | **P1 — financial integrity.** A paid invoice can retain a negative amount due when legacy payment rows exceed its invoice total. |
+| **Status** | **OPEN — historical reconciliation decision required; no production mutation authorised.** |
+| **Finding** | The read-only production evidence shows an historical four-payment sequence that exceeds its invoice total. Its payment rows lack the current command's client key and settlement-journal link and predate that command's introduction. The current `record_invoice_payment(jsonb, uuid)` locks the invoice and rejects a positive amount greater than the outstanding balance plus the documented tolerance, before inserting a payment or posting settlement. Therefore the present command is not evidence that the historic overpayment was accepted by it; the historical/direct-write path must remain separately reconciled. |
+| **Evidence pointer** | Read-only production payment-row/timestamp/linkage scan; repository/live definition `supabase/migrations/20261011000002_ic_atomic_payment_commands.sql` and `src/dal/repositories/InvoiceRepository.ts`. Customer identifiers and values are intentionally omitted. |
+| **WP mapping** | Preserve the locked overpayment refusal across all payment entry points; add concurrent/no-write rejection coverage and a reconciliation report for pre-command rows. Do not silently clamp, delete, rewrite, or reclassify historical payments without an authorised accounting decision. |
+
+---
+
+## Current Core disposition (R7 invoice/reversal update)
+
+**Core remains NOT VERIFIED.** CORE-006 and CORE-008 are open P0 financial-integrity findings with confirmed real-customer impact; CORE-009 and the existing CORE-001/002/005/007 records remain independently open. The register records no production remediation in this session.

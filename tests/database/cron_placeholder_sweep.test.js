@@ -1,3 +1,4 @@
+// R13 legacy-port: configurable local fixture settings are supplied by tests/release/legacy-database-runner.mjs.
 // Pre-deploy verification for the pg_cron privilege contract.
 //
 // WHY THIS EXISTS
@@ -68,8 +69,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MIG_DIR =
   process.env.LEDGR_MIGRATIONS_DIR ?? path.resolve(__dirname, '../../supabase/migrations');
 const MIGRATION = '20261017000000_subscription_expiry_enforcement.sql';
-const PORT = 54361;
-const DATA_DIR = '/tmp/pgtest-cron-sweep/data';
+const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54361);
+const DATA_DIR = process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/pgtest-cron-sweep/data';
 
 let pass = 0;
 let failures = 0;
