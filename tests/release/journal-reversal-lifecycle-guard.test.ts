@@ -423,12 +423,31 @@ async function isDocumentControlled(entryId: string): Promise<boolean> {
   return result.rows[0].document_controlled === true;
 }
 
+async function eligibilityError(
+  role: 'anon' | 'authenticated',
+  userId: string | null,
+  entryId: string,
+): Promise<{ code?: string; message?: string }> {
+  const { database } = requireState();
+  try {
+    await database.asRole(
+      role,
+      userId,
+      'SELECT public.is_journal_entry_document_controlled($1)',
+      [entryId],
+    );
+  } catch (error) {
+    return error as { code?: string; message?: string };
+  }
+  throw new Error('Expected document-control eligibility call to be refused.');
+}
+
 test(meta(
   'REVERSAL.UI.ELIGIBILITY.SERVER-PREDICATE',
-  'The read-only server predicate reports document control for every guarded invoice/supplier-bill shape and false for a manual journal; anon cannot execute it.',
+  'The read-only server predicate reports document control for every guarded invoice/supplier-bill shape and false for a manual journal.',
   'supabase/migrations/20270201000000_journal_document_control_eligibility.sql',
 ), async () => {
-  const { database, reversalFixture } = requireState();
+  const { reversalFixture } = requireState();
   const controlled = [
     reversalFixture.invoiceIssuance,
     reversalFixture.invoiceReceipt,
@@ -447,17 +466,60 @@ test(meta(
     expect(await isDocumentControlled(entryId)).toBe(true);
   }
   expect(await isDocumentControlled(reversalFixture.manual)).toBe(false);
+});
 
+test(meta(
+  'REVERSAL.UI.ELIGIBILITY.PRIVILEGE-AND-TENANT-ISOLATION',
+  'The public eligibility RPC grants EXECUTE only to authenticated/service_role, an anonymous caller is refused, and another organisation cannot distinguish an existing foreign journal from a random UUID.',
+  'supabase/migrations/20270201000000_journal_document_control_eligibility.sql',
+), async () => {
+  const { database, reversalFixture } = requireState();
   const privileges = await database.client.query(`
     SELECT
       has_function_privilege('anon', 'public.is_journal_entry_document_controlled(uuid)', 'execute') AS anon_execute,
       has_function_privilege('authenticated', 'public.is_journal_entry_document_controlled(uuid)', 'execute') AS authenticated_execute,
-      has_function_privilege('service_role', 'public.is_journal_entry_document_controlled(uuid)', 'execute') AS service_role_execute
+      has_function_privilege('service_role', 'public.is_journal_entry_document_controlled(uuid)', 'execute') AS service_role_execute,
+      EXISTS (
+        SELECT 1
+        FROM pg_proc p
+        CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) AS acl
+        WHERE p.oid = 'public.is_journal_entry_document_controlled(uuid)'::regprocedure
+          AND acl.grantee = 0
+          AND acl.privilege_type = 'EXECUTE'
+      ) AS public_execute,
+      has_function_privilege('anon', 'ledgr_private.is_journal_entry_document_controlled(uuid)', 'execute') AS anon_private_execute,
+      has_function_privilege('authenticated', 'ledgr_private.is_journal_entry_document_controlled(uuid)', 'execute') AS authenticated_private_execute,
+      has_function_privilege('service_role', 'ledgr_private.is_journal_entry_document_controlled(uuid)', 'execute') AS service_role_private_execute
   `);
   expect(privileges.rows[0]).toEqual({
     anon_execute: false,
     authenticated_execute: true,
     service_role_execute: true,
+    public_execute: false,
+    anon_private_execute: false,
+    authenticated_private_execute: false,
+    service_role_private_execute: false,
+  });
+
+  const anonymous = await eligibilityError('anon', null, reversalFixture.manual);
+  expect(anonymous.code).toBe('42501');
+
+  const foreignJournal = await eligibilityError(
+    'authenticated',
+    identities.B_owner.id,
+    reversalFixture.manual,
+  );
+  const randomUuid = await eligibilityError(
+    'authenticated',
+    identities.B_owner.id,
+    'ffffffff-ffff-4fff-8fff-ffffffffffff',
+  );
+  const foreignResult = { code: foreignJournal.code, message: foreignJournal.message };
+  const randomResult = { code: randomUuid.code, message: randomUuid.message };
+  expect(foreignResult).toEqual(randomResult);
+  expect(foreignResult).toEqual({
+    code: 'P0002',
+    message: 'Journal entry was not found or is not available for reversal eligibility.',
   });
 });
 

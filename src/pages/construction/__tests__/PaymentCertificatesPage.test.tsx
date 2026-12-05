@@ -158,4 +158,22 @@ describe('PaymentCertificatesPage', () => {
       advanceRecovery: 100, penaltyDeductions: 25, otherDeductions: 10,
     }));
   });
+
+  it('shows a paid-certificate cancellation refusal exactly as the server returned it', async () => {
+    const message = 'Only unpaid draft or issued certificates can be cancelled.';
+    mocks.listCertificates.mockResolvedValue([{
+      ...certificate,
+      status: 'issued',
+      paid_amount: 0,
+      paid_date: null,
+    }]);
+    mocks.cancelCertificate.mockRejectedValue(new Error(message));
+    renderPage();
+    await screen.findByRole('option', { name: project.name });
+    fireEvent.change(screen.getByLabelText(en.construction.certificates.selectProject), { target: { value: project.id } });
+
+    fireEvent.click(await screen.findByRole('button', { name: en.construction.certificates.cancelCertificate }));
+    expect((await screen.findByRole('alert')).textContent).toBe(message);
+    expect(screen.queryByText(en.construction.certificates.errors.cancelFailed)).toBeNull();
+  });
 });

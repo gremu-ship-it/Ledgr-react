@@ -31,4 +31,16 @@ describe('ConstructionCertificatesRepository', () => {
     });
     expect(rpc).toHaveBeenNthCalledWith(3, 'cancel_payment_certificate', { p_certificate_id: 'cert-1' });
   });
+
+  it('passes a paid-certificate state refusal through verbatim', async () => {
+    const message = 'Only unpaid draft or issued certificates can be cancelled.';
+    const { repo } = repository(vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: '55000', message },
+    }));
+
+    const refusal = await repo.cancel('cert-paid').catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(Error);
+    expect((refusal as Error).message).toBe(message);
+  });
 });

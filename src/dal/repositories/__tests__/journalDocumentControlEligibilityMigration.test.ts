@@ -6,24 +6,47 @@ const MIGRATION = readFileSync(
   'utf8',
 ).toLowerCase();
 
-const functionBody = MIGRATION
-  .split('create or replace function public.is_journal_entry_document_controlled')[1]
-  .split('$$;')[0];
+function bodyAfter(signature: string): string {
+  return MIGRATION.split(signature)[1].split('$$;')[0];
+}
+
+const privatePredicate = bodyAfter('create or replace function ledgr_private.is_journal_entry_document_controlled');
+const reverseJournal = bodyAfter('create or replace function public.reverse_journal_entry');
+const publicEligibility = bodyAfter('create or replace function public.is_journal_entry_document_controlled');
+
+const count = (needle: string) => MIGRATION.split(needle).length - 1;
 
 describe('journal document-control eligibility migration', () => {
-  it('keeps document-control inference in one read-only, server-authorized predicate', () => {
-    expect(MIGRATION).toContain('create or replace function public.is_journal_entry_document_controlled');
-    expect(MIGRATION).toContain('returns boolean');
-    expect(MIGRATION).toContain('stable');
-    expect(MIGRATION).toContain('security definer');
-    expect(MIGRATION).toContain('auth.uid()');
-    expect(MIGRATION).toContain('can_write_financial_data(v_journal.business_id)');
-    expect(MIGRATION).toContain('can_access_branch(v_journal.business_id, v_journal.branch_id)');
-    expect(MIGRATION).toContain('from public.invoices');
-    expect(MIGRATION).toContain('from public.invoice_payments');
-    expect(MIGRATION).toContain('from public.expenses');
-    expect(MIGRATION).toContain('from public.expense_payments');
-    expect(functionBody).not.toMatch(/\b(insert|update|delete)\s+(into|public\.)/);
+  it('keeps all lifecycle link inference in one private, read-only predicate', () => {
+    expect(MIGRATION).toContain('create or replace function ledgr_private.is_journal_entry_document_controlled');
+    expect(privatePredicate).toContain('returns boolean');
+    expect(privatePredicate).toContain('stable');
+    expect(privatePredicate).toContain('security definer');
+    expect(privatePredicate).toContain('from public.invoices');
+    expect(privatePredicate).toContain('from public.invoice_payments');
+    expect(privatePredicate).toContain('from public.expenses');
+    expect(privatePredicate).toContain('from public.expense_payments');
+    expect(privatePredicate).not.toMatch(/\b(insert|update|delete)\s+(into|public\.)/);
+
+    // The four source-table rules appear once: only in the private predicate,
+    // never separately in the guard or browser-facing wrapper.
+    for (const relation of [
+      'from public.invoices',
+      'from public.invoice_payments',
+      'from public.expenses',
+      'from public.expense_payments',
+    ]) {
+      expect(count(relation)).toBe(1);
+    }
+    expect(reverseJournal).toContain('ledgr_private.is_journal_entry_document_controlled(v_original.id)');
+    expect(publicEligibility).toContain('return ledgr_private.is_journal_entry_document_controlled(v_journal.id)');
+  });
+
+  it('authorizes the public wrapper without disclosing another organisation journal', () => {
+    expect(publicEligibility).toContain('auth.uid()');
+    expect(publicEligibility).toContain('public.can_write_financial_data(j.business_id)');
+    expect(publicEligibility).toContain('public.can_access_branch(j.business_id, j.branch_id)');
+    expect(publicEligibility).toContain('journal entry was not found or is not available for reversal eligibility.');
   });
 
   it('permits only authenticated server callers, never anon or PUBLIC', () => {
@@ -32,6 +55,9 @@ describe('journal document-control eligibility migration', () => {
     );
     expect(MIGRATION).toContain(
       'grant execute on function public.is_journal_entry_document_controlled(uuid)\n  to authenticated, service_role;',
+    );
+    expect(MIGRATION).toContain(
+      'revoke all on function ledgr_private.is_journal_entry_document_controlled(uuid)\n  from public, anon, authenticated, service_role;',
     );
   });
 });
