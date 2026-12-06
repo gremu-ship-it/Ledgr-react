@@ -4,8 +4,8 @@
 // grant or through PUBLIC (option 2 of the 2026-12-06 incident).
 //
 // This suite covers the SWEEP ONLY. The handle_new_user / on_auth_user_created
-// adoption and audit_log.actor_context attribution that used to be listed here
-// are PR B and are not on this branch, so nothing below claims to test them.
+// adoption and audit_log.actor_context attribution belong to a separate change
+// and are not on this branch, so nothing below claims to test them.
 //
 // The migration only does something when the roles actually hold the grants it
 // revokes, so this suite applies the hosted project's public-schema default
