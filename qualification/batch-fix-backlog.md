@@ -4,6 +4,12 @@
 
 **Revised placement:** Backlog §5 is **Session 8** and gets its own PR. Backlog §3 is **Session R** only after the principal records the restore drill; it prepares migration renumbering only, and the principal applies any migration. Session R is not started by this record.
 
+## Public object grant review — open
+
+| Finding | Status / next action |
+| --- | --- |
+| Hosted public-object defaults can leave privileges beyond a migration's explicit grants; `v_active_invoice_payments` has authenticated and service-role write privileges despite the migration's SELECT grant. | Open. Revoke all view grants from PUBLIC, anon, authenticated and service_role, then grant SELECT to authenticated and service_role in the planned shared-plumbing migration; test write refusal. Complete the read-only production inventory and compare the intent and effective anon/authenticated grants of every public table, view and function created by migrations from `20270114000000` onward. The inventory is not yet complete, so this row is not an exhaustive list of differences. With hosted-style defaults, the local release gate also reports `CORE.BRANCH.INVENTORY-LOCATION-SCOPE`, `R08.SHIFT.CLOSE-IMMUTABLE`, `TAXCONFIG.POLICY.PREDICATES`, and `TAXCONFIG.SCHEMA.INVARIANTS` as failing; investigate whether their assumptions or deployed grants differ before changing any controls. |
+
 ## 1. Remove the MRN from the contact prefill (Health)
 
 Patient-contact prefill/creation carries the MRN (medical record number) into the contact name/context. Related context: HEALTH-004 records the Tier-3 demo seed's earlier MRN-bearing contact-name convention (`scripts/demo/seed_healthcare_payer_contacts.sql`); the seed remains under the do-not-run-on-production directive. **Session-1 settled decision:** a patient-contact name must not contain a medical-record number. Locate the prefill source (patient → contact mapping in the healthcare billing/contact flows) and remove the MRN from it; ensure the demo-seed contract follows the same rule. PHI-minimisation motive (patient identifiers should not leak into generic contact records). This is queued implementation only; no seed run or production update is authorised here.
