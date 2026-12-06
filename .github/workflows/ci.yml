@@ -82,7 +82,19 @@ jobs:
   release-evidence:
     name: Isolated release evidence (R13)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 20, not 10. Measured wall-clock for `npm run test:release`: 547s on
+    # 331223a, 717s after #406 (which added a 42-assertion suite that replays the
+    # full 252-migration corpus, plus an ACL-comparison test that revokes and
+    # re-grants every public function). At 10 the job timed out on main -- the
+    # run was cancelled mid-step at 10m17s on all three attempts, which reads as
+    # a cancel rather than a failure. The suite itself is green: 1112 PASS,
+    # 0 FAIL, 47 BLOCKED on both trees.
+    #
+    # This is headroom, not a fix for slowness. The real cost is the legacy-port
+    # replay (each of ~15 suites builds a fresh database from 252 migrations), and
+    # sharding or caching that is the follow-up. 20 matches the healthcare-nightly
+    # job below.
+    timeout-minutes: 20
     # No deployment environment, secrets, external database or provider credentials.
     steps:
       - uses: actions/checkout@v7
