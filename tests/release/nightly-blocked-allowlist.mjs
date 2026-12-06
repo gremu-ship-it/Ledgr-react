@@ -32,8 +32,6 @@ export const nightlyBlockedAllowlist = Object.freeze([
   'OFFLINE.CONFLICT',
   'OFFLINE.MULTITAB',
   'PRIV.INVITATION',
-  'PRIV.MEMBERSHIP',
-  'PRIV.PROFILE',
   'PRIV.RECOVERY',
   'R02.DEC-02.LEGITIMATE-PHONE-RECOVERY',
   'R02.PROVIDER-TOKEN.consumed',
@@ -51,6 +49,4 @@ export const nightlyBlockedAllowlist = Object.freeze([
   'R06.POS.STOCK.CONCURRENT',
   'R094.BROWSER.SERVER-REVALIDATION',
   'R094.BROWSER.SERVER-REVALIDATION.INVESTIGATION',
-  'TENANT.A.storage',
-  'TENANT.B.storage',
 ]);

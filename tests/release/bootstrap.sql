@@ -1,5 +1,6 @@
--- DISPOSABLE TEST PLATFORM ONLY. Not a product migration or deployed ACL model.
--- Based on tests/database/rls_security.test.js, without public grant-all defaults.
+-- DISPOSABLE TEST PLATFORM ONLY. Not a product migration.
+-- Model the production postgres-owner defaults for newly created public objects.
+-- Subsequent migrations may revoke or alter these privileges.
 create role anon nologin;
 create role authenticated nologin;
 create role service_role nologin bypassrls;
@@ -12,7 +13,12 @@ create function auth.uid() returns uuid language sql stable as $$
 create function auth.role() returns text language sql stable as $$
  select current_setting('request.jwt.claim.role', true) $$;
 grant usage on schema auth, public to anon, authenticated, service_role;
--- Do NOT grant application roles SELECT on auth.users or public table defaults.
+-- Do not grant application roles SELECT on auth.users. Match the hosted
+-- postgres role's public-schema defaults, including its TRUNCATE revocation.
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public revoke truncate on tables from anon, authenticated;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
 create schema storage;
 create table storage.buckets(id text primary key, name text, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
 create table storage.objects(id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid, created_at timestamptz default now());

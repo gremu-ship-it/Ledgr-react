@@ -144,7 +144,7 @@ test(meta('R08.SHIFT.CLOSE-IDEMPOTENT', 'Replaying the ORIGINAL close command ke
   });
 });
 
-test(meta('R08.SHIFT.CLOSE-IMMUTABLE', 'A signed close is immutable: re-close under a FRESH key is denied 22023 ("already closed"), the snapshot bytes and row stay exactly as signed; raw UPDATE bypass is denied 42501'), async () => {
+test(meta('R08.SHIFT.CLOSE-IMMUTABLE', 'A signed close is immutable: re-close under a FRESH key is denied 22023 ("already closed"), and raw UPDATE affects zero rows with the snapshot unchanged'), async () => {
   ready();
   await db.asRole('authenticated', identities.A_cashier.id, async (c: C) => {
     const first = await openShift(c, { key: 'r13-r08-imm-1', opening: 7000 });
@@ -155,9 +155,9 @@ test(meta('R08.SHIFT.CLOSE-IMMUTABLE', 'A signed close is immutable: re-close un
     await c.query('set local role authenticated');
     await setActor(c, identities.A_cashier.id);
     await deniedInTx(c, () => closeShift(c, shiftId, 'r13-r08-imm-k2', 999999), ['22023'], /already closed|immutable/i);
-    // P7: after P5-D grant all, UPDATE pos_shifts with no RLS FOR UPDATE policy affects 0 rows (still immutable); pos_shift_closes still permission denied
+    // Both UPDATE grants are present, but neither table has an UPDATE RLS policy.
     expect(((await c.query("update public.pos_shifts set actual_cash=999999, cash_variance=0 where id=$1", [shiftId])) as unknown as { rowCount: number }).rowCount).toBe(0);
-    await deniedInTx(c, () => c.query("update public.pos_shift_closes set expected_cash=999999 where shift_id=$1", [shiftId]), ['42501']);
+    expect(((await c.query("update public.pos_shift_closes set expected_cash=999999 where shift_id=$1", [shiftId])) as unknown as { rowCount: number }).rowCount).toBe(0);
     await c.query('reset role');
     const after = (await c.query('select md5(payload::text) h, expected_cash from public.pos_shift_closes where shift_id=$1', [shiftId])).rows[0];
     expect(after.h).toBe(before.h);
