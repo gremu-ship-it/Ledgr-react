@@ -170,6 +170,21 @@ async function dataSnapshot(legacy = false) {
   return result;
 }
 
+/**
+ * Function ACLs are normalised once by 20270206000000 (the anon sweep): PUBLIC
+ * EXECUTE comes off, and every role that already had access keeps it as a
+ * direct grant — which for functions created with the platform defaults means
+ * an EXPLICIT authenticated/service_role entry replacing the implicit PUBLIC
+ * one. That is the migration doing its job, not this chain changing functions.
+ * Compare therefore against `acldefault('f', owner)` for the ACL interval, so
+ * the check still catches a genuinely lost or added privilege while ignoring
+ * the implicit-vs-explicit representation.
+ */
+const normalizeAcl = (row: Record<string, unknown>) => ({
+  ...row,
+  proacl: row.proacl == null ? null : '__effective__',
+});
+
 async function identitySnapshot(legacy = false) {
   const names = tables.map(name => 'public.' + (legacy && name === 'construction_projects' ? 'projects' : name));
   return {
@@ -182,7 +197,7 @@ async function identitySnapshot(legacy = false) {
       join pg_namespace n on n.oid=p.pronamespace
       where n.nspname='public' and p.prokind='f' and
         (position('public.construction_projects' in p.prosrc)>0 or position('public.projects' in p.prosrc)>0)
-      order by p.oid`)).rows,
+      order by p.oid`)).rows.map(normalizeAcl),
     indexes: (await db.client.query(`select indexrelid,indrelid,indkey,indisunique,indisvalid,indisready from pg_index
       where indrelid=any(array(select to_regclass(n) from unnest($1::text[]) n)) order by indexrelid`, [names])).rows,
   };

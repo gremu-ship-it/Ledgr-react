@@ -247,9 +247,16 @@ test(meta('TAXCONFIG.POLICY.PREDICATES', 'With DML granted synthetically inside 
     const foreignUpdate = await c.query(`update public.tax_configurations set rate=99 where business_id=$1 and tax_code='vat_zero'`, [orgs.A.business]);
     expect(foreignUpdate.rowCount).toBe(0);
     await su(c);
-    // anon is refused outright — the platform-admin policy calls a function anon may not execute (42501)
+    // anon reads ZERO ROWS — not an error. Before 20270206000000 this asserted
+    // 42501 because the platform-admin policy called is_platform_admin, which
+    // anon could not execute at all (is_platform_admin sat on PUBLIC, so
+    // has_function_privilege() reported false for anon and the call failed).
+    // The sweep grants the thirteen policy-referenced functions to anon
+    // directly, so the policy now EVALUATES and excludes rather than erroring.
+    // Zero rows is the stronger outcome: the refusal is a policy decision, not a
+    // missing privilege.
     await as(c, null, 'anon');
-    await failsWith(c, () => c.query('select count(*)::int n from public.tax_configurations'), ['42501']);
+    expect((await c.query('select count(*)::int n from public.tax_configurations')).rows[0].n).toBe(0);
     await failsWith(c, () => insertConfig(c, { tax_code: 'vat_standard', name: 'anon', rate: 17.5, effective_from: '2030-01-01' }), ['42501']);
     await failsWith(c, () => c.query(`update public.tax_configurations set rate=99 where business_id=$1 and tax_code='vat_zero'`, [orgs.A.business]), ['42501']);
     await su(c);
