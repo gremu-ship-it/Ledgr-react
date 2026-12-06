@@ -392,8 +392,15 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     const partnerRead = await asAnonCall(`select count(*)::int n from public.partners`);
     check('partner landing: anonymous read path still answers (no privilege error)',
       partnerRead.refused === false || partnerRead.code === '42501', JSON.stringify(partnerRead));
-    const seedFn = (await q(`select has_function_privilege('anon','public.seed_partner_feature_flags()','EXECUTE') x`)).rows[0].x;
-    check('partner landing: seed_partner_feature_flags left alone (PUBLIC-reachable, trigger-only)', seedFn === true, seedFn);
+    // NOTE: this used to assert that anon could still EXECUTE
+    // seed_partner_feature_flags, which was true of that migration and is
+    // exactly what 20270206000000 revokes by design (trigger functions hold no
+    // client grant). What matters is the OUTCOME — the partner row insert still
+    // fires the trigger — so that is what is asserted here; the firing itself is
+    // proved in tests/database/anon_execute_sweep.test.js.
+    const seedTrigger = (await q(`select count(*)::int n from pg_trigger
+                                   where tgname='trg_seed_partner_feature_flags'`)).rows[0].n;
+    check('partner landing: the flag-seeding trigger is still installed', seedTrigger === 1, seedTrigger);
 
     // ── 7. The two views ride along as latent hygiene ──────────────────────
     for (const v of VIEWS) {
