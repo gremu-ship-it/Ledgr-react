@@ -144,6 +144,12 @@ const contracts: Contract[] = [
     passMarker: '8B.4 STORAGE TESTS COMPLETE: 8 passed, 0 failed',
   },
   {
+    name: 'anon_rpc_incident.test.js',
+    id: 'LEGACY.PORT.ANON-RPC-INCIDENT',
+    expected: 'With hosted function-default grants applied locally, set_user_business_access and diagnose_user_login refuse anon, PUBLIC and authenticated callers while service_role and platform admins still execute; the in-body caller guard (session_user) is exercised with EXECUTE deliberately granted; and sign-up, invitation acceptance, login and the partner read path still work.',
+    passMarker: 'ANON RPC INCIDENT TESTS COMPLETE: 38 passed, 0 failed',
+  },
+  {
     name: 'read_view_isolation.test.js',
     id: 'LEGACY.PORT.READ-VIEW-ISOLATION',
     expected: 'With hosted public-schema default grants applied locally, business_members / v_asset_register / v_reorder_alerts are closed to anon+PUBLIC, business_members accepts no signed-in write, all three run as security_invoker with own-organisation and branch-scope rows only, the 12 business_members policies still gate manufacturing writes for members and refuse non-members, and login, a POS sale and a quick sale still work.',
