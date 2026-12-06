@@ -42,6 +42,7 @@ export const suites = {
   'r06-concurrent-2c.test.ts': 'r06-concurrent-2c.json',
   'ic-containment.test.ts': 'ic-containment.json',
   'journal-reversal-lifecycle-guard.test.ts': 'journal-reversal-lifecycle-guard.json',
+  'invoice-payment-reversal-reader-foundation.test.ts': 'invoice-payment-reversal-reader-foundation.json',
   'legacy-database-ports.test.ts': 'legacy-database-ports.json',
   'od-owner-decisions.test.ts': 'od-owner-decisions.json',
   'pl-period-approval.test.ts': 'pl-period-approval.json',

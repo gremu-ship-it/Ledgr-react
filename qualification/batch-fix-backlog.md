@@ -33,3 +33,7 @@ For each `(work_order_id, component_product_id)` material-return request, the cu
 ## 5. Enforce the Construction operating-model capability for project records
 
 **Placement: Session 8; one PR for this fix only.** A confirmed test organisation can hold construction projects without the `CONSTRUCTION` operating model. Add the capability/operating-model guard at the authoritative server-side project command boundary, with an acceptance test covering both refusal without the operating model and success with it. Do not infer customer classification from this backlog row or use customer names, document identifiers, or balances in repository evidence.
+
+## 6. Missing cancellation routes for linked documents
+
+**Recorded only — no route is implemented in this PR.** There is no verified cancellation route for construction valuation/retention invoices, claim-linked invoices, or generic credit notes. Preserve the linked accounting evidence and refuse an unavailable route rather than attempting a generic deletion or status edit. The user-facing wording for each unavailable route must say **“Contact support.”** A future command/design PR must establish the causal links, authority, accounting-period treatment, reversal journal behaviour, and zero-write refusal tests before adding any route.

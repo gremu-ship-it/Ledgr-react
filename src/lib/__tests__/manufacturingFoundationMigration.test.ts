@@ -48,7 +48,8 @@ describe('manufacturing foundation migration contract', () => {
     // safety guard; 20270130000000 links insurance providers to their AR customer
     // contact (HEALTH-004 Tier-1); 20270201000000 adds the journal document-control
     // eligibility RPC; 20270202000000 bounds manufacturing material returns by
-    // net consumed quantity (MFG-001).
+    // net consumed quantity (MFG-001); 20270203000000 adds the invoice-payment
+    // reversal-link guard and active-payment reader foundation.
     // Keep the migration head list below aligned with both lines.
     expect([
       '20261224000003',
@@ -140,6 +141,7 @@ describe('manufacturing foundation migration contract', () => {
       '20270130000000',
       '20270201000000',
       '20270202000000',
+      '20270203000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);
