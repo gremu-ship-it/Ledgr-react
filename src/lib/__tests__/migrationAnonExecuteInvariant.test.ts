@@ -121,11 +121,20 @@ describe('new migrations cannot re-grant anon or PUBLIC (§invariant)', () => {
     // dropped PUBLIC before the restore could see who had depended on it.
     expect(raw).toContain("REVOKE EXECUTE ON FUNCTION public.%I(%s) FROM PUBLIC");
     expect(raw).toContain("REVOKE EXECUTE ON FUNCTION public.%I(%s) FROM anon");
-    // a PUBLIC-only role must be restored explicitly, or it silently loses all
-    // 72 functions it could otherwise reach
-    expect(raw).toContain('TO supabase_auth_admin');
-    expect(raw).toContain('TO supabase_storage_admin');
-    expect(raw).toContain('TO authenticator');
+    // The restore must be driven off pg_roles, not a fixed list. A hand-written
+    // list of six restored only half of the twelve non-superuser roles that
+    // reach these functions through PUBLIC alone (measured on production:
+    // pgbouncer, supabase_admin, supabase_etl_admin, supabase_functions_admin,
+    // supabase_privileged_role, supabase_realtime_admin,
+    // supabase_replication_admin and cli_login_postgres were missed).
+    expect(raw).toMatch(/CROSS JOIN pg_roles r/);
+    expect(raw).toContain('_anon_sweep_role_grants');
+    expect(raw).toMatch(/FOR g IN\s*\n\s*SELECT rg\.rolname/);
+    // ...and no role name may be granted by hand in the loop body.
+    const sweep = raw.slice(raw.indexOf('DO $sweep$'), raw.indexOf('$sweep$;'));
+    expect(sweep).not.toMatch(/TO (supabase_auth_admin|supabase_storage_admin|authenticator|dashboard_user|pgbouncer)\b/);
+    // The pre-sweep grants must survive the migration, or there is no rollback.
+    expect(raw).toContain('ledgr_private.function_execute_rollback');
     // trigger functions additionally lose authenticated
     expect(raw).toContain("REVOKE EXECUTE ON FUNCTION public.%I(%s) FROM authenticated");
     const sql = sqlOf(file);

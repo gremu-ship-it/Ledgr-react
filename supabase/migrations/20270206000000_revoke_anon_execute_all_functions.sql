@@ -205,40 +205,37 @@ COMMENT ON FUNCTION public._anon_sweep_allowlist() IS
   'a SELECT/FOR ALL policy that applies to anon, on a relation anon can SELECT. '
   'Bookkeeping only: not callable by a client role (revoked below).';
 
--- Snapshot effective access BEFORE touching anything. The post-checks below
--- compare against this, rather than assuming every function was granted to
--- every role — some were created with a restricted ACL and never had
--- service_role EXECUTE (measured example: _ledgr_create_business_with_owner_core).
--- The snapshot covers EVERY role that matters, not just the two obvious ones.
--- MEASURED ON PRODUCTION 2026-12-06: of 446 non-extension public functions,
--- 72 carry PUBLIC EXECUTE, and for supabase_auth_admin, supabase_storage_admin
--- and authenticator that PUBLIC grant is the ONLY route to every one of the 72
--- (0 of them hold a direct grant; authenticated and service_role hold direct
--- grants on all 72). Removing PUBLIC without restoring them would silently
--- strip all three to 0. anon is recorded
--- too, so the migration can assert it really did lose access rather than
--- assume it.
+-- Snapshot effective access BEFORE touching anything, FOR EVERY ROLE that can
+-- reach a public function -- not a fixed list of the interesting ones.
+--
+-- MEASURED ON PRODUCTION 2026-12-06: 17 non-system roles exist, and 12
+-- non-superuser roles reach all 72 PUBLIC-granted functions through PUBLIC and
+-- through NOTHING ELSE (0 direct grants each):
+--
+--   authenticator, cli_login_postgres, dashboard_user, pgbouncer,
+--   supabase_admin, supabase_auth_admin, supabase_etl_admin,
+--   supabase_functions_admin, supabase_privileged_role,
+--   supabase_realtime_admin, supabase_replication_admin,
+--   supabase_storage_admin
+--
+-- An earlier version of this migration restored only six roles, all of them
+-- chosen by hand. Dropping PUBLIC would therefore have silently stripped six
+-- of those twelve to zero -- pgbouncer and supabase_admin among them -- while
+-- its own post-check compared against a snapshot taken before its own revokes
+-- and so could not see the loss. The role set is now read from pg_roles.
+--
+-- Superusers are excluded deliberately: ALTER DEFAULT PRIVILEGES cannot be
+-- executed for a superuser grantor ("not an existing role"), so the invariant
+-- covering supabase_admin is documented rather than attempted here.
 CREATE TEMP TABLE _anon_sweep_snapshot ON COMMIT DROP AS
   SELECT p.oid,
          p.proname,
-         p.prorettype = 'trigger'::regtype AS is_trigger,
-         -- has_function_privilege() raises 42704 when the role does not exist,
-         -- so every role that is not guaranteed to be present is guarded. On
-         -- production all six exist; on a repository-built database some do not.
-         CASE WHEN to_regrole('anon')                   IS NULL THEN false
-              ELSE has_function_privilege('anon',                   p.oid, 'EXECUTE') END AS anon_had,
-         CASE WHEN to_regrole('authenticated')          IS NULL THEN false
-              ELSE has_function_privilege('authenticated',          p.oid, 'EXECUTE') END AS auth_had,
-         CASE WHEN to_regrole('service_role')           IS NULL THEN false
-              ELSE has_function_privilege('service_role',           p.oid, 'EXECUTE') END AS svc_had,
-         CASE WHEN to_regrole('supabase_auth_admin')    IS NULL THEN false
-              ELSE has_function_privilege('supabase_auth_admin',    p.oid, 'EXECUTE') END AS auth_admin_had,
-         CASE WHEN to_regrole('supabase_storage_admin') IS NULL THEN false
-              ELSE has_function_privilege('supabase_storage_admin', p.oid, 'EXECUTE') END AS storage_admin_had,
-         CASE WHEN to_regrole('authenticator')          IS NULL THEN false
-              ELSE has_function_privilege('authenticator',          p.oid, 'EXECUTE') END AS authenticator_had,
-         CASE WHEN to_regrole('dashboard_user')         IS NULL THEN false
-              ELSE has_function_privilege('dashboard_user',         p.oid, 'EXECUTE') END AS dashboard_had
+         (p.prorettype = 'trigger'::regtype) AS is_trigger,
+         -- has_function_privilege() raises 42704 for a role that does not
+         -- exist, so the anon probe is guarded. Every other role probed here
+         -- comes from pg_roles and therefore exists by construction.
+         CASE WHEN to_regrole('anon') IS NULL THEN false
+              ELSE has_function_privilege('anon', p.oid, 'EXECUTE') END AS anon_had
     FROM pg_proc p
    WHERE p.pronamespace = 'public'::regnamespace
      AND p.prokind = 'f'
@@ -249,13 +246,43 @@ CREATE TEMP TABLE _anon_sweep_snapshot ON COMMIT DROP AS
           AND d.refclassid = 'pg_extension'::regclass
      );
 
+-- One row per (function, role) pair that currently holds EXECUTE, whatever the
+-- route. This is the rollback record AND the "who must be restored" set.
+CREATE TEMP TABLE _anon_sweep_role_grants ON COMMIT DROP AS
+  SELECT p.oid AS func_oid,
+         r.oid AS role_oid,
+         r.rolname,
+         has_function_privilege(r.oid, p.oid, 'EXECUTE') AS exec_at_snapshot,
+         EXISTS (SELECT 1
+                   FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                  WHERE a.grantee = r.oid AND a.privilege_type = 'EXECUTE') AS direct_grant,
+         EXISTS (SELECT 1
+                   FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                  WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE') AS via_public
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+   CROSS JOIN pg_roles r
+   WHERE n.nspname = 'public'
+     AND p.prokind = 'f'
+     AND r.rolname <> 'anon'
+     AND r.rolname NOT LIKE 'pg\_%'
+     AND NOT EXISTS (
+       SELECT 1 FROM pg_depend d
+        WHERE d.classid = 'pg_proc'::regclass
+          AND d.objid = p.oid
+          AND d.refclassid = 'pg_extension'::regclass
+     )
+     AND has_function_privilege(r.oid, p.oid, 'EXECUTE');
+
 DO $sweep$
 DECLARE
   r          RECORD;
   v_count    INT := 0;
   v_trigger  INT := 0;
   v_kept     INT := 0;
+  v_restored INT := 0;
   v_allow    BOOLEAN;
+  g          RECORD;
 BEGIN
   FOR r IN
     SELECT p.oid,
@@ -263,13 +290,7 @@ BEGIN
            p.oid::regprocedure::text AS sig,
            pg_get_function_identity_arguments(p.oid) AS args,
            s.is_trigger,
-           s.anon_had,
-           s.auth_had,
-           s.svc_had,
-           s.auth_admin_had,
-           s.storage_admin_had,
-           s.authenticator_had,
-           s.dashboard_had
+           s.anon_had
       FROM pg_proc p
       JOIN _anon_sweep_snapshot s ON s.oid = p.oid
      WHERE NOT EXISTS (
@@ -309,15 +330,23 @@ BEGIN
     EXECUTE format('REVOKE EXECUTE ON FUNCTION public.%I(%s) FROM PUBLIC',
                    r.proname, r.args);
 
-    -- Step 2: restore EVERY non-anon role from the snapshot, not only the ones
-    -- that held a direct grant. `had` is computed as "held EXECUTE by any
-    -- route, including PUBLIC", so this leaves each role exactly as it was.
-    IF r.auth_had       THEN EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO authenticated',          r.proname, r.args); END IF;
-    IF r.svc_had        THEN EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO service_role',           r.proname, r.args); END IF;
-    IF r.auth_admin_had THEN EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO supabase_auth_admin',    r.proname, r.args); END IF;
-    IF r.storage_admin_had THEN EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO supabase_storage_admin', r.proname, r.args); END IF;
-    IF r.authenticator_had THEN EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO authenticator',       r.proname, r.args); END IF;
-    IF r.dashboard_had  THEN EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO dashboard_user',         r.proname, r.args); END IF;
+    -- Step 2: restore EVERY role that held EXECUTE at snapshot time, by any
+    -- route. Driven off _anon_sweep_role_grants, which was built from pg_roles,
+    -- so it cannot silently miss a role the way a hand-written list did: on
+    -- production 12 non-superuser roles reach all 72 PUBLIC-granted functions
+    -- through PUBLIC alone, and a fixed list of six restored only half of them.
+    -- Roles holding EXECUTE directly are also re-granted — harmless (the grant
+    -- already exists) and it keeps this branch single-shaped.
+    FOR g IN
+      SELECT rg.rolname
+        FROM _anon_sweep_role_grants rg
+       WHERE rg.func_oid = r.oid
+         AND rg.exec_at_snapshot
+    LOOP
+      EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO %I',
+                     r.proname, r.args, g.rolname);
+      v_restored := v_restored + 1;
+    END LOOP;
 
     -- Step 3: anon. Revoke unconditionally (covers both a direct grant and the
     -- PUBLIC grant just dropped), then re-grant only where a policy that
@@ -348,10 +377,92 @@ BEGIN
     END IF;
   END LOOP;
 
-  RAISE NOTICE '20270206000000: closed % functions, kept % allowlisted, closed % trigger functions',
-    v_count, v_kept, v_trigger;
+  RAISE NOTICE '20270206000000: closed % functions, kept % allowlisted, closed % trigger functions, restored % (function, role) grants',
+    v_count, v_kept, v_trigger, v_restored;
 END
 $sweep$;
+
+-- ---------------------------------------------------------------------------
+-- 1b. PERSISTENT ROLLBACK RECORD.
+--
+-- The temp tables above are ON COMMIT DROP, so after this migration commits
+-- there is no record anywhere of what anon could execute. That is not good
+-- enough for a change that removes a privilege from 332 functions: the only
+-- way back would be a guess.
+--
+-- ledgr_private already exists on production, is owned by postgres, and grants
+-- USAGE to no client role (measured 2026-12-06: anon_usage=false,
+-- auth_usage=false), so it is the right home. Every function's pre-sweep
+-- effective EXECUTE set is written here BEFORE any revoke, one row per
+-- (function, role) that could execute it.
+--
+-- scripts/database/restore-anon-execute-all-functions.sql reads this table and
+-- restores every non-anon grant exactly, then reopens anon according to the
+-- snapshot. It is not run automatically and is not part of this migration.
+-- ---------------------------------------------------------------------------
+
+CREATE SCHEMA IF NOT EXISTS ledgr_private;
+
+REVOKE ALL ON SCHEMA ledgr_private FROM PUBLIC;
+REVOKE ALL ON SCHEMA ledgr_private FROM anon, authenticated, service_role;
+
+CREATE TABLE IF NOT EXISTS ledgr_private.function_execute_rollback (
+  sweep             text        NOT NULL,
+  applied_at        timestamptz NOT NULL DEFAULT now(),
+  function_oid      oid         NOT NULL,
+  function_sig      text        NOT NULL,
+  is_trigger        boolean     NOT NULL,
+  role_name         text        NOT NULL,
+  direct_grant      boolean     NOT NULL,
+  via_public        boolean     NOT NULL,
+  CONSTRAINT function_execute_rollback_pkey
+    PRIMARY KEY (sweep, function_oid, role_name)
+);
+
+COMMENT ON TABLE ledgr_private.function_execute_rollback IS
+  'Pre-sweep effective EXECUTE per (function, role), written by migration '
+  '20270206000000 before it revokes anything. Restore with '
+  'scripts/database/restore-anon-execute-all-functions.sql. Rows are keyed by '
+  'sweep so a later re-run appends rather than overwrites history.';
+
+REVOKE ALL ON TABLE ledgr_private.function_execute_rollback FROM PUBLIC;
+REVOKE ALL ON TABLE ledgr_private.function_execute_rollback FROM anon, authenticated, service_role;
+
+INSERT INTO ledgr_private.function_execute_rollback
+  (sweep, applied_at, function_oid, function_sig, is_trigger, role_name,
+   direct_grant, via_public)
+SELECT '20270206000000',
+       now(),
+       s.oid,
+       s.oid::regprocedure::text,
+       s.is_trigger,
+       rg.rolname,
+       rg.direct_grant,
+       rg.via_public
+  FROM _anon_sweep_snapshot s
+  JOIN _anon_sweep_role_grants rg ON rg.func_oid = s.oid
+ WHERE rg.exec_at_snapshot
+ON CONFLICT (sweep, function_oid, role_name) DO NOTHING;
+
+-- anon itself, recorded so the restore script knows what to reopen.
+INSERT INTO ledgr_private.function_execute_rollback
+  (sweep, applied_at, function_oid, function_sig, is_trigger, role_name,
+   direct_grant, via_public)
+SELECT '20270206000000', now(), s.oid, s.oid::regprocedure::text, s.is_trigger,
+       'anon',
+       EXISTS (SELECT 1 FROM pg_proc p
+                 JOIN aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                   ON true
+                WHERE p.oid = s.oid AND a.grantee = 'anon'::regrole
+                  AND a.privilege_type = 'EXECUTE'),
+       EXISTS (SELECT 1 FROM pg_proc p
+                 JOIN aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                   ON true
+                WHERE p.oid = s.oid AND a.grantee = 0
+                  AND a.privilege_type = 'EXECUTE')
+  FROM _anon_sweep_snapshot s
+ WHERE s.anon_had
+ON CONFLICT (sweep, function_oid, role_name) DO NOTHING;
 
 -- ---------------------------------------------------------------------------
 -- 2. Default privileges for functions created by postgres.
@@ -441,60 +552,34 @@ BEGIN
     RAISE EXCEPTION '20270206000000 post-check FAILED: PUBLIC still holds EXECUTE on: %', v_bad;
   END IF;
 
-  -- (c) No role other than anon may have lost effective access — checked for
-  --     all six roles that can reach public functions, against the snapshot.
-  SELECT string_agg(s.proname || ' (service_role)', ', ') INTO v_bad
-    FROM _anon_sweep_snapshot s
-   WHERE s.svc_had AND NOT s.is_trigger
-     AND to_regrole('service_role') IS NOT NULL
-     AND NOT has_function_privilege('service_role', s.oid, 'EXECUTE');
+  -- (c) No role other than anon may have lost effective access, for EVERY role
+  --     in pg_roles that held EXECUTE at snapshot time — not a fixed list.
+  --     Driven off _anon_sweep_role_grants, so a role nobody thought of is
+  --     still checked. This is the check that would have caught the earlier
+  --     version: it restored six roles by name and left the other six that reach
+  --     these functions only through PUBLIC with nothing.
+  SELECT string_agg(s.proname || ' (' || rg.rolname || ')', ', ' ORDER BY rg.rolname, s.proname)
+    INTO v_bad
+    FROM _anon_sweep_role_grants rg
+    JOIN _anon_sweep_snapshot s ON s.oid = rg.func_oid
+   WHERE rg.exec_at_snapshot
+     AND NOT s.is_trigger
+     AND NOT has_function_privilege(rg.role_oid, rg.func_oid, 'EXECUTE');
   IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '20270206000000 post-check FAILED: service_role lost EXECUTE on: %', v_bad;
+    RAISE EXCEPTION '20270206000000 post-check FAILED: roles lost EXECUTE they held before the sweep: %', v_bad;
   END IF;
 
-  SELECT string_agg(s.proname || ' (authenticated)', ', ') INTO v_bad
-    FROM _anon_sweep_snapshot s
-   WHERE s.auth_had AND NOT s.is_trigger
-     AND to_regrole('authenticated') IS NOT NULL
-     AND NOT has_function_privilege('authenticated', s.oid, 'EXECUTE');
+  -- (c2) ...and no role may have GAINED access either. The sweep is not
+  --      supposed to be an expansion for anyone.
+  SELECT string_agg(s.proname || ' (' || rg.rolname || ')', ', ' ORDER BY rg.rolname, s.proname)
+    INTO v_bad
+    FROM _anon_sweep_role_grants rg
+    JOIN _anon_sweep_snapshot s ON s.oid = rg.func_oid
+   WHERE NOT rg.exec_at_snapshot
+     AND NOT s.is_trigger
+     AND has_function_privilege(rg.role_oid, rg.func_oid, 'EXECUTE');
   IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '20270206000000 post-check FAILED: authenticated lost EXECUTE on: %', v_bad;
-  END IF;
-
-  SELECT string_agg(s.proname || ' (supabase_auth_admin)', ', ') INTO v_bad
-    FROM _anon_sweep_snapshot s
-   WHERE s.auth_admin_had
-     AND to_regrole('supabase_auth_admin') IS NOT NULL
-     AND NOT has_function_privilege('supabase_auth_admin', s.oid, 'EXECUTE');
-  IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '20270206000000 post-check FAILED: supabase_auth_admin lost EXECUTE on: %', v_bad;
-  END IF;
-
-  SELECT string_agg(s.proname || ' (supabase_storage_admin)', ', ') INTO v_bad
-    FROM _anon_sweep_snapshot s
-   WHERE s.storage_admin_had
-     AND to_regrole('supabase_storage_admin') IS NOT NULL
-     AND NOT has_function_privilege('supabase_storage_admin', s.oid, 'EXECUTE');
-  IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '20270206000000 post-check FAILED: supabase_storage_admin lost EXECUTE on: %', v_bad;
-  END IF;
-
-  SELECT string_agg(s.proname || ' (authenticator)', ', ') INTO v_bad
-    FROM _anon_sweep_snapshot s
-   WHERE s.authenticator_had
-     AND to_regrole('authenticator') IS NOT NULL
-     AND NOT has_function_privilege('authenticator', s.oid, 'EXECUTE');
-  IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '20270206000000 post-check FAILED: authenticator lost EXECUTE on: %', v_bad;
-  END IF;
-
-  SELECT string_agg(s.proname || ' (dashboard_user)', ', ') INTO v_bad
-    FROM _anon_sweep_snapshot s
-   WHERE s.dashboard_had
-     AND to_regrole('dashboard_user') IS NOT NULL
-     AND NOT has_function_privilege('dashboard_user', s.oid, 'EXECUTE');
-  IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '20270206000000 post-check FAILED: dashboard_user lost EXECUTE on: %', v_bad;
+    RAISE EXCEPTION '20270206000000 post-check FAILED: roles gained EXECUTE they did not hold before the sweep: %', v_bad;
   END IF;
 
   -- (d) Default privileges actually changed for postgres-created functions.
@@ -531,6 +616,7 @@ $postcheck$;
 -- ---------------------------------------------------------------------------
 
 DROP TABLE IF EXISTS _anon_sweep_snapshot;
+DROP TABLE IF EXISTS _anon_sweep_role_grants;
 
 -- The allowlist helper is bookkeeping, not an API: no client role may call it.
 REVOKE EXECUTE ON FUNCTION public._anon_sweep_allowlist() FROM anon, PUBLIC, authenticated;

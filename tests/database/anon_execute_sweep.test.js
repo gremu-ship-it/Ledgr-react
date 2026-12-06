@@ -48,6 +48,13 @@ async function main() {
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='supabase_auth_admin') THEN CREATE ROLE supabase_auth_admin NOLOGIN; END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='supabase_storage_admin') THEN CREATE ROLE supabase_storage_admin NOLOGIN; END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='dashboard_user') THEN CREATE ROLE dashboard_user NOLOGIN; END IF;
+    -- A role NOBODY would think to name. It reaches every PUBLIC-granted
+    -- function through PUBLIC and holds no direct grant, exactly like
+    -- pgbouncer, supabase_etl_admin, supabase_functions_admin and seven other
+    -- production roles. Its purpose is to fail if the restore loop is ever
+    -- changed back into a fixed list.
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='synthetic_public_only_role')
+      THEN CREATE ROLE synthetic_public_only_role NOLOGIN; END IF;
   END $$; GRANT anon, authenticated, service_role TO authenticator;`);
   await c.query(`CREATE SCHEMA IF NOT EXISTS auth;
     CREATE TABLE IF NOT EXISTS auth.users (id uuid primary key, email text, raw_user_meta_data jsonb, email_confirmed_at timestamptz, banned_until timestamptz, created_at timestamptz default now());
@@ -143,6 +150,10 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
   // Signature-keyed copy of anon's pre-migration EXECUTE set, for the
   // "the sweep never grants anon anything new" assertion.
   const BASELINE_ANON = new Set();
+  // A role whose ONLY route to these functions is PUBLIC. Named so that it is
+  // obviously not a real production role; its pre-sweep reach is captured in
+  // the BASELINE block below.
+  const PUBLIC_ONLY_ROLE = { name: 'synthetic_public_only_role', preSig: [], preDirect: null, preAnonHeld: null };
 
   // ── replay every migration in version order ───────────────────────────────
   const files = fs.readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort();
@@ -157,6 +168,20 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
       const rows = (await c.query(`select p.proname, ${sel}
         from pg_proc p where p.pronamespace='public'::regnamespace and p.prokind='f'`)).rows;
       for (const r of rows) for (const role of roles) BASELINE[role][r.proname] = r[role];
+      // Pre-sweep reach of the role that exists only to prove the PUBLIC-only
+      // restore path. Captured HERE, before the sweep runs, because afterwards
+      // the question "did it have a direct grant" is unanswerable.
+      PUBLIC_ONLY_ROLE.preSig = (await c.query(
+        `select p.oid::regprocedure::text s from pg_proc p
+          where p.pronamespace='public'::regnamespace and p.prokind='f'
+            and has_function_privilege($1, p.oid, 'EXECUTE')`, [PUBLIC_ONLY_ROLE.name])).rows.map((r) => r.s);
+      PUBLIC_ONLY_ROLE.preDirect = (await c.query(
+        `select count(*)::int n from pg_proc p
+          where p.pronamespace='public'::regnamespace and p.prokind='f'
+            and exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f',p.proowner))) a
+                         where a.grantee = $1::regrole and a.privilege_type='EXECUTE')`,
+        [PUBLIC_ONLY_ROLE.name])).rows[0].n;
+      PUBLIC_ONLY_ROLE.preAnonHeld = new Set(BASELINE_ANON);
       for (const sig of (await c.query(`select p.oid::regprocedure::text s from pg_proc p
         where p.pronamespace='public'::regnamespace and p.prokind='f'
           and has_function_privilege('anon', p.oid, 'EXECUTE')`)).rows) BASELINE_ANON.add(sig.s);
@@ -341,6 +366,66 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     }
     check('the baseline covered the function corpus', Object.keys(BASELINE.service_role).length > 50,
       Object.keys(BASELINE.service_role).length);
+
+    // ── 2b. The PUBLIC-only restore, asserted directly ─────────────────────
+    // This is the regression test for the ordering defect. The earlier version
+    // ran REVOKE ... FROM anon, PUBLIC first and then restored only roles that
+    // held a DIRECT grant. A role whose whole reach was PUBLIC therefore got
+    // nothing back, and the post-check could not see it because its snapshot
+    // was captured before the revoke.
+    //
+    // The premise is captured at baseline (PUBLIC_ONLY_ROLE.preDirect): if this
+    // role ever acquired a direct grant, the test would no longer be testing the
+    // PUBLIC route and says so.
+    check(`the corpus has a role whose only route is PUBLIC (${PUBLIC_ONLY_ROLE.name})`,
+      PUBLIC_ONLY_ROLE.preSig.length > 0, PUBLIC_ONLY_ROLE.preSig.length);
+    check(`${PUBLIC_ONLY_ROLE.name} held NO direct grant before the sweep — every route was PUBLIC`,
+      PUBLIC_ONLY_ROLE.preDirect === 0, PUBLIC_ONLY_ROLE.preDirect);
+    const roleLost = [];
+    for (const sig of PUBLIC_ONLY_ROLE.preSig) {
+      const ok = (await q(`select has_function_privilege($1, $2, 'EXECUTE') x`,
+        [PUBLIC_ONLY_ROLE.name, sig])).rows[0].x;
+      if (!ok) roleLost.push(sig);
+    }
+    check(`${PUBLIC_ONLY_ROLE.name} still holds EXECUTE on everything it held before the sweep — a PUBLIC-only role is restored, not stripped`,
+      roleLost.length === 0, `${roleLost.length} lost, e.g. ${roleLost.slice(0, 4).join(', ')}`);
+    check('PUBLIC itself no longer holds EXECUTE on any non-extension ordinary function',
+      (await q(`select count(*)::int n from pg_proc p
+                 where p.pronamespace='public'::regnamespace and p.prokind='f'
+                   and p.prorettype <> 'trigger'::regtype
+                   and not exists (select 1 from pg_depend d
+                                    where d.classid='pg_proc'::regclass and d.objid=p.oid
+                                      and d.refclassid='pg_extension'::regclass)
+                   and exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f',p.proowner))) a
+                                where a.grantee=0 and a.privilege_type='EXECUTE')`)).rows[0].n === 0);
+
+    // ── 2c. The persistent rollback record ─────────────────────────────────
+    const rollback = (await q(
+      `select count(*)::int n,
+              count(*) filter (where role_name='anon')::int anon_rows,
+              count(*) filter (where via_public and not direct_grant)::int via_public_only
+         from ledgr_private.function_execute_rollback where sweep='20270206000000'`)).rows[0];
+    check('ledgr_private.function_execute_rollback records the pre-sweep grants', rollback.n > 50, rollback.n);
+    check('the rollback record includes anon', rollback.anon_rows > 0, rollback.anon_rows);
+    check('the rollback record marks the PUBLIC-only grants it must restore',
+      rollback.via_public_only > 0, rollback.via_public_only);
+    // Only the allowlisted functions anon actually held are recorded: the record
+    // is "what anon could execute", not "what a policy mentions". An allowlisted
+    // function anon could not execute has nothing to roll back.
+    const allowHeld = [...allow].filter((sig) => PUBLIC_ONLY_ROLE.preAnonHeld.has(sig));
+    const rollbackAnon = (await q(
+      `select count(*)::int n from ledgr_private.function_execute_rollback
+        where sweep='20270206000000' and role_name='anon'
+          and function_sig = any($1::text[])`, [allowHeld])).rows[0].n;
+    check('the rollback record contains every allowlisted function anon held', rollbackAnon === allowHeld.length,
+      `${rollbackAnon} of ${allowHeld.length}`);
+    const privOnRollback = (await q(
+      `select has_schema_privilege('anon','ledgr_private','USAGE') a,
+              has_table_privilege('anon','ledgr_private.function_execute_rollback','SELECT') t,
+              has_table_privilege('authenticated','ledgr_private.function_execute_rollback','SELECT') b`)).rows[0];
+    check('no client role can read the rollback record',
+      privOnRollback.a === false && privOnRollback.t === false && privOnRollback.b === false,
+      JSON.stringify(privOnRollback));
 
     const authHas = async (name) => (await q(
       `select has_function_privilege('authenticated', p.oid, 'EXECUTE') x from pg_proc p
