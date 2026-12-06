@@ -146,8 +146,8 @@ const contracts: Contract[] = [
   {
     name: 'anon_execute_sweep.test.js',
     id: 'LEGACY.PORT.ANON-EXECUTE-SWEEP',
-    expected: 'With hosted function-default grants applied locally, anon can execute only the thirteen policy-allowlisted functions and nothing else, every allowlisted function still admits anon, PUBLIC holds no EXECUTE on any ordinary function, all six other roles keep the effective access recorded immediately before the sweep, trigger functions hold no client grant yet seed_partner_feature_flags still fires, and a logged-out partner lookup by slug returns rows with no error.',
-    passMarker: 'ANON EXECUTE SWEEP TESTS COMPLETE: 29 passed, 0 failed',
+    expected: 'With hosted function-default grants applied locally, anon executes only what the catalog-derived allowlist names and nothing else, the sweep grants anon no privilege it did not already hold, every allowlisted function anon already held still admits it, PUBLIC holds no EXECUTE on any ordinary function, all six other roles keep the effective access recorded immediately before the sweep, trigger functions hold no client grant yet seed_partner_feature_flags still fires, and a logged-out partner lookup by slug returns rows with no error.',
+    passMarker: 'ANON EXECUTE SWEEP TESTS COMPLETE: 33 passed, 0 failed',
   },
   {
     name: 'anon_rpc_incident.test.js',

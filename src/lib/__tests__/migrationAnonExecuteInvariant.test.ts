@@ -90,8 +90,24 @@ describe('new migrations cannot re-grant anon or PUBLIC (§invariant)', () => {
     expect(raw).toContain('_anon_sweep_allowlist');
     // signature-matched, so an overload added later is not silently allowlisted
     expect(raw).toContain('to_regprocedure');
-    const allow = raw.slice(raw.indexOf('_anon_sweep_allowlist()'), raw.indexOf('COMMENT ON FUNCTION public._anon_sweep_allowlist'));
+    // The extracted window is the function body only (from its CREATE to its
+    // COMMENT), so header prose describing what is NOT allowlisted does not
+    // register as an allowlist entry.
+    const allow = raw.slice(raw.indexOf('CREATE OR REPLACE FUNCTION public._anon_sweep_allowlist()'),
+                            raw.indexOf('COMMENT ON FUNCTION public._anon_sweep_allowlist'));
     expect(allow).not.toMatch(/create_business_with_owner|seed_new_business|run_ai_anomaly_scan/);
+    // The allowlist is DERIVED from the catalog, not a list of names in prose:
+    // it must read pg_policy and must not contain a hand-written signature
+    // array. A transcribed list is how the earlier version shipped six
+    // functions that no anon-applicable policy reaches.
+    expect(allow).toContain('pg_policy');
+    expect(allow).toContain("p.polcmd IN ('r', '*')");
+    // No hand-written signature literals. (The regex skips the function's own
+    // CREATE line, which necessarily contains 'public._anon_sweep_allowlist('.)
+    expect(allow.split('\n').filter(l => !l.includes('CREATE OR REPLACE FUNCTION')).join('\n'))
+      .not.toMatch(/'public\.[a-z_]+\(/);
+    // ...and the sweep only ever removes privilege.
+    expect(raw).toMatch(/v_allow := \(NOT r\.is_trigger\)\s*\n\s*AND r\.anon_had/);
   });
 
   it('the sweep migration closes anon for both direct grants and PUBLIC', () => {
@@ -100,7 +116,16 @@ describe('new migrations cannot re-grant anon or PUBLIC (§invariant)', () => {
     // string literals — asserted on the raw text, deliberately. The stripped
     // form is asserted for the non-dynamic statements below.
     const raw = readFileSync(`supabase/migrations/${file}`, 'utf8');
-    expect(raw).toContain("REVOKE EXECUTE ON FUNCTION public.%I(%s) FROM anon, PUBLIC");
+    // PUBLIC and anon are revoked separately: PUBLIC first, then the snapshot
+    // restore of the six non-anon roles, then anon. Revoking them together
+    // dropped PUBLIC before the restore could see who had depended on it.
+    expect(raw).toContain("REVOKE EXECUTE ON FUNCTION public.%I(%s) FROM PUBLIC");
+    expect(raw).toContain("REVOKE EXECUTE ON FUNCTION public.%I(%s) FROM anon");
+    // a PUBLIC-only role must be restored explicitly, or it silently loses all
+    // 72 functions it could otherwise reach
+    expect(raw).toContain('TO supabase_auth_admin');
+    expect(raw).toContain('TO supabase_storage_admin');
+    expect(raw).toContain('TO authenticator');
     // trigger functions additionally lose authenticated
     expect(raw).toContain("REVOKE EXECUTE ON FUNCTION public.%I(%s) FROM authenticated");
     const sql = sqlOf(file);

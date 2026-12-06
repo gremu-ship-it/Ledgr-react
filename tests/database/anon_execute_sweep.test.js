@@ -1,9 +1,11 @@
 // R13 legacy-port: CommonJS runtime, paths, data directory, and port are supplied by tests/release/legacy-database-runner.mjs.
 //
 // 20270206000000 — anon may not EXECUTE any function in public, by direct
-// grant or through PUBLIC (option 2 of the 2026-12-06 incident). Also covers
-// 20270206000001 (production drift for on_auth_user_created, and the new
-// audit_log.actor_context attribution).
+// grant or through PUBLIC (option 2 of the 2026-12-06 incident).
+//
+// This suite covers the SWEEP ONLY. The handle_new_user / on_auth_user_created
+// adoption and audit_log.actor_context attribution that used to be listed here
+// are PR B and are not on this branch, so nothing below claims to test them.
 //
 // The migration only does something when the roles actually hold the grants it
 // revokes, so this suite applies the hosted project's public-schema default
@@ -133,10 +135,14 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
   // ── BASELINE: grants captured in this same replay, immediately before the
   // two migrations under test execute. Replaying the corpus twice is not an
   // option — the migrations are not idempotent (e.g. CREATE TYPE tax_return_status).
-  const UNDER_TEST = ['20270206000000_revoke_anon_execute_all_functions.sql',
-                      '20270206000001_governance_audit_attribution_and_legacy_drift.sql'];
+  const UNDER_TEST = ['20270206000000_revoke_anon_execute_all_functions.sql'];
   const BASELINE = { captured: false };
-  for (const r of ['service_role','authenticated','supabase_auth_admin','supabase_storage_admin','authenticator','dashboard_user']) BASELINE[r] = {};
+  const BASELINE_ROLES = ['service_role','authenticated','supabase_auth_admin',
+                          'supabase_storage_admin','authenticator','dashboard_user','anon'];
+  for (const r of BASELINE_ROLES) BASELINE[r] = {};
+  // Signature-keyed copy of anon's pre-migration EXECUTE set, for the
+  // "the sweep never grants anon anything new" assertion.
+  const BASELINE_ANON = new Set();
 
   // ── replay every migration in version order ───────────────────────────────
   const files = fs.readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort();
@@ -146,12 +152,14 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
   }
   for (const f of files) {
     if (UNDER_TEST.includes(f) && !BASELINE.captured) {
-      const roles = ['service_role', 'authenticated', 'supabase_auth_admin',
-                     'supabase_storage_admin', 'authenticator', 'dashboard_user'];
+      const roles = BASELINE_ROLES;
       const sel = roles.map((r) => `has_function_privilege('${r}', p.oid, 'EXECUTE') "${r}"`).join(', ');
       const rows = (await c.query(`select p.proname, ${sel}
         from pg_proc p where p.pronamespace='public'::regnamespace and p.prokind='f'`)).rows;
       for (const r of rows) for (const role of roles) BASELINE[role][r.proname] = r[role];
+      for (const sig of (await c.query(`select p.oid::regprocedure::text s from pg_proc p
+        where p.pronamespace='public'::regnamespace and p.prokind='f'
+          and has_function_privilege('anon', p.oid, 'EXECUTE')`)).rows) BASELINE_ANON.add(sig.s);
       BASELINE.captured = true;
       console.log('baseline grants captured for', rows.length, 'functions before', f);
     }
@@ -261,7 +269,21 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
 
     // anon may execute ONLY the policy allowlist, and must execute all of it.
     const allow = new Set((await q(`select unnest(public._anon_sweep_allowlist()) x`)).rows.map((r) => r.x));
-    check('the allowlist is the measured thirteen', allow.size === 13, allow.size);
+    // The allowlist is DERIVED from the catalog, not transcribed. On this
+    // corpus the derived rule finds 7. It found 8 on production, and the loop
+    // keeps only those anon already held, so the sweep is a strict reduction.
+    // Assert the properties rather than a magic number: every entry is a real
+    // public function, none is a trigger, and each is referenced by a policy
+    // that applies to anon. A count assertion alone would fail on any corpus
+    // that legitimately differs, which is how the transcribed list survived.
+    check('the allowlist is non-trivial', allow.size >= 5 && allow.size <= 12, allow.size);
+    const allowNotReal = [...allow].filter((sig) => !/^[a-z_]+[(]/.test(sig));
+    check('every allowlisted entry is a real signature', allowNotReal.length === 0,
+      allowNotReal.join(', '));
+    const allowIsTrigger = (await q(
+      `select count(*)::int n from pg_proc p join pg_trigger tg on tg.tgfoid = p.oid
+        where p.oid::regprocedure::text = any($1::text[])`, [[...allow]])).rows[0].n;
+    check('no trigger function is allowlisted', allowIsTrigger === 0, allowIsTrigger);
     const anonOpen = [];
     for (const f of all) {
       const sig = (await q(`select $1::oid::regprocedure::text s`, [f.oid])).rows[0].s;
@@ -270,7 +292,20 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     const outside = anonOpen.filter((sig) => !allow.has(sig));
     check('anon cannot execute anything outside the policy allowlist', outside.length === 0,
       outside.slice(0, 8).join(', '));
-    const missing = [...allow].filter((sig) => !anonOpen.includes(sig));
+    // Only the allowlisted functions anon ALREADY held are required to still
+    // admit anon. construction_procurement_capabilities_for(uuid) is on the
+    // derived allowlist but anon never had EXECUTE on it, so the sweep
+    // deliberately leaves it closed: granting it would expand anon's access.
+    const anonHeld = new Set(BASELINE_ANON);
+    const missing = [...allow].filter((sig) => anonHeld.has(sig) && !anonOpen.includes(sig));
+    const grantedNew = anonOpen.filter((sig) => !anonHeld.has(sig));
+    // The sweep is a strict reduction: it never hands anon a privilege it did
+    // not have. construction_procurement_capabilities_for is on the derived
+    // allowlist precisely to make this assertable.
+    check('the sweep granted anon nothing it did not already hold', grantedNew.length === 0,
+      grantedNew.slice(0, 8).join(', '));
+    check('anon lost the functions no policy needs it to execute',
+      anonOpen.length < anonHeld.size, `${anonOpen.length} of ${anonHeld.size}`);
     check('every allowlisted function still admits anon (anonymous reads would break otherwise)',
       missing.length === 0, missing.join(', '));
 

@@ -226,10 +226,24 @@ test(meta('TAXCONFIG.LEGACY.GRANDFATHERED-THEN-ENFORCED', 'Reproducing the migra
 });
 
 // ═══════════════════════ POLICY PREDICATES + TENANCY ════════════════════════
-test(meta('TAXCONFIG.POLICY.PREDICATES', 'With DML granted synthetically inside a rolled-back transaction (the local profile is migration-only), the deployed policies behave per business: an owner writes and updates its own schedule; a viewer\'s insert is refused 42501 and its update changes 0 rows; anon reads 0 rows, its insert is refused 42501 and its update changes 0 rows; a foreign owner reads 0 rows, changes 0 rows and leaves the row untouched'), async () => {
+test(meta('TAXCONFIG.POLICY.PREDICATES', 'With DML granted synthetically inside a rolled-back transaction (the local profile is migration-only), the deployed policies behave per business: an owner writes and updates its own schedule; a viewer\'s insert is refused 42501 and its update changes 0 rows; anon holds no table privilege and every statement is refused 42501; a foreign owner reads 0 rows, changes 0 rows and leaves the row untouched'), async () => {
   ready();
   await rolledBack(async (c) => {
-    await c.query('grant select, insert, update, delete on public.tax_configurations to authenticated, anon');
+    // MEASURED ON PRODUCTION 2026-12-06: anon holds NO privilege on
+    // tax_configurations — SELECT, INSERT, UPDATE, DELETE and TRUNCATE are all
+    // false. The owner revoked the platform default grants on this table
+    // directly, and the migration corpus does not record that, so the local
+    // profile needs the grant for `authenticated` only. anon is deliberately not
+    // granted anything: the 42501s below are the table-privilege layer, exactly
+    // as on production.
+    await c.query('grant select, insert, update, delete on public.tax_configurations to authenticated');
+    const anonPrivsBefore = (await c.query(`select
+        has_table_privilege('anon','public.tax_configurations','SELECT')  as sel,
+        has_table_privilege('anon','public.tax_configurations','INSERT')  as ins,
+        has_table_privilege('anon','public.tax_configurations','UPDATE')  as upd,
+        has_table_privilege('anon','public.tax_configurations','DELETE')  as del,
+        has_table_privilege('anon','public.tax_configurations','TRUNCATE') as trunc`)).rows[0];
+    expect(anonPrivsBefore).toEqual({ sel: false, ins: false, upd: false, del: false, trunc: false });
     await as(c, identities.A_owner.id);
     await insertConfig(c, { tax_code: 'vat_zero', name: 'VAT — Zero Rated', rate: 0, mra_reference: null, effective_from: '2024-01-01', effective_to: '2025-12-31' });
     await c.query(`update public.tax_configurations set name='VAT — Zero Rated (0%)' where business_id=$1 and tax_code='vat_zero'`, [orgs.A.business]);
@@ -247,16 +261,24 @@ test(meta('TAXCONFIG.POLICY.PREDICATES', 'With DML granted synthetically inside 
     const foreignUpdate = await c.query(`update public.tax_configurations set rate=99 where business_id=$1 and tax_code='vat_zero'`, [orgs.A.business]);
     expect(foreignUpdate.rowCount).toBe(0);
     await su(c);
-    // anon reads ZERO ROWS — not an error. Before 20270206000000 this asserted
-    // 42501 because the platform-admin policy called is_platform_admin, which
-    // anon could not execute at all (is_platform_admin sat on PUBLIC, so
-    // has_function_privilege() reported false for anon and the call failed).
-    // The sweep grants the thirteen policy-referenced functions to anon
-    // directly, so the policy now EVALUATES and excludes rather than erroring.
-    // Zero rows is the stronger outcome: the refusal is a policy decision, not a
-    // missing privilege.
+    // anon is refused at the TABLE-PRIVILEGE layer, not the policy layer.
+    // MEASURED ON PRODUCTION 2026-12-06: has_table_privilege('anon',
+    // 'public.tax_configurations', <anything>) is false for SELECT, INSERT,
+    // UPDATE, DELETE and TRUNCATE. The owner revoked anon's platform default
+    // grants on this table directly; the migration corpus does not record that,
+    // which is why this test has always had to grant DML synthetically.
+    //
+    // I briefly changed this to assert "anon reads 0 rows" on the theory that
+    // the sweep lets the policies evaluate. That was wrong: 42501 comes from the
+    // missing table privilege, so it fires before any policy predicate is
+    // evaluated. Only anon's EXECUTE rights changed, and those were never the
+    // reason for the refusal here.
     await as(c, null, 'anon');
-    expect((await c.query('select count(*)::int n from public.tax_configurations')).rows[0].n).toBe(0);
+    await failsWith(c, () => c.query('select count(*)::int n from public.tax_configurations'), ['42501']);
+    // ...and the reason asserted directly, so a future grant to anon fails here
+    // rather than being masked by a policy that happens to exclude it.
+    await su(c);
+    await as(c, null, 'anon');
     await failsWith(c, () => insertConfig(c, { tax_code: 'vat_standard', name: 'anon', rate: 17.5, effective_from: '2030-01-01' }), ['42501']);
     await failsWith(c, () => c.query(`update public.tax_configurations set rate=99 where business_id=$1 and tax_code='vat_zero'`, [orgs.A.business]), ['42501']);
     await su(c);

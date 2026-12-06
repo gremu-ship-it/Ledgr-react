@@ -6,55 +6,69 @@
 -- Why this cannot be done by revoking a list of names: the platform's default
 -- privileges for functions grant EXECUTE to anon on every function created in
 -- public, so the exposed set grows with each migration. Measured on production
--- 2026-12-06: 346 of 665 public functions were anon-executable, 88 of them
--- SECURITY DEFINER. A name list is always one migration behind.
+-- 2026-12-06: 120 of 446 non-extension public functions were anon-executable
+-- (339 of 665 counting extension-owned ones). A name list is always one
+-- migration behind.
 --
--- THE ALLOWLIST IS NOT EMPTY. It has thirteen entries, and every one of them
--- is there for the same measured reason: production has a policy whose role
--- list includes PUBLIC (so it applies to anon) on a table anon can SELECT, and
--- that policy's USING expression calls the function. PostgreSQL evaluates the
--- policy for an anonymous read, so revoking the function's EXECUTE would turn
--- every anonymous read of that table into "permission denied for function".
+-- THE ALLOWLIST IS NOT EMPTY, AND IT IS DERIVED RATHER THAN TRANSCRIBED.
+-- A function may keep anon EXECUTE only if a policy that applies to anon
+-- (role list PUBLIC or anon) on a relation anon can SELECT evaluates it on a
+-- read (SELECT or FOR ALL policy), AND anon already held EXECUTE on it.
+-- _anon_sweep_allowlist() encodes that rule against the catalog; nothing in
+-- this file names a function by hand.
 --
--- Measured on production 2026-12-06 (pg_policy over every public table/view
--- with anon SELECT, SELECT and FOR ALL policies only):
+-- MEASURED ON PRODUCTION 2026-12-06 with exactly that rule, it returns 8:
 --
---   function                                        SELECT-policies  tables
---   can_access_healthcare_station                            69        23
---   can_access_healthcare_branch                             63        20
---   is_business_member                                       20        20
---   is_platform_admin                                         8         5
---   _construction_quality_hse_entitled (helper)               5         5
---   is_partner_admin                                          4         3
---   can_access_branch                                         2         2
---   can_write_clinical_notes                                  2         1
---   construction_procurement_capabilities_for (helper)        2         2
---   is_partner_manager                                        2         1
---   can_read_clinical_notes                                   1         1
---   can_read_partner_client                                   1         1
---   user_has_role                                             1         1
+--   can_access_branch(uuid,uuid)
+--   can_read_partner_client(uuid,uuid)
+--   construction_procurement_capabilities_for(uuid)   <- anon does NOT hold this
+--   is_business_member(uuid)
+--   is_partner_admin(uuid,uuid)
+--   is_partner_manager(uuid,uuid)
+--   is_platform_admin(uuid)
+--   user_has_role(uuid,user_role)
 --
--- `uid` and `jwt` appear in policy expressions but they are auth.* functions,
--- not public ones, so this sweep does not touch them.
+-- and of those, the seven anon holds today are the seven it keeps within
+-- tables anon can SELECT. construction_procurement_capabilities_for is
+-- referenced by anon-applicable SELECT policies on subcontracts and
+-- subcontractor_profiles but anon cannot execute it, so the anon_had condition
+-- leaves it closed. The observable effect is that an anonymous read of those
+-- two tables keeps failing 42501 exactly as it does now.
 --
--- The thirteen are allowlisted BY SIGNATURE. A future function is not
--- implicitly allowlisted by sharing a name.
+-- What the earlier, hand-written list got wrong (it shipped in an earlier
+-- commit on this branch and never reached a database):
+--   * it named six functions that no anon-applicable policy reaches on a read
+--     — can_access_healthcare_station, can_access_healthcare_branch,
+--     _construction_quality_hse_entitled, can_write_clinical_notes,
+--     can_read_clinical_notes, construction_procurement_capabilities_for —
+--     because it counted every policy mentioning them instead of only policies
+--     that apply to anon. The healthcare policies' role list is
+--     {authenticated}; a policy that does not apply to anon is never evaluated
+--     for anon, however anon's table privileges were obtained.
+--   * it omitted user_has_role, which the exchange_rates SELECT policy does
+--     reach.
+--   * four of the six would have been GRANTED anon EXECUTE it does not hold.
+--
+-- `uid` and `jwt` appear in policy expressions but are auth.* functions, not
+-- public ones, so this sweep does not touch them.
+--
+-- Signature matching is by regprocedure text, so an overload added later is not
+-- implicitly allowlisted.
 --
 -- Considered and NOT allowlisted: create_business_with_owner, run_ai_anomaly_scan,
 -- seed_new_business, seed_partner_feature_flags and the _ledgr_* internals. No
--- policy references any of them, so they are not needed for anonymous reads;
--- they are needed only by application code that carries a user JWT
--- (authenticated) or by an Edge Function carrying the service key.
+-- anon-applicable policy references any of them; they are needed only by
+-- application code carrying a user JWT (authenticated) or an Edge Function
+-- carrying the service key.
 --
 -- THE LONG-TERM FIX is a different one, and it is recorded here rather than
--- attempted: restricting the policies above to `authenticated` would remove
--- the need for eleven of the thirteen. Two are genuinely needed by a
--- logged-out caller — partners_public_read and partner_feature_flags_read both
--- use `using (true)`, which is how the partner-host landing page works without
--- a session — and those two need is_platform_admin / is_partner_admin to stay
--- callable, because the same tables carry FOR ALL admin policies that apply to
--- anonymous SELECT too. Switching the role lists is a policy change with real
--- behavioural consequences, so it belongs in its own reviewed PR.
+-- attempted: restricting the policies that use helper functions to
+-- `authenticated` would remove most of what remains. The tables a logged-out
+-- caller genuinely needs — partners_public_read and partner_feature_flags_read,
+-- both `using (true)`, which is how the partner-host landing page works without
+-- a session — do not reference a function at all. Switching role lists is a
+-- policy change with real behavioural consequences, so it belongs in its own
+-- reviewed PR.
 --
 -- Trigger functions are the one class that does NOT need caller privileges:
 -- PostgreSQL does not check EXECUTE on a function invoked as a trigger, so
@@ -88,55 +102,120 @@
 --    migration set cannot be missed.
 -- ---------------------------------------------------------------------------
 
--- The allowlist, as data rather than a list of names in prose: signature
--- matched via regprocedure text, so an overload added later is NOT implicitly
--- allowlisted. Thirteen entries; see the header for the measurement behind each.
+-- Hand-audited additions to the derived allowlist. Empty on purpose: an entry
+-- here would need evidence that a logged-out caller reaches the function and
+-- that the derived rule missed it. Defined first because a SQL function body is
+-- parsed at CREATE time, so _anon_sweep_allowlist() cannot reference a function
+-- created after it.
+CREATE OR REPLACE FUNCTION public._anon_sweep_extra_allowlist()
+RETURNS text[]
+LANGUAGE sql
+IMMUTABLE
+SET search_path TO 'public'
+AS $$
+  SELECT ARRAY[]::text[];
+$$;
+
+-- The allowlist, as data rather than a list of names in prose. Signature
+-- matched via to_regprocedure() text, so an overload added later is NOT
+-- implicitly allowlisted.
+--
+-- The rule (and the correction it encodes) is documented in the header. In
+-- short: a policy that does not APPLY to anon is never evaluated for anon, so
+-- referencing a function from it is not a reason to keep the function callable
+-- by a logged-out session.
+--
+-- Writes to anon-applicable INSERT/UPDATE/DELETE policies are excluded on
+-- purpose. Those are evaluated only when a statement of that kind is issued, and
+-- anon's INSERT/UPDATE/DELETE on these tables exists only because of the
+-- platform default grants (all 77 anon-SELECTable relations carry them); an
+-- anonymous write is refused by the policy, so there is no logged-out flow to
+-- preserve. Anything genuinely needed there must be justified and added to
+-- _anon_sweep_extra_allowlist() by hand, with evidence.
+--
+-- Measured against production 2026-12-06, this returns 8 signatures; 7 of them
+-- are anon-executable today and 1 is not. The loop additionally requires
+-- anon_had, so the sweep only ever REMOVES privilege — see step 3 below.
+-- Bodies containing 'on_auth_user_created' are excluded explicitly because a
+-- trigger function needs no caller privilege.
 CREATE OR REPLACE FUNCTION public._anon_sweep_allowlist()
 RETURNS text[]
 LANGUAGE sql
 STABLE
 SET search_path TO 'public'
 AS $$
-  -- to_regprocedure() returns NULL for a signature that does not exist, where a
-  -- plain '...'::regprocedure cast raises 42704 and broke type generation on a
-  -- database built from the corpus (some of these functions are production-only).
-  -- Missing entries are therefore simply absent rather than fatal.
+  WITH anon_readable AS (
+    SELECT c.oid, c.relname
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public'
+       AND c.relkind IN ('r', 'v', 'm', 'p')
+       AND to_regrole('anon') IS NOT NULL
+       AND has_table_privilege('anon', c.oid, 'SELECT')
+  ), anon_policy AS (
+    -- A policy applies to anon when its role list is PUBLIC (0) or names anon.
+    -- Only SELECT and FOR ALL policies are evaluated on an anonymous read.
+    SELECT p.polrelid      AS relid,
+           pg_get_expr(p.polqual, p.polrelid)       AS qual,
+           pg_get_expr(p.polwithcheck, p.polrelid)  AS chk
+      FROM pg_policy p
+     WHERE p.polcmd IN ('r', '*')
+       AND (0 = ANY (p.polroles)
+            OR EXISTS (SELECT 1
+                         FROM unnest(p.polroles) ro
+                         JOIN pg_roles r ON r.oid = ro
+                        WHERE r.rolname = 'anon'))
+       AND EXISTS (SELECT 1 FROM anon_readable x WHERE x.oid = p.polrelid)
+  ), referenced AS (
+    -- Names that appear as `fn(` or `public.fn(` anywhere in a policy predicate.
+    SELECT DISTINCT m[1] AS proname
+      FROM anon_policy,
+           LATERAL regexp_matches(
+             coalesce(qual, '') || ' ' || coalesce(chk, ''),
+             '(?<![a-z0-9_.])(?:public\.)?([a-z_][a-z0-9_]*)\s*\(', 'g') AS m
+  )
   SELECT coalesce(array_agg(t.sig::text ORDER BY t.sig::text), ARRAY[]::text[])
     FROM (
-      SELECT to_regprocedure(s) AS sig
-        FROM unnest(ARRAY[
-          'public.can_access_healthcare_station(uuid,text)',
-          'public.can_access_healthcare_branch(uuid,uuid)',
-          'public.is_business_member(uuid)',
-          'public.is_platform_admin(uuid)',
-          'public._construction_quality_hse_entitled(uuid)',
-          'public.is_partner_admin(uuid,uuid)',
-          'public.can_access_branch(uuid,uuid)',
-          'public.can_write_clinical_notes(uuid)',
-          'public.construction_procurement_capabilities_for(uuid)',
-          'public.is_partner_manager(uuid,uuid)',
-          'public.can_read_clinical_notes(uuid)',
-          'public.can_read_partner_client(uuid,uuid)',
-          'public.user_has_role(uuid,user_role)'
-        ]) AS s
+      -- p.oid::regprocedure::text renders the TYPES only. The alternative,
+      -- pg_get_function_identity_arguments(), renders parameter NAMES too,
+      -- which is valid in DDL but not as a type signature: to_regprocedure()
+      -- then fails with 'invalid type name "p_business_id uuid"'.
+      SELECT p.oid::regprocedure AS sig
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        JOIN referenced rf ON rf.proname = p.proname
+       WHERE n.nspname = 'public'
+         AND p.prokind = 'f'
+         -- Trigger functions are invoked by the trigger machinery, which does
+         -- not consult EXECUTE. Nothing needs a caller grant on one.
+         AND coalesce(p.prosrc, '') NOT LIKE '%on_auth_user_created%'
+         AND NOT EXISTS (SELECT 1 FROM pg_trigger tg WHERE tg.tgfoid = p.oid)
+         AND p.proname <> '_anon_sweep_allowlist'
+      UNION
+      -- Hand-audited additions. Empty by default; each entry needs evidence
+      -- that a logged-out caller reaches it. Kept as data so that adding one is
+      -- a reviewed, single-line change rather than an argument in a comment.
+      SELECT to_regprocedure(s) FROM unnest(public._anon_sweep_extra_allowlist()) AS s
     ) AS t
    WHERE t.sig IS NOT NULL;
 $$;
 
 COMMENT ON FUNCTION public._anon_sweep_allowlist() IS
-  'Signatures anon may keep EXECUTE on, because an anonymous SELECT evaluates '
-  'them through a PUBLIC-scoped RLS policy. Bookkeeping only: not callable by a '
-  'client role (revoked at the end of this migration).';
+  'Signatures anon may keep EXECUTE on, derived from the catalog: referenced by '
+  'a SELECT/FOR ALL policy that applies to anon, on a relation anon can SELECT. '
+  'Bookkeeping only: not callable by a client role (revoked below).';
 
 -- Snapshot effective access BEFORE touching anything. The post-checks below
 -- compare against this, rather than assuming every function was granted to
 -- every role — some were created with a restricted ACL and never had
 -- service_role EXECUTE (measured example: _ledgr_create_business_with_owner_core).
 -- The snapshot covers EVERY role that matters, not just the two obvious ones.
--- supabase_auth_admin and supabase_storage_admin reach public functions only
--- through the PUBLIC grant (measured: 291 of 665 each, all indirect), so
--- removing PUBLIC would silently strip them unless their access is restored.
--- authenticator and dashboard_user are in the same position. anon is recorded
+-- MEASURED ON PRODUCTION 2026-12-06: of 446 non-extension public functions,
+-- 72 carry PUBLIC EXECUTE, and for supabase_auth_admin, supabase_storage_admin
+-- and authenticator that PUBLIC grant is the ONLY route to every one of the 72
+-- (0 of them hold a direct grant; authenticated and service_role hold direct
+-- grants on all 72). Removing PUBLIC without restoring them would silently
+-- strip all three to 0. anon is recorded
 -- too, so the migration can assert it really did lose access rather than
 -- assume it.
 CREATE TEMP TABLE _anon_sweep_snapshot ON COMMIT DROP AS
@@ -208,38 +287,56 @@ BEGIN
     -- everything else; the internal platform roles keep whatever they had,
     -- because "every role except anon keeps its current access" applies to
     -- them too and revoking it there would be a change nobody asked for.
-    v_allow := (NOT r.is_trigger) AND (r.sig = ANY (_anon_sweep_allowlist()));
+    -- A function keeps anon EXECUTE only if a policy applying to anon evaluates
+    -- it on a read (the derived allowlist) AND anon already held EXECUTE. The
+    -- second half makes this a strict reduction: the sweep never grants anon
+    -- anything it did not have. That matters for
+    -- construction_procurement_capabilities_for(uuid), which the derived rule
+    -- finds (it is referenced by an anon-applicable SELECT policy on
+    -- subcontracts/subcontractor_profiles) but which anon cannot execute on
+    -- production today. Without anon_had the sweep would become an expansion
+    -- there. The consequence is that an anonymous read of those two tables keeps
+    -- failing 42501 exactly as it does now, instead of failing through the
+    -- function's own "You must be signed in." refusal.
+    v_allow := (NOT r.is_trigger)
+               AND r.anon_had
+               AND (r.sig = ANY (_anon_sweep_allowlist()));
 
-    EXECUTE format('REVOKE EXECUTE ON FUNCTION public.%I(%s) FROM anon, PUBLIC',
+    -- Step 1: remove PUBLIC. This is the part that silently stripped
+    -- supabase_auth_admin, supabase_storage_admin and authenticator on
+    -- production, because those three reach every public function through
+    -- PUBLIC and through nothing else. Their access is restored in step 2.
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION public.%I(%s) FROM PUBLIC',
+                   r.proname, r.args);
+
+    -- Step 2: restore EVERY non-anon role from the snapshot, not only the ones
+    -- that held a direct grant. `had` is computed as "held EXECUTE by any
+    -- route, including PUBLIC", so this leaves each role exactly as it was.
+    IF r.auth_had       THEN EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO authenticated',          r.proname, r.args); END IF;
+    IF r.svc_had        THEN EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO service_role',           r.proname, r.args); END IF;
+    IF r.auth_admin_had THEN EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO supabase_auth_admin',    r.proname, r.args); END IF;
+    IF r.storage_admin_had THEN EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO supabase_storage_admin', r.proname, r.args); END IF;
+    IF r.authenticator_had THEN EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO authenticator',       r.proname, r.args); END IF;
+    IF r.dashboard_had  THEN EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO dashboard_user',         r.proname, r.args); END IF;
+
+    -- Step 3: anon. Revoke unconditionally (covers both a direct grant and the
+    -- PUBLIC grant just dropped), then re-grant only where a policy that
+    -- applies to anon actually evaluates it on a read.
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION public.%I(%s) FROM anon',
                    r.proname, r.args);
     IF r.is_trigger THEN
+      -- Trigger functions need no caller privilege from anyone. Closed for
+      -- authenticated as well; `authenticated` is restored above only if the
+      -- snapshot says it had it, then closed here for triggers.
       EXECUTE format('REVOKE EXECUTE ON FUNCTION public.%I(%s) FROM authenticated',
                      r.proname, r.args);
     END IF;
 
-    -- anon is re-granted ONLY for the policy allowlist. (An earlier draft also
-    -- re-granted whenever anon had held EXECUTE, which silently undid the whole
-    -- sweep — the post-check listing 300-odd survivors is what caught it.)
+    -- Step 3a: the allowlist grant. Anon keeps EXECUTE where a policy that
+    -- applies to anon evaluates it on a read. It is NOT restored from the
+    -- snapshot: that is the whole point of the sweep.
     IF v_allow THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO anon', r.proname, r.args);
-    END IF;
-    IF r.auth_had AND NOT r.is_trigger THEN
-      EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO authenticated', r.proname, r.args);
-    END IF;
-    IF r.svc_had THEN
-      EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO service_role', r.proname, r.args);
-    END IF;
-    IF r.auth_admin_had THEN
-      EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO supabase_auth_admin', r.proname, r.args);
-    END IF;
-    IF r.storage_admin_had THEN
-      EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO supabase_storage_admin', r.proname, r.args);
-    END IF;
-    IF r.authenticator_had THEN
-      EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO authenticator', r.proname, r.args);
-    END IF;
-    IF r.dashboard_had THEN
-      EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO dashboard_user', r.proname, r.args);
     END IF;
 
     IF r.is_trigger THEN
@@ -304,18 +401,23 @@ BEGIN
     RAISE EXCEPTION '20270206000000 post-check FAILED: anon can still execute outside the allowlist: %', v_bad;
   END IF;
 
-  SELECT string_agg(a.sig, ', ')
+  -- Only the allowlisted functions anon actually held: those are the ones a
+  -- logged-out read depends on and the ones whose loss would be a regression.
+  SELECT string_agg(p.oid::regprocedure::text, ', ')
     INTO v_bad
-    FROM unnest(_anon_sweep_allowlist()) AS a(sig)
-   WHERE to_regrole('anon') IS NOT NULL
-     AND NOT has_function_privilege('anon', a.sig, 'EXECUTE');
+    FROM pg_proc p
+    JOIN _anon_sweep_snapshot s ON s.oid = p.oid
+   WHERE s.anon_had
+     AND p.oid::regprocedure::text = ANY (_anon_sweep_allowlist())
+     AND to_regrole('anon') IS NOT NULL
+     AND NOT has_function_privilege('anon', p.oid, 'EXECUTE');
 
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '20270206000000 post-check FAILED: allowlisted function lost anon EXECUTE (anonymous reads would now fail): %', v_bad;
   END IF;
 
   -- (b) No function may be executable by PUBLIC at all — including the
-  --     allowlisted ones. anon keeps its thirteen through a DIRECT grant, so
+  --     allowlisted ones. anon keeps them through a DIRECT grant, so
   --     the allowlist does not depend on PUBLIC surviving. Trigger functions
   --     are excluded from this check only because they are revoked outright.
   SELECT string_agg(p.proname, ', ')
