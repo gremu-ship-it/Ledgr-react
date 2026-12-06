@@ -49,7 +49,10 @@ describe('manufacturing foundation migration contract', () => {
     // contact (HEALTH-004 Tier-1); 20270201000000 adds the journal document-control
     // eligibility RPC; 20270202000000 bounds manufacturing material returns by
     // net consumed quantity (MFG-001); 20270203000000 adds the invoice-payment
-    // reversal-link guard and active-payment reader foundation.
+    // reversal-link guard and active-payment reader foundation;
+    // 20270204000000 closes anon/PUBLIC on business_members, v_asset_register and
+    // v_reorder_alerts, removes the signed-in write path through
+    // business_members, and makes all three view invokers.
     // Keep the migration head list below aligned with both lines.
     expect([
       '20261224000003',
@@ -142,6 +145,7 @@ describe('manufacturing foundation migration contract', () => {
       '20270201000000',
       '20270202000000',
       '20270203000000',
+      '20270204000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);
