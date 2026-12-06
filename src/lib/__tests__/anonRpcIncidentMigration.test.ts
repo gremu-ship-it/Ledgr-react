@@ -70,7 +70,7 @@ describe('anon RPC incident migration contract (20270205000000)', () => {
     const body = codeLines.join('\n');
     expect(body).toMatch(/IF session_user <> 'postgres'/);
     expect(body).not.toMatch(/current_user/);
-    expect(body).toMatch(/request\.jwt\.claim\.role/);
+    expect(body).toMatch(/auth\.role\(\)/);
     expect(body).toMatch(/public\.is_platform_admin\(auth\.uid\(\)\)/);
     // Both functions carry the guard.
     expect((body.match(/IF session_user <> 'postgres'/g) || [])).toHaveLength(2);
