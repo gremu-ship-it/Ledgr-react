@@ -1,5 +1,5 @@
 import { currentFiscalYear } from '@/lib/fiscalYear';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, Trash2, Pencil, AlertCircle, CheckCircle,
@@ -121,6 +121,27 @@ function FailureNotice({ failure, onDismiss }: { failure: TaxConfigurationFailur
 
 // ── Tax Config Modal ──────────────────────────────────────────────────────────
 
+/**
+ * Keep the success acknowledgement visible briefly, but never let its close
+ * callback outlive the modal. This matters both when the user navigates away
+ * after saving and when a test environment tears down `window`.
+ */
+function useDelayedModalClose(onClose: () => void) {
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (closeTimer.current !== null) clearTimeout(closeTimer.current);
+  }, []);
+
+  return useCallback(() => {
+    if (closeTimer.current !== null) clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null;
+      onClose();
+    }, 1000);
+  }, [onClose]);
+}
+
 interface TaxConfigForm {
   tax_code: TaxCode;
   name: string;
@@ -146,6 +167,7 @@ function TaxConfigModal({
   initial?: Partial<TaxConfigForm>;
 }) {
   const queryClient = useQueryClient();
+  const closeAfterSuccess = useDelayedModalClose(onClose);
   const [form, setForm] = useState<TaxConfigForm>(
     existing ? {
       tax_code: existing.tax_code as TaxCode,
@@ -259,7 +281,7 @@ function TaxConfigModal({
       queryClient.invalidateQueries({ queryKey: ['tax_configs'] });
       queryClient.invalidateQueries({ queryKey: ['tax_configurations'] });
       setAlert({ type: 'success', message: existing ? 'Tax config updated.' : 'Tax config created.' });
-      setTimeout(onClose, 1000);
+      closeAfterSuccess();
     },
     onError: (err: Error) => {
       setAlert(null);
@@ -439,6 +461,7 @@ function PayeBandModal({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const closeAfterSuccess = useDelayedModalClose(onClose);
   const [form, setForm] = useState<PayeBandForm>(
     existing ? {
       fiscal_year: existing.fiscal_year ?? currentFiscalYear(),
@@ -496,7 +519,7 @@ function PayeBandModal({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['paye_bands'] });
       setAlert({ type: 'success', message: existing ? 'Band updated.' : 'Band created.' });
-      setTimeout(onClose, 1000);
+      closeAfterSuccess();
     },
     onError: (err: Error) => setAlert({ type: 'error', message: err.message }),
   });

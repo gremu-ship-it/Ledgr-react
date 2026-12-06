@@ -7416,6 +7416,8 @@ export type Database = {
           rate_date: string | null
           rate_is_stale: boolean
           reference: string | null
+          reversal_journal_entry_id: string | null
+          reversed_at: string | null
         }
         Insert: {
           amount: number
@@ -7439,6 +7441,8 @@ export type Database = {
           rate_date?: string | null
           rate_is_stale?: boolean
           reference?: string | null
+          reversal_journal_entry_id?: string | null
+          reversed_at?: string | null
         }
         Update: {
           amount?: number
@@ -7462,6 +7466,8 @@ export type Database = {
           rate_date?: string | null
           rate_is_stale?: boolean
           reference?: string | null
+          reversal_journal_entry_id?: string | null
+          reversed_at?: string | null
         }
         Relationships: [
           {
@@ -7512,6 +7518,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "currencies"
             referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "invoice_payments_reversal_journal_entry_id_fkey"
+            columns: ["reversal_journal_entry_id"]
+            isOneToOne: false
+            referencedRelation: "journal_entries"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -13927,6 +13940,87 @@ export type Database = {
           start_date?: string | null
           status?: string | null
           updated_at?: string | null
+        }
+        Relationships: []
+      }
+      v_active_invoice_payments: {
+        Row: {
+          amount: number | null
+          bank_account_id: string | null
+          business_id: string | null
+          client_key: string | null
+          created_at: string | null
+          created_by: string | null
+          currency: string | null
+          exchange_rate: number | null
+          exchange_rate_used: number | null
+          functional_amount: number | null
+          functional_currency: string | null
+          id: string | null
+          invoice_id: string | null
+          journal_entry_id: string | null
+          notes: string | null
+          original_amount: number | null
+          original_currency: string | null
+          payment_date: string | null
+          payment_method: Database["public"]["Enums"]["payment_method"] | null
+          rate_date: string | null
+          rate_is_stale: boolean | null
+          reference: string | null
+          reversal_journal_entry_id: string | null
+          reversed_at: string | null
+        }
+        Insert: {
+          amount?: number | null
+          bank_account_id?: string | null
+          business_id?: string | null
+          client_key?: string | null
+          created_at?: string | null
+          created_by?: string | null
+          currency?: string | null
+          exchange_rate?: number | null
+          exchange_rate_used?: number | null
+          functional_amount?: number | null
+          functional_currency?: string | null
+          id?: string | null
+          invoice_id?: string | null
+          journal_entry_id?: string | null
+          notes?: string | null
+          original_amount?: number | null
+          original_currency?: string | null
+          payment_date?: string | null
+          payment_method?: Database["public"]["Enums"]["payment_method"] | null
+          rate_date?: string | null
+          rate_is_stale?: boolean | null
+          reference?: string | null
+          reversal_journal_entry_id?: string | null
+          reversed_at?: string | null
+        }
+        Update: {
+          amount?: number | null
+          bank_account_id?: string | null
+          business_id?: string | null
+          client_key?: string | null
+          created_at?: string | null
+          created_by?: string | null
+          currency?: string | null
+          exchange_rate?: number | null
+          exchange_rate_used?: number | null
+          functional_amount?: number | null
+          functional_currency?: string | null
+          id?: string | null
+          invoice_id?: string | null
+          journal_entry_id?: string | null
+          notes?: string | null
+          original_amount?: number | null
+          original_currency?: string | null
+          payment_date?: string | null
+          payment_method?: Database["public"]["Enums"]["payment_method"] | null
+          rate_date?: string | null
+          rate_is_stale?: boolean | null
+          reference?: string | null
+          reversal_journal_entry_id?: string | null
+          reversed_at?: string | null
         }
         Relationships: []
       }
