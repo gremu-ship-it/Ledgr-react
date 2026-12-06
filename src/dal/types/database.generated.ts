@@ -730,6 +730,7 @@ export type Database = {
       }
       audit_log: {
         Row: {
+          actor_context: string | null
           business_id: string
           changed_fields: string[] | null
           entry_hash: string | null
@@ -750,6 +751,7 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
+          actor_context?: string | null
           business_id: string
           changed_fields?: string[] | null
           entry_hash?: string | null
@@ -770,6 +772,7 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          actor_context?: string | null
           business_id?: string
           changed_fields?: string[] | null
           entry_hash?: string | null
@@ -14804,6 +14807,10 @@ export type Database = {
       }
       assign_financial_journal_cost_centre: {
         Args: { p_entry_id: string | null; p_branch_id?: string | null; p_department_id?: string | null }
+        Returns: string
+      }
+      audit_actor_context: {
+        Args: Record<PropertyKey, never>
         Returns: string
       }
       audit_chain_hash: {

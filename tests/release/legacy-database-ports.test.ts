@@ -144,6 +144,12 @@ const contracts: Contract[] = [
     passMarker: '8B.4 STORAGE TESTS COMPLETE: 8 passed, 0 failed',
   },
   {
+    name: 'anon_execute_sweep.test.js',
+    id: 'LEGACY.PORT.ANON-EXECUTE-SWEEP',
+    expected: 'With hosted function-default grants applied locally, anon cannot execute any function in public and PUBLIC holds no EXECUTE on any ordinary function; every role except anon keeps the effective access recorded immediately before the sweep; trigger functions hold no client grant yet on_auth_user_created still provisions the sign-up profile and seed_partner_feature_flags still fires on a partner insert.',
+    passMarker: 'ANON EXECUTE SWEEP TESTS COMPLETE: 23 passed, 0 failed',
+  },
+  {
     name: 'anon_rpc_incident.test.js',
     id: 'LEGACY.PORT.ANON-RPC-INCIDENT',
     expected: 'With hosted function-default grants applied locally, set_user_business_access and diagnose_user_login refuse anon, PUBLIC and authenticated callers while service_role and platform admins still execute; the in-body caller guard (session_user) is exercised with EXECUTE deliberately granted; and sign-up, invitation acceptance, login and the partner read path still work.',
