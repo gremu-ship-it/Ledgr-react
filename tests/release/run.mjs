@@ -58,7 +58,7 @@ for (const r of outcomes) {
 const counts = Object.fromEntries(['PASS','FAIL','BLOCKED','NOT APPLICABLE'].map(s => [s, outcomes.filter(r => r.status === s).length]));
 const hashes = directory => readdirSync(directory).filter(f=>/\.(sql|ts|mjs|json)$/.test(f)).sort().map(name=>({name,sha256:createHash('sha256').update(readFileSync(join(directory,name))).digest('hex')}));
 const evidence = { environment: 'local', productionVerified: false,
-  node: process.version, databaseProfile: 'migration-only public grants; synthetic Auth/Storage; disabled pg_cron/pg_net',
+  node: process.version, databaseProfile: 'production postgres-owner public default grants followed by migrations; synthetic Auth/Storage; disabled pg_cron/pg_net',
   migrations: hashes('supabase/migrations'), harness: hashes('tests/release'),
   tooling: Object.fromEntries(['vitest','pg','embedded-postgres'].map(n=>[n,JSON.parse(readFileSync(`node_modules/${n}/package.json`,'utf8')).version])),
   commit: spawnSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).stdout.trim(),

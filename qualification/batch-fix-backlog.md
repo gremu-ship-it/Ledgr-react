@@ -4,6 +4,27 @@
 
 **Revised placement:** Backlog §5 is **Session 8** and gets its own PR. Backlog §3 is **Session R** only after the principal records the restore drill; it prepares migration renumbering only, and the principal applies any migration. Session R is not started by this record.
 
+## Public object grant review — open
+
+| Finding | Status / next action |
+| --- | --- |
+| Hosted public-object defaults can leave privileges beyond a migration's explicit grants; `v_active_invoice_payments` has authenticated and service-role write privileges despite the migration's SELECT grant. | Open. Revoke all view grants from PUBLIC, anon, authenticated and service_role, then grant SELECT to authenticated and service_role in the planned shared-plumbing migration; test write refusal. Complete the read-only production inventory and compare the intent and effective anon/authenticated grants of every public table, view and function created by migrations from `20270114000000` onward. The inventory is not yet complete, so this row is not an exhaustive list of differences. Catalog inspection also found anon-executable SECURITY DEFINER helpers accepting caller-supplied identifiers and returning user or partner information without binding the identifier to the caller; assess and remediate their public exposure. With hosted-style defaults, the local release gate also reports `CORE.BRANCH.INVENTORY-LOCATION-SCOPE`, `R08.SHIFT.CLOSE-IMMUTABLE`, `TAXCONFIG.POLICY.PREDICATES`, and `TAXCONFIG.SCHEMA.INVARIANTS` as failing; investigate whether their assumptions or deployed grants differ before changing any controls. |
+
+## Anonymous and identifier-taking function access — open
+
+| Finding | Severity | Next action |
+| --- | --- | --- |
+| Anonymous EXECUTE is available on public functions beyond a verified pre-auth allowlist, including SECURITY DEFINER functions. | P1 | Complete the code/deployment dependency survey, then prepare—not apply—a catalog-driven deny-by-default migration with exact authenticated access preservation, owner-aware default privileges, reversible ACL snapshot, and full flow tests. See `qualification/anonymous-function-access-review.md`. |
+| Six identifier-taking helpers permit authenticated callers to supply another subject's identifiers and reveal profile or partner information. | P1 | Inventory internal policy/command dependencies; move unbound primitives to private helpers and expose actor-bound, scope-checked wrappers, with cross-organisation denial and legitimate-flow tests. The anonymous grant fix alone does not solve authenticated exposure. |
+
+## Direct-write boundaries — open, separate future fixes
+
+| Area | Severity | Finding / next action |
+| --- | --- | --- |
+| Tax configuration | High | Hosted INSERT/UPDATE policies accept broad general-writer roles. Approved target is owner, admin, accountant, tax compliance officer and all Tax-related roles. The Tax screen and payroll pension-account setup write directly, so assess payroll compatibility in the separate tax PR. Historical audit attribution is limited to recorded events and current role membership. |
+| Inventory balances | High | Hosted table privileges and RLS allow general writers to change balances in accessible locations without a movement. Intended boundary is commands and triggers only. The application reads balances and records movements, but the inherited generic repository exposes write methods. Preserve working movement/trigger paths in a separate fix; historic balance changes lack a complete audit trail. |
+| Invoice and expense payments | High | Hosted INSERT/UPDATE policies allow qualifying clients to write payment rows directly; period and document-status guards do not enforce payment-command origin or matching journals. Intended boundary is commands only. Payment creation uses commands, while journal reversal has a direct-delete path; preserve supported workflows and assess that path in a separate fix. |
+
 ## 1. Remove the MRN from the contact prefill (Health)
 
 Patient-contact prefill/creation carries the MRN (medical record number) into the contact name/context. Related context: HEALTH-004 records the Tier-3 demo seed's earlier MRN-bearing contact-name convention (`scripts/demo/seed_healthcare_payer_contacts.sql`); the seed remains under the do-not-run-on-production directive. **Session-1 settled decision:** a patient-contact name must not contain a medical-record number. Locate the prefill source (patient → contact mapping in the healthcare billing/contact flows) and remove the MRN from it; ensure the demo-seed contract follows the same rule. PHI-minimisation motive (patient identifiers should not leak into generic contact records). This is queued implementation only; no seed run or production update is authorised here.
