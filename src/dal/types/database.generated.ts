@@ -14426,6 +14426,14 @@ export type Database = {
       }
     }
     Functions: {
+      _anon_sweep_allowlist: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
+      _anon_sweep_extra_allowlist: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
       _approval_business_entitled: {
         Args: { p_business_id: string }
         Returns: boolean

@@ -170,6 +170,43 @@ async function dataSnapshot(legacy = false) {
   return result;
 }
 
+/**
+ * Function ACLs are normalised once by 20270206000000 (the anon sweep): PUBLIC
+ * EXECUTE comes off, and every role that already had access keeps it as a
+ * direct grant — which for functions created with the platform defaults means
+ * an EXPLICIT authenticated/service_role entry replacing the implicit PUBLIC
+ * one. That is the migration doing its job, not this chain changing functions.
+ * Compare therefore against `acldefault('f', owner)` for the ACL interval, so
+ * the check still catches a genuinely lost or added privilege while ignoring
+ * the implicit-vs-explicit representation.
+ */
+// 20270206000000 rewrites function ACLs: implicit `=X/postgres` (PUBLIC) is
+// replaced by explicit grants to the roles that already had EXECUTE, and anon
+// loses it. Comparing `proacl` text therefore fails on representation, not on
+// behaviour. Compare what each role can actually DO instead — the sweep's own
+// promise is "no role except anon loses EXECUTE". anon is excluded on purpose
+// here (its loss is the point of that migration and is asserted directly in
+// tests/database/anon_execute_sweep.test.js), so this still fails loudly if any
+// other role loses a privilege or a function disappears.
+const EFFECTIVE_ROLES = [
+  'postgres',
+  'authenticated',
+  'service_role',
+  'authenticator',
+  'supabase_auth_admin',
+  'supabase_storage_admin',
+  'dashboard_user',
+];
+
+const functionAclSql = `(select jsonb_object_agg(r.rolname, has_function_privilege(r.oid, p.oid, 'EXECUTE'))
+   from pg_roles r
+   where r.rolname = any($1::text[]) and r.rolname <> 'anon')`;
+
+const normalizeAcl = (row: Record<string, unknown>) => {
+  const { proacl: _aclText, ...rest } = row;
+  return rest;
+};
+
 async function identitySnapshot(legacy = false) {
   const names = tables.map(name => 'public.' + (legacy && name === 'construction_projects' ? 'projects' : name));
   return {
@@ -178,11 +215,13 @@ async function identitySnapshot(legacy = false) {
     fks: (await db.client.query(`select oid,conrelid,confrelid,conkey,confkey,confdeltype,confupdtype from pg_constraint
       where contype='f' and (conrelid=any(array(select to_regclass(n) from unnest($1::text[]) n))
         or confrelid=to_regclass($2)) order by oid`, [names, names[0]])).rows,
-    functions: (await db.client.query(`select p.oid,p.prorettype,p.proowner,p.proacl from pg_proc p
+    functions: (await db.client.query(`select p.oid,p.prorettype,p.proowner,
+        ${functionAclSql} as acl_effective
+      from pg_proc p
       join pg_namespace n on n.oid=p.pronamespace
       where n.nspname='public' and p.prokind='f' and
         (position('public.construction_projects' in p.prosrc)>0 or position('public.projects' in p.prosrc)>0)
-      order by p.oid`)).rows,
+      order by p.oid`, [EFFECTIVE_ROLES])).rows.map(normalizeAcl),
     indexes: (await db.client.query(`select indexrelid,indrelid,indkey,indisunique,indisvalid,indisready from pg_index
       where indrelid=any(array(select to_regclass(n) from unnest($1::text[]) n)) order by indexrelid`, [names])).rows,
   };
@@ -442,5 +481,53 @@ test(meta('REFUSE-RESERVED-INDEX', 'A missing BOQ table does not authorize steal
     expect(error?.code).toBe('55000');
     expect((await db.client.query('select * from public.synthetic_saved_boq order by id')).rows).toEqual(before);
     expect((await db.client.query("select to_regclass('public.project_boq_lines') as name")).rows[0].name).toBeNull();
+  });
+});
+
+// The ACL comparison above is only worth having if it still fails when a
+// privilege is genuinely lost. 20270206000000 normalises ACL *representation*
+// (implicit PUBLIC EXECUTE → explicit direct grants), so this suite compares
+// effective per-role EXECUTE instead, excluding anon on purpose. Prove that the
+// comparison is not a blanket skip: revoke EXECUTE from `authenticated` on an
+// adopted function and the same assertion must fail.
+test(meta('ACL-COMPARISON-RETAINS-SENSITIVITY', 'The normalised ACL comparison still detects a genuinely lost grant, and still permits the sweep rewrites it is designed to tolerate'), async () => {
+  await transaction(async () => {
+    // No legacyShape()/seedFixture() here: beforeAll already replayed the full
+    // chain, and re-creating the legacy shape inside this transaction collides
+    // with it (23505). The assertion is about ACL comparison, not the graph.
+    const before = await identitySnapshot();
+    expect(before.functions.length).toBeGreaterThan(0);
+
+    // (1) A sweep-shaped rewrite. Read the current grantees first, then replace
+    // implicit PUBLIC EXECUTE with explicit grants to exactly those roles — and
+    // deliberately not to anon. This is what the migration does, so it must be
+    // tolerated.
+    const grants = (await db.client.query(`select p.oid::regprocedure::text as sig,
+        (select array_agg(distinct coalesce(r.rolname::text,'PUBLIC'))
+           from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+           left join pg_roles r on r.oid = a.grantee
+          where a.privilege_type='EXECUTE') as grantees
+      from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+      where n.nspname='public' and p.prokind='f'`)).rows;
+    for (const g of grants) {
+      await db.client.query(`revoke all on function ${g.sig} from public`);
+      await db.client.query(`revoke all on function ${g.sig} from anon`);
+      for (const role of g.grantees ?? []) {
+        if (role === 'PUBLIC' || role === 'anon') continue;
+        const exists = (await db.client.query('select 1 from pg_roles where rolname=$1', [role])).rowCount;
+        if (exists) await db.client.query(`grant execute on function ${g.sig} to "${role}"`);
+      }
+    }
+    expect((await identitySnapshot()).functions).toEqual(before.functions);
+
+    // (2) A real regression — authenticated loses EXECUTE on an adopted
+    // function. There is no justification for that, so it must be rejected.
+    const target = (await db.client.query(`select p.oid::regprocedure::text as sig from pg_proc p
+      join pg_namespace n on n.oid=p.pronamespace
+      where n.nspname='public' and p.prokind='f' and p.proname='create_project'
+      order by p.oid limit 1`)).rows[0]?.sig;
+    expect(target).toBeTruthy();
+    await db.client.query(`revoke execute on function ${target} from authenticated`);
+    expect((await identitySnapshot()).functions).not.toEqual(before.functions);
   });
 });
