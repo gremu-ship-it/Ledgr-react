@@ -367,7 +367,11 @@ for(const mode of ['metadata-name','email-fallback','existing-profile'] as const
     const id=key(88001);
     await c.query('reset role');
     await c.query('insert into auth.users(id,email,raw_user_meta_data) values($1,$2,$3)',[id,'r01-new-user@example.invalid',JSON.stringify(mode==='metadata-name'?{full_name:'R01 legitimate name',is_platform_admin:true}:{})]);
-    if(mode==='existing-profile')await c.query("insert into public.user_profiles(id,full_name,preferred_language) values($1,'R01 preserve name','ny')",[id]);
+    // 20270206000001 adopted production's on_auth_user_created trigger into the
+    // migration corpus, so the sign-up insert above already created a profile.
+    // "An existing profile with fields that must be preserved" is therefore an
+    // upsert here, not an insert — production behaves the same way.
+    if(mode==='existing-profile')await c.query("insert into public.user_profiles(id,full_name,preferred_language) values($1,'R01 preserve name','ny') on conflict(id) do update set full_name=excluded.full_name,preferred_language=excluded.preferred_language",[id]);
     await c.query('set local role service_role');
     for(let n=0;n<2;n++)expect((await c.query("select * from public.grant_user_business_access($1,$2,'accountant')",[id,orgs.A.business])).rows[0].out_role).toBe('accountant');
     const p=(await c.query('select full_name,is_platform_admin,preferred_language from public.user_profiles where id=$1',[id])).rows[0];
