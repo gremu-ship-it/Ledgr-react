@@ -10,6 +10,13 @@
 | --- | --- |
 | Hosted public-object defaults can leave privileges beyond a migration's explicit grants; `v_active_invoice_payments` has authenticated and service-role write privileges despite the migration's SELECT grant. | Open. Revoke all view grants from PUBLIC, anon, authenticated and service_role, then grant SELECT to authenticated and service_role in the planned shared-plumbing migration; test write refusal. Complete the read-only production inventory and compare the intent and effective anon/authenticated grants of every public table, view and function created by migrations from `20270114000000` onward. The inventory is not yet complete, so this row is not an exhaustive list of differences. Catalog inspection also found anon-executable SECURITY DEFINER helpers accepting caller-supplied identifiers and returning user or partner information without binding the identifier to the caller; assess and remediate their public exposure. With hosted-style defaults, the local release gate also reports `CORE.BRANCH.INVENTORY-LOCATION-SCOPE`, `R08.SHIFT.CLOSE-IMMUTABLE`, `TAXCONFIG.POLICY.PREDICATES`, and `TAXCONFIG.SCHEMA.INVARIANTS` as failing; investigate whether their assumptions or deployed grants differ before changing any controls. |
 
+## Anonymous and identifier-taking function access — open
+
+| Finding | Severity | Next action |
+| --- | --- | --- |
+| Anonymous EXECUTE is available on public functions beyond a verified pre-auth allowlist, including SECURITY DEFINER functions. | P1 | Complete the code/deployment dependency survey, then prepare—not apply—a catalog-driven deny-by-default migration with exact authenticated access preservation, owner-aware default privileges, reversible ACL snapshot, and full flow tests. See `qualification/anonymous-function-access-review.md`. |
+| Six identifier-taking helpers permit authenticated callers to supply another subject's identifiers and reveal profile or partner information. | P1 | Inventory internal policy/command dependencies; move unbound primitives to private helpers and expose actor-bound, scope-checked wrappers, with cross-organisation denial and legitimate-flow tests. The anonymous grant fix alone does not solve authenticated exposure. |
+
 ## Direct-write boundaries — open, separate future fixes
 
 | Area | Severity | Finding / next action |
