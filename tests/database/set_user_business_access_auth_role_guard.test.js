@@ -79,6 +79,16 @@ async function main() {
         (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role')
       )::text
     $$;
+    -- auth.jwt() is a DIFFERENT function from auth.role(): it reads
+    -- request.jwt.claim / request.jwt.claims, not request.jwt.claim.role.
+    -- Production has both (auth.role() is deprecated there but still installed);
+    -- the migration's guard reads both, so the shim must provide both.
+    CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
+      select coalesce(
+        nullif(current_setting('request.jwt.claim', true), ''),
+        nullif(current_setting('request.jwt.claims', true), '')
+      )::jsonb
+    $$;
     GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role; GRANT SELECT ON auth.users TO anon, authenticated, service_role;`);
   await c.query(`CREATE SCHEMA IF NOT EXISTS storage;
     CREATE TABLE IF NOT EXISTS storage.buckets (id text primary key, name text, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
@@ -190,14 +200,16 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
       appliedDiag === '6d0d9f0d56971e0a96ae5e484d28c994', appliedDiag);
     const appliedBody = await bodyOf(FNS.set_user_business_access);
     check('the as-applied body guards on session_user', appliedBody.includes('session_user'));
-    check('the as-applied body reads the raw JWT GUC, not auth.role()',
-      appliedBody.includes("current_setting('request.jwt.claim.role'") && !appliedBody.includes('auth.role()'));
+    check('the as-applied body reads the raw JWT GUC and nothing else',
+      appliedBody.includes("current_setting('request.jwt.claim.role'")
+      && !appliedBody.includes('auth.jwt()'));
 
     // The states must be DISTINGUISHABLE. If a future edit re-lands the
     // refinement inside 05000000, these two md5s collapse into one and the
     // "as applied" pin above starts failing -- which is the intended alarm.
-    const refinedExpectSet = 'a57815e3';
-    const refinedExpectDiag = '6b847a17';
+    // The refined bodies are longer than the auth.role()-only form this
+    // migration first carried, so #406's hashes no longer apply. Divergence
+    // from the as-applied pair plus the structural checks below are the gate.
 
     // ── B. The target migration applies and changes exactly those bodies ──
     let applyError = null;
@@ -208,20 +220,31 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     const refinedSet = await md5Of(FNS.set_user_business_access);
     const refinedDiag = await md5Of(FNS.diagnose_user_login);
     console.log(`  NOTE  after 20270207000001 -> set_user_business_access ${refinedSet.slice(0, 8)}, diagnose_user_login ${refinedDiag.slice(0, 8)}`);
-    check('set_user_business_access now has the refined body (md5 a57815e3)',
-      refinedSet.startsWith(refinedExpectSet), refinedSet);
-    check('diagnose_user_login now has the refined body (md5 6b847a17)',
-      refinedDiag.startsWith(refinedExpectDiag), refinedDiag);
     check('the two migrations produced DIFFERENT bodies (the refinement is real)',
-      refinedSet !== appliedSet && refinedDiag !== appliedDiag);
+      refinedSet !== appliedSet && refinedDiag !== appliedDiag,
+      `${appliedSet.slice(0,8)}/${appliedDiag.slice(0,8)} -> ${refinedSet.slice(0,8)}/${refinedDiag.slice(0,8)}`);
 
     for (const [name, sig] of Object.entries(FNS)) {
       const body = await bodyOf(sig);
       check(`${name}: caller guard present in the live body session_user`, body.includes('session_user'));
-      check(`${name}: guard reads auth.role()`, body.includes('auth.role()'));
-      check(`${name}: guard no longer reads the raw GUC directly`,
-        !body.includes("current_setting('request.jwt.claim.role'"));
+      // The guard must resolve the role from all three sources. Reading only
+      // auth.jwt() locks out individual-GUC callers; reading only the GUC locks
+      // out claims-JSON callers. Both are live paths, so both must be present.
+      check(`${name}: guard coalesces the individual role GUC`, body.includes("current_setting('request.jwt.claim.role'"));
+      check(`${name}: guard also reads auth.jwt()->>'role'`, body.includes("auth.jwt()"));
     }
+
+    // ── B2. The harness shim is the reason post-check (d) can be hard ──────
+    // The migration now RAISES EXCEPTION when auth.role()/auth.jwt() are
+    // absent. That would make it unportable if the replays did not supply
+    // them, so assert the shim really does -- with production's bodies, not a
+    // role-GUC-only stub that would make a coalescing guard look correct.
+    check('shim: auth.role() exists', (await q(`select to_regprocedure('auth.role()') is not null x`)).rows[0].x === true);
+    check('shim: auth.jwt() exists', (await q(`select to_regprocedure('auth.jwt()') is not null x`)).rows[0].x === true);
+    check('shim: auth.jwt() reads request.jwt.claims',
+      (await q(`select pg_get_functiondef('auth.jwt()'::regprocedure) like '%request.jwt.claims%' x`)).rows[0].x === true);
+    check('shim: auth.role() coalesces the role GUC with the claims JSON',
+      (await q(`select pg_get_functiondef('auth.role()'::regprocedure) like '%request.jwt.claim.role%' x`)).rows[0].x === true);
 
     // ── C. The ACL surface is unchanged by this migration ──────────────────
     const exec = async (role, sig) => (await q(`select has_function_privilege($1,$2,'EXECUTE') x`, [role, sig])).rows[0].x;
@@ -361,12 +384,16 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     await c.query(`select set_config('request.jwt.claims', $1, false)`, [JSON.stringify({ role: 'service_role' })]);
     const oldDenies = (await q(
       `select coalesce(current_setting('request.jwt.claim.role', true), '') <> 'service_role' as denies,
-              coalesce(auth.role(), '') <> 'service_role' as new_denies`,
+              coalesce(
+                nullif(current_setting('request.jwt.claim.role', true), ''),
+                nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
+                auth.jwt() ->> 'role', ''
+              ) <> 'service_role' as new_denies`,
     )).rows[0];
     console.log(`  NOTE  claims-only service_role: old guard denies=${oldDenies.denies}, new guard denies=${oldDenies.new_denies}`);
     check('the old raw-GUC guard would have DENIED the claims-only service_role call',
       oldDenies.denies === true);
-    check('the new auth.role() guard ADMITS it', oldDenies.new_denies === false);
+    check('the new coalescing guard ADMITS it', oldDenies.new_denies === false);
     void oldGuardSays;
 
     // ── G. Nothing else moved ─────────────────────────────────────────────

@@ -1,7 +1,8 @@
 -- 20270207000001_set_user_business_access_auth_role_guard.sql
 --
--- Re-install the two incident RPCs so their caller guard reads the JWT role the
--- way the rest of the project does: through auth.role().
+-- Re-install the two incident RPCs so their caller guard resolves the JWT role
+-- from every source a caller can arrive through: the role GUC, the claims JSON,
+-- and auth.jwt() (which reads its own GUC pair).
 --
 -- WHY THIS IS A NEW MIGRATION AND NOT AN EDIT
 --
@@ -11,14 +12,18 @@
 --   2026-12-06, all three states are still distinct:
 --
 --     as applied (31c2a9b, what production runs)
---         set_user_business_access  md5 a8e0280a...  guard reads
+--         set_user_business_access  md5 9d3f7216...  guard reads
 --                                   current_setting('request.jwt.claim.role')
---         diagnose_user_login       md5 6d0d9f0d...  same
---     repository at HEAD (#406, what the file now claims)
---         set_user_business_access  md5 a57815e3...  guard reads auth.role()
---         diagnose_user_login       md5 6b847a17...  same
+--         diagnose_user_login       md5 33238ac0...  same
+--     repository at HEAD before this change
+--         set_user_business_access  md5 2cd3e557...  guard reads auth.role()
+--         diagnose_user_login       md5 c005f2ca...  same
 --     production now
---         a8e0280a... and 6d0d9f0d...  -- byte-identical to the as-applied pair
+--         9d3f7216... and 33238ac0...  -- byte-identical to the as-applied pair
+--
+--   Hashes are md5(lower(regexp_replace(prosrc, '\s+', '', 'g'))), truncated.
+--   That basis is the only one that compares: production stores prosrc with
+--   different line wrapping, and PL/pgSQL keywords are case-insensitive.
 --
 --   So the guard IS present on production and DOES refuse anon,
 --   authenticated and PUBLIC; those are closed by the EXECUTE revokes, which
@@ -29,16 +34,28 @@
 --
 -- WHAT CHANGES, AND WHAT DOES NOT
 --
---   Exactly one expression in each function body:
+--   Exactly one expression in each function body. It now coalesces three
+--   sources rather than reading one:
 --
 --     before  coalesce(current_setting('request.jwt.claim.role', true), '') <> 'service_role'
---     after   coalesce(auth.role(), '') <> 'service_role'
+--     after   coalesce(
+--               nullif(current_setting('request.jwt.claim.role', true), ''),
+--               nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
+--               auth.jwt() ->> 'role',
+--               ''
+--             ) <> 'service_role'
 --
---   auth.role() prefers the same request.jwt.claim.role GUC and falls back to
---   request.jwt.claims ->> 'role'. Reading the GUC alone misses the claims-JSON
---   mode the GoTrue-compat layer uses for some connection modes, where a
---   service-role call would be treated as unauthorised. Six other functions in
---   public already read the GUC directly; they are not touched here.
+--   Measured read-only on production, 2026-12-07:
+--     auth.role() is DEPRECATED there -- obj_description says "Use auth.jwt()
+--       -> 'role' instead" -- but is still installed, and coalesces the role
+--       GUC with the claims JSON.
+--     auth.jwt() reads a different pair, request.jwt.claim / request.jwt.claims,
+--       and does not consult request.jwt.claim.role at all.
+--   So auth.jwt()->>'role' alone locks out callers identified by the individual
+--   GUC -- which is what most connection paths and every harness set -- and the
+--   individual GUC alone locks out the claims modes. Reading all three is the
+--   only form that is correct on both. Six other functions in public still read
+--   the GUC directly; they are not touched here.
 --
 --   Grants, ownership, ACL post-checks and the v_ar_ageing / v_trial_balance
 --   anon revokes from 20270205000000 are NOT repeated: they were applied and
@@ -53,7 +70,7 @@
 --   from-scratch rewrite would silently drop that reconstruction.
 
 -- ---------------------------------------------------------------------------
--- 1. Re-install both bodies with the auth.role() guard.
+-- 1. Re-install both bodies with the coalescing guard.
 -- ---------------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION public.set_user_business_access(
@@ -84,13 +101,25 @@ BEGIN
   -- re-created, and so a signed-in non-admin cannot reach it either.
   -- session_user, NOT current_user: inside SECURITY DEFINER current_user is the
   -- function owner (postgres), so a current_user test would always pass.
-  -- auth.role() rather than reading request.jwt.claim.role directly: on this
-  -- project auth.role() itself prefers the request.jwt.claim.role GUC and falls
-  -- back to request.jwt.claims JSON, and the GoTrue/Gotrue-compat layer sets
-  -- the claims JSON for some connection modes. Reading the GUC directly would
-  -- miss those and treat a service-role call as unauthorised.
+  -- Role resolution reads BOTH forms, because on this project neither alone is
+  -- right (measured read-only on production, 2026-12-07):
+  --   * auth.role() IS deprecated there -- its own comment says "Use auth.jwt()
+  --     -> 'role' instead" -- but it is still installed and it coalesces the
+  --     request.jwt.claim.role GUC with the claims JSON.
+  --   * auth.jwt() reads a DIFFERENT pair: current_setting('request.jwt.claim')
+  --     and current_setting('request.jwt.claims'). It does not look at
+  --     request.jwt.claim.role at all.
+  -- So a caller may be identified by the individual GUC (common, and what the
+  -- test harnesses set), by the claims JSON, or by the whole-claims GUC. Taking
+  -- auth.jwt()->>'role' alone would lock out the first; taking the individual
+  -- GUC alone would lock out the second. Coalesce all three.
   IF session_user <> 'postgres'
-     AND coalesce(auth.role(), '') <> 'service_role'
+     AND coalesce(
+           nullif(current_setting('request.jwt.claim.role', true), ''),
+           nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
+           auth.jwt() ->> 'role',
+           ''
+         ) <> 'service_role'
      AND NOT public.is_platform_admin(auth.uid()) THEN
     RAISE EXCEPTION USING
       ERRCODE = '42501',
@@ -232,13 +261,25 @@ BEGIN
   -- re-created, and so a signed-in non-admin cannot reach it either.
   -- session_user, NOT current_user: inside SECURITY DEFINER current_user is the
   -- function owner (postgres), so a current_user test would always pass.
-  -- auth.role() rather than reading request.jwt.claim.role directly: on this
-  -- project auth.role() itself prefers the request.jwt.claim.role GUC and falls
-  -- back to request.jwt.claims JSON, and the GoTrue/Gotrue-compat layer sets
-  -- the claims JSON for some connection modes. Reading the GUC directly would
-  -- miss those and treat a service-role call as unauthorised.
+  -- Role resolution reads BOTH forms, because on this project neither alone is
+  -- right (measured read-only on production, 2026-12-07):
+  --   * auth.role() IS deprecated there -- its own comment says "Use auth.jwt()
+  --     -> 'role' instead" -- but it is still installed and it coalesces the
+  --     request.jwt.claim.role GUC with the claims JSON.
+  --   * auth.jwt() reads a DIFFERENT pair: current_setting('request.jwt.claim')
+  --     and current_setting('request.jwt.claims'). It does not look at
+  --     request.jwt.claim.role at all.
+  -- So a caller may be identified by the individual GUC (common, and what the
+  -- test harnesses set), by the claims JSON, or by the whole-claims GUC. Taking
+  -- auth.jwt()->>'role' alone would lock out the first; taking the individual
+  -- GUC alone would lock out the second. Coalesce all three.
   IF session_user <> 'postgres'
-     AND coalesce(auth.role(), '') <> 'service_role'
+     AND coalesce(
+           nullif(current_setting('request.jwt.claim.role', true), ''),
+           nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
+           auth.jwt() ->> 'role',
+           ''
+         ) <> 'service_role'
      AND NOT public.is_platform_admin(auth.uid()) THEN
     RAISE EXCEPTION USING
       ERRCODE = '42501',
@@ -358,11 +399,14 @@ BEGIN
         '20270207000001 post-check FAILED: % has no session_user caller guard', v_fn;
     END IF;
 
-    -- (b) It is the auth.role() form, not the raw GUC read.
-    IF position('auth.role()' IN v_body) = 0 THEN
+    -- (b) It resolves the role through BOTH the deprecated helper and
+    --     auth.jwt(), not through one raw GUC read. This is the check that
+    --     would have caught #406: it asserts on the live body, not the file.
+    IF position('request.jwt.claim.role' IN v_body) = 0
+       OR position('auth.jwt()' IN v_body) = 0 THEN
       RAISE EXCEPTION
-        '20270207000001 post-check FAILED: % guard does not read auth.role(); '
-        'the #406 refinement did not take effect', v_fn;
+        '20270207000001 post-check FAILED: % guard does not coalesce the role GUC '
+        'with auth.jwt()->>''role''; the refinement did not take effect', v_fn;
     END IF;
 
     -- (c) The anon/authenticated/PUBLIC surface is unchanged by this migration.
@@ -376,20 +420,29 @@ BEGIN
       RAISE EXCEPTION '20270207000001 post-check FAILED: service_role lost EXECUTE on %', v_fn;
     END IF;
 
-    -- (d) The service-role branch is reachable. auth.role() is a platform
-    --     function present on every Supabase project, and it is what makes a
-    --     claims-JSON service_role call succeed. If it is missing the guard
-    --     would deny every non-superuser caller after the first restart of this
-    --     connection, so this is worth surfacing loudly -- but it is NOT a
-    --     failure of this migration: minimal R13 corpus replays build auth from
-    --     scratch and do not have it. Failing here would make the migration
-    --     unportable to prove a point about a platform guarantee. The dedicated
-    --     suite creates auth.role() and asserts this branch behaviourally.
+    -- (d) HARD FAILURE, not a warning. This check used to RAISE WARNING when
+    --     auth.role()/auth.jwt() were absent, on the argument that a minimal
+    --     R13 replay should stay portable. That was wrong: the warning is the
+    --     reason four suites stayed red and were nearly "fixed" by weakening
+    --     the guard instead. If the platform functions are missing, the guard
+    --     this migration just installed denies every non-superuser caller --
+    --     the migration must not report success in that state. The fix belongs
+    --     in the harness shim, which now creates both functions with
+    --     production's exact bodies (tests/release/bootstrap.sql and the
+    --     per-suite stubs), so a legitimate replay passes and a broken one
+    --     fails loudly.
     IF to_regprocedure('auth.role()') IS NULL THEN
-      RAISE WARNING
-        '20270207000001: auth.role() not found. Expected on Supabase; this '
-        'replay is a minimal environment. The installed guard will deny every '
-        'non-superuser caller until auth.role() exists.';
+      RAISE EXCEPTION
+        '20270207000001 post-check FAILED: auth.role() does not exist. The guard '
+        'installed by this migration would deny every non-superuser caller. '
+        'Create the platform helper (see tests/release/bootstrap.sql) rather than '
+        'weakening the guard.';
+    END IF;
+    IF to_regprocedure('auth.jwt()') IS NULL THEN
+      RAISE EXCEPTION
+        '20270207000001 post-check FAILED: auth.jwt() does not exist. The guard '
+        'installed by this migration reads auth.jwt()->>''role'' as one of its '
+        'sources and would deny claims-JSON callers.';
     END IF;
   END LOOP;
 END

@@ -9,8 +9,21 @@ create schema auth;
 create table auth.users(id uuid primary key, email text, raw_user_meta_data jsonb, created_at timestamptz default now());
 create function auth.uid() returns uuid language sql stable as $$
  select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+-- Shaped to match production exactly (2026-12-07 read-only check):
+--   auth.role() is deprecated there but still present, and coalesces the
+--   role GUC with the claims JSON; auth.jwt() reads the *claims* GUC pair.
+-- A shim that only read the role GUC would make any coalescing guard look
+-- correct while silently denying claims-JSON callers.
 create function auth.role() returns text language sql stable as $$
- select current_setting('request.jwt.claim.role', true) $$;
+ select coalesce(
+   nullif(current_setting('request.jwt.claim.role', true), ''),
+   nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role'
+ )::text $$;
+create function auth.jwt() returns jsonb language sql stable as $$
+ select coalesce(
+   nullif(current_setting('request.jwt.claim', true), ''),
+   nullif(current_setting('request.jwt.claims', true), '')
+ )::jsonb $$;
 grant usage on schema auth, public to anon, authenticated, service_role;
 -- Do NOT grant application roles SELECT on auth.users or public table defaults.
 create schema storage;

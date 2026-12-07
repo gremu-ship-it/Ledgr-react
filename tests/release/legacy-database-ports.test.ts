@@ -162,10 +162,16 @@ const contracts: Contract[] = [
     passMarker: 'AUTH ROLE GUARD TESTS COMPLETE: 36 passed, 0 failed',
   },
   {
-    name: 'set_user_business_access_auth_role_guard.test.js',
-    id: 'LEGACY.PORT.AUTH-ROLE-GUARD',
-    expected: 'Replaying 20270205000000 alone reproduces the as-applied bodies (md5 a8e0280a / 6d0d9f0d, raw request.jwt.claim.role guard) that production actually runs; 20270207000001 then installs the auth.role() form (md5 a57815e3 / 6b847a17) and proves the difference behaviorally: a service-role claim arriving only through request.jwt.claims JSON is admitted after the change and refused 42501 before it, while anon, authenticated and PUBLIC stay closed and service_role keeps EXECUTE.',
-    passMarker: 'AUTH ROLE GUARD TESTS COMPLETE: 36 passed, 0 failed',
+    name: 'closed_period_payment.test.js',
+    id: 'LEGACY.PORT.CLOSED-PERIOD-PAYMENT',
+    expected: 'A payment dated inside a closed accounting period is refused at the table by trg_aa_period_lock (_ledgr_period_guard, keyed on payment_date) with 22023 and a period-closed message, while the same insert dated in an open period is accepted; re-dating an existing payment into the closed period is refused; and _ledgr_assert_period_open itself raises 22023 for a closed date and passes an open one.',
+    passMarker: 'CLOSED PERIOD PAYMENT TESTS COMPLETE: 17 passed, 0 failed',
+  },
+  {
+    name: 'cwbd_production_body.test.js',
+    id: 'LEGACY.PORT.CWBD-PRODUCTION-BODY',
+    expected: 'Installing production\'s 15-role can_write_business_data body refuses master-data writes for cashier, manager and stock_clerk on every table whose write policy calls it, while can_operate_pos still admits the cashier and manager to the till and stock/read paths stay open; restoring the repository body re-admits the cashier.',
+    passMarker: 'CWBD PRODUCTION-BODY TESTS COMPLETE: 12 passed, 0 failed',
   },
   {
     name: 'read_view_isolation.test.js',
