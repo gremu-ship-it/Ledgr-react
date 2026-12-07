@@ -107,10 +107,12 @@ trigger stood in front of it. `20270207000000` removes it and asserts
 
 ## B-02 — `exchange_rates`: cashier/any active member can delete rates an accountant authored
 
-Found by re-deriving the "admitted-then-constrained" tables from production
-policies on 2026-12-07. This is not the `can_write_business_data` expansion; it
-is a separate gap that survives it, and falls out of the cashier/manager/
-stock_clerk screen-gating PR rather than this one.
+Found by re-deriving the five mislabelled "admitted-then-constrained" tables
+from production policies on 2026-12-07. It is not the `can_write_business_data`
+alignment: it survives that change, because it never consults the helper.
+Depends on the stock clerk fix instead -- the same absent role check appears on
+`stock_movements`, and both want one `can_write_business_data`-shaped
+predicate rather than an active-membership test.
 
 Production's `exchange_rates` has four write policies that overlap badly:
 
