@@ -12,7 +12,7 @@
     "should have been a new migration instead. See",
     "tests/database/migration_immutability.test.js."
   ],
-  "productionHead": "20270206000000",
+  "productionHead": "20270207000001",
   "generatedFrom": "main @ ec000c693",
   "migrations": [
     {
@@ -1022,6 +1022,14 @@
     {
       "file": "20270206000000_revoke_anon_execute_all_functions.sql",
       "sha256": "095fa72418918234567c00aabc72b4e2a3af5b24aa1dd161726269249daec1a4"
+    },
+    {
+      "file": "20270207000000_drop_anon_self_insert_membership_policy.sql",
+      "sha256": "f2b225166ba433b4c56581032ec71b9fe62203ef3d2c442e3fb9f67a0c1ef048"
+    },
+    {
+      "file": "20270207000001_set_user_business_access_auth_role_guard.sql",
+      "sha256": "56f5b89571e391df0a09cfdea7be120de55a58943ee24c934b63351b2c342c96"
     }
   ]
 }
