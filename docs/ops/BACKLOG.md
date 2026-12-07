@@ -104,3 +104,44 @@ an INSERT when any INSERT policy passes, so it bypassed
 `business_users_admin_write`'s predicate. Only the `r01_guard_membership_write`
 trigger stood in front of it. `20270207000000` removes it and asserts
 `business_users_admin_write` is the sole INSERT policy afterwards.
+
+## B-02 — `exchange_rates`: cashier/any active member can delete rates an accountant authored
+
+Found by re-deriving the "admitted-then-constrained" tables from production
+policies on 2026-12-07. This is not the `can_write_business_data` expansion; it
+is a separate gap that survives it, and falls out of the cashier/manager/
+stock_clerk screen-gating PR rather than this one.
+
+Production's `exchange_rates` has four write policies that overlap badly:
+
+  INSERT  exchange_rates_business_write   business_id in (active memberships)   <-- admits everyone
+  INSERT  exchange_rates_insert           user_has_role(business_id,'accountant')
+  UPDATE  exchange_rates_business_update  can_write_business_data AND source='manual'
+  UPDATE  exchange_rates_update           user_has_role(business_id,'accountant')
+
+INSERT is a permissive OR. `exchange_rates_business_write` admits any
+`is_active` member with no role test at all, so `exchange_rates_insert` adds
+nothing: a cashier, a stock clerk and a viewer all satisfy the first predicate.
+Measured on the only cashier membership in production (business
+d38e4ce8-…-5288a7): can_write_business_data = false, user_has_role(accountant)
+= false, and the INSERT predicate = true.
+
+The row is then reachable for deletion without the author check. `authenticated`
+holds DELETE on `exchange_rates`, `exchange_rates_business_update` requires
+`can_write_business_data`, and the legacy `exchange_rates_update` requires
+`accountant` -- but a DELETE is governed by a DELETE policy, not by the UPDATE
+policies, so the only thing that stops a deletion is the DELETE command's own
+policy. Confirm that before treating this as exploitable; if DELETE has no
+role test either, then any active member can remove another user's rates.
+
+Recommendation: drop `exchange_rates_business_write`, leaving
+`exchange_rates_insert` as the only INSERT path; give DELETE an explicit
+`user_has_role(...,'accountant')` policy; and require `source='manual'` on the
+legacy `exchange_rates_update` so a rate pulled from the provider cannot be
+edited by hand. None of this is in scope for the 408/409 pair.
+
+Also worth folding in: production has 15 roles in `can_write_business_data`
+but only six roles actually occur in `business_users` (owner 19, admin 7,
+supervisor 6, accountant 3, cashier 1, inventory_manager 1). Nine of the fifteen
+names are unexercised, so per-role decisions cannot be validated against real
+data yet.
