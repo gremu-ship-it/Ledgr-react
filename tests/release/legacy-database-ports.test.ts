@@ -156,10 +156,10 @@ const contracts: Contract[] = [
     passMarker: 'ANON RPC INCIDENT TESTS COMPLETE: 38 passed, 0 failed',
   },
   {
-    name: 'bu_insert_self_drop.test.js',
-    id: 'LEGACY.PORT.BU-INSERT-SELF-DROP',
-    expected: 'With production\'s 11 business_users policies installed locally (5 repo + 6 production-only), the migration removes bu_insert_self, leaves the other 10 untouched, makes business_users_admin_write the only INSERT policy, and under that shape anon, a non-member and a low-role member cannot insert or update any membership while an owner still can; invite acceptance and business creation still work.',
-    passMarker: 'BU INSERT SELF DROP TESTS COMPLETE: 32 passed, 0 failed',
+    name: 'set_user_business_access_auth_role_guard.test.js',
+    id: 'LEGACY.PORT.AUTH-ROLE-GUARD',
+    expected: 'Replaying 20270205000000 alone reproduces the as-applied bodies (md5 a8e0280a / 6d0d9f0d, raw request.jwt.claim.role guard) that production actually runs; 20270207000001 then installs the auth.role() form (md5 a57815e3 / 6b847a17) and proves the difference behaviorally: a service-role claim arriving only through request.jwt.claims JSON is admitted after the change and refused 42501 before it, while anon, authenticated and PUBLIC stay closed and service_role keeps EXECUTE.',
+    passMarker: 'AUTH ROLE GUARD TESTS COMPLETE: 36 passed, 0 failed',
   },
   {
     name: 'set_user_business_access_auth_role_guard.test.js',
