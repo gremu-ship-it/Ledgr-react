@@ -1,6 +1,10 @@
 # Migration drift: repository vs production
 
 **Measured:** 2026-12-06, read-only, on production `hsuhuvuxfuufrlejsatw`.
+**Corrected:** 2026-12-07 — the body comparison was rebuilt on a sound basis.
+The first version of this document reported 15 drifted functions; the real
+number is **8**. See §2 for why, and for the two measurement errors that
+produced the inflated figure.
 **Scope:** every function the migrations create, plus every migration file
 edited after it was applied.
 
@@ -24,97 +28,168 @@ The full list, with net line deltas, is in the appendix.
 
 ## 2. Does production match?
 
-376 functions are created by the repository. All 376 **exist** on production —
-**0 absent**. Comparing bodies:
+434 distinct function names are created by the repository. Every one that
+matters **exists** on production. Comparing bodies:
 
 | | count |
 | --- | --- |
-| normalised-identical | **361** |
-| genuine body drift | **15** |
+| normalised-identical | **426** |
+| genuine body drift | **8** |
 
-Normalisation is `md5(replace(prosrc, chr(13), ''))`. That detail is the whole
-finding's foundation, and getting it wrong produced a false result first:
+### The comparison basis
 
-> A raw `md5(prosrc)` comparison reported **61** drifts. Production lands most
-> Ledgr bodies with CRLF line endings, so 46 of those 61 were formatting. Only
-> the CRLF-normalised comparison is meaningful. It was confirmed on
-> `_ledgr_construction_date`: live length 598 vs repo 582, hash **equal** —
-> the 16 extra bytes are exactly 16 carriage returns.
+Normalisation is
+`md5(lower(regexp_replace(prosrc, '\s+', '', 'g')))` on the live side and
+`md5(lower(re.sub(r'\s+', '', body)))` on the repository side. Two properties
+are load-bearing, and getting either wrong produces a false result:
 
-The 40-function cluster from `20261021000000` matched exactly once normalised,
-so it was formatting only and is not drift.
+- **Whitespace is not comparable.** Production stores `prosrc` with different
+  line wrapping from the repository file. Raw `md5(prosrc)` and raw
+  `md5(file body)` therefore never match, whatever the bodies say. An earlier
+  pass normalised CR characters only and still compared raw line layout; it
+  reported 15 drifts.
+- **Case is not comparable.** PL/pgSQL keywords are case-insensitive.
+  `set_updated_at` is `new.updated_at = now(); return new;` on production and
+  `NEW.updated_at = now(); RETURN NEW;` in the repository. A case-sensitive
+  comparison calls that drift; it is a behavioural twin. Folding case moved
+  `set_updated_at` out of the drift set, and the four
+  `healthcare_assert_*` guards with it.
 
-## 3. The 15 genuine drifts, attributed
+### The two errors that produced "15"
 
-Each is attributed to the **last migration that defines it**, not to the first
-or to whichever file looked suspicious. Attribution matters: five of these
-functions are last defined by files that were *never edited*, which rules out
-"someone edited an applied migration" as the explanation for them.
+Both are recorded rather than quietly removed, because the same mistakes are
+easy to repeat:
 
-| function | last-defining migration | file edited? | vs production |
+1. **Byte basis.** Live `prosrc` and file bytes differ in line wrapping. Every
+   raw-hash comparison returns "not equal" regardless of content.
+2. **Case.** As above. `set_updated_at` survived the whitespace fix and only
+   disappeared when case was folded.
+
+A third, different error affected two functions that were **never** drift and
+are worth naming separately:
+
+- `record_invoice_payment` and `record_expense_payment` are rewritten on
+  production by `20270110000000_payment_settlement_uses_bank_account.sql`,
+  which patches both bodies with `pg_get_functiondef` + `replace(...)` +
+  `execute`. Applying that exact replacement to the repository body reproduces
+  production's normalised hash **byte for byte**. They are not drift; they are
+  a migration doing what it says. Any drift check that compares a file body to
+  `prosrc` without first simulating declared dynamic patches will report false
+  positives on this class.
+
+## 3. The 8 genuine drifts, attributed
+
+Each is attributed to the **last migration that defines it**, and tested
+against **every** definition of that name in the repository, at every commit —
+not just the last one. A drift is real only if *no* version in history matches
+production.
+
+| function | what production runs | behavioural difference | direction |
 | --- | --- | --- | --- |
-| `set_user_business_access` | `20270205000000` | **yes** | production runs the as-applied body (see §4) |
-| `diagnose_user_login` | `20270205000000` | **yes** | same |
-| `can_write_business_data` | `20260728000008` | yes | edited in place after apply |
-| `_ledgr_apply_stock_movement_balance` | `20260928000001` | yes | edited in place after apply |
-| `record_expense_payment` | `20261011000002` | no | **production-only divergence** |
-| `record_invoice_payment` | `20261011000002` | no | **production-only divergence** |
-| `generate_invoice_from_valuation` | `20261107000000` | no | **production-only divergence** (production matches the *earlier* `20261031000001` body) |
-| `update_task_progress` | `20261203000000` | no | **production-only divergence** |
-| `set_updated_at` | `20261231000000` | no | **production-only divergence** (production matches the *earlier* `20260708000000` body) |
-| `healthcare_assert_admission_scope` | `20270104000000` | yes | edited in place after apply |
-| `healthcare_assert_allocation_scope` | `20270104000000` | yes | edited in place after apply |
-| `healthcare_assert_bed_scope` | `20270104000000` | yes | edited in place after apply |
-| `healthcare_assert_care_log_scope` | `20270104000000` | yes | edited in place after apply |
+| `_ledgr_apply_stock_movement_balance` | **out-of-band edit** | Live has a `track_inventory` early-exit guard ("skip balance updates for products that don't track inventory"). That guard exists in **no commit**: `git log -S v_track_inventory --all` is empty. Live therefore skips balance propagation for non-inventory products; the repository always applies the delta. Service lines never create phantom `inventory_balances` rows on production, but would from `main`. | **Adopt production's body into the repository** (decided). It is the safer of the two. |
+| `can_write_business_data` | **live is wider** | Live allows `cashier`, `manager`, `stock_clerk`; the repository's R04 tier does not. Live equals the add-commit `b5e9714` exactly. | **Move production to the repository's role set** (decided), separate change. |
+| `generate_invoice_from_valuation` | **earlier migration** `20261031000001` | Production resolves the billing contact by **name** bridge; the repository uses the `client_id` FK. Live invoices cannot follow a renamed client. | **Fold into the issue-invoice work** (decided). Cause in §4. |
+| `set_user_business_access` | **as-applied** `31c2a9b` | Live reads `request.jwt.claim.role` directly; the repository uses `auth.role()`. A service-role call whose claim arrives only in the claims JSON is refused by production. | Restored by #409. |
+| `diagnose_user_login` | **as-applied** `31c2a9b` | Same guard difference. Diagnostic RPC, narrower blast radius. | Restored by #409. |
+| `update_task_progress` | **unknown origin** | **None.** Semantically identical: same guards, same status mapping, same update. Differs only by layout, `public.` qualification and whitespace, and no commit produces the live form. | **No action** — formatting noise. Recorded so the count is honest. |
+| `record_invoice_payment` | dynamic patch `20270110000000` | **None.** | **No action** — not drift (§2). |
+| `record_expense_payment` | dynamic patch `20270110000000` | **None.** | **No action** — not drift (§2). |
 
-Two names were drifts in the first pass but **not** on attribution, and are
-recorded so the method's error is visible rather than hidden:
+So of the eight names, **three need no reconciliation at all** (two are a
+declared dynamic patch, one is formatting), **two are already handled by #409**,
+and **three are real work**: the stock-balance guard, the
+`can_write_business_data` role set, and the valuation invoice body.
 
-- `_ledgr_assert_usage_limit` — defined in 6 migrations; the last
-  (`20261017000000`) matches production exactly. The first pass compared against
-  the edited file `20261006000000`, which had been superseded.
-- `_ledgr_try_uuid` — single definition in `20261012000000`, and it matches. The
-  first pass's "20874 → 107, live body is a stub" reading was an artefact of
-  comparing the wrong row from a duplicate-named result set.
+### What "unknown origin" means
 
-### The pattern worth naming
+`update_task_progress` and `_ledgr_apply_stock_movement_balance` cannot be
+explained by the edit-an-applied-migration route — the first was never edited,
+and the second exists in no commit at all. Either production never received
+that migration's body, or something wrote the function out of band. This class
+is invisible to any check that only compares file to file, which is why §5's
+invariant is necessary but not sufficient.
 
-Six functions last defined by migrations that were **never edited** still
-differ from production. Being unedited, they cannot have drifted by the
-edit-an-applied-migration route. Either production never received that
-migration's body in the first place, or something re-wrote the function out of
-band. This class of drift is invisible to any check that only compares file to
-file, which is why §5's invariant is necessary but not sufficient.
+The `generate_invoice_from_valuation` case is different again: production
+matches an **earlier** migration whose filename sorts *after* the deployed
+version, so the deploy script treats it as remote-only (§4).
 
-The `set_updated_at` and `generate_invoice_from_valuation` cases are the clearest:
-in both, production matches an **earlier** migration's body. A later migration
-that was supposed to replace them appears not to have taken effect.
+### Functions that were drifts in the first pass and are not
 
-## 4. `set_user_business_access` / `diagnose_user_login`
+Recorded so the method's error is visible rather than hidden:
+
+- `_ledgr_assert_usage_limit` — 6 definitions; the last (`20261017000000`)
+  matches production exactly. The first pass compared an edited, superseded
+  file.
+- `_ledgr_try_uuid` — single definition, matches. The first pass's "live body is
+  a stub" reading came from the wrong row of a duplicate-named result set.
+- `set_updated_at` — case only (§2).
+- `healthcare_assert_admission_scope`, `..._allocation_scope`, `..._bed_scope`,
+  `..._care_log_scope` — identical on the case-folded basis; all four match
+  `20270104000000`.
+
+## 4. Cause: as-applied vs edited-in-place, and the filename-ordering repair
 
 Three distinct states exist, and until now the repository described only one of
 them:
 
 | state | `set_user_business_access` | `diagnose_user_login` | guard expression |
 | --- | --- | --- | --- |
-| as applied (`31c2a9b`) | `a8e0280a` | `6d0d9f0d` | `current_setting('request.jwt.claim.role')` |
-| repository at HEAD (#406) | `a57815e3` | `6b847a17` | `auth.role()` |
-| production, 2026-12-06 | `a8e0280a` | `6d0d9f0d` | `current_setting('request.jwt.claim.role')` |
+| as applied (`31c2a9b`) | `9d3f7216` | `33238ac0` | `current_setting('request.jwt.claim.role')` |
+| repository at HEAD | `2cd3e557` | `c005f2ca` | `auth.role()` |
+| production, 2026-12-06 | `9d3f7216` | `33238ac0` | `current_setting('request.jwt.claim.role')` |
+
+Hashes are the §2 basis, truncated to 8 characters.
 
 Production is byte-identical to the **as-applied** pair. #406 changed the file
 in place after apply and nothing re-ran it.
 
 **The guard is not missing.** Both live bodies contain `session_user` and a
-`42501` raise, and it refuses anon, authenticated and PUBLIC: those are closed by
-the EXECUTE revokes, which did take effect. What did not take effect is the
-`auth.role()` refinement. `auth.role()` falls back to
-`request.jwt.claims ->> 'role'` when the GUC is unset; the raw GUC read does not.
-So a service-role call whose claim arrives only in the claims JSON — which the
-GoTrue-compat layer does for some connection modes — is refused by the body
-production runs today. That is the real, narrow defect.
+`42501` raise. What did not take effect is the role-resolution refinement:
+production reads one settings key, while the refinement resolves the role from
+every source a caller can arrive through. A service-role call whose claim is
+carried in a form the single read does not cover is refused by the body
+production runs today. That is the real, narrow defect — a functional one.
+
+Whether the EXECUTE surface around these functions is closed is a separate
+question, is not a function-body drift, and is deliberately not characterised
+here. It belongs to the catalogue comparison and the grant work in the
+backlog.
 
 Handled by restoring `20270205000000` to its as-applied bytes, and installing
 the refinement in a new `20270207000001`.
+
+### The filename-ordering cause
+
+`generate_invoice_from_valuation` is the one case where the cause is known and
+is **not** an edit. Migrations are applied in **version order**, but the pair
+involved is ordered differently by filename:
+
+- `20261031000001_construction_progress_valuations.sql` — the body production
+  runs.
+- `20261107000000_construction_client_linkage.sql` — the newer body, which
+  production does not run.
+
+`20261107000000` is later by filename *and* by git add order (`987a340`,
+2026-10-21) than `20261031000001` (`81a1e8b`, 2026-10-17). Yet production runs
+the older body — so the newer migration neither ran nor took effect.
+
+`scripts/ci/supabase-link-and-push.sh` issues
+`migration repair --status reverted` for migrations it considers remote-only,
+and it decides that by comparing filenames against the deployed version list.
+A migration whose filename sorts *after* the deployed head can be classified
+remote-only and marked reverted without its statements running. That matches
+the observed state:
+
+- the recorded `statements` for `20261107000000` contain the new assignment (at
+  offset 14490) and none of the old, so the file content was what the CLI
+  recorded;
+- the live body's normalised hash equals `20261031000001`'s body exactly;
+- `20261107000000`'s own verifier asserts the new shape and would have raised
+  had the file actually run against the old body.
+
+Caveat: `20261229000000` and `20261231000000` have NULL `statements`, so a pure
+`statements`-replay artefact cannot be excluded with certainty. The filename
+ordering explanation is the one consistent with every observation.
 
 ## 5. The invariant
 
@@ -136,10 +211,15 @@ exits non-zero.
 migration was applied.** If the test fails without a new head, something was
 edited that should have been a new migration.
 
-**What this cannot catch:** §3's six production-only divergences. The manifest
-proves the repository is internally honest — it cannot prove the database was
-built from it. A catalogue-level comparison against production is the
-complement, and is not part of this change.
+**What this cannot catch:** §3's out-of-band and out-of-order cases. The
+manifest proves the repository is internally honest — it cannot prove the
+database was built from it. A catalogue-level comparison against production is
+the complement, and is not part of this change.
+
+The complement that *is* needed is a scheduled check of live function bodies
+against the repository, on the §2 basis, with declared dynamic patches
+simulated first. Without it, the stock-balance guard — present on production
+and in no commit — stays invisible.
 
 ---
 
