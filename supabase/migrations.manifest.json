@@ -1,0 +1,1027 @@
+{
+  "comment": [
+    "Hash manifest of every migration at or below production's recorded head",
+    "(supabase_migrations.schema_migrations max(version)).",
+    "",
+    "A migration that has already been applied must never change: editing the",
+    "file does not re-run it, so the file silently stops describing the database",
+    "-- and drift tests that read the file start asserting a fiction.",
+    "",
+    "Regenerate ONLY when production's head advances because a NEW migration was",
+    "applied. If this test fails without a new head, something was edited that",
+    "should have been a new migration instead. See",
+    "tests/database/migration_immutability.test.js."
+  ],
+  "productionHead": "20270206000000",
+  "generatedFrom": "main @ ec000c693",
+  "migrations": [
+    {
+      "file": "20250101000000_base_schema.sql",
+      "sha256": "d8a327f52d50696e1ca6da6359d06008bb58a0d482782e633908e517346ed700"
+    },
+    {
+      "file": "20250724_api_usage.sql",
+      "sha256": "868255a5d77379039b0d96ebeca78462726cf84dc0fd377d545aa3bcd63bfbf1"
+    },
+    {
+      "file": "20260708000000_tax_compliance_module.sql",
+      "sha256": "52785df259f95cea09b3c284dc85cff2cea04ed91f95584de52610bc9a69cd13"
+    },
+    {
+      "file": "20260723000000_capital_financing.sql",
+      "sha256": "25cb5bc3fca30122b386e87c09eb0eece7601a8a93fc128e00e0d2d24e3b980b"
+    },
+    {
+      "file": "20260723000001_expanded_roles_and_invitations.sql",
+      "sha256": "c17ec6fae81ebe2d9a0f41fa549ca149becff9588e0ca7ccbccc167ce0f4efa2"
+    },
+    {
+      "file": "20260724000000_add_user_language_preference.sql",
+      "sha256": "10baa8b48009e6aabbffbb55ed9e86833a54f7070ac169eb37b78eb082c0d764"
+    },
+    {
+      "file": "20260725000000_bank_reconciliation.sql",
+      "sha256": "c18a3a99ac8c1f7da3d0094d140b84e688e2695d9fdc50a4550c9bb11e388168"
+    },
+    {
+      "file": "20260725000001_invoice_automation.sql",
+      "sha256": "af8cc7bb1fea8c0863b336334eae72810020340cff970371164bb1452a6e2fd2"
+    },
+    {
+      "file": "20260726000000_v_cash_flow_view.sql",
+      "sha256": "2dc917399333b0aebbf22a40cb868a61951c7a4631cefbc6a1cae9b118d7941c"
+    },
+    {
+      "file": "20260726000001_add_business_plan_tier.sql",
+      "sha256": "716c2c427c075cd8cca75aa299ef364c3f2e6286b69b9636f9f688200ebdb05b"
+    },
+    {
+      "file": "20260726000002_subscription_payments.sql",
+      "sha256": "05c4e00bbc2cfe75e7ded62cc4259c401189f575a468a7bb4f6d2d7c6f41dd00"
+    },
+    {
+      "file": "20260726000003_schedule_expire_subscriptions.sql",
+      "sha256": "6f8e3449e25e32a276ee7c280e9b1c9507f7eb4d132649994fc7d194e0461697"
+    },
+    {
+      "file": "20260726000004_platform_admin_and_reminders.sql",
+      "sha256": "86ce53725af4675177ae5764d3fe401bfd26792d15918362390ee2b02bfce884"
+    },
+    {
+      "file": "20260726000005_schedule_send_renewal_reminders.sql",
+      "sha256": "7eb7d5f47e20f4717b3b4332fa9624a5eef7618da81b451d51f6fc57d9f522af"
+    },
+    {
+      "file": "20260727000000_multi_currency_ias21.sql",
+      "sha256": "a9724e24de2469c21677cbff03b301eefddbccbae8d47a6582f6476f9b39aa20"
+    },
+    {
+      "file": "20260727000001_public_api_webhooks.sql",
+      "sha256": "325c4163ce6347c0fcf7998525c39f15ecf28191a72ca9ee6275c9840dde1e5e"
+    },
+    {
+      "file": "20260727000002_white_label_partners.sql",
+      "sha256": "a87e5ea1c7d0ecc39b4e241bc3fcd8970b552742c7688d32ef682291689cdd68"
+    },
+    {
+      "file": "20260727000003_partner_billing.sql",
+      "sha256": "eac3f59442e4e99059d3cabb92a0e959bce4d8ee0c9ee3393b06c8e5e070f17e"
+    },
+    {
+      "file": "20260727000004_white_label_partners_hardening.sql",
+      "sha256": "af6c90bb3950e53b518fefe843a2757c1f71cd70cbc746e6bd7742877c6ef72e"
+    },
+    {
+      "file": "20260727000005_partner_invoice_dedupe.sql",
+      "sha256": "a3fedc73d3bfdca8ba5ad7a11dbbfc7ea8185e1477ba45fee7fd028742bed2d7"
+    },
+    {
+      "file": "20260727000006_schedule_generate_partner_invoices.sql",
+      "sha256": "9f1ddefa099672d7fde12f78c80b1f3dbd4ef77bf106be7f542436fdee217028"
+    },
+    {
+      "file": "20260727000007_fix_partner_client_rls_recursion.sql",
+      "sha256": "dedb5483517139f0da0d3950c9b19aef316bd1dd1fdd24a95d94543e5a53ed00"
+    },
+    {
+      "file": "20260727000008_fix_partner_usage_view_isolation.sql",
+      "sha256": "4eca088eab054d13ec4e19d8c5d0d0e86e6ff5086be27b26af4b1c008f369127"
+    },
+    {
+      "file": "20260728000000_expanded_additional_roles.sql",
+      "sha256": "1106390d55077a62df30a78cb985a1d56ce8275b465e61eb7acb5bc956c62c14"
+    },
+    {
+      "file": "20260728000001_assign_user_single_business_restriction.sql",
+      "sha256": "5d04fa7bdd306ae5fbeff0efd44284fbe6569b87a2e0270f13db4a8f91bf4fdc"
+    },
+    {
+      "file": "20260728000002_recalculate_historical_inventory_stock.sql",
+      "sha256": "192c01b58737ed3983267abeb7d2045e15b4311009656e8ac0ffbed5fb382925"
+    },
+    {
+      "file": "20260728000003_fix_user_business_provisioning.sql",
+      "sha256": "afb452e2978342f6235856751f758ceb50ffcd42379ac3beb229de55d32953e7"
+    },
+    {
+      "file": "20260728000004_replace_eagle_assign_with_safe_access.sql",
+      "sha256": "07b0fcd97339dcf35d966e6cf8a4161478a90bdfa00c7436d6b9394306a79732"
+    },
+    {
+      "file": "20260728000005_perpetual_inventory_accounts.sql",
+      "sha256": "ba53f5888728797689b8b8d07ff9f17801c0a5b92983f868e13ad45a468b39fa"
+    },
+    {
+      "file": "20260728000006_fix_cash_flow_cash_side.sql",
+      "sha256": "90d3e1c72b68e6f87b99d96adcae892d6f438c487511f880cd8bc29f0eee7915"
+    },
+    {
+      "file": "20260728000007_fix_inventory_variance_view_isolation.sql",
+      "sha256": "c9dc1b87fa33005cdc3003864c73d5535d157b6fb541e8cdfab6f170964d4ea4"
+    },
+    {
+      "file": "20260728000008_role_aware_master_data_rls.sql",
+      "sha256": "cbb04d23638c918884db38eb6ebe7e192954c1d6433447c87bd956925e218fe3"
+    },
+    {
+      "file": "20260728000009_role_aware_user_has_role.sql",
+      "sha256": "5af7410bac4fc2df33014f153b3888d52797bbdfd11a203694d7832e6313880e"
+    },
+    {
+      "file": "20260728000010_businesses_select_no_nested_rls.sql",
+      "sha256": "2da9dbc2e401d915b34745c46ae17076e1f8ed9a32c78c2fa67ee7d0c01fce86"
+    },
+    {
+      "file": "20260728000011_reserve_document_number_rpc.sql",
+      "sha256": "109398a4321ea7bab49d6d269d8db184fd1258b78a2528093d80f65b0a36e442"
+    },
+    {
+      "file": "20260729000000_record_business_terms_acceptance.sql",
+      "sha256": "d221904f1abb8a853d0040aa0b8f271902af72640961544d5369da4595c38f88"
+    },
+    {
+      "file": "20260730000000_support_agent_usage.sql",
+      "sha256": "46473c4333469464f0b05449419fb33dfcaa7e0a090e6bbe78aa0c81290f2eb8"
+    },
+    {
+      "file": "20260730000001_ai_insights_usage.sql",
+      "sha256": "be72d5ba8ff778c05f3148e546683630a56f3d6a33a527ff2b791f69f91bbd50"
+    },
+    {
+      "file": "20260730000002_harden_webhook_secrets.sql",
+      "sha256": "7550d05ece4499b1f84a808e8afd4145411b29244dd28e9347c43a77e72ebbe2"
+    },
+    {
+      "file": "20260730000003_atomic_api_rate_limit_and_journals.sql",
+      "sha256": "9718394d3836fe00b74395f5afa20ca731953beb92decf7093dc90d9f7800914"
+    },
+    {
+      "file": "20260730000004_increment_amount_paid_rpc.sql",
+      "sha256": "f0f0e4c0e3af9375a22ec8f9f0f6cdac9bf12d5ef88e21d04f300ad6f76736c9"
+    },
+    {
+      "file": "20260730000005_fix_inventory_backfill_costing_and_authz.sql",
+      "sha256": "e2251a934da50bc3cf482d4610bc9a7535b6fa512075a5cf55f143b0bab4356e"
+    },
+    {
+      "file": "20260731000000_fix_accounts_rls.sql",
+      "sha256": "c1e50cfa6eb1e75118867786f31c2fcf94c4f82ca45640300002f279f1bf55a0"
+    },
+    {
+      "file": "20260809000000_protect_partner_commercial_fields.sql",
+      "sha256": "1d9801dc113f931932889f4b5f7d867b2e4a4339bdb3c762cbe8a46c79be8b4b"
+    },
+    {
+      "file": "20260809000001_partner_admin_management.sql",
+      "sha256": "937e876e6e55ef51e67e170989b320dcf8b325c69b7756acf738a2d01514d0b2"
+    },
+    {
+      "file": "20260809000002_clear_partner_admin_access.sql",
+      "sha256": "34aa48c4a611ac010291fc1f3365b1f904e21d687b80c21f155c2c348518a64f"
+    },
+    {
+      "file": "20260809000003_admin_business_directory.sql",
+      "sha256": "09dc1078b475624637f3d692b4019ba8cb2dd84d6552f6dd01a1f7097b47e4c3"
+    },
+    {
+      "file": "20260811000000_add_expense_discounts_and_fix_invoice_line_discount.sql",
+      "sha256": "886d7d1aee2267e9d9a9ef0259d6a85dfdda576993ea18c6e544236182973abf"
+    },
+    {
+      "file": "20260811000001_seed_discount_accounts.sql",
+      "sha256": "5e3c4fe7a8eabbd8f25ac5be019d1cbdf4fff53e8750e3f783c30b18d5998e81"
+    },
+    {
+      "file": "20260811000002_fix_fixed_asset_category_persistence.sql",
+      "sha256": "e18208d0702ea491909a2e214381297c4f2de87358fbf654f0f7a580a33b7804"
+    },
+    {
+      "file": "20260811000003_support_non_depreciable_asset_categories.sql",
+      "sha256": "6b6b198659ed0ae36d03e1708d09fdd210c219a5b40e660e249c0b9e9e774582"
+    },
+    {
+      "file": "20260813000000_enable_rls_on_unprotected_tables.sql",
+      "sha256": "59968daf41efc3d8f6a1ae461efbf843dda18a02fad42ab96c6f02d8f9e4a9e2"
+    },
+    {
+      "file": "20260813000001_fix_increment_amount_paid_backout.sql",
+      "sha256": "a415d3791ea4bb891ff040c848afeedf6db22af56c68ee42e8a9acc56c5eef1c"
+    },
+    {
+      "file": "20260813000002_block_payments_on_cancelled_documents.sql",
+      "sha256": "b5a3c87600ee602db9ac317df4bb64a3cf08eec4c2e0156f07a78099624cffee"
+    },
+    {
+      "file": "20260813000003_add_client_key_idempotency.sql",
+      "sha256": "6b5e348ac654b72ffc0effec25b46d4804ac8d57b707905e00c0f763468839dc"
+    },
+    {
+      "file": "20260815000000_phase8b_reconstruct_rpcs.sql",
+      "sha256": "af002e9c73661021a14d717bb705f81b130fea17ad55221dc0c51bbf87e62387"
+    },
+    {
+      "file": "20260815000001_phase8b_fix_shadowed_defaults.sql",
+      "sha256": "25f1c6a9b072972fcc563a098f8ee5bfac49e24002b43a62601d85ea3c097bac"
+    },
+    {
+      "file": "20260815000002_phase8b_reconstruct_views.sql",
+      "sha256": "cda6c6c6cea5cd6fa0aaf7fbbfdff7465412f83c77f7b7aed35e4221b16e4b88"
+    },
+    {
+      "file": "20260815000003_phase8b_rls_policies.sql",
+      "sha256": "3e0f16a7eb31d2246ee0ac6cd2a71cb6247400a80d1b5aeeba7c9e74e979f788"
+    },
+    {
+      "file": "20260815000004_phase8b_storage.sql",
+      "sha256": "c32882f4fdef58c5781d2beadfa2b1d1a4e26ad0aa1d60c59415b7324ee72ef0"
+    },
+    {
+      "file": "20260815000005_phase8b_fix_api_journal_reconciled.sql",
+      "sha256": "876657dd8b736ff9e97399064a5e539a146047b992b187d74f56788948b4bfc1"
+    },
+    {
+      "file": "20260816000000_phase9_paye_reference_data.sql",
+      "sha256": "0270853db707c92157f9475e37b38668db1a1d946fee4ccf16ba06eb418ac4e9"
+    },
+    {
+      "file": "20260817000000_phase10_amount_due_trigger.sql",
+      "sha256": "fa060007b5b50737aed729ddffd3c2ed8b5dcd30a0225d87be27157b076c4a85"
+    },
+    {
+      "file": "20260817000001_phase10_nonneg_quantity_checks.sql",
+      "sha256": "29ac8608c09c2bf7df78e8aa2d11627b148415d59817c66dc7647c153f5386c0"
+    },
+    {
+      "file": "20260817000002_phase10_backfill_discount_accounts.sql",
+      "sha256": "73c6a7cd537b9b125ec6b05d97791fdaec90c396be4f155b17bc44f9370a1399"
+    },
+    {
+      "file": "20260819000000_phase10_2_restore_fixed_asset_subtypes.sql",
+      "sha256": "27283844f6a742e14d53879ed13b9927e21caea20b8cc02ba34480ea9af2ee8d"
+    },
+    {
+      "file": "20260820000000_ops_hardening_runtime.sql",
+      "sha256": "47d422dcf2814ec14b20568ea74bde88153bb4908738afd11bcf1c116615b110"
+    },
+    {
+      "file": "20260822000000_ai_data_views.sql",
+      "sha256": "b517e436e5d61dfaab7f604dc10c7b728b57ddd02dde1bf0f67a51edfac0c24e"
+    },
+    {
+      "file": "20260823000000_fix_ai_kpis_tenant_scope.sql",
+      "sha256": "6078e77f0332050a9e144cf7db023482a4ea227e6217ee7d3f9d749faca6960b"
+    },
+    {
+      "file": "20260823000001_fix_ai_context_kpis_null.sql",
+      "sha256": "da0058287179ba5573c4c9049877d072f916ad8a7b05759e418cc01a737994be"
+    },
+    {
+      "file": "20260823000002_fix_ai_leaf_view_tenant_scope.sql",
+      "sha256": "edbcc25721d60538294036a421c3ddaf636e1b26148cc5c5bb89b117fdef0f12"
+    },
+    {
+      "file": "20260823000003_repair_ai_view_tenant_scope.sql",
+      "sha256": "fb4e2298244ae76f4cf6767b5cd0d464de38cf2c638ae0b8bb9144325f47da6d"
+    },
+    {
+      "file": "20260911000000_hot_path_indexes.sql",
+      "sha256": "6d709e5419227149e28bb05123ca20a9afd2dd1006ece0bff6c32aef4d00997c"
+    },
+    {
+      "file": "20260911000001_quick_save_rpc.sql",
+      "sha256": "f3c4514c7406d51d04e055c3f83bacf2632363b38c4b01e3d099e9cedc549445"
+    },
+    {
+      "file": "20260911000002_quick_save_rpc_source_id_uuid.sql",
+      "sha256": "96ce9dbf20cdffb34958cfcb8da76d31ec9340622757b35ef71369e265ee35e5"
+    },
+    {
+      "file": "20260913000000_performance_list_queries.sql",
+      "sha256": "babbf393616bac847ec3b5b7789c4bccba678e06499c4c5e689ae91ee13f8a45"
+    },
+    {
+      "file": "20260919000000_add_starter_plan.sql",
+      "sha256": "d5c87fae34d18c83d100e8c2f7c57704098cdf4ca113e8edf6d61ae66627abfd"
+    },
+    {
+      "file": "20260920000000_pos_module.sql",
+      "sha256": "76e2e6cabbb495bf38cde9dc58aaaa447a731a4aa8c54283920e7d141aa19b1e"
+    },
+    {
+      "file": "20260921000000_journal_posting_key_idempotency.sql",
+      "sha256": "436da1e342c0dd495f95408958fcebc527f6480575e3b44824233bad2865bc3b"
+    },
+    {
+      "file": "20260921000001_usage_limit_counts_documents.sql",
+      "sha256": "fe4d9b9e5430dd83c3f3d7ef672fb2fda37fffa526b4e8e42cfb28aa15285c53"
+    },
+    {
+      "file": "20260921000002_usage_document_count_rpc.sql",
+      "sha256": "f225c385822e17aaae8e1b220ef40d2613d48f63fbcedd69e124ae5b70069a66"
+    },
+    {
+      "file": "20260922000000_pos_role_write_scope.sql",
+      "sha256": "b979aeffa0f837802f3f63e574eb92bdcb62e9cfae81ff8c603df0812c93d44f"
+    },
+    {
+      "file": "20260923000000_post_pos_sale_rpc.sql",
+      "sha256": "b54c0201c1eaa3d526ac880bb56558a7f65c58f8ddf616b33bb86dad377ac704"
+    },
+    {
+      "file": "20260924000000_phone_team_members.sql",
+      "sha256": "75cb7bee30e4adb1aea9f93e3eedb4491c41702e8c2ba9cd53f35cd40541ba29"
+    },
+    {
+      "file": "20260924000001_fix_stock_movement_balance_trigger.sql",
+      "sha256": "0dca1720a034c861c9ed6f70a399173129fa0e0d6e5277fd07281fa067e0e90b"
+    },
+    {
+      "file": "20260925000000_phone_accounts_access.sql",
+      "sha256": "8c0fb1aff5778bf0341b59131587448d0b5d061aaf31ba3d39faae6b82536510"
+    },
+    {
+      "file": "20260925000001_stock_movement_balance_delta_trigger.sql",
+      "sha256": "058747366f4acf647b8e2d22b4c7464bef5e654c6b6e0dc83791f92db8afa72b"
+    },
+    {
+      "file": "20260926000000_r01_privileged_write_boundaries.sql",
+      "sha256": "6aa55a42b4c0601ec5e66c16d816bfb4cee92b4bdda4881201ab506e7a725715"
+    },
+    {
+      "file": "20260926000001_fix_backfill_and_recalculate_inventory.sql",
+      "sha256": "3cb967aa30700db2baf266273d6abe91d0c3bbbacc47fdb4e03f4c55b379455c"
+    },
+    {
+      "file": "20260926000002_r01_acceptance_current_authority.sql",
+      "sha256": "ec9eeb1fb757af30a82527724ab4720800287e20c291ebdb42c8c45a0ae80613"
+    },
+    {
+      "file": "20260927000000_r03_ai_context_authorization.sql",
+      "sha256": "2e31756c8cad1239c628a6ad2bb6466380d8666903a3e6b7ec71b9c94ea7eb83"
+    },
+    {
+      "file": "20260927000001_r04_contacts_writer_scope.sql",
+      "sha256": "63672f34711d8d65938272404bf979a9e6774df9188d562b7465ddabbbb40a97"
+    },
+    {
+      "file": "20260928000001_r06_stock_balance_authority.sql",
+      "sha256": "247406b731e59e5274ca29747ada748164fdc2413b46988949c4360a7686cd96"
+    },
+    {
+      "file": "20260928000002_r07_correction_commands.sql",
+      "sha256": "1a2c7e9406e077af6fa2dbd6fbd89a5f6f78432354166caa0ec5a3dcfd37f2f5"
+    },
+    {
+      "file": "20260930000000_r08_till_context.sql",
+      "sha256": "a4b157be44a89ad0876708d537bc4d6950d984547b37ae2517e7f4282568ed68"
+    },
+    {
+      "file": "20260930000001_r08_post_pos_sale_binding.sql",
+      "sha256": "a5d1613a6ddacc4460a33b3e71e3edf6f4bb1a5824ead69cb2eb50be2777a552"
+    },
+    {
+      "file": "20260930000002_r08_tender_reporting.sql",
+      "sha256": "356e9598bda09494ba0b45c7c1002834e9f9512d02df0f457294dece8c5c8558"
+    },
+    {
+      "file": "20260930000003_r08_refund_drawer_derivation.sql",
+      "sha256": "f51f88c24facb710471e99665549b3c986a7e49ef2db5f7450a3ebd7f7d98bfd"
+    },
+    {
+      "file": "20261001000000_r10_typed_quota_contract.sql",
+      "sha256": "e3c201442264b759f1f0051c10f020dd69def6a09dbc1612d4d48b33d088f51b"
+    },
+    {
+      "file": "20261002000000_r093_offline_reconciliation.sql",
+      "sha256": "2b24561cb09979d5c374667e2050f8eda34097b468f0d62f4aa96808927732c4"
+    },
+    {
+      "file": "20261003000000_invoice_member_readback.sql",
+      "sha256": "7dda48db5fd86ce802f5c6c4e148ee0ba3a299a0074dcc50f646eda1390beb8a"
+    },
+    {
+      "file": "20261003000001_r06_pos_product_tenant_validation.sql",
+      "sha256": "b912b4707f9b22b154772b407b0e632647c91fc2f0f4f91e14755ad4a7d69a71"
+    },
+    {
+      "file": "20261005000000_p5a_typed_offline_exceptions.sql",
+      "sha256": "fff4ed1335aad40cb20b40c9541969579281d8c958227d6aaf5d6172c8b550ba"
+    },
+    {
+      "file": "20261006000000_p5c_uniform_billing_quota.sql",
+      "sha256": "42b109519f58fd4d3c4ba560a372fdf996589c274be708d8f800e136cc77a2c5"
+    },
+    {
+      "file": "20261007000000_p5d_branch_scope_remediation.sql",
+      "sha256": "88dc69f9f1c61daaad3fefc40c69a729785c54c49754e326062f8bc2c07863c2"
+    },
+    {
+      "file": "20261008000000_p5e_ai_branch_context.sql",
+      "sha256": "1721d015cf53392f2b719219af7c98e100e1856888b8a17be67df23d81b49740"
+    },
+    {
+      "file": "20261009000000_r06_single_stock_balance_writer.sql",
+      "sha256": "66b7f2a47e8724db5a4d45851b9af9b573c23bb9bf431bdb3e97c8739d5b6100"
+    },
+    {
+      "file": "20261010000000_eagle_nova_manure_balance_repair.sql",
+      "sha256": "15332cd728dba3075f564f5e1b81d32971c4c0b8aba276fb487f197fbc54003e"
+    },
+    {
+      "file": "20261011000000_ic_contain_backfill_execute.sql",
+      "sha256": "1708ed2cf3d15f709b8a195a64ad7b2748dfd38e8ac43ade4e142a348525b789"
+    },
+    {
+      "file": "20261011000001_ic_cogs_failure_atomic.sql",
+      "sha256": "8516ec2c927875b68a72f038b06930d05592100d2c6e6b98c808f8bb5edbe3dd"
+    },
+    {
+      "file": "20261011000002_ic_atomic_payment_commands.sql",
+      "sha256": "2f470bdbdc7fc1aff35f55fc8b2c66d227dcc206822ac2b1fe13e240ea78374e"
+    },
+    {
+      "file": "20261011000003_ic_atomic_invoice_create.sql",
+      "sha256": "662de54d57aab59df9e8bd03ad2362a1548a00f2216a3118d4a5c3fb050b5142"
+    },
+    {
+      "file": "20261011000004_ic_pos_stock_availability.sql",
+      "sha256": "e658843af3c620519f1bf1457731494ccc0d323db4721e57c0ff922f9a75bf1e"
+    },
+    {
+      "file": "20261011000005_hardening_stock_cogs_backfill_grants.sql",
+      "sha256": "7d3ba3e62fac0225aff442644878472f7410c84afb702b82ebfef3ddefee574e"
+    },
+    {
+      "file": "20261012000000_post_containment_hardening.sql",
+      "sha256": "fdd7bd09902358681977fea3f07a867f8238bee56dd66d1234d627a3cd49d5ff"
+    },
+    {
+      "file": "20261013000000_owner_decisions_price_override_branch_stock.sql",
+      "sha256": "559d884004b25d11aa7cfcdc8c57a8f13b3d32240ed3ef663731d35402d3c039"
+    },
+    {
+      "file": "20261013000001_ledgr_repair_2026_09.sql",
+      "sha256": "771b23991ddfc1d2344647ef54d577d597d08beda412adbd159d212471eb64e6"
+    },
+    {
+      "file": "20261014000000_period_lock_and_invoice_approval.sql",
+      "sha256": "035d088f0653c5101b09ca7738f939eada6f2d1eb9ce3f9899232e8433c7fb01"
+    },
+    {
+      "file": "20261014000001_live_uuid_shape_pos_commands.sql",
+      "sha256": "757536a098a6a6b2432e29af0d23b331587353eddd0781851eef099846e0de60"
+    },
+    {
+      "file": "20261015000000_posted_journal_posting_key_inline.sql",
+      "sha256": "da80a61ac6031dd28ed2022125405249016301b3cf8bbeec9b3ed201f41159d3"
+    },
+    {
+      "file": "20261016000000_retail_sale_path_fixes.sql",
+      "sha256": "f2ffc5de5ff7bef440e99745f381cdfeb7270158e57b58330cc813ff6bbba3c1"
+    },
+    {
+      "file": "20261017000000_subscription_expiry_enforcement.sql",
+      "sha256": "2d61a5c1687fd658509f99bc3eb5d8b8aa2f83d57aa21f6020cc65cf060381b6"
+    },
+    {
+      "file": "20261018000000_repair_legacy_public_api_tables.sql",
+      "sha256": "c006a2156e3a7ccff6bf1dcfe0de9fabd7ca6756e6efb8a97b6fb9a38c062a23"
+    },
+    {
+      "file": "20261019000000_schedule_finalize_account_deletions.sql",
+      "sha256": "96a34eb0e2aee4d94d6416cc33a0326f913e9c371feeeb07ae1ca1b1321790b0"
+    },
+    {
+      "file": "20261019000001_business_profile_capabilities.sql",
+      "sha256": "847c9f0e60c97ffba93c1acdb6b1b8d3aad717148effe72b4b09916f69ef5d2c"
+    },
+    {
+      "file": "20261020500000_stock_movement_type_construction_issue.sql",
+      "sha256": "e0c309dcd1770ba6422459c37639b9b9de00e6f6a3e0a2f960c6e70569aff7ed"
+    },
+    {
+      "file": "20261021000000_construction_procurement_traceability.sql",
+      "sha256": "8879ffff6aa5502b205eb1cf218fa0926caa44085c48f3b27ab27d77ce744eb1"
+    },
+    {
+      "file": "20261022000000_effective_dated_tax_configurations.sql",
+      "sha256": "53211a8f4173c526a8d76ed97bb1bc0611fc32df81294ccdbb0e4421174a4663"
+    },
+    {
+      "file": "20261023000000_construction_branch_scope.sql",
+      "sha256": "8c6d5c70913f898e61a21f37924c41c3a5db6d5bdc5fbd3d14e69f461d9f95e1"
+    },
+    {
+      "file": "20261024000000_stock_movement_type_construction_return.sql",
+      "sha256": "afe6463e3a3a235b26920a833dfe02a78c526dbdd293c8d7825c15f81af34abf"
+    },
+    {
+      "file": "20261025000000_construction_material_returns.sql",
+      "sha256": "f73561df3c0b27c56c336fbbae1044fa80b6b410b9cf0bb17860e7f25cdfbd14"
+    },
+    {
+      "file": "20261026000000_construction_return_command.sql",
+      "sha256": "fb2c3464b015705e26ae42f02eb058fc4ce2489ecf7d907d3f1013b547c312da"
+    },
+    {
+      "file": "20261027000000_construction_operating_model_defaults.sql",
+      "sha256": "2a2950f36a706a9f7c7a83e564eed05a674555c46ef470f5e808fa8a74ffa9f0"
+    },
+    {
+      "file": "20261028000000_construction_projects.sql",
+      "sha256": "97b03cbcbdfa0d5b418a2d01d05b38428e85db9f7db3f656cb76328408091df1"
+    },
+    {
+      "file": "20261028000001_construction_projects_namespace.sql",
+      "sha256": "f9a50bee419c953346084b2ccab0e4698a665d29f46573c5948e5e170f56d443"
+    },
+    {
+      "file": "20261029000000_business_operating_models_audit_resource_id.sql",
+      "sha256": "474b880206238c846a19c9e62a04351cb5f96ec7cdf0d8f1d4b7e401174cc864"
+    },
+    {
+      "file": "20261030000000_construction_project_boq.sql",
+      "sha256": "c631e6adfffba73ec929aaab606a3b661843b3f6ce3f53ce2524da7999bb78b5"
+    },
+    {
+      "file": "20261030115023_construction_rfis_5b4a.sql",
+      "sha256": "76187b0d2d7cfb23e70ee19f9c52284981d0e581253132fa86d0dc5891a254a4"
+    },
+    {
+      "file": "20261031000000_construction_retention_receivable_subtype.sql",
+      "sha256": "cd15f1a061f5b319f4dc7f099a02ef3a25c358a1503450b3136ce2c2c5c7de20"
+    },
+    {
+      "file": "20261031000001_construction_progress_valuations.sql",
+      "sha256": "7f7e73027fb70002cb76b4f816873ee1964580ef72e45f8a40f5e1071374f0b5"
+    },
+    {
+      "file": "20261101000000_construction_project_reporting.sql",
+      "sha256": "971c7505abe140fe3850320871fa70d596d5ee389015d19dd597cee9e857b9bd"
+    },
+    {
+      "file": "20261102000000_remove_legacy_pos_pin_non_retail.sql",
+      "sha256": "af49aeea083e5ce7969772bd79268b8f4550e678f10b47ec8e4dbbebab125e0b"
+    },
+    {
+      "file": "20261103000000_manufacturing_foundation.sql",
+      "sha256": "9fe3d72a626fcaa2fa89963717de8149098eace8ef088fe2606a604c8e595caa"
+    },
+    {
+      "file": "20261104000000_manufacturing_bom.sql",
+      "sha256": "525ef3b95950df7d82c26053ca8c714d31fbc83767ada0bd00eca65dcaf2abef"
+    },
+    {
+      "file": "20261105000000_stock_movement_type_manufacturing.sql",
+      "sha256": "26db982219ad8e5a2c1e58d195af8f57071888e4ea6efd3d2bd680b05e6821c3"
+    },
+    {
+      "file": "20261105000001_manufacturing_work_orders.sql",
+      "sha256": "414e94714085b4c814f6a68e4280f8a3ad5d761e6604962be5361d937a30f248"
+    },
+    {
+      "file": "20261105000002_manufacturing_dashboard.sql",
+      "sha256": "bb19aa2a61770ac39d26c38d7538875cbab92e0ec4ecffe7981c3088ee6dd1dc"
+    },
+    {
+      "file": "20261106000000_extend_location_types.sql",
+      "sha256": "3e484ae9b5dfe043a9b5f63029187c98b1e2f393ab4b43b886a5944b7159d21e"
+    },
+    {
+      "file": "20261107000000_construction_client_linkage.sql",
+      "sha256": "c351cb3482e507598600243b1877c6dec88e68145f9a8a39da33c98924080852"
+    },
+    {
+      "file": "20261108000000_construction_site_lifecycle.sql",
+      "sha256": "ecf7775ed419dcdd6d6655d83c2c8d2fd1aae63f8695eb4d2023b61c6cdbcbbc"
+    },
+    {
+      "file": "20261109000000_trial_balance_rpc.sql",
+      "sha256": "2db51875eb5a6118dcb097b8a257bba3708018c0f22f1d998267884919335468"
+    },
+    {
+      "file": "20261110000000_p4b1_bank_reconciliation_foundation.sql",
+      "sha256": "462d16fb73452c75c0ef4c5b9aa2e5503eb3cd638cccf0efa9c04ac795381c0b"
+    },
+    {
+      "file": "20261110000001_p4b2_bank_reconciliation_matching.sql",
+      "sha256": "0bbd1efa5bac95f01e7435001a91b439aa31e21850ea3ceefa6b95a8989dca3d"
+    },
+    {
+      "file": "20261110000002_p4c_approval_workflows.sql",
+      "sha256": "242044ca392cb6841e0ba35f4d261868403ae47dc2cd19bf2aebebebeced75ae"
+    },
+    {
+      "file": "20261111200201_fix_journal_reversal_actor_uuid.sql",
+      "sha256": "ecb03e58c51610b38970f8c4430f8e19ace86d25684c7e5afa12cfd3e1fe518e"
+    },
+    {
+      "file": "20261115000000_fix_trial_balance_rpc.sql",
+      "sha256": "d4d30f90bbf1595235806e24cf78ec35f4d243848b4c69ab8829478049afb744"
+    },
+    {
+      "file": "20261116000000_fix_trial_balance_opening_date_cast.sql",
+      "sha256": "8724d483d0b0ffbaa250c9c5fd7b0bc5fc2b123f851c2249af152df0aae5046b"
+    },
+    {
+      "file": "20261117000000_subcontractor_profiles_and_subcontracts.sql",
+      "sha256": "bae09a5a331a9df0e3dad95b7fe4b4e590f38758250f1fb83e74d58909e9c34a"
+    },
+    {
+      "file": "20261120000000_manufacturing_bom_schema.sql",
+      "sha256": "2f79014e4b9f0d1cc812bb35f10f004609d69acf2db45211346ce2a91b2adb9b"
+    },
+    {
+      "file": "20261120000001_manufacturing_bom_rpcs.sql",
+      "sha256": "dc5bf9e596e600023e753e870fa68ee3d5b4069d5fe98ac9ac14e0ddd3c7e893"
+    },
+    {
+      "file": "20261120000002_manufacturing_work_order_bom_explosion.sql",
+      "sha256": "d395bb58af01c1826ea7f1ae8e271eeaa05d0f9721364a80b1f63af0c772e822"
+    },
+    {
+      "file": "20261121000000_manufacturing_execution_routings_and_runs.sql",
+      "sha256": "980c3e7d985ffdd24c7a36c823343f790585dee7b4eb8b81032ccfc2f2297445"
+    },
+    {
+      "file": "20261122000000_construction_multilevel_boq.sql",
+      "sha256": "325438a045a2cbf9d1fdb7801d47c51ba44758ff4b31c08dea049bdabd469e77"
+    },
+    {
+      "file": "20261123000000_project_purchase_order_boq_links.sql",
+      "sha256": "8d6149a2a0a5885e8c1a9c9bd4440fd07f5b74d89b88a79e0009426d34dd35e0"
+    },
+    {
+      "file": "20261124000000_manufacturing_mrp.sql",
+      "sha256": "2adb7274372bfceadef6eedff82d1bd0123481166db2545e89ec2d50297ecbec"
+    },
+    {
+      "file": "20261125000000_payment_certificates.sql",
+      "sha256": "9b7aed8eb765f45a171a764bb4cdf1e73e4fb6491a5c34e1e140413ba2269f06"
+    },
+    {
+      "file": "20261125161314_fix_manufacturing_dashboard_authorization.sql",
+      "sha256": "fd05b5afd70140798ac0e7cd89183d46bf958e0ccab4cf5b32fa0e84fbe4f7d9"
+    },
+    {
+      "file": "20261126000000_cash_flow_forecasting.sql",
+      "sha256": "9dcd7dcae5027b49b3edf662523f8c26d7c631fc72e6e07e84f858c992bb17f1"
+    },
+    {
+      "file": "20261127000000_reconcile_construction_tables.sql",
+      "sha256": "76b080370f9f76fe4a69e7d7e1baba355152b68603e5be50e009c25dcab6080b"
+    },
+    {
+      "file": "20261129000000_extend_construction_rfis.sql",
+      "sha256": "fca9e9c22df531670d799cd8d7edee8e589d94b1991ea4ec7413e2b124330623"
+    },
+    {
+      "file": "20261130000000_inventory_movement_integrity.sql",
+      "sha256": "dcf022462980208ed3a87e9b181ebd7ffeb1f1e515188fb768e01083812ec8de"
+    },
+    {
+      "file": "20261130000001_profit_loss_exclude_reversal_pairs.sql",
+      "sha256": "62a4fd3a0901062b54d277e365a7019efe0564767f501b1e2185c382339519c1"
+    },
+    {
+      "file": "20261130000002_construction_change_orders.sql",
+      "sha256": "d23a8e99ebcb50686648de5c7fae1cfe48c2c31e117f55432c72bfe7e228ffc3"
+    },
+    {
+      "file": "20261201000000_cash_deposits.sql",
+      "sha256": "297d94c8929674e4797838e4fd13071ef18c8a79d52073f611a2f3ae7dd9125a"
+    },
+    {
+      "file": "20261202000000_construction_quality_hse.sql",
+      "sha256": "6a620c62686f7c8adce6d9f8a9c9e7455279b23876054adf6027524678646a18"
+    },
+    {
+      "file": "20261203000000_construction_scheduling.sql",
+      "sha256": "0f43b404b8ec8ea7df627b4dce8e663acb52f8e73dfdddc7095417da84871b4e"
+    },
+    {
+      "file": "20261204000000_fx_revaluation_enhancements.sql",
+      "sha256": "6c28a50e5c2ec3d0dfb5acdbd21abf552a576e036a191270406f9be95940f946"
+    },
+    {
+      "file": "20261205000000_budget_vs_actual.sql",
+      "sha256": "717682279c5035dcd741b5ed02e80678b1bfb19456a9640faa7b7a19c4b39f25"
+    },
+    {
+      "file": "20261206000000_payroll_full_cycle.sql",
+      "sha256": "5ebd6b934fc7a7d9f271cc0e7c4c119c10f42353eb0276428b6be5897bfbe2c7"
+    },
+    {
+      "file": "20261207000000_payroll_leave_and_reversal.sql",
+      "sha256": "70acbcad5800114f9af660cd42911c5583ef921af662f5d40e28a42feff7c18c"
+    },
+    {
+      "file": "20261208000000_fix_r13_behavior_gaps.sql",
+      "sha256": "c31a6902f21d714a3ad10641e7c0cfbd49f910af738c0ed5ecd6daea26031106"
+    },
+    {
+      "file": "20261208000001_payroll_permission_tiers.sql",
+      "sha256": "a317ca1de333dcf49b504770fb409fc7f61b318e1f11bc2494e291b8aa6a24b1"
+    },
+    {
+      "file": "20261209000000_pos_registers_and_shifts.sql",
+      "sha256": "c1468d86bad55ca887a8344928ca6eeeb78814186cfa34ef59a320155001d6da"
+    },
+    {
+      "file": "20261210000000_pos_return_tables.sql",
+      "sha256": "e491d6aa7b74cce9c710283f4f399166700c6f50f716e49a59c43c41f1be1e41"
+    },
+    {
+      "file": "20261210000001_pos_return_command.sql",
+      "sha256": "59e2430574f1a965d8adc3f55d736cc7d456414b7f63b51e6c0d784f1de3b40e"
+    },
+    {
+      "file": "20261211000000_pos_phase_6e3.sql",
+      "sha256": "bd883093abe1c1ecb303758a02af90f8604adc20243b5edd8aeff3060f5464df"
+    },
+    {
+      "file": "20261212000000_partner_portal_foundation_phase_6f1.sql",
+      "sha256": "fcc3070eb0b40c0b066f92feffcc055004c492983797ad1f43d1d0e03a272b53"
+    },
+    {
+      "file": "20261213000000_partner_delegated_context_and_billing.sql",
+      "sha256": "349f37d330cd5e80567b9f8365e2b5cb7c01e0ed4292f28ba33a892a95270167"
+    },
+    {
+      "file": "20261214000000_ai_insights.sql",
+      "sha256": "fb6abe6430ad6f63b2c6c45d5a2ad23f6fca78ffbfa00d2737a67c81d4d2c3e4"
+    },
+    {
+      "file": "20261215000000_ai_summaries_and_forecasts.sql",
+      "sha256": "84da2470da23e3ff755799d28734635130976cdafcac76c0da9601173e492a36"
+    },
+    {
+      "file": "20261216000000_revoke_public_grants_from_rpc_only_tables.sql",
+      "sha256": "1953f906269c1c68a7fd4f9e98ed95468e115b3244e1230bbf7e2f9fccfffddb"
+    },
+    {
+      "file": "20261217000000_pos_server_reports_and_analytics.sql",
+      "sha256": "68cdd4a6c602b037912f38bdf77beaba629a8f0ccb8b8c886bd4a5ccb3a5c412"
+    },
+    {
+      "file": "20261218000000_role_aware_financial_rls.sql",
+      "sha256": "60e93ff036b39f0a04e65ac4d2aadfb27b8fc50ac325d249bff59a0f80cf16eb"
+    },
+    {
+      "file": "20261219000000_manufacturing_entitlement_and_partner_projection.sql",
+      "sha256": "71c26b24463ff6364abdd325d843c4bf1d01512d09c6910a8ea2dcd9f7ad7ae5"
+    },
+    {
+      "file": "20261220000000_audit_triggers_and_verifier_fix.sql",
+      "sha256": "3e0796ac4142904966a1442dfd329e83cc16c0fa293e9bbc40b427afb3f801c3"
+    },
+    {
+      "file": "20261221000000_payroll_biweekly_frequency.sql",
+      "sha256": "e6d46938e1bdb5119d45b6a761e83e400addcea963ef2ba1eed06cdf550906ca"
+    },
+    {
+      "file": "20261222000000_fix_employee_audit_resource_id_type.sql",
+      "sha256": "a4cb4264982c6c9a0c650c7a3798aa22cedffe8a38f177571200888b7a88226a"
+    },
+    {
+      "file": "20261223000000_fix_demo_seed_source_id_uuid_types.sql",
+      "sha256": "54ce91c27637da1f667a5d4d53d6f377199e48a90c48a22bc387e5168c5b1270"
+    },
+    {
+      "file": "20261224000000_supervisor_financial_read_access.sql",
+      "sha256": "c5f53d338cb1a141535d70ba5c01c8dafa613e0ca508226ab31571a682f5905f"
+    },
+    {
+      "file": "20261224000001_journal_entry_reversal_command.sql",
+      "sha256": "d11cf031f9aafff03033ea6995c507f1f9218a2eb81c3ece2b79c6358288a44f"
+    },
+    {
+      "file": "20261224000002_fix_journal_reversal_actor_uuid.sql",
+      "sha256": "ecb03e58c51610b38970f8c4430f8e19ace86d25684c7e5afa12cfd3e1fe518e"
+    },
+    {
+      "file": "20261224000003_fix_stock_transfer_uuid_source_ids.sql",
+      "sha256": "be971f48c96a5b9cb45b0c06e1c1b9c0614fc3609eb0e3581136ed21b01d75f0"
+    },
+    {
+      "file": "20261224000004_fix_type_casting_and_transfer_integrity.sql",
+      "sha256": "7b36c1065e23061cdbcfc75deb9ea2ccd46906b21fc0c0dea62427852c86303b"
+    },
+    {
+      "file": "20261224000005_restore_inventory_backfill_hardening.sql",
+      "sha256": "6e3081daeb419a1be1a8332e8bbd2d34c67e35684e0aa7f6bc1926767a8ca871"
+    },
+    {
+      "file": "20261225000000_restore_supervisor_transaction_visibility.sql",
+      "sha256": "e1ef73ee98130ba89d48ef3be1c3dc86e9d0fcca8882a5823be881e53ae94891"
+    },
+    {
+      "file": "20261225000001_post_financial_journal_rpc.sql",
+      "sha256": "3c2218fb4890701e67f37604369950a0b6a68565d75c374b3972761a8abc590c"
+    },
+    {
+      "file": "20261225000002_fix_journal_source_id_uuid_cast.sql",
+      "sha256": "74216f118d514e024191d4a88ada67a090f51d4a1e58856d11d2725f05d9b2f4"
+    },
+    {
+      "file": "20261226000000_subscription_lease_engine.sql",
+      "sha256": "00e6a722090ba9df5ff48b427169b2c12a10de87eab52d4aa7e00c68c80bc669"
+    },
+    {
+      "file": "20261227000000_manufacturing_costing_engine.sql",
+      "sha256": "ee72897056518885540c6c08715b730f82e48ad6fdfed3751535229ad4a57e98"
+    },
+    {
+      "file": "20261228000000_inventory_adjustment_uses_stock_cost.sql",
+      "sha256": "83d02a45f8735546342ca5c9ec9bb10d03e23435fb2956efd370470b810c74f7"
+    },
+    {
+      "file": "20261229000000_healthcare_clinic_foundation.sql",
+      "sha256": "2f1ab6efc7a1d6f0e033418c812069130ed9021bae645f0e919897557f0e75d4"
+    },
+    {
+      "file": "20261230000000_healthcare_pharmacy_and_lab.sql",
+      "sha256": "9a6a25794069f29e289c2fe9f20fbac8aa5e5c353eb126e1e958d45a2aba40a3"
+    },
+    {
+      "file": "20261231000000_healthcare_insurance_and_commissions.sql",
+      "sha256": "a47122c594a88197023d867555ed92459cb9364a83b7af7fd7572008d13f51c6"
+    },
+    {
+      "file": "20270102000000_healthcare_inpatient_and_wards.sql",
+      "sha256": "bad31c1e0ad31f0c434f32bc3e76d6616de1078ab40d46ce6dc9ef28f9fe6454"
+    },
+    {
+      "file": "20270103000000_hospital_clinical_flow_radiology_telemedicine.sql",
+      "sha256": "43d12ed60319c22eb22bf4d21209750ca36dcbb71335c7469e00023972162433"
+    },
+    {
+      "file": "20270104000000_healthcare_wards_repair_and_catalogue.sql",
+      "sha256": "2ca420f9e1c9317c5fa6dd42c0594c73b5ed018bf2f96999a49a24712d8f9e93"
+    },
+    {
+      "file": "20270105000000_restore_manufacturing_dashboard_authorization.sql",
+      "sha256": "9c715d5ab64d3b4d79ceec125cff3fa4caa3e55ceef84481541de03f5e144499"
+    },
+    {
+      "file": "20270106000000_payroll_branch_attribution.sql",
+      "sha256": "d9d22693248b7797168b7ed62d41be02df6548e40830483f9f980989ceb6ed53"
+    },
+    {
+      "file": "20270107000000_stock_transfer_uses_source_average_cost.sql",
+      "sha256": "f13dd6cb4acbc30edc081e64d2e081bcc5b49139437464c01486db313f79a190"
+    },
+    {
+      "file": "20270108000000_clear_grni_on_supplier_bill.sql",
+      "sha256": "a7477df2bb510103ea865403589950b7099516568af10b27e4fa2f5a39541772"
+    },
+    {
+      "file": "20270109000000_require_source_on_stock_movements.sql",
+      "sha256": "9b08cadf4d155b4c0ce3f8b3e78ca8bc106db47c31918d796b9f5a951520422a"
+    },
+    {
+      "file": "20270110000000_payment_settlement_uses_bank_account.sql",
+      "sha256": "fa2037ddf08a6d01f2ea94ad854df41db143c49a207588d67a7dcd065970f536"
+    },
+    {
+      "file": "20270111000000_healthcare_departments_wards_cost_centres.sql",
+      "sha256": "b3677019baedd4f7c030ffc19447168a6df9663ea3193b13dede15da0490cee9"
+    },
+    {
+      "file": "20270112000000_healthcare_module_revisions.sql",
+      "sha256": "6d0ff1be7cda1f1e2af63c9f4b1c5df5e1f013cbfe5cbee808c69ea30d382876"
+    },
+    {
+      "file": "20270113000000_healthcare_clinical_rbac_and_invitations.sql",
+      "sha256": "6f701a4e99bfbc4464191e25e24d64c48ef960bef9264933ae50c16c9787f648"
+    },
+    {
+      "file": "20270114000000_fix_dispense_stock_movement_date.sql",
+      "sha256": "9a24f036f65c4379e5b46186ed1b1dd7b220dbb3b660f5f0eceb35a2dd4c45dc"
+    },
+    {
+      "file": "20270115000000_fix_healthcare_sequence_rpc_auth.sql",
+      "sha256": "ddfa808de25cd9ff25e0bdb24a3d7587c3b85f8866ec0a6e560414927f25ead5"
+    },
+    {
+      "file": "20270116000000_harden_healthcare_rbac_accountant_auditor.sql",
+      "sha256": "c7ddf0a02faedc96ba9375fef9e726a223d5b841770853efadc2d38ba496ea2b"
+    },
+    {
+      "file": "20270117000000_healthcare_appointment_and_visit_invoice_guards.sql",
+      "sha256": "a40d23dfce59dc8b2854cf0f55724ff4e60d031b3ed303813f99594af6b4ced1"
+    },
+    {
+      "file": "20270118000000_fix_bed_allocation_uniqueness_and_atomic_adt_rpcs.sql",
+      "sha256": "ca44fa8541f7c957b1f74d3e38dd4e4444cbc992b682e8122271a50510ffc14a"
+    },
+    {
+      "file": "20270119000000_insurance_claim_invoice_sync.sql",
+      "sha256": "35bea96da36ff3d38f820a16fde3c730d66bd5f632ef057c13fb2407d8bf2ef8"
+    },
+    {
+      "file": "20270120000000_healthcare_triage_trigger_audit_and_force_rls.sql",
+      "sha256": "73a34631f4f227b7ce476d472298661bec85bf072de2a2cdeb317f1fecd334e5"
+    },
+    {
+      "file": "20270121000000_healthcare_atomic_invoice_finalize_and_pay.sql",
+      "sha256": "798cf8d060d80413456d3c099cac6a55fdc57b68b40857f3fd86144ff580f6e7"
+    },
+    {
+      "file": "20270122000000_healthcare_atomic_receive_medication_batch.sql",
+      "sha256": "d3611cee2552b141ff83ba2f43535d51c1b7cbb1edac30ba84ba61fb5d271a1b"
+    },
+    {
+      "file": "20270123000000_drop_legacy_9arg_create_construction_rfi.sql",
+      "sha256": "6d610f3f34ea45070de50335abfa3ea31ff161c06c0649253bd91e3b642edd1c"
+    },
+    {
+      "file": "20270124000000_healthcare_multi_site_branch_isolation.sql",
+      "sha256": "46715479da4fde7e862734627fc1579ab5b8f6d74ba5cbd1c48986fb660d6343"
+    },
+    {
+      "file": "20270125000000_healthcare_consultation_signed_lock_and_addenda.sql",
+      "sha256": "ffcb4b73f3807e55e1cb2374fd443cff205f832988171c117f9bf61cda2688f4"
+    },
+    {
+      "file": "20270126000000_healthcare_realtime_publication_and_tax_config.sql",
+      "sha256": "3c9f36b0f586b1d4a82ad7e23d1176493e055de793fb09d48a3dc184c864c2a7"
+    },
+    {
+      "file": "20270127000000_fix_dispatch_transfer_dispatched_by.sql",
+      "sha256": "e726cb2f9cd364f1af9e5e76d417b3b2a284768477287debcf6fda1110ecd51d"
+    },
+    {
+      "file": "20270128000000_round5_partA_revoke_and_realtime.sql",
+      "sha256": "49dc79cda224931a20d4d2750ee2591175abd86c81519fb4b1407747c7db9971"
+    },
+    {
+      "file": "20270128000100_round5_partB_log_table_change_search_path.sql",
+      "sha256": "575fd7ee3433f9924bc0c2f9bb6c25d9287656d3b0a556bd0bf6b1be874c4b28"
+    },
+    {
+      "file": "20270128000150_audit_log_ip_address_nullable.sql",
+      "sha256": "ef634e303f55f9d5fe54b6e673ced225c5db883d4a99d4ad6166bca768c55942"
+    },
+    {
+      "file": "20270128000200_round5_adopt_prod_protective_triggers.sql",
+      "sha256": "682f58f67ac78f5c1a76120680c758e21300cf5d9ec8a0f79ff00853c963d553"
+    },
+    {
+      "file": "20270129000000_healthcare_prescription_safety_guard.sql",
+      "sha256": "5d37190562c9b8b8247b7707fa256f0829ad1f91a667ac14d3d5d9f9ba0a7fbd"
+    },
+    {
+      "file": "20270130000000_insurance_provider_contact_link.sql",
+      "sha256": "07bca03eb4e16786a65c62e6aba808a9b9e11d658acec46a35862e4a85666ee1"
+    },
+    {
+      "file": "20270131000000_guard_document_lifecycle_journal_reversal.sql",
+      "sha256": "bdbeb8e527bf099df10c0b08578dac290dd694adb4ae9ba13417f84b7258aaaa"
+    },
+    {
+      "file": "20270201000000_journal_document_control_eligibility.sql",
+      "sha256": "c50465f3be471555015491c34a3d1c6694f6284cac53928c7ef380b10f68a4d8"
+    },
+    {
+      "file": "20270202000000_guard_mfg_material_return_net_consumption.sql",
+      "sha256": "8cb44adc973f4909673a4c879dbc241e25a87989541b4e5c0a63cb087b691ba1"
+    },
+    {
+      "file": "20270203000000_guard_invoice_payment_reversal_readers.sql",
+      "sha256": "5657c6ec41f0c5c1d0fe2c0f287e674e97dff18dec94faf5869f4c86773cf0f2"
+    },
+    {
+      "file": "20270204000000_read_view_isolation.sql",
+      "sha256": "fd4a680598255f222a4edf82d7e77e54d18b31d8771692a252b21aa1691e9d82"
+    },
+    {
+      "file": "20270205000000_set_user_business_access_incident.sql",
+      "sha256": "dc32b61ab3b8a0489d3bb2eaee4a1d4b624ad461d831393c8ffe1b7ba2871fab"
+    },
+    {
+      "file": "20270206000000_revoke_anon_execute_all_functions.sql",
+      "sha256": "095fa72418918234567c00aabc72b4e2a3af5b24aa1dd161726269249daec1a4"
+    }
+  ]
+}

@@ -156,6 +156,12 @@ const contracts: Contract[] = [
     passMarker: 'ANON RPC INCIDENT TESTS COMPLETE: 38 passed, 0 failed',
   },
   {
+    name: 'bu_insert_self_drop.test.js',
+    id: 'LEGACY.PORT.BU-INSERT-SELF-DROP',
+    expected: 'With production\'s 11 business_users policies installed locally (5 repo + 6 production-only), the migration removes bu_insert_self, leaves the other 10 untouched, makes business_users_admin_write the only INSERT policy, and under that shape anon, a non-member and a low-role member cannot insert or update any membership while an owner still can; invite acceptance and business creation still work.',
+    passMarker: 'BU INSERT SELF DROP TESTS COMPLETE: 32 passed, 0 failed',
+  },
+  {
     name: 'read_view_isolation.test.js',
     id: 'LEGACY.PORT.READ-VIEW-ISOLATION',
     expected: 'With hosted public-schema default grants applied locally, business_members / v_asset_register / v_reorder_alerts are closed to anon+PUBLIC, business_members accepts no signed-in write, all three run as security_invoker with own-organisation and branch-scope rows only, the 12 business_members policies still gate manufacturing writes for members and refuse non-members, and login, a POS sale and a quick sale still work.',

@@ -50,6 +50,7 @@ export default defineConfig({
       'tests/audit/healthcare/DEF-13.patient-edit-and-checkin-redirect.test.ts',
       'tests/audit/healthcare/DEF-14.db-rls-hardening-baseline.test.ts',
       'tests/audit/healthcare/RECON-01.worked-reconciliation-and-vertical-isolation.test.ts',
+      'tests/database/migration_immutability.test.ts',
     ],
     globals: false,
   },
