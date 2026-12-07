@@ -70,7 +70,13 @@ describe('anon RPC incident migration contract (20270205000000)', () => {
     const body = codeLines.join('\n');
     expect(body).toMatch(/IF session_user <> 'postgres'/);
     expect(body).not.toMatch(/current_user/);
-    expect(body).toMatch(/auth\.role\(\)/);
+    // 20270205000000 is pinned to its AS-APPLIED bytes, which read the role GUC
+    // directly. The refinement to a coalescing read moved to 20270207000001, so
+    // this file must NOT contain it -- if it reappears here, someone has edited
+    // an applied migration again, which is the failure mode this work exists to
+    // close.
+    expect(body).not.toMatch(/auth\.role\(\)/);
+    expect(body).toMatch(/current_setting\('request\.jwt\.claim\.role'/);
     expect(body).toMatch(/public\.is_platform_admin\(auth\.uid\(\)\)/);
     // Both functions carry the guard.
     expect((body.match(/IF session_user <> 'postgres'/g) || [])).toHaveLength(2);
