@@ -5,15 +5,18 @@ import { validateBlockedAllowlist } from '../../scripts/ci/verify-release-blocke
 
 const blockedOutcomes = () => nightlyBlockedAllowlist.map((id) => ({ id, status: 'BLOCKED' }));
 
-test('the committed nightly list is the reviewed 47-row set and excludes CORE-005 expected failure', () => {
-  assert.equal(nightlyBlockedAllowlist.length, 47);
-  assert.equal(new Set(nightlyBlockedAllowlist).size, 47);
+// 45: two LEGACY.PORT rows were removed because those ports now pass. A stale
+// allowlist entry is itself a failure — validateBlockedAllowlist reports
+// `<id>=PASS` — so trimming is not optional bookkeeping.
+test('the committed allowlist is the reviewed 45-row set and excludes CORE-005 expected failure', () => {
+  assert.equal(nightlyBlockedAllowlist.length, 45);
+  assert.equal(new Set(nightlyBlockedAllowlist).size, 45);
   assert.equal(nightlyBlockedAllowlist.includes('LEGACY.PORT.WORKFLOW-ACCOUNTING'), false);
   assert.deepEqual(validateBlockedAllowlist(blockedOutcomes()), {
     ok: true,
     errors: [],
-    allowlistedBlockedCount: 47,
-    blockedCount: 47,
+    allowlistedBlockedCount: 45,
+    blockedCount: 45,
   });
 });
 

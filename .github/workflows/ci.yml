@@ -119,6 +119,14 @@ jobs:
           npm run test:release
           rc=$?
           set -e
+          # A run that produced no usable evidence is not a pass. Before this
+          # branch, a suite that failed to IMPORT (the legacy-port manifest going
+          # inconsistent) turned into HARNESS.EXECUTION BLOCKED, exit 2, and the
+          # `elif` below exited 0 -- green CI, zero ports executed. That is how
+          # #410's manifest conflict hid nine broken ports for a day.
+          #
+          # So: any BLOCKED outcome that is NOT on the reviewed allowlist fails,
+          # and an exit-2 run with no evidence file fails, on every trigger.
           if [ $rc -eq 1 ]; then
             evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
             if [ -n "$evidence" ]; then
@@ -139,7 +147,24 @@ jobs:
             echo "::error::FAIL detected (exit 1) — failing CI"
             exit 1
           elif [ $rc -eq 2 ]; then
-            echo "BLOCKED remaining (exit 2) — evidence retained, CI continues (documented gate)"
+            evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+            if [ -z "$evidence" ]; then
+              echo "::error::release evidence was BLOCKED without producing sanitized evidence.json"
+              exit 1
+            fi
+            # The reviewed allowlist now runs on every trigger, not only nightly.
+            node - "$evidence" <<'NODE'
+            const fs = require('node:fs');
+            const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+            const harness = (evidence.outcomes ?? []).filter((o) => o.id === 'HARNESS.EXECUTION'
+              || o.id === 'HARNESS.MISSING' || String(o.id).startsWith('HARNESS.'));
+            for (const outcome of harness) {
+              console.error(`::error title=Release harness ${outcome.id}::${String(outcome.actual ?? 'harness did not execute')}`);
+            }
+            if (harness.length) process.exit(1);
+            NODE
+            node scripts/ci/verify-release-blocked-allowlist.mjs "$evidence"
+            echo "BLOCKED remaining (exit 2) — every BLOCKED id is on the reviewed allowlist; evidence retained"
             exit 0
           else
             exit $rc
