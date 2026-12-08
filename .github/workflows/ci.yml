@@ -156,13 +156,16 @@ jobs:
             node - "$evidence" <<'NODE'
             const fs = require('node:fs');
             const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-            const harness = (evidence.outcomes ?? []).filter((o) => o.id === 'HARNESS.EXECUTION'
-              || o.id === 'HARNESS.MISSING' || String(o.id).startsWith('HARNESS.'));
+            // Only BLOCKED harness outcomes. HARNESS.CLEANUP, .DISCOVERY, .GATE,
+            // .REDACTION, .REFUSE.* are passing meta-assertions; failing on them
+            // would fail every run.
+            const harness = (evidence.outcomes ?? []).filter((o) => String(o.id).startsWith('HARNESS.')
+              && o.status === 'BLOCKED');
             for (const outcome of harness) {
               console.error(`::error title=Release harness ${outcome.id}::${String(outcome.actual ?? 'harness did not execute')}`);
             }
             if (harness.length) process.exit(1);
-            NODE
+          NODE
             node scripts/ci/verify-release-blocked-allowlist.mjs "$evidence"
             echo "BLOCKED remaining (exit 2) — every BLOCKED id is on the reviewed allowlist; evidence retained"
             exit 0
