@@ -12,8 +12,8 @@
     "should have been a new migration instead. See",
     "tests/database/migration_immutability.test.js."
   ],
-  "productionHead": "20270208000000",
-  "generatedFrom": "main @ ec000c693",
+  "productionHead": "20270209000000",
+  "generatedFrom": "main @ 1681b0c + PR2",
   "migrations": [
     {
       "file": "20250101000000_base_schema.sql",
@@ -1034,6 +1034,10 @@
     {
       "file": "20270208000000_stock_balance_track_inventory_guard.sql",
       "sha256": "5c952a0bcb3bef1da70900c2e8f8d047d286d09abbe795b4ba197b625ef63de8"
+    },
+    {
+      "file": "20270209000000_void_invoice_command.sql",
+      "sha256": "3174e5571e54e4c8cb09e246124642faaf61ffc4efbfbea5998be4b045ab4987"
     }
   ]
 }
