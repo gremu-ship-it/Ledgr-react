@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Receipt, Zap, Trash2, AlertCircle, CheckCircle, RefreshCw, Eye, CreditCard } from 'lucide-react';
+import { Plus, Receipt, Zap, Trash2, AlertCircle, CheckCircle, RefreshCw, Eye, CreditCard, Ban } from 'lucide-react';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useDensity } from '@/hooks/useDensity';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
@@ -16,6 +16,7 @@ import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { repos } from '@/lib/repositories';
 import { ImportTemplateMenu } from '@/components/data/ImportTemplateMenu';
 import { RecordBillPaymentModal } from '@/components/expenses/RecordBillPaymentModal';
+import { VoidSupplierBillModal } from '@/components/expenses/VoidSupplierBillModal';
 import { ProductPicker } from '@/components/products/ProductPicker';
 import type { InsertDto, Row } from '@/dal/types/database';
 import { createExpenseJournalEntry, type ExpenseAccountAllocation } from '@/services/journalService';
@@ -1559,7 +1560,41 @@ function outstandingOnBill(expense: Row<'expenses'>): number {
   return Math.max(0, Number(expense.total_amount) - Number(expense.amount_paid ?? 0));
 }
 
-function ExpenseList({ businessId }: { businessId: string }) {
+/**
+ * Whether the Void button is offered for this row.
+ *
+ * This is a DISPLAY filter only. The decision that matters is taken server-side
+ * in supplier_bill_void_eligibility, and the dialog renders whatever it says —
+ * including a refusal for a row that looked voidable here. Keeping the two
+ * apart means a change to the authority rule cannot be silently bypassed by a
+ * stale client.
+ *
+ * It is deliberately NOT gated on `amount_paid`: a Quick Expense bill is paid
+ * with no expense_payments row, and an earlier version of this predicate hid
+ * the button on any amount paid. That is the same defect that removed the Void
+ * button from every Quick Income invoice, and it would have shipped here too.
+ * Whether a paid bill can actually be voided is the server's answer, not a
+ * client-side guess.
+ */
+function canVoidBill(exp: Row<'expenses'>, role: string | null | undefined): boolean {
+  if (!roleMayVoidBills(role)) return false;
+  // Must match what void_supplier_bill accepts: a supplier bill, or a Quick
+  // Expense receipt. Offering the control on any other expense type would
+  // produce a dialog whose only outcome is not_a_bill.
+  if (exp.expense_type !== 'bill' && exp.expense_type !== 'receipt') return false;
+  if (exp.status === 'void') return false;
+  return true;
+}
+
+/** Roles the bill void command itself accepts. Kept in step with the SQL gate. */
+const VOID_BILL_ROLES = ['owner', 'admin', 'accountant'] as const;
+
+function roleMayVoidBills(role: string | null | undefined): boolean {
+  if (!role) return false;
+  return (VOID_BILL_ROLES as readonly string[]).includes(role);
+}
+
+function ExpenseList({ businessId, role }: { businessId: string; role: string | null | undefined }) {
   const queryClient = useQueryClient();
   const isMobile = useIsMobile();
   const { thClass, tdClass } = useDensity();
@@ -1584,6 +1619,7 @@ function ExpenseList({ businessId }: { businessId: string }) {
   // The bill currently being paid. recordPayment has always existed
   // server-side; this is the screen that finally calls it.
   const [payingBill, setPayingBill] = useState<Row<'expenses'> | null>(null);
+  const [voidingBill, setVoidingBill] = useState<Row<'expenses'> | null>(null);
 
   // Pull-to-refresh resets the infinite query back to page 1 and re-fetches.
   const onRefresh = useCallback(async () => {
@@ -1624,6 +1660,14 @@ function ExpenseList({ businessId }: { businessId: string }) {
                     ? [{ label: 'Pay', icon: CreditCard, color: 'bg-brand-500', action: () => setPayingBill(exp) }]
                     : []),
                   { label: needsPosting ? 'Retry' : 'Posted', icon: needsPosting ? RefreshCw : CheckCircle, color: needsPosting ? 'bg-amber-500' : 'bg-brand-500', action: () => { if (needsPosting) { setRetryingId(exp.id); retry.mutate(exp, { onSettled: () => setRetryingId(null) }); } } },
+                  // The swipe action only OPENS the reason dialog. It never voids
+                  // directly: voiding takes a reason, a category and a posting
+                  // date, and a one-tap irreversible financial reversal from a
+                  // gesture is not something the swipe affordance should be able
+                  // to do. Same contract as the invoice list.
+                  ...(canVoidBill(exp, role)
+                    ? [{ label: 'Void', icon: Ban, color: 'bg-red-600', action: () => setVoidingBill(exp) }]
+                    : []),
                 ]}
               >
                 <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
@@ -1695,6 +1739,7 @@ function ExpenseList({ businessId }: { businessId: string }) {
                         )}
                       </td>
                       <td className={`${tdClass} text-center`}>
+                        <div className="flex items-center justify-center gap-1">
                         {needsPosting ? (
                           <button
                             onClick={() => { setRetryingId(exp.id); retry.mutate(exp, { onSettled: () => setRetryingId(null) }); }}
@@ -1709,6 +1754,17 @@ function ExpenseList({ businessId }: { businessId: string }) {
                             <CheckCircle className="h-3 w-3" /> Posted
                           </span>
                         )}
+                        {canVoidBill(exp, role) && (
+                          <button
+                            onClick={() => setVoidingBill(exp)}
+                            className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 hover:bg-red-100"
+                            title={`Void ${exp.expense_number}`}
+                          >
+                            <Ban className="h-3 w-3" />
+                            Void
+                          </button>
+                        )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1720,6 +1776,22 @@ function ExpenseList({ businessId }: { businessId: string }) {
             <div className="border-t border-red-100 bg-red-50 px-4 py-2.5 text-xs text-red-700">Retry failed: {(retry.error as Error).message}</div>
           )}
         </div>
+      )}
+
+      {voidingBill && (
+        <VoidSupplierBillModal
+          open
+          expenseId={voidingBill.id}
+          expenseNumber={voidingBill.expense_number}
+          expenseType={voidingBill.expense_type ?? 'bill'}
+          onClose={() => setVoidingBill(null)}
+          onVoided={() => {
+            // The command reverses stock as well as the ledger, so inventory
+            // keys are invalidated too, not just the expense list.
+            invalidateAfterExpense(queryClient, { touchedInventory: true });
+            setVoidingBill(null);
+          }}
+        />
       )}
 
       {payingBill && (
@@ -1817,7 +1889,7 @@ export function ExpensesPage() {
 
       {tab === 'quick'   && <QuickExpenseTab   businessId={businessId} onSuccess={() => setTab('list')} />}
       {tab === 'expense' && <ExpenseBuilderTab  businessId={businessId} onSuccess={() => setTab('list')} />}
-      {tab === 'list'    && (hasExpenses ? <ExpenseList businessId={businessId} /> : <ExpenseEmptyState onRecord={() => setTab('quick')} />)}
+      {tab === 'list'    && (hasExpenses ? <ExpenseList businessId={businessId} role={currentBusiness?.role} /> : <ExpenseEmptyState onRecord={() => setTab('quick')} />)}
     </div>
   );
 }

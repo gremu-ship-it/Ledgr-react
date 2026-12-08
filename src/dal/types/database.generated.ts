@@ -13390,6 +13390,72 @@ export type Database = {
           },
         ]
       }
+      supplier_bill_void_commands: {
+        Row: {
+          audit_log_id: number | null
+          business_id: string
+          client_key: string
+          command_date: string
+          created_at: string
+          created_by: string | null
+          expense_id: string
+          id: string
+          payload_hash: string
+          payment_mirror_entry_id: string | null
+          purchase_mirror_entry_id: string | null
+          reason_category: string
+          reason_text: string
+          stock_reversed: number
+        }
+        Insert: {
+          audit_log_id?: number | null
+          business_id: string
+          client_key: string
+          command_date: string
+          created_at?: string
+          created_by?: string | null
+          expense_id: string
+          id?: string
+          payload_hash: string
+          payment_mirror_entry_id?: string | null
+          purchase_mirror_entry_id?: string | null
+          reason_category: string
+          reason_text: string
+          stock_reversed?: number
+        }
+        Update: {
+          audit_log_id?: number | null
+          business_id?: string
+          client_key?: string
+          command_date?: string
+          created_at?: string
+          created_by?: string | null
+          expense_id?: string
+          id?: string
+          payload_hash?: string
+          payment_mirror_entry_id?: string | null
+          purchase_mirror_entry_id?: string | null
+          reason_category?: string
+          reason_text?: string
+          stock_reversed?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "supplier_bill_void_commands_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "supplier_bill_void_commands_expense_id_fkey"
+            columns: ["expense_id"]
+            isOneToOne: false
+            referencedRelation: "expenses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       support_agent_usage: {
         Row: {
           count: number
@@ -15826,6 +15892,10 @@ export type Database = {
         Args: { p_valuation_id: string }
         Returns: Json
       }
+      supplier_bill_void_eligibility: {
+        Args: { p_expense_id: string }
+        Returns: { eligible: boolean; refusal_code: string; refusal_message: string; shape: string; business_id: string; expense_id: string; command_date: string; purchase_entry_id: string; payment_entry_id: string; stock_to_reverse: number }[]
+      }
       transfer_patient_bed: {
         Args: { p_business_id: string; p_admission_id: string; p_new_bed_id: string; p_reason?: string | null; p_transferred_at?: string | null }
         Returns: Json
@@ -15945,6 +16015,10 @@ export type Database = {
       void_pos_sale_command: {
         Args: { p_payload: Json | null }
         Returns: Json
+      }
+      void_supplier_bill: {
+        Args: { p_expense_id: string | null; p_client_key: string | null; p_reason_category: string | null; p_reason_text: string | null; p_command_date?: string | null }
+        Returns: { expense_id: string; already_processed: boolean; purchase_mirror_entry_id: string; payment_mirror_entry_id: string; stock_reversed: number; audit_log_id: number }[]
       }
     }
     Enums: {
