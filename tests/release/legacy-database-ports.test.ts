@@ -161,6 +161,12 @@ const contracts: Contract[] = [
     passMarker: 'BU INSERT SELF DROP TESTS COMPLETE: 32 passed, 0 failed',
   },
   {
+    name: 'set_user_business_access_auth_role_guard.test.js',
+    id: 'LEGACY.PORT.AUTH-ROLE-GUARD',
+    expected: 'Replaying the corpus leaves set_user_business_access and diagnose_user_login with the auth.role() caller guard and session_user intact, byte-identical to production (read-only from hsuhuvuxfuufrlejsatw on 2026-12-08): after 20270205000000 the as-applied bodies, after 20270207000001 the refined pair; anon, authenticated and PUBLIC cannot execute either function; a service-role call is admitted; and a call whose role arrives only through the claims JSON is admitted too.',
+    passMarker: 'AUTH ROLE GUARD TESTS COMPLETE',
+  },
+  {
     name: 'stock_balance_track_inventory_guard.test.js',
     id: 'LEGACY.PORT.STOCK-BALANCE-TRACK-INVENTORY',
     expected: 'The installed _ledgr_apply_stock_movement_balance body hashes to production\'s 2ec6d80f… (3831 chars) and carries the track_inventory guard; a product with track_inventory = true still gets a balance row whose on_hand and average cost move as before, while a product with track_inventory = false records its movement for audit with no inventory_balances row created on INSERT or DELETE and without disturbing another product\'s balance.',
@@ -209,14 +215,19 @@ const contracts: Contract[] = [
  */
 const discovered = legacyDatabaseScripts();
 const registered = contracts.map(({ name }) => name).sort();
+const registeredIds = contracts.map(({ id }) => id);
 export const portManifestGaps = {
   unregistered: discovered.filter((name) => !registered.includes(name)),
   missing: registered.filter((name) => !discovered.includes(name)),
   duplicated: registered.filter((name, index) => registered.indexOf(name) !== index),
+  // A duplicate ID is worse than a missing one: two contracts collapse into a
+  // single outcome and the survivor silently takes the other's verdict.
+  duplicatedIds: registeredIds.filter((id, index) => registeredIds.indexOf(id) !== index),
 };
 export const portManifestCovers = portManifestGaps.unregistered.length === 0
   && portManifestGaps.missing.length === 0
-  && portManifestGaps.duplicated.length === 0;
+  && portManifestGaps.duplicated.length === 0
+  && portManifestGaps.duplicatedIds.length === 0;
 if (!portManifestCovers) {
   throw new Error(
     'Legacy database port manifest does not cover the current standalone database scripts: '
@@ -234,7 +245,7 @@ if (!portManifestCovers) {
 test(
   {
     id: 'LEGACY.PORT.MANIFEST-COMPLETE',
-    expected: `Every file in tests/database is registered exactly once in this manifest (${contracts.length} contracts), and at least one port actually executes.`,
+    expected: `Every file in tests/database is registered exactly once in this manifest (${contracts.length} contracts, each with a unique id), and at least one port actually executes.`,
     source: 'tests/release/legacy-database-ports.test.ts',
     remediation: 'R13-LEGACY-PORT',
     layer: 'static manifest check over the working tree',
@@ -244,6 +255,7 @@ test(
     expect(portManifestGaps.unregistered).toEqual([]);
     expect(portManifestGaps.missing).toEqual([]);
     expect(portManifestGaps.duplicated).toEqual([]);
+    expect(portManifestGaps.duplicatedIds).toEqual([]);
     expect(contracts.length).toBeGreaterThan(0);
     expect(discovered.length).toBeGreaterThan(0);
     // The list the runner will iterate is the list we just validated.
