@@ -12,6 +12,7 @@ import {
   Truck,
   Eye,
   RefreshCw,
+  Ban,
 } from 'lucide-react';
 import { formatMwkDetailed } from '@/lib/formatters';
 import { useAppStore } from '@/store/useAppStore';
@@ -22,6 +23,7 @@ import type { Row, InsertDto } from '@/dal/types/database';
 import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { resolveTransactionRate } from '@/lib/currency';
 import { DocumentDownloadButton } from '@/components/documents/DocumentDownloadButton';
+import { VoidInvoiceModal } from '@/components/invoices/VoidInvoiceModal';
 import { generateInvoiceDocument, generateDeliveryNoteDocument, generateReceiptDocument } from '@/lib/documents/documentGenerator';
 import {
   businessRowToBranding,
@@ -410,6 +412,8 @@ function InvoiceDetail({
   onBack: () => void;
 }) {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [showVoidModal, setShowVoidModal] = useState(false);
+  const [voidSummary, setVoidSummary] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -452,6 +456,12 @@ function InvoiceDetail({
       : Number(invoice.total_amount) - Number(invoice.amount_paid);
 
   const canPay = !['paid', 'void', 'credit_note'].includes(invoice.status);
+
+  // Voiding is offered for the same documents that can still be paid, and never
+  // for credit notes. This is a UI gate only -- invoice_void_eligibility makes
+  // the real decision, including authority, period and stock/COGS reversal, and
+  // the dialog shows its answer verbatim when it refuses.
+  const canVoid = canPay;
 
   const businessBranding: BusinessBranding = businessData
     ? businessRowToBranding(businessData as Row<'businesses'>)
@@ -602,6 +612,12 @@ function InvoiceDetail({
 
   return (
     <div>
+      {voidSummary && (
+        <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+          <Ban className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{voidSummary}</span>
+        </div>
+      )}
       <div className="mb-4">
         <InvoiceApprovalPanel
           invoiceId={invoice.id}
@@ -654,6 +670,15 @@ function InvoiceDetail({
                 : []),
             ]}
           />
+          {canVoid && (
+            <button
+              onClick={() => setShowVoidModal(true)}
+              className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700 transition-colors hover:bg-red-100"
+            >
+              <Ban className="h-4 w-4" />
+              Void
+            </button>
+          )}
           {canPay && amountDue > 0 && (
             <button
               onClick={() => setShowPaymentModal(true)}
@@ -665,6 +690,28 @@ function InvoiceDetail({
           )}
         </div>
       </div>
+
+      <VoidInvoiceModal
+        open={showVoidModal}
+        invoiceId={invoice.id}
+        invoiceNumber={invoice.invoice_number}
+        onClose={() => setShowVoidModal(false)}
+        onVoided={(result) => {
+          setShowVoidModal(false);
+          setVoidSummary(
+            result.alreadyProcessed
+              ? 'This invoice was already voided by an earlier attempt; nothing was posted twice.'
+              : `Invoice voided. ${result.stockReturned > 0
+                ? `${result.stockReturned} unit${result.stockReturned === 1 ? '' : 's'} returned to stock. `
+                : ''}Reversing journals posted and the reason is on the audit trail.`,
+          );
+          // The detail pane renders from the cached invoice row, so refresh the
+          // queries rather than patching local state: the status, the ledger and
+          // the stock movement all changed server-side.
+          queryClient.invalidateQueries({ queryKey: ['invoice'] });
+          queryClient.invalidateQueries({ queryKey: ['invoices'] });
+        }}
+      />
 
       {isDownloading && (
         <div className="mb-4 rounded-xl bg-blue-50 border border-blue-200 px-4 py-3 text-sm text-blue-800 flex items-center gap-2">
