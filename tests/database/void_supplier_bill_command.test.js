@@ -585,6 +585,65 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
       JSON.stringify(before) + ' -> ' + JSON.stringify(after));
   }
 
+  // ── a bill in a closed period is refused, clearly, by the gate ────────────
+  //
+  // public.expenses carries trg_aa_period_lock, a BEFORE UPDATE guard keyed on
+  // the ORIGINAL expense_date rather than on the command date. Without the gate
+  // checking that period, a void would pass eligibility and then fail inside a
+  // trigger with wording the dialog cannot explain. This asserts the refusal
+  // arrives from supplier_bill_void_eligibility first, and names the period.
+  {
+    const { bill } = await mkBill({ qty: 2, cost: 10 });
+    // Close a window that contains the bill's own expense_date.
+    await c.query(
+      `insert into public.accounting_periods
+         (business_id, name, period_start, period_end, is_closed, closed_at, closed_by)
+       values ($1,'Closed month', date_trunc('month', current_date)::date,
+               (date_trunc('month', current_date) + interval '1 month - 1 day')::date,
+               true, now(), $2)`, [BIZ, U.owner]);
+
+    const before = await counts();
+    const r = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+
+    check('closed period: not eligible', r.ok && r.out.eligible === false,
+      r.out && r.out.refusal_code);
+    check('closed period: refusal_code is period_closed',
+      r.ok && r.out.refusal_code === 'void_supplier_bill:period_closed',
+      r.out && r.out.refusal_code);
+    check('closed period: the message says the bill\'s own period is closed',
+      r.ok && /period this bill was recorded in is closed/i.test(String(r.out.refusal_message)),
+      r.out && r.out.refusal_message);
+    check('closed period: the message is explainable, not a trigger error',
+      r.ok && !/trg_aa_period_lock|_ledgr_assert_period_open/i.test(String(r.out.refusal_message)),
+      r.out && r.out.refusal_message);
+
+    // The command must refuse too, with the same code, and write nothing.
+    const cmd = await asRole('authenticated', U.owner,
+      () => one(`select * from public.void_supplier_bill($1,'closed-key','other','x',current_date)`, [bill.id]));
+    check('closed period: command refused', cmd.ok === false, cmd.ok);
+    check('closed period: command refusal carries the code',
+      !cmd.ok && String(cmd.error.message).includes('void_supplier_bill:period_closed'),
+      !cmd.ok && cmd.error.message);
+    check('closed period: refusal wrote nothing',
+      JSON.stringify(before) === JSON.stringify(await counts()));
+
+    // A closed period cannot be deleted (the guard refuses that too); reopen it
+    // and then remove it so later fixtures in this file start from open periods.
+    await c.query(
+      `update public.accounting_periods set is_closed=false, closed_at=null, closed_by=null
+        where business_id=$1`, [BIZ]);
+    await c.query(`delete from public.accounting_periods where business_id=$1`, [BIZ]);
+
+    // And once the period is open again the same bill is eligible, so the
+    // refusal above was the period and nothing else.
+    const reopened = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('closed period: the same bill is eligible once the period reopens',
+      reopened.ok && reopened.out.eligible === true,
+      reopened.out && reopened.out.refusal_code);
+  }
+
   // ── injected failure rolls the whole command back ────────────────────────
   {
     const { bill } = await mkBill({ qty: 4, cost: 10 });
