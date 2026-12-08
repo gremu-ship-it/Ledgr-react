@@ -692,3 +692,91 @@ GRANT EXECUTE ON FUNCTION public.void_invoice(uuid, text, text, text, date) TO a
 
 COMMENT ON FUNCTION public.void_invoice(uuid, text, text, text, date) IS
   'First release: voids an unpaid invoice, or a Quick Income invoice whose sale and receipt journals both exist and which has no invoice_payments row. Mirrors the sale, receipt and cost-of-sales journals line for line on the command date in an open period, returns stock to its original location at its original cost, sets the invoice to void and writes one chained audit entry. Idempotent on (business_id, client_key); the mirrors are additionally keyed by invoice id, so a retry with a different client key cannot double-post. A row-backed paid invoice is refused until reverse_invoice_payment ships.';
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Post-check: the privilege shape is a requirement, not a side effect.
+--
+-- This project creates public functions as supabase_admin, and the default ACL
+-- for that owner grants EXECUTE to anon, authenticated and service_role. A
+-- newly created function is therefore anon-executable until someone revokes it.
+-- The revokes above are load-bearing, and a migration that silently failed to
+-- apply them would leave a void command callable by an unauthenticated client.
+--
+-- 20270207000001 sets the precedent for refusing to commit in a state that
+-- looks fine. This does the same for privileges: if anon or PUBLIC can execute
+-- either function, or a client role can touch the idempotency table, the whole
+-- migration raises and nothing is installed.
+--
+-- Written against pg_proc/pg_class rather than has_function_privilege() alone:
+-- has_function_privilege('anon', …) returns true for a role that merely
+-- inherits EXECUTE through PUBLIC, which is exactly the case that must be
+-- caught here.
+DO $postcheck$
+DECLARE
+  v_bad text;
+BEGIN
+  -- 1. No PUBLIC and no anon EXECUTE on either function.
+  SELECT string_agg(format('%s grants EXECUTE to %s', p.oid::regprocedure, a.grantee_name), '; ')
+    INTO v_bad
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    CROSS JOIN LATERAL (
+      SELECT CASE WHEN acl.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(acl.grantee) END AS grantee_name
+        FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
+       WHERE acl.privilege_type = 'EXECUTE'
+    ) a
+   WHERE n.nspname = 'public'
+     AND p.proname IN ('void_invoice', 'invoice_void_eligibility')
+     AND a.grantee_name IN ('PUBLIC', 'anon');
+
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'void_invoice post-check: unauthenticated EXECUTE survived the revoke: %', v_bad
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- 2. authenticated and service_role still hold EXECUTE. A revoke that went too
+  --    far is just as broken and would only be found by the first user to try.
+  SELECT string_agg(p.oid::regprocedure::text, ', ')
+    INTO v_bad
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND p.proname IN ('void_invoice', 'invoice_void_eligibility')
+     AND (NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')
+       OR NOT has_function_privilege('service_role', p.oid, 'EXECUTE'));
+
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'void_invoice post-check: % lost EXECUTE for authenticated/service_role', v_bad;
+  END IF;
+
+  -- 3. No client role holds ANY privilege on invoice_void_commands -- not
+  --    SELECT, not INSERT. The table is written only from inside the
+  --    SECURITY DEFINER command, which runs as its owner and needs no grant.
+  SELECT string_agg(format('%s has %s on the table', a.grantee_name, a.privilege_type), '; ')
+    INTO v_bad
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    CROSS JOIN LATERAL (
+      SELECT CASE WHEN acl.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(acl.grantee) END AS grantee_name,
+             acl.privilege_type
+        FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) acl
+    ) a
+   WHERE n.nspname = 'public'
+     AND c.relname = 'invoice_void_commands'
+     AND a.grantee_name IN ('PUBLIC', 'anon', 'authenticated', 'service_role');
+
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'void_invoice post-check: invoice_void_commands is reachable by a client role: %', v_bad
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- 4. RLS must be on. With no policies it denies everything; without RLS the
+  --    absence of grants from client roles would be the only barrier.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public' AND c.relname = 'invoice_void_commands' AND c.relrowsecurity
+  ) THEN
+    RAISE EXCEPTION 'void_invoice post-check: invoice_void_commands does not have RLS enabled';
+  END IF;
+END
+$postcheck$;

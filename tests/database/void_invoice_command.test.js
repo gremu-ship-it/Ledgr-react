@@ -162,6 +162,56 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     }
   }
 
+  // ── the migration's own post-check, exercised as a unit ──────────────────
+  //
+  // 20270209000000 ends with a DO block that raises if anon/PUBLIC can execute
+  // either function, if authenticated/service_role lost EXECUTE, if a client
+  // role holds any privilege on invoice_void_commands, or if RLS is off. The
+  // replay above proves it passes in the good state; that alone cannot
+  // distinguish "the check works" from "the check is empty".
+  //
+  // So break the state on purpose, run the same block, and require it to raise.
+  // Each break is repaired immediately; Postgres has no nested transaction here
+  // beyond what the block itself does, and every repair is a separate statement.
+  {
+    const migration = fs.readFileSync(path.join(MIG_DIR, '20270209000000_void_invoice_command.sql'), 'utf8');
+    const start = migration.indexOf('DO $postcheck$');
+    const end = migration.indexOf('$postcheck$;', start) + '$postcheck$;'.length;
+    const block = migration.slice(start, end);
+    check('post-check block is present in the migration', start !== -1 && end > start);
+
+    const expectRaise = async (label, breakSql, repairSql) => {
+      await c.query(breakSql);
+      let raised = '';
+      try { await c.query(block); }
+      catch (e) { raised = e.message; }
+      await c.query(repairSql);
+      check(label, /post-check/.test(raised), raised || 'the post-check did not raise');
+    };
+
+    await expectRaise('post-check: anon EXECUTE on void_invoice is caught',
+      'grant execute on function public.void_invoice(uuid, text, text, text, date) to anon',
+      'revoke execute on function public.void_invoice(uuid, text, text, text, date) from anon');
+    await expectRaise('post-check: anon EXECUTE on invoice_void_eligibility is caught',
+      'grant execute on function public.invoice_void_eligibility(uuid) to anon',
+      'revoke execute on function public.invoice_void_eligibility(uuid) from anon');
+    await expectRaise('post-check: a withdrawn authenticated grant is caught',
+      'revoke execute on function public.invoice_void_eligibility(uuid) from authenticated',
+      'grant execute on function public.invoice_void_eligibility(uuid) to authenticated');
+    await expectRaise('post-check: a client SELECT on invoice_void_commands is caught',
+      'grant select on table public.invoice_void_commands to authenticated',
+      'revoke all on table public.invoice_void_commands from authenticated');
+    await expectRaise('post-check: RLS switched off is caught',
+      'alter table public.invoice_void_commands disable row level security',
+      'alter table public.invoice_void_commands enable row level security');
+
+    // And the clean state still passes, so the five breaks above were not
+    // passing because the block always raises.
+    let clean = '';
+    try { await c.query(block); } catch (e) { clean = e.message; }
+    check('post-check: the repaired state passes again', clean === '', clean);
+  }
+
   // ── fixture ──────────────────────────────────────────────────────────────
   const U = {
     owner: '11111111-1111-1111-1111-111111111101',

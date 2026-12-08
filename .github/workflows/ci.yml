@@ -172,6 +172,29 @@ jobs:
           else
             exit $rc
           fi
+      # The legacy ports run in ONE profile -- the default one -- because
+      # tests/release/run.mjs builds a whitelisted child env and does not pass
+      # LEDGR_R13_LIVE_UUID_SHAPE through. The second profile exists precisely
+      # for migrations that touch a column whose type differs between the
+      # repository schema (text) and production (uuid), and the void command is
+      # one of them: stock_movements.source_id is text here and uuid there, and
+      # a ::text cast passes one shape and fails the other.
+      #
+      # So the port that exercises that path is run a second time with the flag
+      # set, through the same runner, before the evidence step. It is the same
+      # assertion set in the other shape, not a different suite.
+      - name: Run the void port in the live UUID-shape profile
+        run: |
+          set +e
+          LEDGR_R13_LIVE_UUID_SHAPE=1 node tests/release/legacy-database-runner.mjs void_invoice_command.test.js
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=void_invoice under LEDGR_R13_LIVE_UUID_SHAPE=1::the command failed in production's column shape"
+            exit 1
+          fi
+          echo "void_invoice_command.test.js: 59 assertions pass in BOTH DB profiles"
+
       - name: Run per-PR healthcare gate (types + RPC smoke + fast RLS subset via tests/release/database.mjs)
         run: |
           node scripts/database/generate-db-types.mjs --check

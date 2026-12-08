@@ -25,7 +25,7 @@ const migrationDirectory = join(root, 'supabase/migrations');
 // pg_cron/pg_net extensions. Every legacy replay needs these local API stubs
 // before migrations can be applied. Keep this in the controlled runner rather
 // than relying on an earlier test having leaked files into node_modules.
-const localPlatformExtensionStubs = {
+export const localPlatformExtensionStubs = {
   'pg_cron.control': "comment='local stub'\ndefault_version='1.0'\nrelocatable=true\n",
   'pg_cron--1.0.sql': `create schema if not exists cron;
 create sequence if not exists cron.jobid_seq;
@@ -142,6 +142,14 @@ export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) 
     // are copied to a transient .cjs outside tests/database, so a relative
     // require would not resolve; an absolute path always does, from ESM too.
     LEDGR_PLATFORM_SHIM: join(root, 'tests/release/legacy-platform-shim.cjs'),
+    // The production column shape (uuid where the repository has text). This is
+    // the ONE variable a port needs forwarded, because a suite cannot set it for
+    // itself: the replay changes column types before the first unreleased
+    // migration, and a suite that applied it late would test neither shape
+    // honestly. Absent means the default (repository) shape.
+    ...(process.env.LEDGR_R13_LIVE_UUID_SHAPE === '1'
+      ? { LEDGR_R13_LIVE_UUID_SHAPE: '1' }
+      : {}),
   };
   try {
     const result = spawnSync(process.execPath, [runner], {
@@ -189,3 +197,22 @@ export const legacyDatabaseScripts = ({ includeExpectedFailureContracts = false 
   .filter((name) => name.endsWith('.test.js'))
   .filter((name) => includeExpectedFailureContracts || !isExpectedFailureLegacyDatabaseSource(name))
   .sort();
+
+/**
+ * CLI: `node tests/release/legacy-database-runner.mjs <name.test.js>`.
+ *
+ * Exists so CI can execute one port in a second profile through the same
+ * controlled launcher, rather than a second copy of its bootstrap. Exit code is
+ * the port's: 0 only when every assertion passed.
+ */
+if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
+  const [, , name] = process.argv;
+  if (!name) {
+    console.error('usage: legacy-database-runner.mjs <name.test.js>');
+    process.exit(2);
+  }
+  const result = await runLegacyDatabaseScript(name);
+  if (result.stdout) process.stdout.write(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
+  process.exit(result.exitCode === 0 ? 0 : 1);
+}
