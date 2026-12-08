@@ -92,7 +92,14 @@ test(meta('R07.APPROVAL.SERVER-COMMAND-SURFACE', 'The correction surface is serv
   // business invoice, posts reversing mirrors, and neither reads nor writes an
   // approval token. Listing it keeps this test's actual guarantee — that no
   // UNDOCUMENTED correction-shaped entrypoint appears — intact.
-  const documentCorrection = ['void_invoice', 'invoice_void_eligibility'];
+  // Supplier-bill correction (PR 4, 20270210000000) adds the same pair for
+  // expenditure: one non-POS void command and its read-only gate. Same
+  // namespace decision as above — it takes an expense, posts reversing mirrors,
+  // and neither reads nor writes an approval token.
+  const documentCorrection = [
+    'void_invoice', 'invoice_void_eligibility',
+    'void_supplier_bill', 'supplier_bill_void_eligibility',
+  ];
   expect(hits.sort()).toEqual([
     '_ledgr_consume_pos_approval','_ledgr_correction_preflight','authorize_pos_approval',
     'refund_pos_sale_command','request_pos_approval','void_pos_sale_command',

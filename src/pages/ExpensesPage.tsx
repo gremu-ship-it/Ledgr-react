@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Receipt, Zap, Trash2, AlertCircle, CheckCircle, RefreshCw, Eye, CreditCard } from 'lucide-react';
+import { Plus, Receipt, Zap, Trash2, AlertCircle, CheckCircle, RefreshCw, Eye, CreditCard, Ban } from 'lucide-react';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useDensity } from '@/hooks/useDensity';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
@@ -16,6 +16,7 @@ import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { repos } from '@/lib/repositories';
 import { ImportTemplateMenu } from '@/components/data/ImportTemplateMenu';
 import { RecordBillPaymentModal } from '@/components/expenses/RecordBillPaymentModal';
+import { VoidSupplierBillModal } from '@/components/expenses/VoidSupplierBillModal';
 import { ProductPicker } from '@/components/products/ProductPicker';
 import type { InsertDto, Row } from '@/dal/types/database';
 import { createExpenseJournalEntry, type ExpenseAccountAllocation } from '@/services/journalService';
@@ -1559,6 +1560,22 @@ function outstandingOnBill(expense: Row<'expenses'>): number {
   return Math.max(0, Number(expense.total_amount) - Number(expense.amount_paid ?? 0));
 }
 
+/**
+ * Whether the Void button is worth offering for this row.
+ *
+ * This is a DISPLAY filter only. The decision that matters is taken server-side
+ * in supplier_bill_void_eligibility, and the dialog renders whatever it says —
+ * including a refusal for a row that looked voidable here. Keeping the two
+ * apart means a change to the authority rule cannot be silently bypassed by a
+ * stale client.
+ */
+function canVoidBill(exp: Row<'expenses'>): boolean {
+  if (exp.expense_type !== 'bill') return false;
+  if (exp.status === 'void') return false;
+  if (Number(exp.amount_paid ?? 0) > 0.005) return false;
+  return true;
+}
+
 function ExpenseList({ businessId }: { businessId: string }) {
   const queryClient = useQueryClient();
   const isMobile = useIsMobile();
@@ -1584,6 +1601,7 @@ function ExpenseList({ businessId }: { businessId: string }) {
   // The bill currently being paid. recordPayment has always existed
   // server-side; this is the screen that finally calls it.
   const [payingBill, setPayingBill] = useState<Row<'expenses'> | null>(null);
+  const [voidingBill, setVoidingBill] = useState<Row<'expenses'> | null>(null);
 
   // Pull-to-refresh resets the infinite query back to page 1 and re-fetches.
   const onRefresh = useCallback(async () => {
@@ -1695,6 +1713,7 @@ function ExpenseList({ businessId }: { businessId: string }) {
                         )}
                       </td>
                       <td className={`${tdClass} text-center`}>
+                        <div className="flex items-center justify-center gap-1">
                         {needsPosting ? (
                           <button
                             onClick={() => { setRetryingId(exp.id); retry.mutate(exp, { onSettled: () => setRetryingId(null) }); }}
@@ -1709,6 +1728,17 @@ function ExpenseList({ businessId }: { businessId: string }) {
                             <CheckCircle className="h-3 w-3" /> Posted
                           </span>
                         )}
+                        {canVoidBill(exp) && (
+                          <button
+                            onClick={() => setVoidingBill(exp)}
+                            className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 hover:bg-red-100"
+                            title={`Void ${exp.expense_number}`}
+                          >
+                            <Ban className="h-3 w-3" />
+                            Void
+                          </button>
+                        )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1720,6 +1750,21 @@ function ExpenseList({ businessId }: { businessId: string }) {
             <div className="border-t border-red-100 bg-red-50 px-4 py-2.5 text-xs text-red-700">Retry failed: {(retry.error as Error).message}</div>
           )}
         </div>
+      )}
+
+      {voidingBill && (
+        <VoidSupplierBillModal
+          open
+          expenseId={voidingBill.id}
+          expenseNumber={voidingBill.expense_number}
+          onClose={() => setVoidingBill(null)}
+          onVoided={() => {
+            // The command reverses stock as well as the ledger, so inventory
+            // keys are invalidated too, not just the expense list.
+            invalidateAfterExpense(queryClient, { touchedInventory: true });
+            setVoidingBill(null);
+          }}
+        />
       )}
 
       {payingBill && (

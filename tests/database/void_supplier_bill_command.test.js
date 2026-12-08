@@ -1,0 +1,635 @@
+// R13 legacy-port: CommonJS runtime, paths, data directory, and port are
+// supplied by tests/release/legacy-database-runner.mjs.
+//
+// 20270210000000 — void_supplier_bill and supplier_bill_void_eligibility.
+//
+// ROLE MODEL
+//
+//   Every role probe runs inside a transaction that begins with
+//   SET SESSION AUTHORIZATION authenticator and only then SET ROLE <role>.
+//   The harness connects as the postgres superuser, so SET ROLE alone would
+//   never exercise the grant path; going through `authenticator` reproduces the
+//   PostgREST connection identity.
+//
+// WHAT IS PROVEN
+//
+//   * PUBLIC and anon cannot execute either function; authenticated and
+//     service_role can.
+//   * The migration's post-check block is present AND can fail: five breaks are
+//     injected and each must raise, then the repaired state must pass.
+//   * A member of another organisation gets byte-identical output for a real
+//     bill and a random UUID.
+//   * Every refusal writes nothing: no journal, no movement, no audit row, no
+//     idempotency row, and the bill is unchanged.
+//   * The success path mirrors the purchase, reverses the stock, is idempotent
+//     on the client key, and rolls back entirely on an injected failure.
+const EP = require('embedded-postgres').default;
+const { Client } = require('pg');
+const fs = require('fs');
+const path = require('path');
+
+const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54331);
+const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.resolve(process.cwd(), 'supabase/migrations');
+
+let pass = 0;
+let failN = 0;
+function check(name, ok, detail) {
+  if (ok) { pass += 1; return; }
+  failN += 1;
+  console.log(`FAIL ${name}${detail === undefined ? '' : ' :: ' + JSON.stringify(detail)}`);
+}
+
+async function main() {
+  const PG = new EP({
+    databaseDir: process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/pgtest/data',
+    user: 'postgres', password: 'postgres', port: PORT, persistent: true,
+  });
+  fs.rmSync(process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/pgtest/data', { recursive: true, force: true });
+  await PG.initialise();
+  await PG.start();
+  const c = new Client({ host: '127.0.0.1', port: PORT, user: 'postgres', password: 'postgres', database: 'postgres' });
+  await c.connect();
+
+  await c.query(`DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticator') THEN CREATE ROLE authenticator NOLOGIN; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='supabase_auth_admin') THEN CREATE ROLE supabase_auth_admin NOLOGIN; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='supabase_storage_admin') THEN CREATE ROLE supabase_storage_admin NOLOGIN; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='dashboard_user') THEN CREATE ROLE dashboard_user NOLOGIN; END IF;
+  END $$; GRANT anon, authenticated, service_role TO authenticator;`);
+
+  await c.query(`CREATE SCHEMA IF NOT EXISTS auth;
+    CREATE TABLE IF NOT EXISTS auth.users (id uuid primary key, email text, raw_user_meta_data jsonb, email_confirmed_at timestamptz, banned_until timestamptz, created_at timestamptz default now());
+    CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role')::text $$;
+    CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT coalesce(nullif(current_setting('request.jwt.claim', true), ''), nullif(current_setting('request.jwt.claims', true), ''))::jsonb $$;
+    GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role; GRANT SELECT ON auth.users TO anon, authenticated, service_role;`);
+  await c.query(`CREATE SCHEMA IF NOT EXISTS storage;
+    CREATE TABLE IF NOT EXISTS storage.buckets (id text primary key, name text, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
+    CREATE TABLE IF NOT EXISTS storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid, created_at timestamptz default now());
+    ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+    CREATE OR REPLACE FUNCTION storage.foldername(name text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$ select string_to_array(name, '/') $$;
+    GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
+    GRANT ALL ON storage.objects TO anon, authenticated, service_role;
+    GRANT ALL ON storage.buckets TO anon, authenticated, service_role;`);
+
+  const EXT = path.resolve(process.cwd(), 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension');
+  fs.writeFileSync(path.join(EXT, 'pg_cron.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
+  fs.writeFileSync(path.join(EXT, 'pg_cron--1.0.sql'), `create schema if not exists cron;
+create sequence if not exists cron.jobid_seq;
+create table if not exists cron.job (
+  jobid bigint primary key default nextval('cron.jobid_seq'),
+  schedule text not null, command text not null,
+  nodename text default 'localhost', nodeport integer default 5432,
+  database text default current_database(), username text default current_user,
+  active boolean default true, jobname text);
+create unique index if not exists cron_job_name_user_uniq on cron.job (jobname, username) where jobname is not null;
+create or replace function cron.schedule(name text, schedule text, command text) returns bigint language plpgsql as $$
+declare v bigint;
+begin
+  select jobid into v from cron.job where jobname=$1 and username=current_user;
+  if v is null then insert into cron.job (jobname,schedule,command,username,active) values ($1,$2,$3,current_user,true) returning jobid into v;
+  else update cron.job set schedule=$2, command=$3 where jobid=v; end if;
+  return v;
+end $$;
+create or replace function cron.alter_job(job_id bigint, schedule text default null, command text default null, database text default null, username text default null, active boolean default null) returns void language sql as $$
+  update cron.job set schedule=coalesce($2,schedule), command=coalesce($3,command), database=coalesce($4,database), username=coalesce($5,username), active=coalesce($6,active) where jobid=$1 $$;
+create or replace function cron.unschedule(job_name text) returns boolean language plpgsql as $$ begin delete from cron.job where jobname=$1 and username=current_user; return found; end $$;
+create or replace function cron.unschedule(job_id bigint) returns boolean language plpgsql as $$ begin delete from cron.job where jobid=$1 and username=current_user; return found; end $$;
+`);
+  fs.writeFileSync(path.join(EXT, 'pg_net.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
+  fs.writeFileSync(path.join(EXT, 'pg_net--1.0.sql'), `create schema if not exists net;
+create type net.http_response as (status integer, message text, body text);
+create or replace function net.http_post(url text, headers jsonb default '{}', body jsonb default '{}', timeout_milliseconds integer default 5000) returns net.http_response language sql stable as $$ select null::integer, null::text, null::text $$;
+`);
+
+  await c.query(`CREATE EXTENSION pg_cron; CREATE EXTENSION pg_net;
+    CREATE SCHEMA IF NOT EXISTS extensions;
+    CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+    CREATE EXTENSION IF NOT EXISTS pg_trgm;
+    GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;`);
+  await c.query('set search_path = "$user", public, extensions');
+
+  const liveShape = process.env.LEDGR_R13_LIVE_UUID_SHAPE === '1';
+  const SRC_ID = liveShape ? '$6::uuid' : '$6';
+  let liveShapeApplied = false;
+  const files = fs.readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort();
+  for (const f of files) {
+    if (liveShape && !liveShapeApplied && f.split('_')[0] >= '20261011000000') {
+      liveShapeApplied = true;
+      for (const [t, col] of [
+        ['stock_movements', 'source_id'], ['stock_movements', 'created_by'],
+        ['journal_entries', 'source_id'], ['journal_entries', 'created_by'],
+        ['invoices', 'created_by'], ['invoice_payments', 'created_by'],
+        ['accounting_periods', 'closed_by'],
+      ]) {
+        await c.query(`alter table public.${t} alter column ${col} type uuid using nullif(${col}, '')::uuid`);
+      }
+      console.log('live uuid shape applied before', f);
+    }
+    try { await c.query(fs.readFileSync(path.join(MIG_DIR, f), 'utf8')); }
+    catch (e) { console.log('REPLAY FAIL', f, '::', e.message.split('\n')[0]); process.exit(1); }
+  }
+  console.log('replay OK:', files.length, 'migrations; profile:', liveShape ? 'LEDGR_R13_LIVE_UUID_SHAPE=1' : 'default');
+
+  // ── privilege shape ──────────────────────────────────────────────────────
+  {
+    const r = await c.query(`
+      select p.oid::regprocedure::text as fn,
+             has_function_privilege('public', p.oid, 'EXECUTE') as pub,
+             has_function_privilege('anon', p.oid, 'EXECUTE') as anon,
+             has_function_privilege('authenticated', p.oid, 'EXECUTE') as auth,
+             has_function_privilege('service_role', p.oid, 'EXECUTE') as svc
+        from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+       where n.nspname='public'
+         and p.proname in ('void_supplier_bill','supplier_bill_void_eligibility')
+       order by 1`);
+    check('exactly two new functions installed', r.rows.length === 2, r.rows.length);
+    for (const row of r.rows) {
+      check(`${row.fn}: no PUBLIC execute`, row.pub === false, row.pub);
+      check(`${row.fn}: no anon execute`, row.anon === false, row.anon);
+      check(`${row.fn}: authenticated may execute`, row.auth === true, row.auth);
+      check(`${row.fn}: service_role may execute`, row.svc === true, row.svc);
+    }
+    const tbl = await c.query(`
+      select case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end as grantee,
+             a.privilege_type
+        from pg_class cl
+        cross join lateral aclexplode(coalesce(cl.relacl, acldefault('r', cl.relowner))) a
+       where cl.oid = 'public.supplier_bill_void_commands'::regclass`);
+    const clientHolders = tbl.rows.filter((x) => ['PUBLIC', 'anon', 'authenticated', 'service_role'].includes(x.grantee));
+    check('no client role holds any privilege on supplier_bill_void_commands',
+      clientHolders.length === 0, clientHolders);
+    const rls = await c.query(`select relrowsecurity from pg_class where oid='public.supplier_bill_void_commands'::regclass`);
+    check('RLS is enabled on supplier_bill_void_commands', rls.rows[0].relrowsecurity === true);
+  }
+
+  // ── the migration's own post-check, exercised as a unit ──────────────────
+  {
+    const migration = fs.readFileSync(path.join(MIG_DIR, '20270210000000_void_supplier_bill_command.sql'), 'utf8');
+    const start = migration.indexOf('DO $postcheck$');
+    const end = migration.indexOf('$postcheck$;', start) + '$postcheck$;'.length;
+    const block = migration.slice(start, end);
+    check('post-check block is present in the migration', start !== -1 && end > start);
+
+    const runBlock = async () => {
+      try { await c.query(block); return ''; }
+      catch (e) { return e.message; }
+    };
+    const expectRaise = async (label, breakSql, repairSql) => {
+      await c.query(breakSql);
+      let raised = '';
+      try { raised = await runBlock(); } finally { await c.query(repairSql); }
+      check(label, /post-check/.test(raised), raised || 'the post-check did not raise');
+    };
+
+    check('post-check: clean state passes', (await runBlock()) === '');
+
+    await expectRaise('post-check: anon EXECUTE on void_supplier_bill is caught',
+      'grant execute on function public.void_supplier_bill(uuid,text,text,text,date) to anon',
+      'revoke execute on function public.void_supplier_bill(uuid,text,text,text,date) from anon');
+    await expectRaise('post-check: anon EXECUTE on supplier_bill_void_eligibility is caught',
+      'grant execute on function public.supplier_bill_void_eligibility(uuid) to anon',
+      'revoke execute on function public.supplier_bill_void_eligibility(uuid) from anon');
+    await expectRaise('post-check: a withdrawn authenticated grant is caught',
+      'revoke execute on function public.supplier_bill_void_eligibility(uuid) from authenticated',
+      'grant execute on function public.supplier_bill_void_eligibility(uuid) to authenticated');
+    await expectRaise('post-check: a client SELECT on supplier_bill_void_commands is caught',
+      'grant select on public.supplier_bill_void_commands to authenticated',
+      'revoke select on public.supplier_bill_void_commands from authenticated');
+    await expectRaise('post-check: RLS switched off is caught',
+      'alter table public.supplier_bill_void_commands disable row level security',
+      'alter table public.supplier_bill_void_commands enable row level security');
+
+    check('post-check: the repaired state passes again', (await runBlock()) === '');
+  }
+
+  // ── fixture ──────────────────────────────────────────────────────────────
+  const U = {
+    owner: '22222222-2222-2222-2222-222222222201',
+    admin: '22222222-2222-2222-2222-222222222202',
+    accountant: '22222222-2222-2222-2222-222222222203',
+    viewer: '22222222-2222-2222-2222-222222222204',
+    outsider: '22222222-2222-2222-2222-222222222205',
+  };
+  for (const uid of Object.values(U)) {
+    await c.query(`insert into auth.users (id, email) values ($1,$2) on conflict do nothing`, [uid, `${uid}@example.test`]);
+  }
+  const mkBiz = async (name) => (await c.query(
+    `insert into public.businesses
+       (name, base_currency, coa_template, expense_next_number, invoice_next_number,
+        payroll_next_number, financial_year_start, timezone, vat_registered)
+     values ($1,'MWK','mw','1','1','1','01-01','Africa/Blantyre',true) returning id`, [name])).rows[0].id;
+
+  const BIZ = await mkBiz('Bill Void Test Co');
+  const OTHER = await mkBiz('Bill Void Other Co');
+  for (const [uid, role] of [[U.owner,'owner'],[U.admin,'admin'],[U.accountant,'accountant'],[U.viewer,'viewer']]) {
+    await c.query(`insert into public.business_users (business_id,user_id,role,is_active) values ($1,$2,$3,true)`, [BIZ, uid, role]);
+  }
+  await c.query(`insert into public.business_users (business_id,user_id,role,is_active) values ($1,$2,'owner',true)`, [OTHER, U.outsider]);
+
+  const LOC = (await c.query(`insert into public.inventory_locations (business_id,name,is_default) values ($1,'Main',true) returning id`, [BIZ])).rows[0].id;
+  const LOC2 = (await c.query(`insert into public.inventory_locations (business_id,name,is_default) values ($1,'Second',false) returning id`, [BIZ])).rows[0].id;
+  const SUPPLIER = (await c.query(
+    `insert into public.contacts (business_id,name,contact_type,is_active,wht_exempt) values ($1,'Test Supplier','supplier',true,false) returning id`, [BIZ])).rows[0].id;
+  const mkProduct = async (name, sku, track) => (await c.query(
+    `insert into public.products (business_id,name,sku,currency,product_type,purchase_price,sale_price,
+       purchase_tax_code,sales_tax_code,track_inventory)
+     values ($1,$2,$3,'MWK','goods',10,15,'none','none',$4) returning id`, [BIZ,name,sku,track])).rows[0].id;
+
+  // Accounts the command mirrors: 1141 inventory, 2111 creditors, 1110 cash,
+  // 1135 VAT input.
+  const acct = async (code, name, type, normal) => (await c.query(
+    `insert into public.accounts
+       (business_id, code, name, account_type, currency, normal_balance,
+        is_bank_account, is_group, is_system, opening_balance, is_active)
+     values ($1,$2,$3,$4,'MWK',$5,false,false,false,0,true) returning id`,
+    [BIZ, code, name, type, normal])).rows[0].id;
+  for (const [code, name, type, normal] of [
+    ['1141','Inventory','asset','debit'], ['2111','Trade Creditors','liability','credit'],
+    ['1110','Cash','asset','debit'], ['1135','VAT Input','asset','debit'],
+    ['5100','Cost of Sales','expense','debit'],
+  ]) { await acct(code, name, type, normal); }
+
+  const acctId = async (code) => (await c.query(
+    `select id from public.accounts where business_id=$1 and code=$2`, [BIZ, code])).rows[0].id;
+
+  const one = async (sql, params) => (await c.query(sql, params)).rows[0];
+
+  /**
+   * Build a supplier bill exactly as the app does: the purchase journal debits
+   * inventory (and VAT input) and credits creditors, then a positive
+   * source_type 'expense' stock movement brings the goods in.
+   */
+  const mkBill = async ({
+    paid = false, withPaymentRow = false,
+    type = 'bill', qty = 10, cost = 10, vat = 0,
+    stock = true, consume = 0, transfer = false, stockShort = 0,
+  }) => {
+    const subtotal = qty * cost;
+    const total = subtotal + vat;
+    const bill = (await c.query(
+      `insert into public.expenses
+         (business_id, expense_number, expense_type, status, contact_id, expense_date, due_date,
+          currency, exchange_rate, subtotal, vat_amount, wht_amount, total_amount, amount_paid,
+          ap_account_id, notes, branch_id, client_key)
+       values ($1,$2,$3,$4,$5,current_date,current_date,'MWK',1,$6,$7,0,$8,$9,$10,'fixture',null,gen_random_uuid())
+       returning *`,
+      [BIZ, 'BILL-' + Math.random().toString(36).slice(2, 8), type, paid ? 'paid' : 'approved',
+       SUPPLIER, subtotal, vat, total, paid ? total : 0, await acctId('2111')])).rows[0];
+
+    const lines = [
+      { account_id: await acctId('1141'), is_debit: true, amount: subtotal, amount_base: subtotal, description: 'Inventory' },
+    ];
+    if (vat > 0.005) {
+      lines.push({ account_id: await acctId('1135'), is_debit: true, amount: vat, amount_base: vat, description: 'VAT input' });
+    }
+    lines.push({ account_id: await acctId('2111'), is_debit: false, amount: total, amount_base: total, description: 'Creditors' });
+
+    const purchase = (await c.query(
+      `select public._ledgr_post_entry_keyed($1,$2,current_date,$3,'expense',$4,'MWK',1,null,null,$5::jsonb) as id`,
+      [BIZ, 'purchase:' + bill.id, 'Supplier bill ' + bill.expense_number, bill.id, JSON.stringify(lines)])).rows[0].id;
+
+    await c.query(`update public.expenses set journal_entry_id=$2 where id=$1`, [bill.id, purchase]);
+
+    if (paid) {
+      await c.query(
+        `select public._ledgr_post_entry_keyed($1,$2,current_date,$3,'expense_payment',$4,'MWK',1,null,null,$5::jsonb)`,
+        [BIZ, 'billpay:' + bill.id, 'Payment ' + bill.expense_number, bill.id,
+         JSON.stringify([
+           { account_id: await acctId('2111'), is_debit: true, amount: total, amount_base: total, description: 'Creditors' },
+           { account_id: await acctId('1110'), is_debit: false, amount: total, amount_base: total, description: 'Cash' },
+         ])]);
+
+      if (withPaymentRow) {
+        await c.query(
+          `insert into public.expense_payments
+             (business_id, expense_id, payment_date, amount, currency, exchange_rate, payment_method,
+              rate_is_stale, functional_amount, functional_currency)
+           values ($1,$2,current_date,$3,'MWK',1,'cash',false,$3,'MWK')`,
+          [BIZ, bill.id, total]);
+      }
+    }
+
+    if (stock) {
+      const product = await mkProduct('Bill Widget ' + Math.random().toString(36).slice(2, 6), 'BW-' + Math.random().toString(36).slice(2, 7), true);
+      await c.query(
+        `insert into public.inventory_balances
+           (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, average_cost)
+         values ($1,$2,$3,$4,0,$5)`, [BIZ, product, LOC, qty, cost]);
+      await c.query(
+        `insert into public.stock_movements
+           (business_id, product_id, location_id, movement_type, quantity, unit_cost, movement_date,
+            source_type, source_id, reference)
+         values ($1,$2,$3,'purchase',$4,$5,current_date,'expense',${SRC_ID},$7)`,
+        [BIZ, product, LOC, qty, cost, bill.id, bill.id]);
+
+      if (consume > 0) {
+        await c.query(
+          `insert into public.stock_movements
+             (business_id, product_id, location_id, movement_type, quantity, unit_cost, movement_date,
+              source_type, source_id, reference)
+           values ($1,$2,$3,'sale',$4,$5,current_date,'invoice',${SRC_ID},'Sale drew on this stock')`,
+          [BIZ, product, LOC, -consume, cost, bill.id]);
+      }
+      if (transfer) {
+        // Dated after the receipt: a transfer that happened before the bill
+        // arrived cannot have moved this bill's stock.
+        await c.query(
+          `insert into public.stock_movements
+             (business_id, product_id, location_id, movement_type, quantity, unit_cost, movement_date,
+              source_type, source_id, reference, created_at)
+           values ($1,$2,$3,'transfer_out',$4,$5,current_date,'stock_transfer',${SRC_ID},'Moved out', now() + interval '1 second')`,
+          [BIZ, product, LOC, -qty, cost, bill.id]);
+      }
+      if (stockShort > 0) {
+        await c.query(
+          `insert into public.inventory_balances
+             (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, average_cost)
+           values ($1,$2,$3,$4,0,$5)
+           on conflict (business_id, product_id, location_id)
+           do update set quantity_on_hand = public.inventory_balances.quantity_on_hand - $4`,
+          [BIZ, product, LOC, stockShort, cost]).catch(() => {});
+      }
+      return { bill, purchase, product };
+    }
+    return { bill, purchase, product: null };
+  };
+
+  const counts = async () => one(`
+    select (select count(*)::int from public.journal_entries where business_id=$1) je,
+           (select count(*)::int from public.stock_movements where business_id=$1) sm,
+           (select count(*)::int from public.audit_log where business_id=$1) al,
+           (select count(*)::int from public.audit_log
+             where business_id=$1 and event_type='supplier_bill.voided') own_audit,
+           (select count(*)::int from public.supplier_bill_void_commands where business_id=$1) svc,
+           (select count(*)::int from public.expenses where business_id=$1 and status='void') voided`, [BIZ]);
+
+  const asRole = async (role, uid, fn, commit = false) => {
+    await c.query('begin');
+    try {
+      await c.query('set local session authorization authenticator');
+      await c.query(`set local role ${role}`);
+      await c.query(`select set_config('request.jwt.claim.sub',$1,true), set_config('request.jwt.claim.role',$2,true)`, [uid, role]);
+      const out = await fn();
+      await c.query(commit ? 'commit' : 'rollback');
+      return { ok: true, out };
+    } catch (e) {
+      await c.query('rollback');
+      return { ok: false, error: e };
+    }
+  };
+
+  // ── another organisation gets the same answer as a random UUID ───────────
+  {
+    const { bill } = await mkBill({});
+    const real = await asRole('authenticated', U.outsider,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    const random = await asRole('authenticated', U.outsider,
+      () => one(`select * from public.supplier_bill_void_eligibility(gen_random_uuid())`));
+    check('outsider: call succeeds (no error leaks existence)', real.ok && random.ok,
+      real.ok ? random.error && random.error.message : real.error && real.error.message);
+    if (real.ok && random.ok) {
+      check('outsider: real bill and random UUID return identical output',
+        JSON.stringify(real.out) === JSON.stringify(random.out),
+        `real=${JSON.stringify(real.out)} random=${JSON.stringify(random.out)}`);
+      check('outsider: refusal is not_found',
+        real.out.refusal_code === 'void_supplier_bill:not_found', real.out.refusal_code);
+      check('outsider: message does not name the bill',
+        !String(real.out.refusal_message).includes(bill.expense_number), real.out.refusal_message);
+    }
+  }
+
+  // ── anon cannot execute at all ────────────────────────────────────────────
+  {
+    const { bill } = await mkBill({});
+    const r = await asRole('anon', null,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('anon: eligibility refused by grant', r.ok === false, r.ok);
+    const r2 = await asRole('anon', null,
+      () => one(`select * from public.void_supplier_bill($1,'k','other','x')`, [bill.id]));
+    check('anon: command refused by grant', r2.ok === false, r2.ok);
+  }
+
+  // ── viewer: authority refusal, nothing written ───────────────────────────
+  {
+    const { bill } = await mkBill({});
+    const before = await counts();
+    const r = await asRole('authenticated', U.viewer,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('viewer: not eligible', r.ok && r.out.eligible === false, r.out && r.out.refusal_code);
+    check('viewer: refusal_code is authority',
+      r.ok && r.out.refusal_code === 'void_supplier_bill:authority', r.out && r.out.refusal_code);
+    const cmd = await asRole('authenticated', U.viewer,
+      () => one(`select * from public.void_supplier_bill($1,'viewer-key','other','x')`, [bill.id]));
+    check('viewer: command refused', cmd.ok === false, cmd.ok);
+    check('viewer: refusal wrote nothing',
+      JSON.stringify(before) === JSON.stringify(await counts()), JSON.stringify(await counts()));
+  }
+
+  // ── row-backed paid bill ─────────────────────────────────────────────────
+  {
+    const { bill } = await mkBill({ paid: true, withPaymentRow: true });
+    const before = await counts();
+    const r = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('row-backed paid: not eligible', r.ok && r.out.eligible === false, r.out && r.out.refusal_code);
+    check('row-backed paid: refusal is paid',
+      r.ok && r.out.refusal_code === 'void_supplier_bill:paid', r.out && r.out.refusal_code);
+    check('row-backed paid: message says Contact support',
+      r.ok && /Contact support/.test(String(r.out.refusal_message)), r.out && r.out.refusal_message);
+    const cmd = await asRole('authenticated', U.owner,
+      () => one(`select * from public.void_supplier_bill($1,'paid-key','other','x')`, [bill.id]));
+    check('row-backed paid: command refused', cmd.ok === false, cmd.ok);
+    check('row-backed paid: refusal wrote nothing',
+      JSON.stringify(before) === JSON.stringify(await counts()));
+  }
+
+  // ── not a bill (a plain receipt) ─────────────────────────────────────────
+  {
+    const { bill } = await mkBill({ type: 'receipt' });
+    const r = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('receipt expense: refused as not_a_bill',
+      r.ok && r.out.refusal_code === 'void_supplier_bill:not_a_bill', r.out && r.out.refusal_code);
+  }
+
+  // ── stock already sold or consumed ───────────────────────────────────────
+  {
+    const { bill } = await mkBill({ consume: 3 });
+    const before = await counts();
+    const r = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('stock consumed: not eligible', r.ok && r.out.eligible === false, r.out && r.out.refusal_code);
+    check('stock consumed: refusal_code is stock_consumed',
+      r.ok && r.out.refusal_code === 'void_supplier_bill:stock_consumed', r.out && r.out.refusal_code);
+    const cmd = await asRole('authenticated', U.owner,
+      () => one(`select * from public.void_supplier_bill($1,'consumed-key','other','x')`, [bill.id]));
+    check('stock consumed: command refused', cmd.ok === false, cmd.ok);
+    check('stock consumed: refusal wrote nothing',
+      JSON.stringify(before) === JSON.stringify(await counts()));
+  }
+
+  // ── stock already transferred ────────────────────────────────────────────
+  {
+    const { bill } = await mkBill({ transfer: true });
+    const r = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('stock transferred: not eligible', r.ok && r.out.eligible === false, r.out && r.out.refusal_code);
+    check('stock transferred: refusal is stock_consumed or stock_transferred',
+      r.ok && ['void_supplier_bill:stock_consumed', 'void_supplier_bill:stock_transferred']
+        .includes(r.out.refusal_code), r.out && r.out.refusal_code);
+  }
+
+  // ── the success path: unpaid bill ────────────────────────────────────────
+  {
+    const { bill, purchase, product } = await mkBill({ qty: 10, cost: 10 });
+    const before = await counts();
+    const r = await asRole('authenticated', U.owner,
+      () => one(`select * from public.void_supplier_bill($1,'ok-key-1','entered_in_error','Wrong supplier',current_date)`, [bill.id]),
+      true);
+    check('success: command returned', r.ok, r.ok ? '' : r.error && r.error.message);
+    if (r.ok) {
+      check('success: not a replay', r.out.already_processed === false, r.out.already_processed);
+      check('success: purchase mirror posted', r.out.purchase_mirror_entry_id !== null);
+      check('success: stock reversed equals the quantity received',
+        Number(r.out.stock_reversed) === 10, r.out.stock_reversed);
+      check('success: no payment mirror on an unpaid bill', r.out.payment_mirror_entry_id === null);
+    }
+
+    const st = await one(`select status::text, amount_paid from public.expenses where id=$1`, [bill.id]);
+    check('success: bill is void', st.status === 'void', st.status);
+    check('success: amount_paid zeroed', Number(st.amount_paid) === 0, st.amount_paid);
+
+    const after = await counts();
+    check('success: one purchase mirror, one movement, one command audit, one idempotency row',
+      after.je === before.je + 1 && after.sm === before.sm + 1 &&
+      after.own_audit === before.own_audit + 1 && after.svc === before.svc + 1,
+      JSON.stringify(before) + ' -> ' + JSON.stringify(after));
+
+    const mirror = await one(`
+      select coalesce(sum(case when is_debit then amount else 0 end),0) as dr,
+             coalesce(sum(case when is_debit then 0 else amount end),0) as cr
+        from public.journal_lines where journal_entry_id=$1`, [r.out.purchase_mirror_entry_id]);
+    check('success: mirror balances', Number(mirror.dr) === Number(mirror.cr),
+      `${mirror.dr} vs ${mirror.cr}`);
+    check('success: mirror is the exact opposite of the purchase',
+      Number(mirror.dr) === 100 && Number(mirror.cr) === 100, `${mirror.dr} / ${mirror.cr}`);
+
+    // Ledger tie-out, scoped to this bill's own pair of entries. Every earlier
+    // fixture bill in this file posted a purchase that was deliberately never
+    // voided, so a business-wide sum would be measuring them, not this command.
+    const net = await one(`
+      select coalesce(sum(case when jl.is_debit then jl.amount else -jl.amount end),0) as inventory_net,
+             coalesce(sum(case when jl.is_debit then -jl.amount else jl.amount end),0) as creditors_net
+        from public.journal_lines jl
+       where jl.journal_entry_id in ($1, $2)
+         and jl.account_id in (select id from public.accounts
+                                where business_id=$3 and code in ('1141','2111'))`,
+      [purchase, r.out.purchase_mirror_entry_id, BIZ]);
+    check('success: inventory and creditors net to zero across the bill',
+      Math.abs(Number(net.inventory_net)) < 0.005 && Math.abs(Number(net.creditors_net)) < 0.005,
+      `${net.inventory_net} / ${net.creditors_net}`);
+
+    // Stock: the movement is negative and carries the bill id as its source.
+    const mv = await one(`
+      select quantity, movement_type::text, source_type, source_id::text
+        from public.stock_movements
+       where business_id=$1 and source_type='expense_void' and product_id=$2`, [BIZ, product]);
+    check('success: stock reversed out', Number(mv.quantity) === -10, mv.quantity);
+    check('success: movement is return_out', mv.movement_type === 'return_out', mv.movement_type);
+    check('success: movement source is the bill', mv.source_id === bill.id, mv.source_id);
+
+    // Replay the same client key: no second set.
+    const replay = await asRole('authenticated', U.owner,
+      () => one(`select * from public.void_supplier_bill($1,'ok-key-1','entered_in_error','Wrong supplier',current_date)`, [bill.id]),
+      true);
+    check('replay: returns already_processed', replay.ok && replay.out.already_processed === true,
+      replay.ok ? replay.out.already_processed : replay.error && replay.error.message);
+    check('replay: adds nothing', JSON.stringify(after) === JSON.stringify(await counts()),
+      JSON.stringify(await counts()));
+
+    // A different client key cannot double-post the same bill either.
+    const second = await asRole('authenticated', U.owner,
+      () => one(`select * from public.void_supplier_bill($1,'ok-key-2','other','Again',current_date)`, [bill.id]),
+      true);
+    check('second client key: refused, not double-posted', second.ok === false, second.ok);
+    check('second client key: wrote nothing', JSON.stringify(after) === JSON.stringify(await counts()));
+
+    // The purchase mirror is keyed on the bill id, so it is the original entry.
+    const keyed = await one(`select id from public.journal_entries where business_id=$1 and posting_key=$2`,
+      [BIZ, 'void-supplier-bill:purchase:' + bill.id]);
+    check('mirror is keyed on the bill id', keyed && keyed.id === r.out.purchase_mirror_entry_id);
+    check('original purchase journal still present', purchase !== null);
+  }
+
+  // ── the success path: Quick Expense (paid, no payment row) ───────────────
+  {
+    const { bill } = await mkBill({ paid: true, withPaymentRow: false, qty: 6, cost: 5 });
+    const before = await counts();
+    const r = await asRole('authenticated', U.owner,
+      () => one(`select * from public.void_supplier_bill($1,'quick-key','entered_in_error','Duplicate',current_date)`, [bill.id]),
+      true);
+    check('quick expense: command returned', r.ok, r.ok ? '' : r.error && r.error.message);
+    if (r.ok) {
+      check('quick expense: purchase mirror posted', r.out.purchase_mirror_entry_id !== null);
+      check('quick expense: payment mirror posted', r.out.payment_mirror_entry_id !== null);
+      check('quick expense: stock reversed', Number(r.out.stock_reversed) === 6, r.out.stock_reversed);
+    }
+    const after = await counts();
+    check('quick expense: two mirrors, one movement, one command audit, one idempotency row',
+      after.je === before.je + 2 && after.sm === before.sm + 1 &&
+      after.own_audit === before.own_audit + 1 && after.svc === before.svc + 1,
+      JSON.stringify(before) + ' -> ' + JSON.stringify(after));
+  }
+
+  // ── injected failure rolls the whole command back ────────────────────────
+  {
+    const { bill } = await mkBill({ qty: 4, cost: 10 });
+    const before = await counts();
+    const r = await asRole('authenticated', U.owner, async () => {
+      await c.query(`create or replace function public._bomb_expenses() returns trigger language plpgsql as $$
+        begin
+          if new.status::text = 'void' then raise exception 'injected'; end if;
+          return new;
+        end $$;`);
+      await c.query(`create trigger _bomb before update on public.expenses for each row execute function public._bomb_expenses()`);
+      try {
+        return await one(`select * from public.void_supplier_bill($1,'bomb-key','other','Boom',current_date)`, [bill.id]);
+      } finally {
+        await c.query(`revoke all on function public._bomb_expenses() from public, anon, authenticated, service_role`);
+      }
+    }, true);
+    check('injected failure: command raised', r.ok === false, r.ok);
+    check('injected failure: nothing committed', JSON.stringify(before) === JSON.stringify(await counts()),
+      JSON.stringify(await counts()));
+    const st = await one(`select status::text from public.expenses where id=$1`, [bill.id]);
+    check('injected failure: bill is not void', st.status !== 'void', st.status);
+    await c.query(`drop trigger if exists _bomb on public.expenses`);
+    await c.query(`drop function if exists public._bomb_expenses()`);
+  }
+
+  // ── eligibility on an unknown id is a clean not_found ────────────────────
+  {
+    const before = await counts();
+    const r = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility(gen_random_uuid())`));
+    check('unknown id: clean not_found',
+      r.ok && r.out.refusal_code === 'void_supplier_bill:not_found', r.out && r.out.refusal_code);
+    check('unknown id: wrote nothing', JSON.stringify(before) === JSON.stringify(await counts()));
+  }
+
+  const installed = await one(`
+    select count(*)::int n from pg_proc p join pg_namespace n2 on n2.oid=p.pronamespace
+     where n2.nspname='public' and p.proname in ('void_invoice','invoice_void_eligibility')`);
+  check('void_invoice is untouched and still installed', installed.n === 2, installed.n);
+
+  console.log(`VOID SUPPLIER BILL TESTS COMPLETE: ${pass} passed, ${failN} failed`);
+  await c.end();
+  await PG.stop();
+  process.exit(failN === 0 ? 0 : 1);
+}
+
+main().catch(async (e) => { console.log('HARNESS ERROR', e.message); process.exit(1); });
