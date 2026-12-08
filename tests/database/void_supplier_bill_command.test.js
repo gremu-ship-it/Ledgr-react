@@ -1290,6 +1290,11 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
   check('void_invoice is untouched and still installed', installed.n === 2, installed.n);
 
   console.log(`VOID SUPPLIER BILL TESTS COMPLETE: ${pass} passed, ${failN} failed`);
+  // Both connections must be closed before the server is stopped. Leaving one
+  // open makes pg_ctl's fast shutdown raise FATAL 57P01 at a still-connected
+  // client, which aborts the process AFTER a full pass and reports the port as a
+  // setup failure with 172/172 behind it.
+  await c2.end();
   await c.end();
   await PG.stop();
   process.exit(failN === 0 ? 0 : 1);
