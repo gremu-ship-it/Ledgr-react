@@ -162,6 +162,12 @@ const contracts: Contract[] = [
     passMarker: 'BU INSERT SELF DROP TESTS COMPLETE: 32 passed, 0 failed',
   },
   {
+    name: 'stock_balance_track_inventory_guard.test.js',
+    id: 'LEGACY.PORT.STOCK-BALANCE-TRACK-INVENTORY',
+    expected: 'The installed _ledgr_apply_stock_movement_balance body hashes to production\'s 2ec6d80f… (3831 chars) and carries the track_inventory guard; a product with track_inventory = true still gets a balance row whose on_hand and average cost move as before, while a product with track_inventory = false records its movement for audit with no inventory_balances row created on INSERT or DELETE and without disturbing another product\'s balance.',
+    passMarker: 'STOCK BALANCE TRACK_INVENTORY TESTS COMPLETE: 11 passed, 0 failed',
+  },
+  {
     name: 'closed_period_payment.test.js',
     id: 'LEGACY.PORT.CLOSED-PERIOD-PAYMENT',
     expected: 'A payment dated inside a closed accounting period is refused at the table by trg_aa_period_lock (_ledgr_period_guard, keyed on payment_date) with 22023 and a period-closed message, while the same insert dated in an open period is accepted; re-dating an existing payment into the closed period is refused; and _ledgr_assert_period_open itself raises 22023 for a closed date and passes an open one.',

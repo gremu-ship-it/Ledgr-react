@@ -151,6 +151,7 @@ describe('manufacturing foundation migration contract', () => {
       // Each migration added above the recorded head extends this list.
       '20270207000000',
       '20270207000001',
+      '20270208000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

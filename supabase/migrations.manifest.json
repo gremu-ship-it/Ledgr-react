@@ -12,7 +12,7 @@
     "should have been a new migration instead. See",
     "tests/database/migration_immutability.test.js."
   ],
-  "productionHead": "20270207000001",
+  "productionHead": "20270208000000",
   "generatedFrom": "main @ ec000c693",
   "migrations": [
     {
@@ -1030,6 +1030,10 @@
     {
       "file": "20270207000001_set_user_business_access_auth_role_guard.sql",
       "sha256": "56f5b89571e391df0a09cfdea7be120de55a58943ee24c934b63351b2c342c96"
+    },
+    {
+      "file": "20270208000000_stock_balance_track_inventory_guard.sql",
+      "sha256": "5c952a0bcb3bef1da70900c2e8f8d047d286d09abbe795b4ba197b625ef63de8"
     }
   ]
 }
