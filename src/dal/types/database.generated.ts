@@ -7528,6 +7528,75 @@ export type Database = {
           },
         ]
       }
+      invoice_void_commands: {
+        Row: {
+          audit_log_id: number | null
+          business_id: string
+          client_key: string
+          cogs_mirror_entry_id: string | null
+          command_date: string
+          created_at: string
+          created_by: string | null
+          id: string
+          invoice_id: string
+          payload_hash: string
+          reason_category: string
+          reason_text: string
+          receipt_mirror_entry_id: string | null
+          sale_mirror_entry_id: string | null
+          stock_returned: number
+        }
+        Insert: {
+          audit_log_id?: number | null
+          business_id: string
+          client_key: string
+          cogs_mirror_entry_id?: string | null
+          command_date: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          invoice_id: string
+          payload_hash: string
+          reason_category: string
+          reason_text: string
+          receipt_mirror_entry_id?: string | null
+          sale_mirror_entry_id?: string | null
+          stock_returned?: number
+        }
+        Update: {
+          audit_log_id?: number | null
+          business_id?: string
+          client_key?: string
+          cogs_mirror_entry_id?: string | null
+          command_date?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          invoice_id?: string
+          payload_hash?: string
+          reason_category?: string
+          reason_text?: string
+          receipt_mirror_entry_id?: string | null
+          sale_mirror_entry_id?: string | null
+          stock_returned?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_void_commands_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoice_void_commands_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       invoices: {
         Row: {
           accent_colour: string | null
@@ -15287,6 +15356,10 @@ export type Database = {
         Args: { p_business_id: string; p_email: string; p_role: Database["public"]["Enums"]["user_role"] }
         Returns: string
       }
+      invoice_void_eligibility: {
+        Args: { p_invoice_id: string }
+        Returns: { eligible: boolean; refusal_code: string; refusal_message: string; shape: string; business_id: string; invoice_id: string; command_date: string; sale_entry_id: string; receipt_entry_id: string; cogs_entry_id: string; stock_to_return: number }[]
+      }
       is_business_member: {
         Args: { p_business_id: string }
         Returns: boolean
@@ -15864,6 +15937,10 @@ export type Database = {
       void_cash_deposit: {
         Args: { p_deposit_id: string; p_reason: string }
         Returns: string
+      }
+      void_invoice: {
+        Args: { p_invoice_id: string | null; p_client_key: string | null; p_reason_category: string | null; p_reason_text: string | null; p_command_date?: string | null }
+        Returns: { invoice_id: string; already_processed: boolean; sale_mirror_entry_id: string; receipt_mirror_entry_id: string; cogs_mirror_entry_id: string; stock_returned: number; audit_log_id: number }[]
       }
       void_pos_sale_command: {
         Args: { p_payload: Json | null }
