@@ -162,6 +162,12 @@ const contracts: Contract[] = [
     passMarker: 'BU INSERT SELF DROP TESTS COMPLETE: 32 passed, 0 failed',
   },
   {
+    name: 'set_user_business_access_auth_role_guard.test.js',
+    id: 'LEGACY.PORT.AUTH-ROLE-GUARD',
+    expected: 'Replaying the corpus leaves set_user_business_access and diagnose_user_login with the auth.role() caller guard and session_user intact; applying 20270205000000 alone reproduces the as-applied body while 20270207000001 refines it, so the two states are distinguishable; anon, authenticated and PUBLIC cannot execute either function; a service-role call is admitted; and a call whose role arrives only through the claims JSON is admitted too.',
+    passMarker: 'AUTH ROLE GUARD TESTS COMPLETE',
+  },
+  {
     name: 'stock_balance_track_inventory_guard.test.js',
     id: 'LEGACY.PORT.STOCK-BALANCE-TRACK-INVENTORY',
     expected: 'The installed _ledgr_apply_stock_movement_balance body hashes to production\'s 2ec6d80f… (3831 chars) and carries the track_inventory guard; a product with track_inventory = true still gets a balance row whose on_hand and average cost move as before, while a product with track_inventory = false records its movement for audit with no inventory_balances row created on INSERT or DELETE and without disturbing another product\'s balance.',
@@ -184,6 +190,12 @@ const contracts: Contract[] = [
     id: 'LEGACY.PORT.READ-VIEW-ISOLATION',
     expected: 'With hosted public-schema default grants applied locally, business_members / v_asset_register / v_reorder_alerts are closed to anon+PUBLIC, business_members accepts no signed-in write, all three run as security_invoker with own-organisation and branch-scope rows only, the 12 business_members policies still gate manufacturing writes for members and refuse non-members, and login, a POS sale and a quick sale still work.',
     passMarker: 'VIEW ISOLATION TESTS COMPLETE: 51 passed, 0 failed',
+  },
+  {
+    name: 'void_invoice_command.test.js',
+    id: 'LEGACY.PORT.VOID-INVOICE-COMMAND',
+    expected: 'void_invoice and invoice_void_eligibility are executable by authenticated and service_role only, never PUBLIC or anon; every role probe runs through SET SESSION AUTHORIZATION authenticator then SET ROLE; a member of another organisation gets byte-identical eligibility output for a real invoice and a random UUID; viewer, POS, row-backed-paid, missing-COGS, open-VAT-return and closed-period refusals each write nothing; a Quick Income void posts exactly three mirrors, one audit row and one idempotency row, cancels every original line per account, returns stock to the original location at the original cost, and a replay returns already_processed without adding a row; an injected failure rolls back journals, stock, document state and audit; and a competing client key on a locked invoice posts no partial mirrors.',
+    passMarker: 'VOID INVOICE TESTS COMPLETE',
   },
   {
     name: 'view_reconstruction.test.js',
