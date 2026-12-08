@@ -213,7 +213,10 @@ jobs:
             echo "**No evidence.json was produced.** The run did not execute." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          node - "$evidence" >> "$GITHUB_STEP_SUMMARY" <<'NODE'
+          # Tee, not a redirect: the same table must land in the job summary
+          # AND in the step log, because the summary is a rendered HTML page
+          # that a terminal cannot read and logs are the thing tooling can.
+          node - "$evidence" > /tmp/release-counts.md <<'NODE'
           const fs = require('node:fs');
           const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
           const outcomes = evidence.outcomes ?? [];
@@ -265,6 +268,9 @@ jobs:
           }
           console.log(line.join('\n'));
           NODE
+          cat /tmp/release-counts.md >> "$GITHUB_STEP_SUMMARY"
+          echo "----- release counts (also written to the job summary) -----"
+          cat /tmp/release-counts.md
 
       - name: Retain sanitized evidence, including failures
         if: always()
@@ -358,7 +364,10 @@ jobs:
             echo "**No evidence.json was produced.** The run did not execute." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          node - "$evidence" >> "$GITHUB_STEP_SUMMARY" <<'NODE'
+          # Tee, not a redirect: the same table must land in the job summary
+          # AND in the step log, because the summary is a rendered HTML page
+          # that a terminal cannot read and logs are the thing tooling can.
+          node - "$evidence" > /tmp/release-counts.md <<'NODE'
           const fs = require('node:fs');
           const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
           const outcomes = evidence.outcomes ?? [];
@@ -410,6 +419,9 @@ jobs:
           }
           console.log(line.join('\n'));
           NODE
+          cat /tmp/release-counts.md >> "$GITHUB_STEP_SUMMARY"
+          echo "----- release counts (also written to the job summary) -----"
+          cat /tmp/release-counts.md
 
       - name: Retain sanitized evidence, including failures
         if: always()
