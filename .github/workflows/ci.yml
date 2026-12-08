@@ -180,6 +180,69 @@ jobs:
             tests/release/healthcare-dispense-stock.test.ts \
             tests/release/healthcare-rbac-rls.test.ts \
             tests/release/healthcare-insurance-claims.test.ts
+      - name: Publish release counts to the job summary
+        if: always()
+        run: |
+          evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+          if [ -z "$evidence" ]; then
+            echo "## Release evidence" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "**No evidence.json was produced.** The run did not execute." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node - "$evidence" >> "$GITHUB_STEP_SUMMARY" <<'NODE'
+          const fs = require('node:fs');
+          const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const outcomes = evidence.outcomes ?? [];
+          const byStatus = outcomes.reduce((acc, o) => {
+            acc[o.status] = (acc[o.status] ?? 0) + 1;
+            return acc;
+          }, {});
+          const ports = outcomes.filter((o) => String(o.id).startsWith('LEGACY.PORT.'));
+          const portStatus = (status) => ports.filter((o) => o.status === status);
+
+          // LEGACY.PORT.MANIFEST-COMPLETE is a manifest assertion, not a port,
+          // so the port count is reported separately from the rest.
+          const manifestIds = new Set(['LEGACY.PORT.MANIFEST-COMPLETE']);
+          const executed = ports.filter((o) => !manifestIds.has(o.id));
+
+          const line = [
+            '## Release evidence — counts',
+            '',
+            `| | |`,
+            `|---|---|`,
+            `| total outcomes | ${outcomes.length} |`,
+            `| PASS | ${byStatus.PASS ?? 0} |`,
+            `| FAIL | ${byStatus.FAIL ?? 0} |`,
+            `| BLOCKED | ${byStatus.BLOCKED ?? 0} |`,
+            `| NOT APPLICABLE | ${byStatus['NOT APPLICABLE'] ?? 0} |`,
+            '',
+            `### Legacy ports — ${executed.length} executed`,
+            '',
+            `PASS ${portStatus('PASS').length} · FAIL ${portStatus('FAIL').length} · BLOCKED ${portStatus('BLOCKED').length}`,
+            '',
+            '| port | result |',
+            '|---|---|',
+            ...executed
+              .slice()
+              .sort((a, b) => a.id.localeCompare(b.id))
+              .map((o) => `| ${o.id.replace('LEGACY.PORT.', '')} | ${o.status} |`),
+          ];
+
+          const blocked = outcomes.filter((o) => o.status !== 'PASS');
+          if (blocked.length) {
+            line.push('', '### Not passing', '', '| id | status | detail |', '|---|---|---|');
+            for (const o of blocked) {
+              const detail = String(o.actual ?? '')
+                .replace(/\|/g, '\\|')
+                .replace(/[\r\n]+/g, ' ')
+                .slice(0, 160);
+              line.push(`| ${o.id} | ${o.status} | ${detail} |`);
+            }
+          }
+          console.log(line.join('\n'));
+          NODE
+
       - name: Retain sanitized evidence, including failures
         if: always()
         uses: actions/upload-artifact@v7
@@ -262,6 +325,69 @@ jobs:
             exit 1
           fi
           node scripts/ci/verify-release-blocked-allowlist.mjs "$evidence"
+      - name: Publish release counts to the job summary
+        if: always()
+        run: |
+          evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+          if [ -z "$evidence" ]; then
+            echo "## Release evidence" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "**No evidence.json was produced.** The run did not execute." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node - "$evidence" >> "$GITHUB_STEP_SUMMARY" <<'NODE'
+          const fs = require('node:fs');
+          const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const outcomes = evidence.outcomes ?? [];
+          const byStatus = outcomes.reduce((acc, o) => {
+            acc[o.status] = (acc[o.status] ?? 0) + 1;
+            return acc;
+          }, {});
+          const ports = outcomes.filter((o) => String(o.id).startsWith('LEGACY.PORT.'));
+          const portStatus = (status) => ports.filter((o) => o.status === status);
+
+          // LEGACY.PORT.MANIFEST-COMPLETE is a manifest assertion, not a port,
+          // so the port count is reported separately from the rest.
+          const manifestIds = new Set(['LEGACY.PORT.MANIFEST-COMPLETE']);
+          const executed = ports.filter((o) => !manifestIds.has(o.id));
+
+          const line = [
+            '## Release evidence — counts',
+            '',
+            `| | |`,
+            `|---|---|`,
+            `| total outcomes | ${outcomes.length} |`,
+            `| PASS | ${byStatus.PASS ?? 0} |`,
+            `| FAIL | ${byStatus.FAIL ?? 0} |`,
+            `| BLOCKED | ${byStatus.BLOCKED ?? 0} |`,
+            `| NOT APPLICABLE | ${byStatus['NOT APPLICABLE'] ?? 0} |`,
+            '',
+            `### Legacy ports — ${executed.length} executed`,
+            '',
+            `PASS ${portStatus('PASS').length} · FAIL ${portStatus('FAIL').length} · BLOCKED ${portStatus('BLOCKED').length}`,
+            '',
+            '| port | result |',
+            '|---|---|',
+            ...executed
+              .slice()
+              .sort((a, b) => a.id.localeCompare(b.id))
+              .map((o) => `| ${o.id.replace('LEGACY.PORT.', '')} | ${o.status} |`),
+          ];
+
+          const blocked = outcomes.filter((o) => o.status !== 'PASS');
+          if (blocked.length) {
+            line.push('', '### Not passing', '', '| id | status | detail |', '|---|---|---|');
+            for (const o of blocked) {
+              const detail = String(o.actual ?? '')
+                .replace(/\|/g, '\\|')
+                .replace(/[\r\n]+/g, ' ')
+                .slice(0, 160);
+              line.push(`| ${o.id} | ${o.status} | ${detail} |`);
+            }
+          }
+          console.log(line.join('\n'));
+          NODE
+
       - name: Retain sanitized evidence, including failures
         if: always()
         uses: actions/upload-artifact@v7
