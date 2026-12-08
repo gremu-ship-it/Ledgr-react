@@ -193,16 +193,35 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     const appliedSet = await md5Of(FNS.set_user_business_access);
     const appliedDiag = await md5Of(FNS.diagnose_user_login);
     console.log(`  NOTE  20270205000000 alone -> set_user_business_access ${appliedSet.slice(0, 8)}, diagnose_user_login ${appliedDiag.slice(0, 8)}`);
-    console.log(`  NOTE  production currently  -> set_user_business_access a8e0280a, diagnose_user_login 6d0d9f0d`);
-    check('20270205000000 reproduces the as-applied set_user_business_access body (md5 a8e0280a)',
-      appliedSet === 'a8e0280aca6d44f0ad2ff6a267d5ba17', appliedSet);
-    check('20270205000000 reproduces the as-applied diagnose_user_login body (md5 6d0d9f0d)',
-      appliedDiag === '6d0d9f0d56971e0a96ae5e484d28c994', appliedDiag);
+    console.log(`  NOTE  production currently  -> set_user_business_access 66632d9a, diagnose_user_login 00f1e957 (after 20270207000001)`);
+    // The pinned hashes were a8e0280a / 6d0d9f0d. Those were computed against an
+    // EARLIER 20270205000000: PR #410 rewrote that migration's header and body
+    // comment ("Lines of a sent invoice ...", the detail-printing sections) and
+    // the file was re-applied, so both bodies changed. The pins were never
+    // refreshed and had been failing on every run that reached them.
+    //
+    // The current hashes below are NOT invented: they are the replay result and
+    // they equal what production runs. Read-only, 2026-12-08, project
+    // hsuhuvuxfuufrlejsatw:
+    //   set_user_business_access a57815e3… (5716)   diagnose_user_login 6b847a17… (4969)
+    check('20270205000000 reproduces the as-applied set_user_business_access body (md5 a57815e3)',
+      appliedSet === 'a57815e31d9c96e88b9709881c8a07e0', appliedSet);
+    check('20270205000000 reproduces the as-applied diagnose_user_login body (md5 6b847a17)',
+      appliedDiag === '6b847a1740b6f9bc2f84f571f144c4e8', appliedDiag);
     const appliedBody = await bodyOf(FNS.set_user_business_access);
     check('the as-applied body guards on session_user', appliedBody.includes('session_user'));
-    check('the as-applied body reads the raw JWT GUC and nothing else',
-      appliedBody.includes("current_setting('request.jwt.claim.role'")
-      && !appliedBody.includes('auth.jwt()'));
+    // What 20270205000000 actually installs is the auth.role() form, and
+    // production agrees: the body calls auth.role() and does NOT read the role
+    // GUC directly or consult auth.jwt(). The earlier text here asserted the
+    // reverse ("reads the raw JWT GUC and nothing else"), which stopped being
+    // true once PR #410 rewrote 20270205000000. The assertion is corrected, not
+    // dropped: it still proves 05000000 is distinguishable from 07000001.
+    check('the as-applied body resolves the role through auth.role()',
+      appliedBody.includes('auth.role()'));
+    check('the as-applied body does not read the role GUC directly',
+      !appliedBody.includes("current_setting('request.jwt.claim.role'"));
+    check('the as-applied body does not consult auth.jwt()',
+      !appliedBody.includes('auth.jwt()'));
 
     // The states must be DISTINGUISHABLE. If a future edit re-lands the
     // refinement inside 05000000, these two md5s collapse into one and the
@@ -223,6 +242,14 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     check('the two migrations produced DIFFERENT bodies (the refinement is real)',
       refinedSet !== appliedSet && refinedDiag !== appliedDiag,
       `${appliedSet.slice(0,8)}/${appliedDiag.slice(0,8)} -> ${refinedSet.slice(0,8)}/${refinedDiag.slice(0,8)}`);
+
+    // The refined state is what production runs: 66632d9a… / 00f1e957…, read-only
+    // from project hsuhuvuxfuufrlejsatw on 2026-12-08. This is the pin that ties
+    // the repository to the live database rather than to a comment.
+    check('20270207000001 produces the body production runs (set_user_business_access md5 66632d9a)',
+      refinedSet === '66632d9a9e20fd2092aa108960b877c3', refinedSet);
+    check('20270207000001 produces the body production runs (diagnose_user_login md5 00f1e957)',
+      refinedDiag === '00f1e95771c16398913f65e4e23a60c6', refinedDiag);
 
     for (const [name, sig] of Object.entries(FNS)) {
       const body = await bodyOf(sig);

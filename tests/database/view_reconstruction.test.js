@@ -5,6 +5,23 @@ const { Client } = require('pg');
 const fs = require('fs');
 const path = require('path');
 
+// Clock-relative fixture dates. The ageing assertion below requires a due date
+// 31-60 days before today; fixed literals ('2026-07-01') aged out of that window
+// as the clock moved on and turned a correct view into a failing test. Derived
+// the same way tests/release/fixtures.ts derives DAY.
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return iso(d); };
+const D40 = daysAgo(40);   // INV-0001 due date: lands in the 31-60 bucket
+const D60 = daysAgo(60);   // INV-0001 issue date
+const D63 = daysAgo(63);   // INV-0002 paid, out of the open set
+const D70 = daysAgo(70);   // journal dates, before the invoices
+const D100 = daysAgo(100);
+
+// Test-only platform shim: installs production's auth.uid()/auth.role()/auth.jwt()
+// bodies. 20270207000001's post-check refuses to run without them, and several
+// of these historical suites carried a stub that did not match production.
+const { installAuthHelpers, grantAuthAccess, authHelperMismatches } = require(process.env.LEDGR_PLATFORM_SHIM);
+
 const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54329);
 const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.resolve(process.cwd(), 'supabase/migrations');
 
@@ -22,10 +39,16 @@ async function main() {
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticator') THEN CREATE ROLE authenticator NOLOGIN; END IF;
   END $$; GRANT anon, authenticated, service_role TO authenticator;`);
-  await c.query(`CREATE SCHEMA IF NOT EXISTS auth;
-    CREATE TABLE IF NOT EXISTS auth.users (id uuid primary key, email text, raw_user_meta_data jsonb, created_at timestamptz default now());
-    CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-    GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role; GRANT SELECT ON auth.users TO anon, authenticated, service_role;`);
+  // Platform auth helpers come from the shared test-only shim, which installs
+  // production's exact bodies. Only the auth.users shape is this suite's own.
+  await installAuthHelpers(c);
+  await c.query(`CREATE TABLE IF NOT EXISTS auth.users (id uuid primary key, email text, raw_user_meta_data jsonb, created_at timestamptz default now());`);
+  // The app roles must be able to reach auth from inside RLS policies.
+  await grantAuthAccess(c);
+  {
+    const mismatches = await authHelperMismatches(c);
+    if (mismatches.length) throw new Error('platform auth helpers are not production\'s: ' + mismatches.join('; '));
+  }
   await c.query(`CREATE SCHEMA IF NOT EXISTS storage;
     CREATE TABLE IF NOT EXISTS storage.buckets (id text primary key, name text, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
     CREATE TABLE IF NOT EXISTS storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid, created_at timestamptz default now());
@@ -70,9 +93,9 @@ async function main() {
     // journal entries: entry1 balanced (1000 debit cash / 1000 credit sales),
     // entry2 (500 debit cash / 500 credit sales)
     const je1 = await q(`insert into public.journal_entries (business_id, entry_date, entry_number, description, currency, exchange_rate, status)
-      values ($1, '2026-07-01', 'JE-0001', 'Sale 1', 'MWK', 1, 'posted') returning id`, [biz]);
+      values ($1, $2, 'JE-0001', 'Sale 1', 'MWK', 1, 'posted') returning id`, [biz, D70]);
     const je2 = await q(`insert into public.journal_entries (business_id, entry_date, entry_number, description, currency, exchange_rate, status)
-      values ($1, '2026-07-15', 'JE-0002', 'Sale 2', 'MWK', 1, 'posted') returning id`, [biz]);
+      values ($1, $2, 'JE-0002', 'Sale 2', 'MWK', 1, 'posted') returning id`, [biz, D63]);
     await q(`insert into public.journal_lines (business_id, journal_entry_id, account_id, line_number, is_debit, amount, amount_base, currency, exchange_rate, description, reconciled, tax_amount, tax_code)
       values ($1,$2,$3,1,true,1000,1000,'MWK',1,'cash', false, 0, 'none'), ($1,$2,$4,2,false,1000,1000,'MWK',1,'sales', false, 0, 'none')`, [biz, je1.rows[0].id, accMap['1110'], accMap['4112']]);
     await q(`insert into public.journal_lines (business_id, journal_entry_id, account_id, line_number, is_debit, amount, amount_base, currency, exchange_rate, description, reconciled, tax_amount, tax_code)
@@ -101,13 +124,13 @@ async function main() {
     const contact = (await q(`insert into public.contacts (business_id, name, contact_type, is_active, wht_exempt) values ($1,'Customer A','customer',true,false) returning id`, [biz])).rows[0].id;
     // open invoice: sent, due 40 days ago, total 1000, paid 400
     const inv = await q(`insert into public.invoices (business_id, contact_id, invoice_number, invoice_type, status, issue_date, due_date, currency, exchange_rate, total_amount, amount_paid, subtotal, vat_amount, wht_amount, taxable_amount, discount_amount, discount_percent)
-      values ($1,$2,'INV-0001','invoice','partially_paid','2026-06-01','2026-07-01','MWK',1,1000,400,1000,0,0,1000,0,0) returning id`, [biz, contact]);
+      values ($1,$2,'INV-0001','invoice','partially_paid',$3,$4,'MWK',1,1000,400,1000,0,0,1000,0,0) returning id`, [biz, contact, D60, D40]);
     // paid invoice: should NOT appear (status=paid)
     await q(`insert into public.invoices (business_id, contact_id, invoice_number, invoice_type, status, issue_date, due_date, currency, exchange_rate, total_amount, amount_paid, subtotal, vat_amount, wht_amount, taxable_amount, discount_amount, discount_percent)
-      values ($1,$2,'INV-0002','invoice','paid','2026-06-01','2026-06-15','MWK',1,500,500,500,0,0,500,0,0)`, [biz, contact]);
+      values ($1,$2,'INV-0002','invoice','paid',$3,$4,'MWK',1,500,500,500,0,0,500,0,0)`, [biz, contact, D70, D63]);
     // draft: excluded
     await q(`insert into public.invoices (business_id, contact_id, invoice_number, invoice_type, status, issue_date, due_date, currency, exchange_rate, total_amount, amount_paid, subtotal, vat_amount, wht_amount, taxable_amount, discount_amount, discount_percent)
-      values ($1,$2,'INV-0003','invoice','draft','2026-08-01',null,'MWK',1,200,0,200,0,0,200,0,0)`, [biz, contact]);
+      values ($1,$2,'INV-0003','invoice','draft',$3,null,'MWK',1,200,0,200,0,0,200,0,0)`, [biz, contact, D100]);
 
     const ageing = (await q(`select * from public.v_ar_ageing where business_id=$1`, [biz])).rows;
     const open = ageing.find((r) => r.invoice_number === 'INV-0001');

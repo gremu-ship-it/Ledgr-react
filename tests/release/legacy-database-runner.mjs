@@ -138,6 +138,10 @@ export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) 
     LEDGR_LEGACY_PORT_THIRD: String(tertiaryPort),
     LEDGR_LEGACY_DATA_DIR: dataDirectory,
     LEDGR_MIGRATIONS_DIR: migrationDirectory,
+    // Absolute path to the test-only platform shim. Historical CommonJS suites
+    // are copied to a transient .cjs outside tests/database, so a relative
+    // require would not resolve; an absolute path always does, from ESM too.
+    LEDGR_PLATFORM_SHIM: join(root, 'tests/release/legacy-platform-shim.cjs'),
   };
   try {
     const result = spawnSync(process.execPath, [runner], {
