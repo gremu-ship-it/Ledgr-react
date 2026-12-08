@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 
@@ -21,8 +21,10 @@ import { MemoryRouter } from 'react-router';
 
 const state = vi.hoisted(() => ({
   role: 'owner' as string,
+  mobile: false,
   rows: [] as Record<string, unknown>[],
 }));
+const voidBill = vi.hoisted(() => vi.fn());
 
 const eligibility = vi.hoisted(() => vi.fn());
 
@@ -36,7 +38,7 @@ vi.mock('@/store/useAppStore', () => ({
 
 vi.mock('@/services/supplierBillVoidService', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('@/services/supplierBillVoidService');
-  return { ...actual, getSupplierBillVoidEligibility: eligibility };
+  return { ...actual, getSupplierBillVoidEligibility: eligibility, voidSupplierBill: voidBill };
 });
 
 const empty = vi.hoisted(() => ({
@@ -60,7 +62,7 @@ vi.mock('@/lib/repositories', () => ({
   },
 }));
 
-vi.mock('@/hooks/useIsMobile', () => ({ useIsMobile: () => false }));
+vi.mock('@/hooks/useIsMobile', () => ({ useIsMobile: () => state.mobile }));
 vi.mock('@/hooks/useDensity', () => ({ useDensity: () => ({ thClass: '', tdClass: '' }) }));
 vi.mock('@/hooks/usePullToRefresh', () => ({
   usePullToRefresh: () => ({
@@ -78,7 +80,19 @@ vi.mock('@/partner/PartnerContext', () => ({
 }));
 vi.mock('@/components/mobile/PullToRefreshIndicator', () => ({ PullToRefreshIndicator: () => null }));
 vi.mock('@/components/mobile/SwipeableRow', () => ({
-  SwipeableRow: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  // Renders the revealed action buttons alongside the row so the swipe path
+  // can be exercised. Real swiping only reveals them; a tap fires the action.
+  SwipeableRow: ({ children, actions }: {
+    children: React.ReactNode;
+    actions: { label: string; action: () => void }[];
+  }) => (
+    <div>
+      {children}
+      {actions.map((a) => (
+        <button key={a.label} type="button" onClick={a.action}>{`swipe-${a.label}`}</button>
+      ))}
+    </div>
+  ),
 }));
 vi.mock('@/components/data/ImportTemplateMenu', () => ({ ImportTemplateMenu: () => null }));
 
@@ -121,7 +135,9 @@ async function voidButtonCount() {
 
 beforeEach(() => {
   state.role = 'owner';
+  state.mobile = false;
   state.rows = [];
+  voidBill.mockReset();
   eligibility.mockReset();
   eligibility.mockResolvedValue({ eligible: true, code: '', reason: '', stockToReverse: 0 });
 });
@@ -177,4 +193,36 @@ describe('expenditure list — Void button visibility', () => {
       expect(await voidButtonCount()).toBe(0);
     });
   }
+});
+
+describe('bill swipe action — opens the dialog, never voids directly', () => {
+  it('the mobile Void action opens the reason dialog and posts nothing', async () => {
+    state.mobile = true;
+    state.rows = [bill({ status: 'paid', amount_paid: 100 })];
+    renderPage();
+
+    await screen.findByText(/^BILL-\d{4}$/);
+    const swipeVoid = screen.getByRole('button', { name: 'swipe-Void' });
+    fireEvent.click(swipeVoid);
+
+    // The dialog opens and asks the server about this bill...
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toBeTruthy();
+    expect(screen.getByText('Void bill BILL-0001')).toBeTruthy();
+    await waitFor(() => expect(eligibility).toHaveBeenCalledWith('bill-1'));
+
+    // ...and nothing has been reversed. The command needs a reason, a category
+    // and a date, none of which a swipe can supply.
+    expect(voidBill).not.toHaveBeenCalled();
+  });
+
+  it('offers no swipe Void action to a viewer', async () => {
+    state.mobile = true;
+    state.role = 'viewer';
+    state.rows = [bill({ status: 'paid', amount_paid: 100 })];
+    renderPage();
+
+    await screen.findByText(/^BILL-\d{4}$/);
+    expect(screen.queryByRole('button', { name: 'swipe-Void' })).toBeNull();
+  });
 });

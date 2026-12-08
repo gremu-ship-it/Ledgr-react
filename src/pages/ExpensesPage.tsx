@@ -1657,6 +1657,14 @@ function ExpenseList({ businessId, role }: { businessId: string; role: string | 
                     ? [{ label: 'Pay', icon: CreditCard, color: 'bg-brand-500', action: () => setPayingBill(exp) }]
                     : []),
                   { label: needsPosting ? 'Retry' : 'Posted', icon: needsPosting ? RefreshCw : CheckCircle, color: needsPosting ? 'bg-amber-500' : 'bg-brand-500', action: () => { if (needsPosting) { setRetryingId(exp.id); retry.mutate(exp, { onSettled: () => setRetryingId(null) }); } } },
+                  // The swipe action only OPENS the reason dialog. It never voids
+                  // directly: voiding takes a reason, a category and a posting
+                  // date, and a one-tap irreversible financial reversal from a
+                  // gesture is not something the swipe affordance should be able
+                  // to do. Same contract as the invoice list.
+                  ...(canVoidBill(exp, role)
+                    ? [{ label: 'Void', icon: Ban, color: 'bg-red-600', action: () => setVoidingBill(exp) }]
+                    : []),
                 ]}
               >
                 <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
