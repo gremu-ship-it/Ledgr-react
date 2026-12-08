@@ -6,6 +6,10 @@ const EP = require('embedded-postgres').default;
 const { Client } = require('pg');
 const fs = require('fs');
 const path = require('path');
+// Test-only platform shim: installs production's auth.uid()/auth.role()/auth.jwt()
+// bodies. 20270207000001's post-check refuses to run without them, and several
+// of these historical suites carried a stub that did not match production.
+const { installAuthHelpers, grantAuthAccess, authHelperMismatches } = require(process.env.LEDGR_PLATFORM_SHIM);
 
 const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54331);
 const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.resolve(process.cwd(), 'supabase/migrations');
@@ -24,10 +28,16 @@ async function main() {
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticator') THEN CREATE ROLE authenticator NOLOGIN; END IF;
   END $$; GRANT anon, authenticated, service_role TO authenticator;`);
-  await c.query(`CREATE SCHEMA IF NOT EXISTS auth;
-    CREATE TABLE IF NOT EXISTS auth.users (id uuid primary key, email text, raw_user_meta_data jsonb, created_at timestamptz default now());
-    CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-    GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role; GRANT SELECT ON auth.users TO anon, authenticated, service_role;`);
+  // Platform auth helpers come from the shared test-only shim, which installs
+  // production's exact bodies. Only the auth.users shape is this suite's own.
+  await installAuthHelpers(c);
+  await c.query(`CREATE TABLE IF NOT EXISTS auth.users (id uuid primary key, email text, raw_user_meta_data jsonb, created_at timestamptz default now());`);
+  // The app roles must be able to reach auth from inside RLS policies.
+  await grantAuthAccess(c);
+  {
+    const mismatches = await authHelperMismatches(c);
+    if (mismatches.length) throw new Error('platform auth helpers are not production\'s: ' + mismatches.join('; '));
+  }
   await c.query(`CREATE SCHEMA IF NOT EXISTS storage;
     CREATE TABLE IF NOT EXISTS storage.buckets (id text primary key, name text, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
     CREATE TABLE IF NOT EXISTS storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid, created_at timestamptz default now());
