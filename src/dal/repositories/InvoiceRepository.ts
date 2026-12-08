@@ -25,7 +25,13 @@ export class InvoiceRepository extends BaseRepository<'invoices'> {
   private static readonly LIST_SELECT =
     'id, invoice_number, invoice_type, status, issue_date, due_date, currency, ' +
     'total_amount, amount_paid, amount_due, contact_id, notes, po_number, ar_account_id, ' +
-    'branch_id, department_id, created_at';
+    'branch_id, department_id, created_at, ' +
+    // pos_shift_id is what distinguishes a POS invoice from a back-office one.
+    // Without it in the list projection the client cannot tell them apart, and
+    // every POS row would look voidable and be offered a button whose only
+    // possible outcome is a server refusal. The detail query already reads the
+    // whole row.
+    'pos_shift_id';
 
   /**
    * Fetch an invoice with its line items. Lines are tenant-scoped with the

@@ -24,6 +24,7 @@ import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { resolveTransactionRate } from '@/lib/currency';
 import { DocumentDownloadButton } from '@/components/documents/DocumentDownloadButton';
 import { VoidInvoiceModal } from '@/components/invoices/VoidInvoiceModal';
+import { canOfferInvoiceVoid } from '@/lib/invoiceCorrectionPermissions';
 import { generateInvoiceDocument, generateDeliveryNoteDocument, generateReceiptDocument } from '@/lib/documents/documentGenerator';
 import {
   businessRowToBranding,
@@ -457,11 +458,14 @@ function InvoiceDetail({
 
   const canPay = !['paid', 'void', 'credit_note'].includes(invoice.status);
 
-  // Voiding is offered for the same documents that can still be paid, and never
-  // for credit notes. This is a UI gate only -- invoice_void_eligibility makes
-  // the real decision, including authority, period and stock/COGS reversal, and
-  // the dialog shows its answer verbatim when it refuses.
-  const canVoid = canPay;
+  // Voiding is NOT offered "for the same documents that can still be paid":
+  // that derived the control from `canPay`, which excludes `paid`, and a Quick
+  // Income sale is paid with no payment row -- so the button disappeared from
+  // exactly the documents it exists for. It is now role-aware and includes
+  // paid. Still a UI gate only: invoice_void_eligibility makes the real
+  // decision, including authority, period and stock/COGS reversal, and the
+  // dialog shows its answer verbatim when it refuses.
+  const canVoid = canOfferInvoiceVoid(approvalBusiness?.role, invoice);
 
   const businessBranding: BusinessBranding = businessData
     ? businessRowToBranding(businessData as Row<'businesses'>)
@@ -1020,9 +1024,13 @@ function InvoiceDetail({
 function InvoiceList({
   businessId,
   onSelect,
+  onVoid,
+  role,
 }: {
   businessId: string;
   onSelect: (invoice: Row<'invoices'>) => void;
+  onVoid: (invoice: Row<'invoices'>) => void;
+  role: string | null | undefined;
 }) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -1169,6 +1177,9 @@ function InvoiceList({
                 actions={[
                   { label: 'View', icon: Eye, color: 'bg-gray-700', action: () => onSelect(inv) },
                   ...(canPay ? [{ label: 'Pay', icon: CreditCard, color: 'bg-brand-500', action: () => onSelect(inv) } as const] : []),
+                  ...(canOfferInvoiceVoid(role, inv)
+                    ? [{ label: 'Void', icon: Ban, color: 'bg-red-600', action: () => onVoid(inv) } as const]
+                    : []),
                 ]}
               >
                 <div className={`flex items-center gap-3 rounded-2xl border bg-white p-4 shadow-sm ${isSel ? 'border-brand-300 ring-1 ring-brand-100' : 'border-gray-200'}`}>
@@ -1253,8 +1264,28 @@ function InvoiceList({
                       <td className={`${tdClass} text-center`}>
                         <StatusBadge status={inv.status} />
                       </td>
-                      <td className={`px-3 ${tdClass} cursor-pointer`} onClick={() => onSelect(inv)}>
-                        <ChevronRight className="h-4 w-4 text-gray-400" />
+                      <td className={`px-3 ${tdClass}`}>
+                        <div className="flex items-center justify-end gap-1">
+                          {canOfferInvoiceVoid(role, inv) && (
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); onVoid(inv); }}
+                              className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                              title={`Void invoice ${inv.invoice_number}`}
+                            >
+                              <Ban className="h-3 w-3" />
+                              Void
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            aria-label={`Open invoice ${inv.invoice_number}`}
+                            onClick={() => onSelect(inv)}
+                            className="cursor-pointer"
+                          >
+                            <ChevronRight className="h-4 w-4 text-gray-400" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1291,6 +1322,9 @@ export function InvoicesPage() {
   const businessId = currentBusiness?.business?.id;
   const [selectedInvoice, setSelectedInvoice] =
     useState<Row<'invoices'> | null>(null);
+  const [voidingInvoice, setVoidingInvoice] =
+    useState<Row<'invoices'> | null>(null);
+  const queryClient = useQueryClient();
 
   if (!businessId) {
     return (
@@ -1321,10 +1355,29 @@ export function InvoicesPage() {
           onBack={() => setSelectedInvoice(null)}
         />
       ) : (
-        <InvoiceList
-          businessId={businessId}
-          onSelect={setSelectedInvoice}
-        />
+        <>
+          <InvoiceList
+            businessId={businessId}
+            onSelect={setSelectedInvoice}
+            onVoid={setVoidingInvoice}
+            role={currentBusiness?.role}
+          />
+          {voidingInvoice && (
+            <VoidInvoiceModal
+              open
+              invoiceId={voidingInvoice.id}
+              invoiceNumber={voidingInvoice.invoice_number}
+              onClose={() => setVoidingInvoice(null)}
+              onVoided={() => {
+                setVoidingInvoice(null);
+                // The status, the ledger and the stock movement all changed
+                // server-side, so refetch rather than patching the cached row.
+                queryClient.invalidateQueries({ queryKey: ['invoices'] });
+                queryClient.invalidateQueries({ queryKey: ['invoice'] });
+              }}
+            />
+          )}
+        </>
       )}
     </div>
   );
