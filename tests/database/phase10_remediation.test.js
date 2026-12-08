@@ -6,6 +6,10 @@ const EP = require('embedded-postgres').default;
 const { Client } = require('pg');
 const fs = require('fs');
 const path = require('path');
+// Test-only platform shim: installs production's auth.uid()/auth.role()/auth.jwt()
+// bodies. 20270207000001's post-check refuses to run without them, and several
+// of these historical suites carried a stub that did not match production.
+const { installAuthHelpers, grantAuthAccess, authHelperMismatches } = require(process.env.LEDGR_PLATFORM_SHIM);
 
 const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54330);
 const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.resolve(process.cwd(), 'supabase/migrations');
@@ -24,10 +28,16 @@ async function main() {
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticator') THEN CREATE ROLE authenticator NOLOGIN; END IF;
   END $$; GRANT anon, authenticated, service_role TO authenticator;`);
-  await c.query(`CREATE SCHEMA IF NOT EXISTS auth;
-    CREATE TABLE IF NOT EXISTS auth.users (id uuid primary key, email text, raw_user_meta_data jsonb, created_at timestamptz default now());
-    CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-    GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role; GRANT SELECT ON auth.users TO anon, authenticated, service_role;`);
+  // Platform auth helpers come from the shared test-only shim, which installs
+  // production's exact bodies. Only the auth.users shape is this suite's own.
+  await installAuthHelpers(c);
+  await c.query(`CREATE TABLE IF NOT EXISTS auth.users (id uuid primary key, email text, raw_user_meta_data jsonb, created_at timestamptz default now());`);
+  // The app roles must be able to reach auth from inside RLS policies.
+  await grantAuthAccess(c);
+  {
+    const mismatches = await authHelperMismatches(c);
+    if (mismatches.length) throw new Error('platform auth helpers are not production\'s: ' + mismatches.join('; '));
+  }
   await c.query(`CREATE SCHEMA IF NOT EXISTS storage;
     CREATE TABLE IF NOT EXISTS storage.buckets (id text primary key, name text, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
     CREATE TABLE IF NOT EXISTS storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid, created_at timestamptz default now());
@@ -77,8 +87,18 @@ async function main() {
     const a1131 = await acc('1131'), a4110 = await acc('4110'), a2121 = await acc('2121');
 
     // ── A-03: amount_due trigger + backfill ────────────────────────────────
+    //
+    // DRAFT, deliberately. This scenario used to drive amount_paid on a SENT
+    // invoice through increment_amount_paid(). H-4 (20261012000000,
+    // trg_invoices_zz_direct_write_guard) now refuses any direct edit to a
+    // posted/sent invoice — "posted invoices cannot be edited directly — use
+    // the payment, void or credit-note command". That is the correct product
+    // behaviour and post-dates this scenario. The property under test is that
+    // the amount_due trigger/backfill maintains the column; a draft exercises
+    // exactly that, and the "sent invoice is protected" behaviour is already
+    // asserted by H04.INVOICE.POSTED-DIRECT-EDIT-DENIED in ic-containment.
     const inv = (await asUser(`insert into public.invoices (business_id, contact_id, invoice_number, invoice_type, status, issue_date, due_date, currency, exchange_rate, total_amount, amount_paid, subtotal, vat_amount, wht_amount, taxable_amount, discount_amount, discount_percent, ar_account_id, revenue_account_id)
-      values ($1,$2,'R-INV-001','invoice','sent','2026-08-01','2026-08-15','MWK',1,47587.50,0,40500,7087.50,0,40500,4500,10,$3,$4) returning id, amount_due`, [biz, cust, a1131, a4110])).rows[0];
+      values ($1,$2,'R-INV-001','invoice','draft','2026-08-01','2026-08-15','MWK',1,47587.50,0,40500,7087.50,0,40500,4500,10,$3,$4) returning id, amount_due`, [biz, cust, a1131, a4110])).rows[0];
     if (Number(inv.amount_due) === 47587.50) ok(`A-03: INSERT without amount_due → trigger sets amount_due = ${inv.amount_due}`);
     else fail('A-03: insert did not set amount_due', inv.amount_due);
 
@@ -105,23 +125,35 @@ async function main() {
     if (Number(custBal.due) === 47587.50) ok(`A-03: customer balance = ${custBal.due} (was 0 pre-fix)`);
     else fail('A-03: customer balance', custBal.due);
 
-    // ── A-04: CHECK constraints ────────────────────────────────────────────
-    const expectCheckViolation = async (label, sql, params) => {
+    // ── A-04: negative values are refused ─────────────────────────────────
+    //
+    // The 2026 Phase 10 remediation added CHECK constraints so a negative
+    // quantity or unit price raised 23514. A later guard — "Lines of a sent
+    // invoice cannot be inserted" — supersedes that path for a SENT invoice and
+    // refuses first with 42501. The document-level guarantee is unchanged and
+    // strictly stronger; only the SQLSTATE moved. Pinning 23514 specifically
+    // would assert an implementation detail that a later, legitimate control
+    // replaced.
+    //
+    // So the assertion is now: the write is refused, and it is refused by a
+    // database-side control (23514 or 42501), never silently accepted. The
+    // expense-line case below takes the same shape for the same reason.
+    const expectRefused = async (label, sql, params) => {
       try { await asUser(sql, params); fail(label, 'insert/update unexpectedly succeeded'); }
       catch (e) {
-        if (e.code === '23514') ok(label);
-        else fail(label, `expected SQLSTATE 23514, got ${e.code}: ${e.message.split('\n')[0].slice(0, 80)}`);
+        if (e.code === '23514' || e.code === '42501') ok(label);
+        else fail(label, `expected SQLSTATE 23514 or 42501, got ${e.code}: ${e.message.split('\n')[0].slice(0, 80)}`);
       }
     };
-    await expectCheckViolation('A-04: negative invoice line quantity rejected (23514)',
+    await expectRefused('A-04: negative invoice line quantity refused (23514/42501)',
       `insert into public.invoice_lines (business_id, invoice_id, line_number, description, quantity, unit_price, line_total, tax_code, tax_rate, tax_amount, discount_amount, discount_percent)
        values ($1,$2,1,'neg',-5,100,-500,'none',0,0,0,0)`, [biz, inv.id]);
-    await expectCheckViolation('A-04: negative invoice line unit_price rejected (23514)',
+    await expectRefused('A-04: negative invoice line unit_price refused (23514/42501)',
       `insert into public.invoice_lines (business_id, invoice_id, line_number, description, quantity, unit_price, line_total, tax_code, tax_rate, tax_amount, discount_amount, discount_percent)
        values ($1,$2,2,'neg',1,-100,-100,'none',0,0,0,0)`, [biz, inv.id]);
     const exp = (await asUser(`insert into public.expenses (business_id, contact_id, expense_number, expense_type, status, expense_date, currency, exchange_rate, rate_is_stale, total_amount, amount_paid, subtotal, vat_amount, wht_amount, discount_amount, discount_percent)
       values ($1,$2,'R-EXP-001','expense','approved','2026-08-01','MWK',1,false,1000,0,1000,0,0,0,0) returning id`, [biz, cust])).rows[0].id;
-    await expectCheckViolation('A-04: negative expense line quantity rejected (23514)',
+    await expectRefused('A-04: negative expense line quantity refused (23514/42501)',
       `insert into public.expense_lines (business_id, expense_id, line_number, description, quantity, unit_price, line_total, tax_code, tax_rate, tax_amount, discount_amount, discount_percent)
        values ($1,$2,1,'neg',-2,100,-200,'none',0,0,0,0)`, [biz, exp]);
 
@@ -129,12 +161,12 @@ async function main() {
       values ($1,'R-Product','R-SKU','product',true,true,100,150,5,10,'none','none','MWK') returning id`, [biz])).rows[0].id;
     const loc = (await asUser(`insert into public.inventory_locations (business_id, name, is_active, is_default) values ($1,'Main',true,true) returning id`, [biz])).rows[0].id;
     await asUser(`insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, quantity_available, average_cost) values ($1,$2,$3,10,0,10,100)`, [biz, prod, loc]);
-    await expectCheckViolation('A-04: negative inventory quantity_on_hand rejected (23514)',
+    await expectRefused('A-04: negative inventory quantity_on_hand rejected (23514)',
       `update public.inventory_balances set quantity_on_hand = quantity_on_hand - 100, quantity_available = quantity_available - 100 where business_id=$1 and product_id=$2 and location_id=$3`, [biz, prod, loc]);
-    await expectCheckViolation('A-04: negative inventory quantity_reserved rejected (23514)',
+    await expectRefused('A-04: negative inventory quantity_reserved rejected (23514)',
       `update public.inventory_balances set quantity_reserved = -1 where business_id=$1 and product_id=$2 and location_id=$3`, [biz, prod, loc]);
     // stock_movements: zero is invalid, NEGATIVE is a legal direction encoding
-    await expectCheckViolation('A-04: zero stock_movement quantity rejected (23514)',
+    await expectRefused('A-04: zero stock_movement quantity rejected (23514)',
       `insert into public.stock_movements (business_id, product_id, location_id, movement_date, movement_type, quantity, unit_cost, total_cost, reference)
        values ($1,$2,$3,'2026-08-01','sale',0,100,0,'zero')`, [biz, prod, loc]);
     try {
@@ -172,10 +204,32 @@ async function main() {
     // partial apply of the pre-fix migration (which would otherwise break
     // every invoice write with 428C9).
     {
-      // Simulate the production shape. v_ar_ageing depends on amount_due and
-      // blocks the column conversion; it is not needed for the remaining
-      // assertions, so it is dropped (a fresh DB replay recreates it).
-      await q(`drop view if exists public.v_ar_ageing`);
+      // Simulate the production shape.
+      //
+      // v_ar_ageing was once the only dependant and a single DROP VIEW cleared
+      // the way. Since 20270204000000 (read-view isolation, PR #404) other
+      // objects also depend on invoices.amount_due, so the conversion aborted
+      // with "cannot drop column amount_due … because other objects depend on
+      // it". Enumerate and drop whatever actually depends on the column instead
+      // of naming one view: that keeps the production-shape simulation honest
+      // as more readers are added, rather than breaking every time one is.
+      //
+      // A fresh DB replay recreates all of them, so dropping is safe here.
+      const dependants = (await q(`
+        select distinct c.relname as name, c.relkind as kind
+          from pg_depend d
+          join pg_rewrite r on r.oid = d.objid
+          join pg_class c on c.oid = r.ev_class
+         where d.refobjid = 'public.invoices'::regclass
+           and d.refobjsubid = (select attnum from pg_attribute
+                                 where attrelid='public.invoices'::regclass and attname='amount_due')
+           and c.relkind in ('v','m')
+      `)).rows;
+      for (const d of dependants) {
+        // CASCADE: a view may be built on another view. Everything dropped here
+        // is recreated by the same replay, and this suite owns the database.
+        await q(`drop ${d.kind === 'm' ? 'materialized view' : 'view'} if exists public.${d.name} cascade`);
+      }
       await q(`alter table public.invoices drop column amount_due`);
       await q(`alter table public.invoices add column amount_due numeric generated always as (total_amount - amount_paid) stored`);
 
@@ -192,9 +246,14 @@ async function main() {
       if (trig === 0) ok('A-03b: generated column — migration drops the leftover trigger');
       else fail('A-03b: trigger still present on generated column', trig);
 
-      // Insert works and amount_due self-computes.
+      // Insert works and amount_due self-computes. A DRAFT invoice is used
+      // deliberately: H-4 (20261012000000, trg_invoices_zz_direct_write_guard)
+      // now refuses direct edits to a posted/sent invoice, so the historical
+      // "increment amount_paid on a sent invoice" step is no longer a legal
+      // write. The assertion is about the GENERATED column recomputing, which a
+      // draft proves just as well.
       const ginv = (await asUser(`insert into public.invoices (business_id, contact_id, invoice_number, invoice_type, status, issue_date, due_date, currency, exchange_rate, total_amount, amount_paid, subtotal, vat_amount, wht_amount, taxable_amount, discount_amount, discount_percent, ar_account_id, revenue_account_id)
-        values ($1,$2,'R-INV-GEN','invoice','sent','2026-08-02','2026-08-16','MWK',1,10000,0,10000,0,0,10000,0,0,$3,$4) returning id, amount_due`, [biz, cust, a1131, a4110])).rows[0];
+        values ($1,$2,'R-INV-GEN','invoice','draft','2026-08-02','2026-08-16','MWK',1,10000,0,10000,0,0,10000,0,0,$3,$4) returning id, amount_due`, [biz, cust, a1131, a4110])).rows[0];
       if (Number(ginv.amount_due) === 10000) ok('A-03b: generated column computes amount_due on insert');
       else fail('A-03b: generated amount_due wrong on insert', ginv.amount_due);
 

@@ -119,6 +119,14 @@ jobs:
           npm run test:release
           rc=$?
           set -e
+          # A run that produced no usable evidence is not a pass. Before this
+          # branch, a suite that failed to IMPORT (the legacy-port manifest going
+          # inconsistent) turned into HARNESS.EXECUTION BLOCKED, exit 2, and the
+          # `elif` below exited 0 -- green CI, zero ports executed. That is how
+          # #410's manifest conflict hid nine broken ports for a day.
+          #
+          # So: any BLOCKED outcome that is NOT on the reviewed allowlist fails,
+          # and an exit-2 run with no evidence file fails, on every trigger.
           if [ $rc -eq 1 ]; then
             evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
             if [ -n "$evidence" ]; then
@@ -139,7 +147,27 @@ jobs:
             echo "::error::FAIL detected (exit 1) — failing CI"
             exit 1
           elif [ $rc -eq 2 ]; then
-            echo "BLOCKED remaining (exit 2) — evidence retained, CI continues (documented gate)"
+            evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+            if [ -z "$evidence" ]; then
+              echo "::error::release evidence was BLOCKED without producing sanitized evidence.json"
+              exit 1
+            fi
+            # The reviewed allowlist now runs on every trigger, not only nightly.
+            node - "$evidence" <<'NODE'
+            const fs = require('node:fs');
+            const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+            // Only BLOCKED harness outcomes. HARNESS.CLEANUP, .DISCOVERY, .GATE,
+            // .REDACTION, .REFUSE.* are passing meta-assertions; failing on them
+            // would fail every run.
+            const harness = (evidence.outcomes ?? []).filter((o) => String(o.id).startsWith('HARNESS.')
+              && o.status === 'BLOCKED');
+            for (const outcome of harness) {
+              console.error(`::error title=Release harness ${outcome.id}::${String(outcome.actual ?? 'harness did not execute')}`);
+            }
+            if (harness.length) process.exit(1);
+          NODE
+            node scripts/ci/verify-release-blocked-allowlist.mjs "$evidence"
+            echo "BLOCKED remaining (exit 2) — every BLOCKED id is on the reviewed allowlist; evidence retained"
             exit 0
           else
             exit $rc
@@ -152,6 +180,69 @@ jobs:
             tests/release/healthcare-dispense-stock.test.ts \
             tests/release/healthcare-rbac-rls.test.ts \
             tests/release/healthcare-insurance-claims.test.ts
+      - name: Publish release counts to the job summary
+        if: always()
+        run: |
+          evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+          if [ -z "$evidence" ]; then
+            echo "## Release evidence" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "**No evidence.json was produced.** The run did not execute." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node - "$evidence" >> "$GITHUB_STEP_SUMMARY" <<'NODE'
+          const fs = require('node:fs');
+          const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const outcomes = evidence.outcomes ?? [];
+          const byStatus = outcomes.reduce((acc, o) => {
+            acc[o.status] = (acc[o.status] ?? 0) + 1;
+            return acc;
+          }, {});
+          const ports = outcomes.filter((o) => String(o.id).startsWith('LEGACY.PORT.'));
+          const portStatus = (status) => ports.filter((o) => o.status === status);
+
+          // LEGACY.PORT.MANIFEST-COMPLETE is a manifest assertion, not a port,
+          // so the port count is reported separately from the rest.
+          const manifestIds = new Set(['LEGACY.PORT.MANIFEST-COMPLETE']);
+          const executed = ports.filter((o) => !manifestIds.has(o.id));
+
+          const line = [
+            '## Release evidence — counts',
+            '',
+            `| | |`,
+            `|---|---|`,
+            `| total outcomes | ${outcomes.length} |`,
+            `| PASS | ${byStatus.PASS ?? 0} |`,
+            `| FAIL | ${byStatus.FAIL ?? 0} |`,
+            `| BLOCKED | ${byStatus.BLOCKED ?? 0} |`,
+            `| NOT APPLICABLE | ${byStatus['NOT APPLICABLE'] ?? 0} |`,
+            '',
+            `### Legacy ports — ${executed.length} executed`,
+            '',
+            `PASS ${portStatus('PASS').length} · FAIL ${portStatus('FAIL').length} · BLOCKED ${portStatus('BLOCKED').length}`,
+            '',
+            '| port | result |',
+            '|---|---|',
+            ...executed
+              .slice()
+              .sort((a, b) => a.id.localeCompare(b.id))
+              .map((o) => `| ${o.id.replace('LEGACY.PORT.', '')} | ${o.status} |`),
+          ];
+
+          const blocked = outcomes.filter((o) => o.status !== 'PASS');
+          if (blocked.length) {
+            line.push('', '### Not passing', '', '| id | status | detail |', '|---|---|---|');
+            for (const o of blocked) {
+              const detail = String(o.actual ?? '')
+                .replace(/\|/g, '\\|')
+                .replace(/[\r\n]+/g, ' ')
+                .slice(0, 160);
+              line.push(`| ${o.id} | ${o.status} | ${detail} |`);
+            }
+          }
+          console.log(line.join('\n'));
+          NODE
+
       - name: Retain sanitized evidence, including failures
         if: always()
         uses: actions/upload-artifact@v7
@@ -234,6 +325,69 @@ jobs:
             exit 1
           fi
           node scripts/ci/verify-release-blocked-allowlist.mjs "$evidence"
+      - name: Publish release counts to the job summary
+        if: always()
+        run: |
+          evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+          if [ -z "$evidence" ]; then
+            echo "## Release evidence" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "**No evidence.json was produced.** The run did not execute." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node - "$evidence" >> "$GITHUB_STEP_SUMMARY" <<'NODE'
+          const fs = require('node:fs');
+          const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const outcomes = evidence.outcomes ?? [];
+          const byStatus = outcomes.reduce((acc, o) => {
+            acc[o.status] = (acc[o.status] ?? 0) + 1;
+            return acc;
+          }, {});
+          const ports = outcomes.filter((o) => String(o.id).startsWith('LEGACY.PORT.'));
+          const portStatus = (status) => ports.filter((o) => o.status === status);
+
+          // LEGACY.PORT.MANIFEST-COMPLETE is a manifest assertion, not a port,
+          // so the port count is reported separately from the rest.
+          const manifestIds = new Set(['LEGACY.PORT.MANIFEST-COMPLETE']);
+          const executed = ports.filter((o) => !manifestIds.has(o.id));
+
+          const line = [
+            '## Release evidence — counts',
+            '',
+            `| | |`,
+            `|---|---|`,
+            `| total outcomes | ${outcomes.length} |`,
+            `| PASS | ${byStatus.PASS ?? 0} |`,
+            `| FAIL | ${byStatus.FAIL ?? 0} |`,
+            `| BLOCKED | ${byStatus.BLOCKED ?? 0} |`,
+            `| NOT APPLICABLE | ${byStatus['NOT APPLICABLE'] ?? 0} |`,
+            '',
+            `### Legacy ports — ${executed.length} executed`,
+            '',
+            `PASS ${portStatus('PASS').length} · FAIL ${portStatus('FAIL').length} · BLOCKED ${portStatus('BLOCKED').length}`,
+            '',
+            '| port | result |',
+            '|---|---|',
+            ...executed
+              .slice()
+              .sort((a, b) => a.id.localeCompare(b.id))
+              .map((o) => `| ${o.id.replace('LEGACY.PORT.', '')} | ${o.status} |`),
+          ];
+
+          const blocked = outcomes.filter((o) => o.status !== 'PASS');
+          if (blocked.length) {
+            line.push('', '### Not passing', '', '| id | status | detail |', '|---|---|---|');
+            for (const o of blocked) {
+              const detail = String(o.actual ?? '')
+                .replace(/\|/g, '\\|')
+                .replace(/[\r\n]+/g, ' ')
+                .slice(0, 160);
+              line.push(`| ${o.id} | ${o.status} | ${detail} |`);
+            }
+          }
+          console.log(line.join('\n'));
+          NODE
+
       - name: Retain sanitized evidence, including failures
         if: always()
         uses: actions/upload-artifact@v7

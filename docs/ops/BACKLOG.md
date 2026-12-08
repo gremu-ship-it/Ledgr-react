@@ -147,3 +147,47 @@ but only six roles actually occur in `business_users` (owner 19, admin 7,
 supervisor 6, accountant 3, cashier 1, inventory_manager 1). Nine of the fifteen
 names are unexercised, so per-role decisions cannot be validated against real
 data yet.
+
+---
+
+## B-03 — Generated list files must never be hand-merged
+
+**Status:** open · **Found:** 2026-12-08 · **Severity:** high (gates go silently blind)
+
+`tests/release/legacy-database-ports.test.ts` and
+`supabase/migrations.manifest.json` are **generated lists**: one row per file on
+disk. When two branches each add a row at the same position, git merges the two
+hunks as a *text* conflict-free result and silently keeps one side. Nothing
+complains, because both edits are individually well-formed.
+
+This happened. PR #409 added a manifest entry for
+`set_user_business_access_auth_role_guard.test.js` and, in the same commit,
+removed the entry for `bu_insert_self_drop.test.js` (it had been placed where
+that entry was). PR #410 then inserted two new entries at the slot #409 had
+given the auth-role guard. The merge kept #410's side, so `main` ended with 29
+standalone test files and 28 manifest entries — and the suite **throws at
+module load**. `run.mjs` turned that into `HARNESS.EXECUTION BLOCKED`, exit 2,
+and CI's `elif [ $rc -eq 2 ]; then exit 0` reported success. The legacy-port
+suite executed nothing for a day, and nine ports were broken behind a green
+tick.
+
+**Rule from here on:** after any conflict in a generated list file — and after
+any merge that touches one — do not resolve it by hand. Delete the conflict side
+you are unsure of and **regenerate** the file from the working tree:
+
+- `supabase/migrations.manifest.json` — regenerate from the migrations
+  directory; entries are `(file, sha256)`, head is `max(version)`.
+- the port manifest in `tests/release/legacy-database-ports.test.ts` — the
+  `contracts` array must list every `tests/database/*.test.js` exactly once.
+
+**Guards now in place** (PR 2a): `LEGACY.PORT.MANIFEST-COMPLETE` fails on an
+unregistered, missing or duplicated entry, and the module-load throw now names
+the offending files instead of saying only "does not cover". `ci.yml` fails any
+`HARNESS.*` BLOCKED outcome and consults the reviewed allowlist on
+`pull_request` and `push`, not only on `schedule`. `tests/ci/release-gate-failure-semantics.test.mjs`
+pins those CI semantics as text.
+
+**Still open:** regenerating is a manual step and both files remain
+hand-editable. A `make regen-lists` target — or generating both files at test
+time from the tree, with the committed copy used only as a drift check — would
+make the failure mode impossible rather than merely loud.
