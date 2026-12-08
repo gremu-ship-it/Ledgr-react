@@ -12,8 +12,13 @@ name: CI
 #   * schedule      -> full healthcare matrix plus release-evidence allowlist drift checks
 
 on:
+  # No branch filter. A restricted `branches: ["main"]` means a PR whose base is
+  # another PR's branch runs NO workflow at all -- silently, with the checks
+  # simply absent rather than skipped. That is how a stacked PR (PR 3 on the
+  # void_invoice re-cut) reached "ready for review" having executed nothing.
+  # Running on every pull_request also keeps the `dynamic refs/pull/N/head`
+  # trigger working for PRs opened on a branch.
   pull_request:
-    branches: ["main"]
   push:
     branches: ["main"]
   schedule:

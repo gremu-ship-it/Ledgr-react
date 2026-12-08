@@ -80,3 +80,24 @@ test('FAIL still fails, with or without evidence', () => {
   assert.match(failBranch, /no sanitized evidence\.json was produced/,
     'a FAIL with no evidence must be reported explicitly');
 });
+
+test('CI runs for a pull request whose base is not main', () => {
+  // A stacked PR (base = another PR's branch) produced no workflow run at all:
+  // `pull_request: branches: ["main"]` filters on the BASE branch, so the PR
+  // reported ready having executed nothing, with no annotation to say so.
+  // The trigger must not carry a branch filter.
+  const head = ci.slice(ci.indexOf('\non:'), ci.indexOf('\njobs:'));
+  const pullRequest = head.slice(head.indexOf('pull_request:'), head.indexOf('  push:'));
+  assert.doesNotMatch(
+    pullRequest,
+    /branches:/,
+    'a branch filter on pull_request silently skips every PR based on a non-main branch',
+  );
+});
+
+test('pushes to main still run CI', () => {
+  const head = ci.slice(ci.indexOf('\non:'), ci.indexOf('\njobs:'));
+  const push = head.slice(head.indexOf('  push:'));
+  assert.match(push, /branches:\s*\[\s*["']main["']\s*\]/,
+    'push to main must still be gated');
+});
