@@ -255,3 +255,26 @@ describe('invoice swipe action — opens the dialog, never voids directly', () =
     expect(screen.queryByRole('button', { name: 'swipe-Void' })).toBeNull();
   });
 });
+
+describe('POS detection matches the server, on the LIST shape', () => {
+  it('the list query selects pos_shift_id, so the client can tell POS apart', async () => {
+    // The REST of this file would pass even if the column were missing, because
+    // the fixtures supply it directly. Assert the projection that feeds them.
+    const { InvoiceRepository } = await import('@/dal/repositories/InvoiceRepository');
+    const projection = (InvoiceRepository as unknown as { LIST_SELECT?: string }).LIST_SELECT
+      ?? '';
+    expect(projection).toContain('pos_shift_id');
+  });
+
+  it('a POS row in the list gets no button', async () => {
+    state.rows = [invoice({ status: 'paid', pos_shift_id: 'shift-1' })];
+    renderPage();
+    expect(await voidButtonCount()).toBe(0);
+  });
+
+  it('a back-office row is offered the button', async () => {
+    state.rows = [invoice({ status: 'paid', pos_shift_id: null })];
+    renderPage();
+    expect(await voidButtonCount()).toBe(1);
+  });
+});

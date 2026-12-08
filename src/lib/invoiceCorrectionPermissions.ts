@@ -41,7 +41,7 @@ export function roleMayVoidInvoices(role: string | null | undefined): boolean {
 export function mayOfferInvoiceVoid(invoice: {
   status: string;
   invoice_type?: string | null;
-  pos_shift_id?: string | null;
+  pos_shift_id: string | null;
 }): boolean {
   const status = String(invoice.status ?? '');
   if (status === 'void') return false;
@@ -56,7 +56,14 @@ export function canOfferInvoiceVoid(
   invoice: {
     status: string;
     invoice_type?: string | null;
-    pos_shift_id?: string | null;
+    /**
+     * Required, not optional, on purpose. It was optional, and the list query
+     * did not select the column, so every POS row arrived without it and the
+     * check below silently never fired. Making it required means a caller that
+     * has not loaded the column fails to compile instead of offering a button
+     * the server is certain to refuse.
+     */
+    pos_shift_id: string | null;
   },
 ): boolean {
   return roleMayVoidInvoices(role) && mayOfferInvoiceVoid(invoice);
