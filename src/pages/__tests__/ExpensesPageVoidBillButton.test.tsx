@@ -167,8 +167,18 @@ describe('expenditure list — Void button visibility', () => {
     expect(await voidButtonCount()).toBe(0);
   });
 
-  it('shows no button on a non-bill expense (a receipt)', async () => {
+  it('shows the button on a Quick Expense receipt (paid, no payment row)', async () => {
+    // A receipt is paid at the point of entry: one journal debits the expense
+    // and credits cash. void_supplier_bill accepts it, so the button must too.
     state.rows = [bill({ expense_type: 'receipt', status: 'paid', amount_paid: 100 })];
+    renderPage();
+
+    expect(await voidButtonCount()).toBe(1);
+    expect(screen.getByTitle('Void BILL-0001')).toBeTruthy();
+  });
+
+  it('shows no button on an expense type the command refuses', async () => {
+    state.rows = [bill({ expense_type: 'reimbursable', status: 'paid', amount_paid: 100 })];
     renderPage();
 
     expect(await voidButtonCount()).toBe(0);

@@ -266,7 +266,7 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
   const mkBill = async ({
     paid = false, withPaymentRow = false,
     type = 'bill', qty = 10, cost = 10, vat = 0,
-    stock = true, consume = 0, transfer = false, stockShort = 0,
+    stock = true, consume = 0, transfer = false, stockShort = 0, noJournal = false,
   }) => {
     const subtotal = qty * cost;
     const total = subtotal + vat;
@@ -277,8 +277,10 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
           ap_account_id, notes, branch_id, client_key)
        values ($1,$2,$3,$4,$5,current_date,current_date,'MWK',1,$6,$7,0,$8,$9,$10,'fixture',null,gen_random_uuid())
        returning *`,
-      [BIZ, 'BILL-' + Math.random().toString(36).slice(2, 8), type, paid ? 'paid' : 'approved',
-       SUPPLIER, subtotal, vat, total, paid ? total : 0, await acctId('2111')])).rows[0];
+      [BIZ, (type === 'receipt' ? 'RCT-' : 'BILL-') + Math.random().toString(36).slice(2, 8),
+       type, (paid || type === 'receipt') ? 'paid' : 'approved',
+       SUPPLIER, subtotal, vat, total, (paid || type === 'receipt') ? total : 0,
+       await acctId('2111')])).rows[0];
 
     const lines = [
       { account_id: await acctId('1141'), is_debit: true, amount: subtotal, amount_base: subtotal, description: 'Inventory' },
@@ -286,15 +288,26 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     if (vat > 0.005) {
       lines.push({ account_id: await acctId('1135'), is_debit: true, amount: vat, amount_base: vat, description: 'VAT input' });
     }
-    lines.push({ account_id: await acctId('2111'), is_debit: false, amount: total, amount_base: total, description: 'Creditors' });
+    // A bill credits creditors and settles later. A receipt is cash spent at the
+    // point of entry: its ONE journal credits cash, so mirroring it reverses the
+    // spend and the cash in the same posting. That difference is the whole of
+    // the Quick Expense shape.
+    const isReceipt = type === 'receipt';
+    lines.push({
+      account_id: await acctId(isReceipt ? '1110' : '2111'),
+      is_debit: false, amount: total, amount_base: total,
+      description: isReceipt ? 'Cash paid' : 'Creditors',
+    });
 
-    const purchase = (await c.query(
+    const purchase = noJournal ? null : (await c.query(
       `select public._ledgr_post_entry_keyed($1,$2,current_date,$3,'expense',$4,'MWK',1,null,null,$5::jsonb) as id`,
       [BIZ, 'purchase:' + bill.id, 'Supplier bill ' + bill.expense_number, bill.id, JSON.stringify(lines)])).rows[0].id;
 
-    await c.query(`update public.expenses set journal_entry_id=$2 where id=$1`, [bill.id, purchase]);
+    if (purchase) {
+      await c.query(`update public.expenses set journal_entry_id=$2 where id=$1`, [bill.id, purchase]);
+    }
 
-    if (paid) {
+    if (paid && type !== 'receipt') {
       await c.query(
         `select public._ledgr_post_entry_keyed($1,$2,current_date,$3,'expense_payment',$4,'MWK',1,null,null,$5::jsonb)`,
         [BIZ, 'billpay:' + bill.id, 'Payment ' + bill.expense_number, bill.id,
@@ -447,12 +460,12 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
       JSON.stringify(before) === JSON.stringify(await counts()));
   }
 
-  // ── not a bill (a plain receipt) ─────────────────────────────────────────
+  // ── an unsupported expense type is still refused by name ─────────────────
   {
-    const { bill } = await mkBill({ type: 'receipt' });
+    const { bill } = await mkBill({ type: 'reimbursable' });
     const r = await asRole('authenticated', U.owner,
       () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
-    check('receipt expense: refused as not_a_bill',
+    check('unsupported expense type: refused as not_a_bill',
       r.ok && r.out.refusal_code === 'void_supplier_bill:not_a_bill', r.out && r.out.refusal_code);
   }
 
@@ -642,6 +655,157 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     check('closed period: the same bill is eligible once the period reopens',
       reopened.ok && reopened.out.eligible === true,
       reopened.out && reopened.out.refusal_code);
+  }
+
+  // ── the success path: a Quick Expense RECEIPT ───────────────────────────
+  //
+  // A receipt is paid at the point of entry and has ONE journal entry that both
+  // records the spend and settles it (debit expense/VAT, credit cash). Voiding
+  // must therefore post exactly ONE mirror -- the settlement is inside the entry
+  // being mirrored, not a second entry to find.
+  {
+    const { bill, purchase, product } = await mkBill({
+      type: 'receipt', qty: 8, cost: 7, vat: 5,
+    });
+    const before = await counts();
+
+    const elig = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('receipt: eligible', elig.ok && elig.out.eligible === true,
+      elig.out && elig.out.refusal_code);
+    check('receipt: shape is quick_expense_receipt',
+      elig.ok && elig.out.shape === 'quick_expense_receipt', elig.out && elig.out.shape);
+    check('receipt: no separate payment entry is expected',
+      elig.ok && elig.out.payment_entry_id === null, elig.out && elig.out.payment_entry_id);
+    check('receipt: stock to reverse reported',
+      elig.ok && Number(elig.out.stock_to_reverse) === 8, elig.out && elig.out.stock_to_reverse);
+
+    const r = await asRole('authenticated', U.owner,
+      () => one(`select * from public.void_supplier_bill($1,'receipt-key','entered_in_error','Wrong shop',current_date)`, [bill.id]),
+      true);
+    check('receipt: command returned', r.ok, r.ok ? '' : r.error && r.error.message);
+    if (r.ok) {
+      check('receipt: exactly one mirror', r.out.purchase_mirror_entry_id !== null
+        && r.out.payment_mirror_entry_id === null,
+        `${r.out.purchase_mirror_entry_id} / ${r.out.payment_mirror_entry_id}`);
+      check('receipt: stock reversed equals what was bought',
+        Number(r.out.stock_reversed) === 8, r.out.stock_reversed);
+    }
+
+    const st = await one(`select status::text, amount_paid from public.expenses where id=$1`, [bill.id]);
+    check('receipt: document is void', st.status === 'void', st.status);
+    check('receipt: amount_paid zeroed', Number(st.amount_paid) === 0, st.amount_paid);
+
+    const after = await counts();
+    check('receipt: one journal, one movement, one command audit, one idempotency row',
+      after.je === before.je + 1 && after.sm === before.sm + 1 &&
+      after.own_audit === before.own_audit + 1 && after.svc === before.svc + 1,
+      JSON.stringify(before) + ' -> ' + JSON.stringify(after));
+
+    // Ledger tie-out PER ACCOUNT across the original entry and its mirror:
+    // every account touched must net to zero, which is what "the spend and the
+    // cash are both reversed" means in the book.
+    const tie = await c.query(`
+      select a.code,
+             sum(case when jl.is_debit then jl.amount else -jl.amount end) as net
+        from public.journal_lines jl
+        join public.accounts a on a.id = jl.account_id
+       where jl.journal_entry_id in ($1, $2)
+       group by a.code order by a.code`,
+      [purchase, r.out.purchase_mirror_entry_id]);
+    const unbalanced = tie.rows.filter((row) => Math.abs(Number(row.net)) > 0.005);
+    check('receipt: every account nets to zero across the receipt and its mirror',
+      unbalanced.length === 0, JSON.stringify(unbalanced));
+
+    // The mirror must touch the same accounts the receipt did -- including cash.
+    const codes = tie.rows.map((row) => row.code).sort();
+    check('receipt: mirror reverses inventory, VAT input and cash',
+      ['1110', '1135', '1141'].every((code) => codes.includes(code)), codes.join(','));
+
+    // Stock goes back out at the ORIGINAL cost, not today's.
+    const mv = await one(`
+      select quantity, unit_cost, movement_type::text, source_type, location_id
+        from public.stock_movements
+       where business_id=$1 and source_type='expense_void' and product_id=$2`, [BIZ, product]);
+    check('receipt: stock reversed out at original cost',
+      Number(mv.quantity) === -8 && Number(mv.unit_cost) === 7,
+      `${mv.quantity} @ ${mv.unit_cost}`);
+    check('receipt: movement is return_out', mv.movement_type === 'return_out', mv.movement_type);
+    check('receipt: stock returned at the original location', mv.location_id === LOC, mv.location_id);
+
+    // Replay is a no-op, and a second client key cannot double-post.
+    const replay = await asRole('authenticated', U.owner,
+      () => one(`select * from public.void_supplier_bill($1,'receipt-key','entered_in_error','Wrong shop',current_date)`, [bill.id]),
+      true);
+    check('receipt: replay returns already_processed',
+      replay.ok && replay.out.already_processed === true,
+      replay.ok ? replay.out.already_processed : replay.error && replay.error.message);
+    check('receipt: replay wrote nothing', JSON.stringify(after) === JSON.stringify(await counts()));
+  }
+
+  // ── receipt refusals write nothing ──────────────────────────────────────
+  {
+    // A receipt whose credit side is a creditor, not cash: the shape says paid,
+    // but nothing settled. Mirroring it would be wrong in a way the row does not
+    // otherwise reveal.
+    // Built with no journal at all, then posted with a creditor credit side, so
+    // the fixture does not depend on editing a posted entry (which is forbidden).
+    const { bill } = await mkBill({ type: 'receipt', qty: 3, cost: 5, noJournal: true });
+    await c.query(`select public._ledgr_post_entry_keyed($1,$2,current_date,$3,'expense',$4,'MWK',1,null,null,$5::jsonb)`,
+      [BIZ, 'creditor-receipt:' + bill.id, 'Receipt ' + bill.expense_number, bill.id,
+       JSON.stringify([
+         { account_id: await acctId('1141'), is_debit: true, amount: 15, amount_base: 15, description: 'Inventory' },
+         { account_id: await acctId('2111'), is_debit: false, amount: 15, amount_base: 15, description: 'Creditors' },
+       ])]);
+
+    const before = await counts();
+    const r = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('receipt settled to a creditor: refused',
+      r.ok && r.out.eligible === false, r.out && r.out.refusal_code);
+    check('receipt settled to a creditor: refusal is reconciliation',
+      r.ok && r.out.refusal_code === 'void_supplier_bill:reconciliation',
+      r.out && r.out.refusal_code);
+    check('receipt settled to a creditor: writes nothing',
+      JSON.stringify(before) === JSON.stringify(await counts()));
+  }
+  {
+    // A partially paid receipt: the payment cannot be matched to the total.
+    const { bill } = await mkBill({ type: 'receipt', qty: 2, cost: 10 });
+    await c.query(`update public.expenses set amount_paid = 5 where id = $1`, [bill.id]);
+    const before = await counts();
+    const r = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('receipt only part paid: refused', r.ok && r.out.eligible === false,
+      r.out && r.out.refusal_code);
+    check('receipt only part paid: refusal is reconciliation',
+      r.ok && r.out.refusal_code === 'void_supplier_bill:reconciliation',
+      r.out && r.out.refusal_code);
+    check('receipt only part paid: writes nothing',
+      JSON.stringify(before) === JSON.stringify(await counts()));
+  }
+  {
+    // A receipt whose stock has already gone: still refused, and writes nothing.
+    const { bill } = await mkBill({ type: 'receipt', qty: 5, cost: 4, consume: 2 });
+    const before = await counts();
+    const r = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('receipt with consumed stock: refused',
+      r.ok && r.out.refusal_code === 'void_supplier_bill:stock_consumed',
+      r.out && r.out.refusal_code);
+    check('receipt with consumed stock: writes nothing',
+      JSON.stringify(before) === JSON.stringify(await counts()));
+  }
+  {
+    // A viewer sees a receipt but may not void it.
+    const { bill } = await mkBill({ type: 'receipt', qty: 2, cost: 3 });
+    const before = await counts();
+    const r = await asRole('authenticated', U.viewer,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('receipt, viewer: refused on authority',
+      r.ok && r.out.refusal_code === 'void_supplier_bill:authority', r.out && r.out.refusal_code);
+    check('receipt, viewer: writes nothing',
+      JSON.stringify(before) === JSON.stringify(await counts()));
   }
 
   // ── injected failure rolls the whole command back ────────────────────────

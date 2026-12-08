@@ -1578,7 +1578,10 @@ function outstandingOnBill(expense: Row<'expenses'>): number {
  */
 function canVoidBill(exp: Row<'expenses'>, role: string | null | undefined): boolean {
   if (!roleMayVoidBills(role)) return false;
-  if (exp.expense_type !== 'bill') return false;
+  // Must match what void_supplier_bill accepts: a supplier bill, or a Quick
+  // Expense receipt. Offering the control on any other expense type would
+  // produce a dialog whose only outcome is not_a_bill.
+  if (exp.expense_type !== 'bill' && exp.expense_type !== 'receipt') return false;
   if (exp.status === 'void') return false;
   return true;
 }
@@ -1780,6 +1783,7 @@ function ExpenseList({ businessId, role }: { businessId: string; role: string | 
           open
           expenseId={voidingBill.id}
           expenseNumber={voidingBill.expense_number}
+          expenseType={voidingBill.expense_type ?? 'bill'}
           onClose={() => setVoidingBill(null)}
           onVoided={() => {
             // The command reverses stock as well as the ledger, so inventory

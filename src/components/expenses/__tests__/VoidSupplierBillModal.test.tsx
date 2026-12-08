@@ -124,3 +124,38 @@ describe('VoidSupplierBillModal', () => {
     expect(eligibility).not.toHaveBeenCalled();
   });
 });
+
+describe('VoidSupplierBillModal — Quick Expense receipt wording', () => {
+  it('calls a receipt a receipt, not a bill', async () => {
+    eligibility.mockResolvedValue({ eligible: true, code: '', reason: '', stockToReverse: 0 });
+    render(<VoidSupplierBillModal {...base} expenseType="receipt" expenseNumber="RCT-0009" />);
+
+    await waitFor(() => expect(eligibility).toHaveBeenCalledWith('bill-1'));
+    expect(screen.getByText('Void receipt RCT-0009')).toBeTruthy();
+    expect(screen.queryByText(/Void bill RCT-0009/)).toBeNull();
+    expect(screen.getByRole('button', { name: /Void receipt/i })).toBeTruthy();
+  });
+
+  it('still says bill for a bill', async () => {
+    eligibility.mockResolvedValue({ eligible: true, code: '', reason: '', stockToReverse: 0 });
+    render(<VoidSupplierBillModal {...base} expenseType="bill" expenseNumber="BILL-0009" />);
+
+    await waitFor(() => expect(eligibility).toHaveBeenCalled());
+    expect(screen.getByText('Void bill BILL-0009')).toBeTruthy();
+  });
+
+  it('shows the server refusal verbatim for a receipt too', async () => {
+    eligibility.mockResolvedValue({
+      eligible: false,
+      code: 'void_supplier_bill:stock_consumed',
+      reason: 'Stock bought on this bill has already been sold, used or transferred, so the bill cannot be voided.',
+      stockToReverse: 0,
+    });
+    render(<VoidSupplierBillModal {...base} expenseType="receipt" />);
+
+    expect(await screen.findByText(/This receipt cannot be voided/)).toBeTruthy();
+    expect(screen.getByText('void_supplier_bill:stock_consumed')).toBeTruthy();
+    const submit = screen.getByRole('button', { name: /Void receipt/i });
+    expect(submit.hasAttribute('disabled')).toBe(true);
+  });
+});

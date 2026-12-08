@@ -21,9 +21,16 @@
 --      journals are mirrored. A paid bill that DOES have a payment row is
 --      refused ("Contact support.").
 --
---   An expense_type of 'receipt' is cash already spent at the point of entry.
---   It is not a bill and is refused: voiding it is a different command with a
---   different bill of materials.
+--   C. QUICK EXPENSE RECEIPT. `expense_type = 'receipt'`, fully paid, no
+--      expense_payments row. A receipt is cash spent at the point of entry: ONE
+--      journal debits the expense (and VAT) accounts and credits cash or bank.
+--      There is no second, separable settlement entry -- requiring one would
+--      refuse every receipt that exists. Mirroring that single entry therefore
+--      reverses the spend AND the cash together, and the gate additionally
+--      requires the entry to credit a cash/bank account, which is what "settled"
+--      means for this shape.
+--
+--   Any other expense_type is refused by name.
 --
 -- STOCK
 --
@@ -61,7 +68,7 @@
 --   One exception, machine-stable prefix, plain tail:
 --     void_supplier_bill:not_found         That bill was not found.
 --     void_supplier_bill:authority         not an owner/admin/accountant
---     void_supplier_bill:not_a_bill        only supplier bills can be voided here
+--     void_supplier_bill:not_a_bill        not a supplier bill or a receipt
 --     void_supplier_bill:already_void      This bill is already void.
 --     void_supplier_bill:paid              has a payment row — Contact support.
 --     void_supplier_bill:reconciliation    journals cannot be proved — Contact support.
@@ -212,9 +219,13 @@ BEGIN
     RETURN;
   END IF;
 
-  IF v_bill.expense_type IS DISTINCT FROM 'bill' THEN
+  -- Two shapes are correctable: a supplier bill, and a Quick Expense receipt.
+  -- Anything else (a reimbursable, a payroll-adjacent expense type) is refused
+  -- by name rather than half-supported.
+  IF v_bill.expense_type IS NULL
+     OR v_bill.expense_type NOT IN ('bill', 'receipt') THEN
     RETURN QUERY SELECT false, 'void_supplier_bill:not_a_bill'::text,
-      'Only supplier bills can be voided here.'::text,
+      'Only supplier bills and Quick Expense receipts can be voided here.'::text,
       NULL::text, v_bill.business_id, v_bill.id, v_today,
       NULL::uuid, NULL::uuid, 0::numeric;
     RETURN;
@@ -252,33 +263,62 @@ BEGIN
   END IF;
 
   IF v_bill.amount_paid > 0.005 THEN
-    -- Paid with no payment row: the Quick Expense shape. The settlement journal
-    -- must be provable, and the paid amount must equal the bill's total.
+    -- Paid with no payment row: a Quick Expense. The paid amount must equal the
+    -- total, or the payment cannot be matched to anything.
     IF v_bill.total_amount > 0.005
        AND abs(v_bill.amount_paid - v_bill.total_amount) > 0.005 THEN
       RETURN QUERY SELECT false, 'void_supplier_bill:reconciliation'::text,
-        'This bill''s payment cannot be matched to its journals. Contact support.'::text,
+        'This payment cannot be matched to its journals. Contact support.'::text,
         'partial_no_row'::text, v_bill.business_id, v_bill.id, v_today,
         v_purchase, NULL::uuid, 0::numeric;
       RETURN;
     END IF;
 
-    SELECT e.id INTO v_payment
-      FROM public.journal_entries e
-     WHERE e.business_id = v_bill.business_id
-       AND e.source_type IN ('expense_payment', 'expense')
-       AND e.source_id::text = v_bill.id::text
-       AND e.id <> v_purchase
-       AND e.status::text IN ('posted', 'reversed')
-     ORDER BY e.entry_date, e.created_at
-     LIMIT 1;
+    IF v_bill.expense_type = 'bill' THEN
+      -- A bill credits creditors and settles later, in a SECOND journal. That
+      -- settlement must be provable before it can be mirrored.
+      SELECT e.id INTO v_payment
+        FROM public.journal_entries e
+       WHERE e.business_id = v_bill.business_id
+         AND e.source_type IN ('expense_payment', 'expense')
+         AND e.source_id::text = v_bill.id::text
+         AND e.id <> v_purchase
+         AND e.status::text IN ('posted', 'reversed')
+       ORDER BY e.entry_date, e.created_at
+       LIMIT 1;
 
-    IF v_payment IS NULL THEN
-      RETURN QUERY SELECT false, 'void_supplier_bill:reconciliation'::text,
-        'The payment journal is missing for this bill. Contact support.'::text,
-        'quick_expense'::text, v_bill.business_id, v_bill.id, v_today,
-        v_purchase, NULL::uuid, 0::numeric;
-      RETURN;
+      IF v_payment IS NULL THEN
+        RETURN QUERY SELECT false, 'void_supplier_bill:reconciliation'::text,
+          'The payment journal is missing for this bill. Contact support.'::text,
+          'quick_expense'::text, v_bill.business_id, v_bill.id, v_today,
+          v_purchase, NULL::uuid, 0::numeric;
+        RETURN;
+      END IF;
+    ELSE
+      -- A receipt is paid at the point of entry: one journal debits the expense
+      -- accounts and credits cash, and there is no second, separable settlement.
+      -- Mirroring that one entry reverses the spend AND the cash in one posting,
+      -- so there is nothing else to find. Requiring a second entry here would
+      -- refuse every receipt in existence.
+      --
+      -- What must instead be true is that the entry actually CREDITS a cash or
+      -- bank account. A receipt whose credit side is a creditor would settle
+      -- nothing, and mirroring it would be wrong in a way the shape does not
+      -- otherwise reveal.
+      IF NOT EXISTS (
+        SELECT 1
+          FROM public.journal_lines jl
+          JOIN public.accounts a ON a.id = jl.account_id
+         WHERE jl.journal_entry_id = v_purchase
+           AND NOT jl.is_debit
+           AND (a.is_bank_account OR a.code LIKE '11%')
+      ) THEN
+        RETURN QUERY SELECT false, 'void_supplier_bill:reconciliation'::text,
+          'This receipt does not settle through a cash or bank account. Contact support.'::text,
+          'receipt_no_settlement'::text, v_bill.business_id, v_bill.id, v_today,
+          v_purchase, NULL::uuid, 0::numeric;
+        RETURN;
+      END IF;
     END IF;
   END IF;
 
@@ -393,8 +433,14 @@ BEGIN
     RETURN;
   END IF;
 
+  -- The shape is reported explicitly so the dialog and any report can tell a
+  -- creditor-settled bill from a cash-settled receipt without re-deriving it.
   RETURN QUERY SELECT true, NULL::text, NULL::text,
-    CASE WHEN v_bill.amount_paid > 0.005 THEN 'quick_expense' ELSE 'unpaid' END::text,
+    CASE
+      WHEN v_bill.expense_type = 'receipt' THEN 'quick_expense_receipt'
+      WHEN v_bill.amount_paid > 0.005 THEN 'quick_expense'
+      ELSE 'unpaid'
+    END::text,
     v_bill.business_id, v_bill.id, v_today,
     v_purchase, v_payment, v_stock_in;
 END;
@@ -663,7 +709,7 @@ REVOKE ALL ON FUNCTION public.void_supplier_bill(uuid, text, text, text, date) F
 GRANT EXECUTE ON FUNCTION public.void_supplier_bill(uuid, text, text, text, date) TO authenticated, service_role;
 
 COMMENT ON FUNCTION public.void_supplier_bill(uuid, text, text, text, date) IS
-  'Voids an unpaid supplier bill, or a Quick Expense bill whose purchase and payment journals both exist and which has no expense_payments row. Mirrors those journals line for line on the command date in an open period, takes the purchased stock back out at its original location and original cost, sets the bill to void and writes one chained audit entry. Refuses when the purchased stock has been sold, consumed, relocated or is otherwise short. Idempotent on (business_id, client_key); the mirrors are additionally keyed by bill id, so a retry with a different client key cannot double-post.';
+  'Voids an unpaid supplier bill, or a Quick Expense -- a bill whose purchase and payment journals both exist, or a receipt whose single journal debits the expense and credits cash -- in either case only when there is no expense_payments row. Mirrors those journals line for line on the command date in an open period, takes the purchased stock back out at its original location and original cost, sets the bill to void and writes one chained audit entry. Refuses when the purchased stock has been sold, consumed, relocated or is otherwise short. Idempotent on (business_id, client_key); the mirrors are additionally keyed by bill id, so a retry with a different client key cannot double-post.';
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Post-check: the privilege shape is a requirement, not a side effect. A newly

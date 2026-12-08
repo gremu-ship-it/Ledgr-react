@@ -213,7 +213,7 @@ jobs:
             echo "::error title=void_supplier_bill under LEDGR_R13_LIVE_UUID_SHAPE=1::the command failed in production's column shape"
             exit 1
           fi
-          echo "void_supplier_bill_command.test.js: 80 assertions pass in BOTH DB profiles"
+          echo "void_supplier_bill_command.test.js: 107 assertions pass in BOTH DB profiles"
 
       - name: Run per-PR healthcare gate (types + RPC smoke + fast RLS subset via tests/release/database.mjs)
         run: |
