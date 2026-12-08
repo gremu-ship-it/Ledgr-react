@@ -12,8 +12,13 @@ name: CI
 #   * schedule      -> full healthcare matrix plus release-evidence allowlist drift checks
 
 on:
+  # No branch filter. A restricted `branches: ["main"]` means a PR whose base is
+  # another PR's branch runs NO workflow at all -- silently, with the checks
+  # simply absent rather than skipped. That is how a stacked PR (PR 3 on the
+  # void_invoice re-cut) reached "ready for review" having executed nothing.
+  # Running on every pull_request also keeps the `dynamic refs/pull/N/head`
+  # trigger working for PRs opened on a branch.
   pull_request:
-    branches: ["main"]
   push:
     branches: ["main"]
   schedule:
@@ -213,7 +218,10 @@ jobs:
             echo "**No evidence.json was produced.** The run did not execute." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          node - "$evidence" >> "$GITHUB_STEP_SUMMARY" <<'NODE'
+          # Tee, not a redirect: the same table must land in the job summary
+          # AND in the step log, because the summary is a rendered HTML page
+          # that a terminal cannot read and logs are the thing tooling can.
+          node - "$evidence" > /tmp/release-counts.md <<'NODE'
           const fs = require('node:fs');
           const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
           const outcomes = evidence.outcomes ?? [];
@@ -265,6 +273,9 @@ jobs:
           }
           console.log(line.join('\n'));
           NODE
+          cat /tmp/release-counts.md >> "$GITHUB_STEP_SUMMARY"
+          echo "----- release counts (also written to the job summary) -----"
+          cat /tmp/release-counts.md
 
       - name: Retain sanitized evidence, including failures
         if: always()
@@ -358,7 +369,10 @@ jobs:
             echo "**No evidence.json was produced.** The run did not execute." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          node - "$evidence" >> "$GITHUB_STEP_SUMMARY" <<'NODE'
+          # Tee, not a redirect: the same table must land in the job summary
+          # AND in the step log, because the summary is a rendered HTML page
+          # that a terminal cannot read and logs are the thing tooling can.
+          node - "$evidence" > /tmp/release-counts.md <<'NODE'
           const fs = require('node:fs');
           const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
           const outcomes = evidence.outcomes ?? [];
@@ -410,6 +424,9 @@ jobs:
           }
           console.log(line.join('\n'));
           NODE
+          cat /tmp/release-counts.md >> "$GITHUB_STEP_SUMMARY"
+          echo "----- release counts (also written to the job summary) -----"
+          cat /tmp/release-counts.md
 
       - name: Retain sanitized evidence, including failures
         if: always()
