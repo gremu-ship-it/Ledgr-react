@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 /**
@@ -28,8 +28,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const state = vi.hoisted(() => ({
   role: 'owner' as string,
+  mobile: false,
   rows: [] as Record<string, unknown>[],
 }));
+const voidInvoiceRpc = vi.hoisted(() => vi.fn());
 
 const eligibility = vi.hoisted(() => vi.fn());
 
@@ -43,7 +45,7 @@ vi.mock('@/store/useAppStore', () => ({
 
 vi.mock('@/services/invoiceVoidService', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('@/services/invoiceVoidService');
-  return { ...actual, getInvoiceVoidEligibility: eligibility };
+  return { ...actual, getInvoiceVoidEligibility: eligibility, voidInvoice: voidInvoiceRpc };
 });
 
 vi.mock('@/hooks/useBrandTheme', () => ({
@@ -55,7 +57,7 @@ vi.mock('@/hooks/useBrandTheme', () => ({
   }),
 }));
 
-vi.mock('@/hooks/useIsMobile', () => ({ useIsMobile: () => false }));
+vi.mock('@/hooks/useIsMobile', () => ({ useIsMobile: () => state.mobile }));
 vi.mock('@/hooks/useDensity', () => ({ useDensity: () => ({ thClass: '', tdClass: '' }) }));
 vi.mock('@/hooks/usePullToRefresh', () => ({
   usePullToRefresh: () => ({
@@ -85,7 +87,19 @@ vi.mock('@/components/mobile/PullToRefreshIndicator', () => ({
 }));
 
 vi.mock('@/components/mobile/SwipeableRow', () => ({
-  SwipeableRow: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  // Renders the revealed action buttons alongside the row so the swipe path can
+  // be exercised. Real swiping only reveals them; a tap fires the action.
+  SwipeableRow: ({ children, actions }: {
+    children: React.ReactNode;
+    actions: { label: string; action: () => void }[];
+  }) => (
+    <div>
+      {children}
+      {actions.map((a) => (
+        <button key={a.label} type="button" onClick={a.action}>{`swipe-${a.label}`}</button>
+      ))}
+    </div>
+  ),
 }));
 
 import { InvoicesPage } from '../InvoicesPage';
@@ -129,7 +143,9 @@ async function voidButtonCount() {
 
 beforeEach(() => {
   state.role = 'owner';
+  state.mobile = false;
   state.rows = [];
+  voidInvoiceRpc.mockReset();
   eligibility.mockReset();
   eligibility.mockResolvedValue({ eligible: true, code: '', reason: '', stockToReturn: 0 });
 });
@@ -209,4 +225,33 @@ describe('invoice list — Void button visibility', () => {
       expect(await voidButtonCount()).toBe(0);
     });
   }
+});
+
+describe('invoice swipe action — opens the dialog, never voids directly', () => {
+  it('the mobile Void action opens the reason dialog and posts nothing', async () => {
+    state.mobile = true;
+    state.rows = [invoice({ status: 'paid' })];
+    renderPage();
+
+    await screen.findByText(/^INV-\d{4}$/);
+    fireEvent.click(screen.getByRole('button', { name: 'swipe-Void' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toBeTruthy();
+    expect(screen.getByText('Void invoice INV-0001')).toBeTruthy();
+    await waitFor(() => expect(eligibility).toHaveBeenCalledWith('inv-1'));
+
+    // The command needs a reason, a category and a date; a swipe supplies none.
+    expect(voidInvoiceRpc).not.toHaveBeenCalled();
+  });
+
+  it('offers no swipe Void action to a viewer', async () => {
+    state.mobile = true;
+    state.role = 'viewer';
+    state.rows = [invoice({ status: 'paid' })];
+    renderPage();
+
+    await screen.findByText(/^INV-\d{4}$/);
+    expect(screen.queryByRole('button', { name: 'swipe-Void' })).toBeNull();
+  });
 });
