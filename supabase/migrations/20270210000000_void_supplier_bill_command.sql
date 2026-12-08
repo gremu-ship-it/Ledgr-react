@@ -77,6 +77,16 @@
 --     void_supplier_bill:stock_missing     not enough stock on hand to return
 --     void_supplier_bill:vat_open          a VAT return covers the original period
 --     void_supplier_bill:period_closed     the original period is closed
+--     void_supplier_bill:linked_fixed_asset
+--     void_supplier_bill:linked_construction       GRN/PO allocation
+--     void_supplier_bill:linked_medication_batch
+--     void_supplier_bill:linked_payroll            pay run
+--     void_supplier_bill:linked_tax_payment
+--     void_supplier_bill:linked_loan_repayment
+--     void_supplier_bill:linked_bank_transaction   reconciled statement line
+--
+--   The linked_* family all mean the same thing: another record holds this
+--   document, and correcting it would leave that record pointing at a void.
 --
 -- IDEMPOTENCY
 --
@@ -157,6 +167,7 @@ DECLARE
   v_rows integer := 0;
   v_purchase uuid;
   v_payment uuid;
+  v_journals uuid[];
   v_stock_in numeric := 0;
   v_line record;
   v_on_hand numeric;
@@ -322,6 +333,128 @@ BEGIN
     END IF;
   END IF;
 
+  -- LINKED RECORDS. A document that created, or is claimed by, another record
+  -- is not independently correctable. Voiding it would leave that record
+  -- pointing at a void, or holding a journal id that no longer means what it
+  -- meant when it was written -- and the other record has no way to notice.
+  --
+  -- Each link type is refused separately and by name, so the screen can say
+  -- which record is holding the document rather than "Contact support".
+  --
+  -- NOTE ON WHAT IS NOT CHECKED: expense_lines is NOT a link. Every expense
+  -- has lines, so treating it as one would refuse every document. Recurring
+  -- and imported expenses have no table in this schema (there is a
+  -- recurring_invoices table, and no recurring_expenses), so there is nothing
+  -- to link against; an expense a recurring run produced is an ordinary
+  -- expense with its own journal, and has no template depending on it.
+  SELECT coalesce(array_agg(e.id), '{}'::uuid[]) INTO v_journals
+    FROM public.journal_entries e
+   WHERE e.business_id = v_bill.business_id
+     AND e.source_id::text = v_bill.id::text
+     AND e.source_type IN ('expense', 'expense_payment')
+     AND e.status::text IN ('posted', 'reversed');
+
+  IF v_bill.journal_entry_id IS NOT NULL
+     AND NOT (v_bill.journal_entry_id = ANY (v_journals)) THEN
+    v_journals := v_journals || v_bill.journal_entry_id;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.fixed_assets f
+     WHERE f.business_id = v_bill.business_id
+       AND f.purchase_journal_id = ANY (v_journals)
+  ) THEN
+    RETURN QUERY SELECT false, 'void_supplier_bill:linked_fixed_asset'::text,
+      'This document is the acquisition cost of a fixed asset. Void the asset, not the document.'::text,
+      'linked'::text, v_bill.business_id, v_bill.id, v_today,
+      v_purchase, v_payment, v_stock_in;
+    RETURN;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.construction_receipt_bill_allocations a
+     WHERE a.business_id = v_bill.business_id
+       AND a.expense_id = v_bill.id
+  ) OR EXISTS (
+    SELECT 1 FROM public.construction_supplier_invoice_references r
+     WHERE r.business_id = v_bill.business_id
+       AND r.expense_id = v_bill.id
+  ) THEN
+    RETURN QUERY SELECT false, 'void_supplier_bill:linked_construction'::text,
+      'This document is matched to a goods receipt or purchase order in Construction. Unmatch it first.'::text,
+      'linked'::text, v_bill.business_id, v_bill.id, v_today,
+      v_purchase, v_payment, v_stock_in;
+    RETURN;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.medication_batches m
+     WHERE m.business_id = v_bill.business_id
+       AND m.journal_entry_id = ANY (v_journals)
+  ) THEN
+    RETURN QUERY SELECT false, 'void_supplier_bill:linked_medication_batch'::text,
+      'This document received a medication batch. The batch must be reversed first.'::text,
+      'linked'::text, v_bill.business_id, v_bill.id, v_today,
+      v_purchase, v_payment, v_stock_in;
+    RETURN;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.pay_runs pr
+     WHERE pr.business_id = v_bill.business_id
+       AND pr.journal_entry_id = ANY (v_journals)
+  ) OR EXISTS (
+    SELECT 1 FROM public.payroll_runs p
+     WHERE p.business_id = v_bill.business_id
+       AND p.journal_entry_id = ANY (v_journals)
+  ) THEN
+    RETURN QUERY SELECT false, 'void_supplier_bill:linked_payroll'::text,
+      'This document is a payroll posting. Reverse the pay run instead.'::text,
+      'linked'::text, v_bill.business_id, v_bill.id, v_today,
+      v_purchase, v_payment, v_stock_in;
+    RETURN;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.tax_payments t
+     WHERE t.business_id = v_bill.business_id
+       AND t.journal_entry_id = ANY (v_journals)
+  ) THEN
+    RETURN QUERY SELECT false, 'void_supplier_bill:linked_tax_payment'::text,
+      'This document is a tax payment. Reverse the tax payment instead.'::text,
+      'linked'::text, v_bill.business_id, v_bill.id, v_today,
+      v_purchase, v_payment, v_stock_in;
+    RETURN;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.loan_repayments l
+     WHERE l.business_id = v_bill.business_id
+       AND l.journal_entry_id = ANY (v_journals)
+  ) THEN
+    RETURN QUERY SELECT false, 'void_supplier_bill:linked_loan_repayment'::text,
+      'This document is a loan repayment. Reverse the repayment instead.'::text,
+      'linked'::text, v_bill.business_id, v_bill.id, v_today,
+      v_purchase, v_payment, v_stock_in;
+    RETURN;
+  END IF;
+
+  -- A line of this document that has been reconciled to a bank statement is a
+  -- matched transaction. Voiding it would leave the statement matched to a
+  -- journal that no longer says what it said, and the import cannot re-derive
+  -- that -- so the reconciliation must be undone deliberately.
+  IF EXISTS (
+    SELECT 1 FROM public.bank_statement_lines b
+      JOIN public.journal_lines jl ON jl.id = b.journal_line_id
+     WHERE jl.journal_entry_id = ANY (v_journals)
+  ) THEN
+    RETURN QUERY SELECT false, 'void_supplier_bill:linked_bank_transaction'::text,
+      'This document is matched to an imported bank transaction. Unmatch it first.'::text,
+      'linked'::text, v_bill.business_id, v_bill.id, v_today,
+      v_purchase, v_payment, v_stock_in;
+    RETURN;
+  END IF;
+
   -- Stock. Positive source_type 'expense' movements are what this bill put in.
   SELECT coalesce(sum(m.quantity), 0) INTO v_stock_in
     FROM public.stock_movements m
@@ -408,10 +541,18 @@ BEGIN
   END IF;
 
   -- VAT: any non-void return covering the original expense period blocks.
+  --
+  -- The tax_code filter is load-bearing, not decoration. void_invoice restricts
+  -- this to 'vat_standard'; without it, a business that has filed only a PAYE or
+  -- pension return for a month would have every VAT-bearing bill in that month
+  -- refused, in the words "A VAT return has been generated for this period" --
+  -- a statement that would simply be false. Same guard as void_invoice, input
+  -- side, original period, ANY non-void return.
   IF coalesce(v_bill.vat_amount, 0) > 0.005 THEN
     IF EXISTS (
       SELECT 1 FROM public.tax_returns t
        WHERE t.business_id = v_bill.business_id
+         AND t.tax_code = 'vat_standard'
          AND t.status::text <> 'void'
          AND v_bill.expense_date BETWEEN t.period_start AND t.period_end
     ) THEN

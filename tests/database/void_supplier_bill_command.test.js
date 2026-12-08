@@ -305,6 +305,9 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
 
     if (purchase) {
       await c.query(`update public.expenses set journal_entry_id=$2 where id=$1`, [bill.id, purchase]);
+      // Reflect the update on the returned row: callers link on this, and a null
+      // here makes a link guard look absent.
+      bill.journal_entry_id = purchase;
     }
 
     if (paid && type !== 'receipt') {
@@ -806,6 +809,217 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
       r.ok && r.out.refusal_code === 'void_supplier_bill:authority', r.out && r.out.refusal_code);
     check('receipt, viewer: writes nothing',
       JSON.stringify(before) === JSON.stringify(await counts()));
+  }
+
+  // ── linked records: another record holds this document ──────────────────
+  //
+  // Each link type is a separate refusal. All of them mean one thing -- another
+  // record points at this document, and voiding it would leave that record
+  // pointing at a void -- but the screen has to name which record is holding it.
+  {
+    const cases = [
+      {
+        code: 'void_supplier_bill:linked_fixed_asset',
+        make: async (bill) => {
+          await c.query(
+            `insert into public.asset_categories
+               (business_id, name, depreciation_method, useful_life_years, residual_percent)
+             values ($1,'Test category','straight_line',5,0)`, [BIZ]);
+          await c.query(
+            `insert into public.fixed_assets
+               (business_id, asset_number, name, acquisition_date, acquisition_cost,
+                depreciation_start_date, purchase_journal_id, is_depreciable,
+                accumulated_depreciation, net_book_value, depreciable_amount,
+                residual_value, depreciation_method, status, category_id)
+             values ($1,$2,'Linked asset',current_date,100,current_date,$3,false,
+                     0,100,100,0,'straight_line','active',
+                     (select cat.id from public.asset_categories cat
+                       where cat.business_id = $1 limit 1))`,
+            [BIZ, 'FA-' + Math.random().toString(36).slice(2, 8), bill.journal_entry_id]);
+        },
+      },
+      {
+        code: 'void_supplier_bill:linked_construction',
+        make: async (bill) => c.query(
+          `insert into public.construction_supplier_invoice_references
+             (business_id, supplier_contact_id, expense_id, reference_raw,
+              reference_normalized, recorded_by)
+           values ($1,$2,$3,$4,public._ledgr_construction_normalize_reference($4),$5)`,
+          [BIZ, SUPPLIER, bill.id, 'INV-LINK-' + Math.random().toString(36).slice(2, 7), U.owner]),
+      },
+      {
+        code: 'void_supplier_bill:linked_medication_batch',
+        make: async (bill) => c.query(
+          `insert into public.medication_batches
+             (business_id, medication_name, batch_number, expiry_date, journal_entry_id)
+           values ($1,'Linked med',$2,current_date + 90,$3)`,
+          [BIZ, 'MB-' + Math.random().toString(36).slice(2, 8), bill.journal_entry_id]),
+      },
+      {
+        code: 'void_supplier_bill:linked_payroll',
+        make: async (bill) => c.query(
+          `insert into public.pay_runs
+             (business_id, period_start, period_end, pay_date, journal_entry_id)
+           values ($1,current_date - 30,current_date,current_date,$2)`,
+          [BIZ, bill.journal_entry_id]),
+      },
+      {
+        code: 'void_supplier_bill:linked_tax_payment',
+        make: async (bill) => {
+          await c.query(
+            `insert into public.tax_returns
+               (business_id, tax_code, period_label, period_start, period_end, due_date, status)
+             values ($1,'paye','P'||to_char(current_date,'YYYYMM')||'-'||substr(md5(random()::text),1,6),current_date,current_date,current_date + 30,'pending')`, [BIZ]);
+          await c.query(
+            `insert into public.tax_payments
+               (business_id, tax_return_id, amount, journal_entry_id)
+             values ($1, (select id from public.tax_returns where business_id=$1
+                           order by created_at desc limit 1), 10, $2)`,
+            [BIZ, bill.journal_entry_id]);
+        },
+      },
+      {
+        code: 'void_supplier_bill:linked_loan_repayment',
+        make: async (bill) => {
+          let loan = await one(`select id from public.loans where business_id=$1 limit 1`, [BIZ]);
+          if (!loan) {
+            loan = await one(
+              `insert into public.loans
+                 (business_id, lender_name, loan_account_id, principal_amount, start_date)
+               values ($1,'Test lender',(select id from public.accounts
+                                          where business_id=$1 limit 1),100,current_date)
+               returning id`, [BIZ]);
+          }
+          await c.query(
+            `insert into public.loan_repayments
+               (business_id, loan_id, repayment_date, amount, principal_portion,
+                interest_portion, journal_entry_id)
+             values ($1,$2,current_date,10,10,0,$3)`,
+            [BIZ, loan.id, bill.journal_entry_id]);
+        },
+      },
+      {
+        code: 'void_supplier_bill:linked_bank_transaction',
+        make: async (bill) => {
+          await c.query(
+            `insert into public.bank_statements
+               (business_id, account_id, statement_date, opening_balance, closing_balance, source)
+             select $1, a.id, current_date, 0, 0, 'manual' from public.accounts a
+              where a.business_id=$1 and (a.is_bank_account or a.code like '11%') limit 1`,
+            [BIZ]);
+          await c.query(
+            `insert into public.bank_statement_lines
+               (statement_id, business_id, transaction_date, description,
+                credit_amount, debit_amount, is_reconciled, journal_line_id)
+             select s.id, $1, current_date, 'Imported line', 10, 0, true, jl.id
+               from public.bank_statements s
+               join public.journal_lines jl on jl.journal_entry_id = $2
+              where s.business_id = $1 order by s.created_at desc limit 1`,
+            [BIZ, bill.journal_entry_id]);
+        },
+      },
+    ];
+
+    for (const { code, make } of cases) {
+      const { bill } = await mkBill({ type: 'bill', qty: 2, cost: 10 });
+      await make(bill);
+      const before = await counts();
+
+      const e1 = await asRole('authenticated', U.owner,
+        () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+      check(`${code}: eligibility refuses`,
+        e1.ok && e1.out.eligible === false && e1.out.refusal_code === code,
+        e1.out && e1.out.refusal_code);
+
+      const r = await asRole('authenticated', U.owner,
+        () => one(`select * from public.void_supplier_bill($1,$2,'entered_in_error','Linked',current_date)`,
+          [bill.id, 'linked-' + Math.random().toString(36).slice(2, 8)]),
+        true);
+      check(`${code}: command refuses`, r.ok === false, r.ok ? 'WROTE' : '');
+      if (!r.ok) {
+        check(`${code}: refusal code matches`,
+          (r.error && r.error.message || '').includes(code), r.error && r.error.message);
+      }
+
+      const st = await one(`select status::text from public.expenses where id=$1`, [bill.id]);
+      check(`${code}: document still not void`, st.status !== 'void', st.status);
+      check(`${code}: writes nothing`,
+        JSON.stringify(before) === JSON.stringify(await counts()));
+    }
+  }
+
+  // A receipt is subject to the same links: a purchase journal is a purchase
+  // journal, whichever expense_type says it is.
+  {
+    const { bill } = await mkBill({ type: 'receipt', qty: 2, cost: 10 });
+    await c.query(
+      `insert into public.medication_batches
+         (business_id, medication_name, batch_number, expiry_date, journal_entry_id)
+       values ($1,'Linked med',$2,current_date + 90,$3)`,
+      [BIZ, 'MB-' + Math.random().toString(36).slice(2, 8), bill.journal_entry_id]);
+    const before = await counts();
+    const r = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('receipt linked to a medication batch: refused',
+      r.ok && r.out.refusal_code === 'void_supplier_bill:linked_medication_batch',
+      r.out && r.out.refusal_code);
+    check('receipt linked to a medication batch: writes nothing',
+      JSON.stringify(before) === JSON.stringify(await counts()));
+  }
+
+  // ── the VAT guard matches void_invoice ──────────────────────────────────
+  {
+    // A PAYE return covering the period must NOT block a VAT-bearing bill: it is
+    // not a VAT return, and saying "A VAT return has been generated for this
+    // period" would be false. Production has exactly this shape -- 12 non-void
+    // paye/tpr_pension returns -- so getting it wrong would refuse every
+    // VAT-bearing bill in those months.
+    const { bill } = await mkBill({ type: 'bill', qty: 2, cost: 10, vat: 5 });
+    await c.query(
+      `insert into public.tax_returns
+         (business_id, tax_code, period_label, period_start, period_end, due_date, status)
+       values ($1,'paye','P'||to_char(current_date,'YYYYMM')||'-'||substr(md5(random()::text),1,6),current_date,current_date,current_date + 30,'pending')`, [BIZ]);
+
+    const r1 = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('VAT bill, PAYE return for the period: NOT refused as vat_open',
+      r1.ok && r1.out.refusal_code !== 'void_supplier_bill:vat_open',
+      r1.out && r1.out.refusal_code);
+
+    // A real VAT return for the period must block it.
+    await c.query(
+      `insert into public.tax_returns
+         (business_id, tax_code, period_label, period_start, period_end, due_date, status)
+       values ($1,'vat_standard','V'||to_char(current_date,'YYYYMM')||'-'||substr(md5(random()::text),1,6),current_date,current_date,current_date + 30,'pending')`, [BIZ]);
+    const before = await counts();
+    const r2 = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('VAT bill, VAT return for the period: refused as vat_open',
+      r2.ok && r2.out.refusal_code === 'void_supplier_bill:vat_open',
+      r2.out && r2.out.refusal_code);
+    check('VAT bill, VAT return for the period: writes nothing',
+      JSON.stringify(before) === JSON.stringify(await counts()));
+
+    // A VOID VAT return does not block: any NON-VOID return does.
+    await c.query(
+      `update public.tax_returns set status='void'
+        where business_id=$1 and tax_code='vat_standard'`, [BIZ]);
+    const r3 = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [bill.id]));
+    check('VAT bill, only a VOID VAT return: not refused as vat_open',
+      r3.ok && r3.out.refusal_code !== 'void_supplier_bill:vat_open',
+      r3.out && r3.out.refusal_code);
+
+    // A bill with no VAT is never refused on VAT, whatever returns exist.
+    const { bill: noVat } = await mkBill({ type: 'bill', qty: 2, cost: 10, vat: 0 });
+    await c.query(
+      `update public.tax_returns set status='pending'
+        where business_id=$1 and tax_code='vat_standard'`, [BIZ]);
+    const r4 = await asRole('authenticated', U.owner,
+      () => one(`select * from public.supplier_bill_void_eligibility($1)`, [noVat.id]));
+    check('no-VAT bill with a VAT return for the period: not refused as vat_open',
+      r4.ok && r4.out.refusal_code !== 'void_supplier_bill:vat_open',
+      r4.out && r4.out.refusal_code);
   }
 
   // ── injected failure rolls the whole command back ────────────────────────
