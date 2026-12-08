@@ -75,9 +75,8 @@ const contracts: Contract[] = [
   {
     name: 'phase10_remediation.test.js',
     id: 'LEGACY.PORT.PHASE10-REMEDIATION',
-    expected: 'The historical remediation scenario either completes on the current schema or is explicitly held while its destructive legacy-shape setup is ported.',
-    blockedBy: /(cannot drop column amount_due|invoice-approval-required)/i,
-    blockReason: 'The scenario assumes mutable invoice-line and removable-column shapes that later current controls/views intentionally supersede; update its fixture contract before release use.',
+    expected: 'The Phase 10 remediation holds on the current schema: amount_due is maintained by trigger and repaired by backfill, a GENERATED amount_due column installs no trigger and drops a leftover one from a partial apply, negative quantities and prices are refused database-side (23514 or the later 42501 posted-invoice guard), and journal numbers stay unique under concurrent allocation.',
+    passMarker: 'PHASE 10 REMEDIATION TESTS',
   },
   {
     name: 'pos_sale_rpc.test.js',
@@ -188,16 +187,69 @@ const contracts: Contract[] = [
   {
     name: 'view_reconstruction.test.js',
     id: 'LEGACY.PORT.VIEW-RECONSTRUCTION',
-    expected: 'The historical view scenario either completes with a clock-relative ageing fixture or is explicitly held for that fixture port.',
-    blockedBy: /FAIL ar ageing/i,
-    blockReason: 'The ageing assertion uses a historical fixed date that no longer matches the local clock; make its dates clock-relative before release use.',
+    expected: 'The reconstructed views behave: v_ar_ageing returns exactly the one open invoice in the 31-60 bucket with its contact and amount due (fixture dates are clock-relative, so the bucket cannot age out), the paid and draft invoices stay excluded, and v_reorder_alerts reports only products at or below their reorder level.',
+    passMarker: '8B.2 VIEW FUNCTIONAL TESTS COMPLETE',
   },
 ];
 
+/*
+ * STRUCTURAL GUARD 1 — every standalone database script is registered.
+ *
+ * This used to be a bare equality check that threw during module load. A throw
+ * during load does not fail the suite: run.mjs records HARNESS.EXECUTION as
+ * BLOCKED and CI treated exit 2 as green, so for a day NOTHING in this file ran
+ * and nine ports were broken behind a green tick. PR #410's merge dropped two
+ * entries from this list -- the exact case this guard exists for -- and the
+ * only signal was silence.
+ *
+ * It is now reported two ways, both loud: a module-load throw (so a developer
+ * running vitest sees it immediately) AND a named outcome that cannot be
+ * mistaken for a pass. Keep the throw; the point is that it is no longer the
+ * ONLY signal.
+ */
 const discovered = legacyDatabaseScripts();
-if (JSON.stringify(discovered) !== JSON.stringify(contracts.map(({ name }) => name).sort())) {
-  throw new Error('Legacy database port manifest does not cover the current standalone database scripts.');
+const registered = contracts.map(({ name }) => name).sort();
+export const portManifestGaps = {
+  unregistered: discovered.filter((name) => !registered.includes(name)),
+  missing: registered.filter((name) => !discovered.includes(name)),
+  duplicated: registered.filter((name, index) => registered.indexOf(name) !== index),
+};
+export const portManifestCovers = portManifestGaps.unregistered.length === 0
+  && portManifestGaps.missing.length === 0
+  && portManifestGaps.duplicated.length === 0;
+if (!portManifestCovers) {
+  throw new Error(
+    'Legacy database port manifest does not cover the current standalone database scripts: '
+    + JSON.stringify(portManifestGaps),
+  );
 }
+
+/*
+ * STRUCTURAL GUARD 2 — zero executed ports is a failure, not a pass.
+ *
+ * Assertion #0 of this suite. If the loop below ever executes nothing (a
+ * rename, an over-eager filter, a timeout swallowing every contract), this
+ * fails rather than reporting an empty green run.
+ */
+test(
+  {
+    id: 'LEGACY.PORT.MANIFEST-COMPLETE',
+    expected: `Every file in tests/database is registered exactly once in this manifest (${contracts.length} contracts), and at least one port actually executes.`,
+    source: 'tests/release/legacy-database-ports.test.ts',
+    remediation: 'R13-LEGACY-PORT',
+    layer: 'static manifest check over the working tree',
+    productionVerificationRequired: false,
+  },
+  () => {
+    expect(portManifestGaps.unregistered).toEqual([]);
+    expect(portManifestGaps.missing).toEqual([]);
+    expect(portManifestGaps.duplicated).toEqual([]);
+    expect(contracts.length).toBeGreaterThan(0);
+    expect(discovered.length).toBeGreaterThan(0);
+    // The list the runner will iterate is the list we just validated.
+    expect(discovered).toEqual(registered);
+  },
+);
 
 const meta = (contract: Contract) => ({
   id: contract.id,
