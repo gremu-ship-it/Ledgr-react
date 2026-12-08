@@ -87,10 +87,10 @@ production.
 | function | what production runs | behavioural difference | direction |
 | --- | --- | --- | --- |
 | `_ledgr_apply_stock_movement_balance` | **out-of-band edit** | Live has a `track_inventory` early-exit guard ("skip balance updates for products that don't track inventory"). That guard exists in **no commit**: `git log -S v_track_inventory --all` is empty. Live therefore skips balance propagation for non-inventory products; the repository always applies the delta. Service lines never create phantom `inventory_balances` rows on production, but would from `main`. | **Adopt production's body into the repository** (decided). It is the safer of the two. |
-| `can_write_business_data` | **live is wider** | Live allows `cashier`, `manager`, `stock_clerk`; the repository's R04 tier does not. Live equals the add-commit `b5e9714` exactly. | **Move production to the repository's role set** (decided), separate change. |
+| `can_write_business_data` | **live is NARROWER** | Corrected 2026-12-07. Live's body lists 15 roles and deliberately omits `cashier`, `manager` and `stock_clerk`. The repository lists 18 and includes all three, plus `inventory_manager`, `sales_clerk` and `manager` are shared. The earlier entry here said "live is wider" and that live equals `b5e9714`; both were wrong, and the direction was backwards. | **Repo moves to live's 15** (decided) in a new migration, a no-op on production. Per-role write access for cashier/manager/stock_clerk is a later design, tracked as one backlog row. |
 | `generate_invoice_from_valuation` | **earlier migration** `20261031000001` | Production resolves the billing contact by **name** bridge; the repository uses the `client_id` FK. Live invoices cannot follow a renamed client. | **Fold into the issue-invoice work** (decided). Cause in §4. |
-| `set_user_business_access` | **as-applied** `31c2a9b` | Live reads `request.jwt.claim.role` directly; the repository uses `auth.role()`. A service-role call whose claim arrives only in the claims JSON is refused by production. | Restored by #409. |
-| `diagnose_user_login` | **as-applied** `31c2a9b` | Same guard difference. Diagnostic RPC, narrower blast radius. | Restored by #409. |
+| `set_user_business_access` | **as-applied** `31c2a9b` | Live reads `request.jwt.claim.role` directly -- no `auth.role()`, no `auth.jwt()`. #409 installs a guard that coalesces the GUC, `auth.role()` and `auth.jwt()`, which is a **widening**: it adds the claims-JSON paths to the GUC the live body already accepts, so it can only admit callers production currently refuses. Verified against live `pg_proc` 2026-12-07. | Landed by #409; the widening is deliberate, not a like-for-like restore. |
+| `diagnose_user_login` | **as-applied** `31c2a9b` | Same guard difference, same widening. Diagnostic RPC, narrower blast radius. | Landed by #409. |
 | `update_task_progress` | **unknown origin** | **None.** Semantically identical: same guards, same status mapping, same update. Differs only by layout, `public.` qualification and whitespace, and no commit produces the live form. | **No action** — formatting noise. Recorded so the count is honest. |
 | `record_invoice_payment` | dynamic patch `20270110000000` | **None.** | **No action** — not drift (§2). |
 | `record_expense_payment` | dynamic patch `20270110000000` | **None.** | **No action** — not drift (§2). |
@@ -244,3 +244,39 @@ construction_change_orders +96/−72 · payroll_full_cycle +1/−1 ·
 guard_document_lifecycle_journal_reversal +17/−162 ·
 journal_document_control_eligibility +264/−65 · set_user_business_access_incident
 +12/−2 · revoke_anon_execute_all_functions +370/−182
+
+## Corrections made 2026-12-07
+
+Recorded rather than silently edited, because two of these changed a decision.
+
+**`can_write_business_data` direction was backwards.** The earlier entry
+claimed live was wider and matched `b5e9714`. Measured on live `pg_proc`: 15
+roles, with `cashier`, `manager` and `stock_clerk` deliberately absent. The
+repository has those three and therefore grants master-data writes that
+production refuses. The consequence is the one already reflected in the
+decision log -- the repository moves down to live's set, and the alignment is a
+no-op on production -- but for the opposite reason to the one recorded.
+
+**A stock clerk cannot write stock movements on production.** An earlier note
+in the working files said a stock clerk could insert them. That is wrong.
+`stock_movements` INSERT has a single permissive policy,
+`stock_movements_writer_insert`, predicated on
+`can_write_business_data(business_id) AND can_access_location(...)`. Production's
+`can_write_business_data` excludes `stock_clerk`, and the guard trigger
+`_ledgr_guard_stock_movement_insert` tests no helper at all. The transfer RPCs
+`dispatch_stock_transfer_atomically` and
+`confirm_stock_transfer_receipt_atomically` both call
+`can_write_business_data` internally, so a stock clerk cannot dispatch or
+confirm a transfer either. Movement rows reach the table through
+`SECURITY DEFINER` execution as the function owner, not as the clerk.
+
+**"Admitted, then stopped by a constraint" is withdrawn.** Five tables
+(`bank_accounts`, `bank_reconciliation_matches`,
+`bank_statement_import_metadata`, `exchange_rates`, `pos_settings`) were listed
+as admitting a write that a constraint then blocked. All five require columns
+with no default, so a minimal test row failed `NOT NULL` -- and Postgres checks
+that before RLS is consulted. The result said nothing about the policy. Re-derived
+from the predicates: four of the five refuse cashier/manager/stock_clerk through
+`can_write_business_data`. `exchange_rates` genuinely admits them through
+`exchange_rates_business_write` (active membership, no role test); that is a real
+defect, filed as B-02.

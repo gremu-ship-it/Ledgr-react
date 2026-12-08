@@ -39,6 +39,20 @@ dev-dist/
 # R13 disposable test evidence (sanitized; retained by CI separately)
 .cache/
 
+# Embedded Postgres data directories written by the legacy migration harnesses.
+# A harness pointed at a data dir inside the checkout (LEDGR_LEGACY_DATA_DIR left
+# unset and a CWD-relative default) will otherwise drop an entire cluster -- tens
+# of thousands of files -- into the working tree, where a `git add -A` picks it
+# up. Nothing tracked lives at these paths; src/components/data/ and
+# website/src/data/ are unaffected because these anchors are root-relative.
+/data/
+/pgtest/
+/pgb01/
+/.pgdata/
+PG_VERSION
+postmaster.pid
+postmaster.opts
+
 # IC 2026-09-25 P9: release manifest written by scripts/ci/release-manifest.mjs (uploaded as a CI artifact)
 artifacts/release/
 

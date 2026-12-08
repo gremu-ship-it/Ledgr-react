@@ -162,6 +162,18 @@ const contracts: Contract[] = [
     passMarker: 'BU INSERT SELF DROP TESTS COMPLETE: 32 passed, 0 failed',
   },
   {
+    name: 'closed_period_payment.test.js',
+    id: 'LEGACY.PORT.CLOSED-PERIOD-PAYMENT',
+    expected: 'A payment dated inside a closed accounting period is refused at the table by trg_aa_period_lock (_ledgr_period_guard, keyed on payment_date) with 22023 and a period-closed message, while the same insert dated in an open period is accepted; re-dating an existing payment into the closed period is refused; and _ledgr_assert_period_open itself raises 22023 for a closed date and passes an open one.',
+    passMarker: 'CLOSED PERIOD PAYMENT TESTS COMPLETE: 17 passed, 0 failed',
+  },
+  {
+    name: 'cwbd_production_body.test.js',
+    id: 'LEGACY.PORT.CWBD-PRODUCTION-BODY',
+    expected: 'Installing production\'s 15-role can_write_business_data body refuses master-data writes for cashier, manager and stock_clerk on every table whose write policy calls it, while can_operate_pos still admits the cashier and manager to the till and stock/read paths stay open; restoring the repository body re-admits the cashier.',
+    passMarker: 'CWBD PRODUCTION-BODY TESTS COMPLETE: 12 passed, 0 failed',
+  },
+  {
     name: 'read_view_isolation.test.js',
     id: 'LEGACY.PORT.READ-VIEW-ISOLATION',
     expected: 'With hosted public-schema default grants applied locally, business_members / v_asset_register / v_reorder_alerts are closed to anon+PUBLIC, business_members accepts no signed-in write, all three run as security_invoker with own-organisation and branch-scope rows only, the 12 business_members policies still gate manufacturing writes for members and refuse non-members, and login, a POS sale and a quick sale still work.',

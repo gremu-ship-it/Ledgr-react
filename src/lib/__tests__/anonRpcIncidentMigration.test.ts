@@ -70,13 +70,18 @@ describe('anon RPC incident migration contract (20270205000000)', () => {
     const body = codeLines.join('\n');
     expect(body).toMatch(/IF session_user <> 'postgres'/);
     expect(body).not.toMatch(/current_user/);
-    // 20270205000000 is pinned to its AS-APPLIED bytes, which read the role GUC
-    // directly. The refinement to a coalescing read moved to 20270207000001, so
-    // this file must NOT contain it -- if it reappears here, someone has edited
-    // an applied migration again, which is the failure mode this work exists to
-    // close.
-    expect(body).not.toMatch(/auth\.role\(\)/);
-    expect(body).toMatch(/current_setting\('request\.jwt\.claim\.role'/);
+    // 20270205000000 is pinned to its AS-APPLIED bytes by the manifest, and
+    // those bytes guard on auth.role(), not on the GUC directly. Asserting the
+    // GUC here would describe a file state that never ran: an earlier version of
+    // this assertion did exactly that, and only passed because the file had been
+    // edited in place -- the failure mode this work exists to close.
+    //
+    // The role resolution is still single-source here on purpose. Production now
+    // carries the three-way coalesce (GUC, claims JSON, auth.jwt()), delivered by
+    // 20270207000001; that is where the richer form belongs, and asserting it
+    // against THIS file is what created the conflict that broke main.
+    expect(body).toMatch(/auth\.role\(\)/);
+    expect(body).not.toMatch(/auth\.jwt\(\)/);
     expect(body).toMatch(/public\.is_platform_admin\(auth\.uid\(\)\)/);
     // Both functions carry the guard.
     expect((body.match(/IF session_user <> 'postgres'/g) || [])).toHaveLength(2);

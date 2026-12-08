@@ -127,8 +127,13 @@ BEGIN
   -- re-created, and so a signed-in non-admin cannot reach it either.
   -- session_user, NOT current_user: inside SECURITY DEFINER current_user is the
   -- function owner (postgres), so a current_user test would always pass.
+  -- auth.role() rather than reading request.jwt.claim.role directly: on this
+  -- project auth.role() itself prefers the request.jwt.claim.role GUC and falls
+  -- back to request.jwt.claims JSON, and the GoTrue/Gotrue-compat layer sets
+  -- the claims JSON for some connection modes. Reading the GUC directly would
+  -- miss those and treat a service-role call as unauthorised.
   IF session_user <> 'postgres'
-     AND coalesce(current_setting('request.jwt.claim.role', true), '') <> 'service_role'
+     AND coalesce(auth.role(), '') <> 'service_role'
      AND NOT public.is_platform_admin(auth.uid()) THEN
     RAISE EXCEPTION USING
       ERRCODE = '42501',
@@ -285,8 +290,13 @@ BEGIN
   -- re-created, and so a signed-in non-admin cannot reach it either.
   -- session_user, NOT current_user: inside SECURITY DEFINER current_user is the
   -- function owner (postgres), so a current_user test would always pass.
+  -- auth.role() rather than reading request.jwt.claim.role directly: on this
+  -- project auth.role() itself prefers the request.jwt.claim.role GUC and falls
+  -- back to request.jwt.claims JSON, and the GoTrue/Gotrue-compat layer sets
+  -- the claims JSON for some connection modes. Reading the GUC directly would
+  -- miss those and treat a service-role call as unauthorised.
   IF session_user <> 'postgres'
-     AND coalesce(current_setting('request.jwt.claim.role', true), '') <> 'service_role'
+     AND coalesce(auth.role(), '') <> 'service_role'
      AND NOT public.is_platform_admin(auth.uid()) THEN
     RAISE EXCEPTION USING
       ERRCODE = '42501',
