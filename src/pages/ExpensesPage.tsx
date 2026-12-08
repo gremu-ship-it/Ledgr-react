@@ -1561,22 +1561,37 @@ function outstandingOnBill(expense: Row<'expenses'>): number {
 }
 
 /**
- * Whether the Void button is worth offering for this row.
+ * Whether the Void button is offered for this row.
  *
  * This is a DISPLAY filter only. The decision that matters is taken server-side
  * in supplier_bill_void_eligibility, and the dialog renders whatever it says —
  * including a refusal for a row that looked voidable here. Keeping the two
  * apart means a change to the authority rule cannot be silently bypassed by a
  * stale client.
+ *
+ * It is deliberately NOT gated on `amount_paid`: a Quick Expense bill is paid
+ * with no expense_payments row, and an earlier version of this predicate hid
+ * the button on any amount paid. That is the same defect that removed the Void
+ * button from every Quick Income invoice, and it would have shipped here too.
+ * Whether a paid bill can actually be voided is the server's answer, not a
+ * client-side guess.
  */
-function canVoidBill(exp: Row<'expenses'>): boolean {
+function canVoidBill(exp: Row<'expenses'>, role: string | null | undefined): boolean {
+  if (!roleMayVoidBills(role)) return false;
   if (exp.expense_type !== 'bill') return false;
   if (exp.status === 'void') return false;
-  if (Number(exp.amount_paid ?? 0) > 0.005) return false;
   return true;
 }
 
-function ExpenseList({ businessId }: { businessId: string }) {
+/** Roles the bill void command itself accepts. Kept in step with the SQL gate. */
+const VOID_BILL_ROLES = ['owner', 'admin', 'accountant'] as const;
+
+function roleMayVoidBills(role: string | null | undefined): boolean {
+  if (!role) return false;
+  return (VOID_BILL_ROLES as readonly string[]).includes(role);
+}
+
+function ExpenseList({ businessId, role }: { businessId: string; role: string | null | undefined }) {
   const queryClient = useQueryClient();
   const isMobile = useIsMobile();
   const { thClass, tdClass } = useDensity();
@@ -1728,7 +1743,7 @@ function ExpenseList({ businessId }: { businessId: string }) {
                             <CheckCircle className="h-3 w-3" /> Posted
                           </span>
                         )}
-                        {canVoidBill(exp) && (
+                        {canVoidBill(exp, role) && (
                           <button
                             onClick={() => setVoidingBill(exp)}
                             className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 hover:bg-red-100"
@@ -1862,7 +1877,7 @@ export function ExpensesPage() {
 
       {tab === 'quick'   && <QuickExpenseTab   businessId={businessId} onSuccess={() => setTab('list')} />}
       {tab === 'expense' && <ExpenseBuilderTab  businessId={businessId} onSuccess={() => setTab('list')} />}
-      {tab === 'list'    && (hasExpenses ? <ExpenseList businessId={businessId} /> : <ExpenseEmptyState onRecord={() => setTab('quick')} />)}
+      {tab === 'list'    && (hasExpenses ? <ExpenseList businessId={businessId} role={currentBusiness?.role} /> : <ExpenseEmptyState onRecord={() => setTab('quick')} />)}
     </div>
   );
 }
