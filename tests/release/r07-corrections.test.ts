@@ -86,10 +86,18 @@ test(meta('R07.APPROVAL.SERVER-COMMAND-SURFACE', 'The correction surface is serv
   // Explicit Phase 6 RPCs and the role/branch-scoped journal reversal command;
   // any other approval/correction-shaped function still fails.
   const phase6Allowlist = ['approve_leave_request', 'reverse_pay_run', 'reverse_journal_entry', 'void_cash_deposit'];
+  // Document correction (PR 2, 20270209000000) adds one non-POS void command and
+  // its read-only eligibility gate, deliberately and enumerated here. It is a
+  // separate namespace from the POS correction/token surface: it takes a
+  // business invoice, posts reversing mirrors, and neither reads nor writes an
+  // approval token. Listing it keeps this test's actual guarantee — that no
+  // UNDOCUMENTED correction-shaped entrypoint appears — intact.
+  const documentCorrection = ['void_invoice', 'invoice_void_eligibility'];
   expect(hits.sort()).toEqual([
     '_ledgr_consume_pos_approval','_ledgr_correction_preflight','authorize_pos_approval',
     'refund_pos_sale_command','request_pos_approval','void_pos_sale_command',
     ...invoiceApproval, ...constructionPolicy, ...p4cWorkflows, ...phase6Allowlist,
+    ...documentCorrection,
 
   ].sort());
 });
