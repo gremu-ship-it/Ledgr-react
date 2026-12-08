@@ -191,6 +191,12 @@ const contracts: Contract[] = [
     passMarker: 'VIEW ISOLATION TESTS COMPLETE: 51 passed, 0 failed',
   },
   {
+    name: 'void_invoice_command.test.js',
+    id: 'LEGACY.PORT.VOID-INVOICE-COMMAND',
+    expected: 'void_invoice and invoice_void_eligibility are executable by authenticated and service_role only, never PUBLIC or anon; every role probe runs through SET SESSION AUTHORIZATION authenticator then SET ROLE; a member of another organisation gets byte-identical eligibility output for a real invoice and a random UUID; viewer, POS, row-backed-paid, missing-COGS, open-VAT-return and closed-period refusals each write nothing; a Quick Income void posts exactly three mirrors, one audit row and one idempotency row, cancels every original line per account, returns stock to the original location at the original cost, and a replay returns already_processed without adding a row; an injected failure rolls back journals, stock, document state and audit; and a competing client key on a locked invoice posts no partial mirrors.',
+    passMarker: 'VOID INVOICE TESTS COMPLETE',
+  },
+  {
     name: 'view_reconstruction.test.js',
     id: 'LEGACY.PORT.VIEW-RECONSTRUCTION',
     expected: 'The reconstructed views behave: v_ar_ageing returns exactly the one open invoice in the 31-60 bucket with its contact and amount due (fixture dates are clock-relative, so the bucket cannot age out), the paid and draft invoices stay excluded, and v_reorder_alerts reports only products at or below their reorder level.',
