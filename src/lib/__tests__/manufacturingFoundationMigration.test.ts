@@ -156,6 +156,9 @@ describe('manufacturing foundation migration contract', () => {
       // Supplier-bill correction (PR 4): the non-POS expenditure void command
       // and its read-only eligibility gate.
       '20270210000000',
+      // Stock rule: on-hand must cover the document quantity in BOTH books, and
+      // the command takes its stock locks after the document row.
+      '20270211000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);
