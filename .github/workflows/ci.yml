@@ -215,6 +215,22 @@ jobs:
           fi
           echo "void_supplier_bill_command.test.js: 149 assertions pass in BOTH DB profiles"
 
+      # The journal resolver reads stock_movements.source_id on the same path,
+      # so the same second-profile run applies: text in the repository schema,
+      # uuid on the live database, and a ::text cast passes one and fails the
+      # other.
+      - name: Run the journal-resolution port in the live UUID-shape profile
+        run: |
+          set +e
+          LEDGR_R13_LIVE_UUID_SHAPE=1 node tests/release/legacy-database-runner.mjs void_invoice_journal_resolution.test.js
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=void_invoice_journal_resolution under LEDGR_R13_LIVE_UUID_SHAPE=1::the resolver failed in production's column shape"
+            exit 1
+          fi
+          echo "void_invoice_journal_resolution.test.js: 93 assertions pass in BOTH DB profiles"
+
       - name: Run per-PR healthcare gate (types + RPC smoke + fast RLS subset via tests/release/database.mjs)
         run: |
           node scripts/database/generate-db-types.mjs --check
