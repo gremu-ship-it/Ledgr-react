@@ -152,7 +152,7 @@ describe('apply-cron-jobs.sh verification', () => {
 // ── deploy.yml ──────────────────────────────────────────────────────────────
 describe('deploy.yml: post-migration maintenance cannot strand the frontend', () => {
   for (const env of ['staging', 'production'] as const) {
-    it(`${env}: the frontend is gated on build + migrate + verified target + edge functions only`, () => {
+    it(`${env}: the frontend is gated on build + migrate + a verified target, and nothing else`, () => {
       const gate = ifOf(step(env, 'frontend'));
       for (const cond of [
         'always()',
@@ -160,12 +160,24 @@ describe('deploy.yml: post-migration maintenance cannot strand the frontend', ()
         "steps.build.outcome == 'success'",
         "steps.migrate.outcome == 'success'",
         "steps.verify_migration.outcome == 'success'",
-        "steps.edge.outcome == 'success'",
       ]) {
         expect(gate, `frontend gate lacks ${cond}`).toContain(cond);
       }
       expect(gate).not.toContain('steps.cron');
       expect(gate).not.toMatch(/\|\|/);
+    });
+
+    it(`${env}: a failed Edge Function deploy does not hold the frontend back`, () => {
+      // 2026-12-09: `supabase db push` applied 20270212000000, the function
+      // step then failed on a CDN fetch, and this gate stranded the frontend on
+      // the previous release — the exact skew the ordering above exists to
+      // prevent. Edge Functions are forward-only and re-runnable, and no
+      // frontend feature depends on a specific function build, so the frontend
+      // gate must not name it.
+      expect(ifOf(step(env, 'frontend'))).not.toContain('steps.edge');
+      // It is still recorded, and the step still fails the run.
+      expect(job(env)).toContain('OUT_EDGE: ${{ steps.edge.outcome }}');
+      expect(runBlock(step(env, 'edge'))).toMatch(/exit 1/);
     });
 
     it(`${env}: every step the gate names exists, before the frontend`, () => {

@@ -30,14 +30,20 @@ const manifest = {
   },
   recordedAt: new Date().toISOString(),
 };
-const backendMoved = manifest.stages.migrate === 'success' || manifest.stages.edgeFunctions === 'success';
+// A function deploy is forward-only and re-runnable from any commit, and no
+// frontend feature depends on a particular function build. Only a MIGRATION
+// creates the one-way skew that matters: the new client writes columns and
+// calls functions that exist solely after `db push`. Deploying the frontend
+// while the DB is behind is the dangerous direction; deploying it while a
+// function is one build stale is not, so edgeFunctions is recorded in the
+// manifest and can fail the run, but it does not define a mixed-version state.
+const backendMoved = manifest.stages.migrate === 'success';
 const frontendOk = manifest.stages.frontend === 'success';
 const frontendVerified = manifest.stages.frontendVersionCheck === 'success';
 manifest.mixedVersion = backendMoved && (!frontendOk || !frontendVerified);
 manifest.verdict = frontendOk && frontendVerified
   && manifest.stages.migrate === 'success'
   && manifest.stages.verifyMigrationTarget === 'success'
-  && manifest.stages.edgeFunctions === 'success'
   ? 'RELEASED' : manifest.mixedVersion ? 'MIXED-VERSION — FRONTEND NOT UPDATED/VERIFIED' : 'FAILED';
 manifest.failedStages = Object.entries(manifest.stages)
   .filter(([, value]) => value === 'failure')
