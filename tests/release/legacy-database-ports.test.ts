@@ -197,6 +197,12 @@ const contracts: Contract[] = [
     passMarker: 'VOID SUPPLIER BILL TESTS COMPLETE',
   },
   {
+    name: 'reverse_invoice_payment_command.test.js',
+    id: 'LEGACY.PORT.REVERSE-INVOICE-PAYMENT',
+    expected: 'reverse_invoice_payment and invoice_payment_reversal_eligibility are executable by authenticated and service_role only, never PUBLIC or anon; the migration post-check is present and six injected breaks each raise while the repaired state passes, including one that catches a command that stops calling the #402 trusted bridge; a member of another organisation gets byte-identical eligibility output for a real invoice and for a random UUID; every role probe runs through SET SESSION AUTHORIZATION authenticator then SET ROLE; POS, unpaid, void, missing-journal, ambiguous-journal, bank-reconciled, amount_paid-disagreement and closed-period refusals each write nothing, and a reopened period accepts the same command; a reversal posts one mirror of the settlement journal that ties out per account, keeps the payment row, sets the reversal link, drops the payment from the active reader, recomputes amount_paid to zero and returns the invoice to sent, and a replay returns already_processed without adding a row while a second client key cannot double-post; and an injected failure rolls back the journal, the document state, the command row and the audit.',
+    passMarker: 'REVERSE INVOICE PAYMENT TESTS COMPLETE',
+  },
+  {
     name: 'void_invoice_command.test.js',
     id: 'LEGACY.PORT.VOID-INVOICE-COMMAND',
     expected: 'void_invoice and invoice_void_eligibility are executable by authenticated and service_role only, never PUBLIC or anon; every role probe runs through SET SESSION AUTHORIZATION authenticator then SET ROLE; a member of another organisation gets byte-identical eligibility output for a real invoice and a random UUID; viewer, POS, row-backed-paid, missing-COGS, open-VAT-return and closed-period refusals each write nothing; a Quick Income void posts exactly three mirrors, one audit row and one idempotency row, cancels every original line per account, returns stock to the original location at the original cost, and a replay returns already_processed without adding a row; an injected failure rolls back journals, stock, document state and audit; and a competing client key on a locked invoice posts no partial mirrors.',
