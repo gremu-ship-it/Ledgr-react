@@ -16,6 +16,14 @@ import { dirname, join, resolve } from 'node:path';
  * a <PROJECT_REF> placeholder. The Vercel step ran under the implicit
  * success() gate, so an independent maintenance step stranded the frontend
  * behind a migrated database. Same failure on 2026-10-09 (run 37896234303).
+ *
+ * The same thing then happened on 2026-12-09 through the Edge Function stage:
+ * `db push` applied 20270212000000, one function failed to bundle (a remote
+ * import fetch), and the frontend — gated on `steps.edge` — was skipped. That
+ * gate is now gone for the same reason: a function deploy is forward-only and
+ * re-runnable from any commit, while a migrated database is not. The rule this
+ * file pins is "the frontend ships once the database is migrated and the target
+ * is verified, whatever else failed".
  */
 
 const ROOT = resolve(__dirname, '../../..');
@@ -43,16 +51,17 @@ const step = (jobText: string, name: string) => {
 
 describe('deploy.yml: the frontend is gated on compatibility, not on maintenance', () => {
   for (const env of ENVS) {
-    it(`${env}: Vercel deploys once build, migration, target check and Edge Functions succeeded, whatever pg_cron/Railway did`, () => {
+    it(`${env}: Vercel deploys once build, migration and the target check succeeded, whatever pg_cron/Edge Functions/Railway did`, () => {
       const j = job(env);
       const deploy = step(j, `Deploy frontend to Vercel (${env})`);
       expect(deploy).toMatch(/if: >-\s+\$\{\{ (?:always\(\) && )?!cancelled\(\) &&/);
-      for (const id of ['build', 'migrate', 'verify_migration', 'edge']) {
+      for (const id of ['build', 'migrate', 'verify_migration']) {
         expect(j).toContain(`        id: ${id}\n`);
         expect(deploy).toContain(`steps.${id}.outcome == 'success'`);
       }
-      // A maintenance failure must not be able to skip the deploy again.
-      expect(deploy).not.toMatch(/steps\.cron|RAILWAY/);
+      // A maintenance failure or a stale function build must not be able to
+      // skip the deploy again.
+      expect(deploy).not.toMatch(/steps\.cron|RAILWAY|steps\.edge/);
       // Ordering is unchanged: maintenance steps still run before the deploy.
       expect(j.indexOf(`Reschedule pg_cron jobs with real URLs (${env})`)).toBeLessThan(j.indexOf(`Deploy frontend to Vercel (${env})`));
     });

@@ -250,23 +250,36 @@ jobs:
       - name: Deploy Edge Functions (staging)
         id: edge
         run: |
-          # Functions that handle their own JWT/auth verification and must not
-          # be blocked at the Supabase gateway. Deploying without this flag causes
-          # CORS preflight to be rejected -> "Failed to fetch" in the browser.
-          # All functions in this repo either verify JWT themselves, are public
-          # (invoice-open, accept-invite-link), or are cron/webhook entry points.
-          # Deploying all with --no-verify-jwt is the safest default and matches
-          # the current Supabase recommendation for custom-auth functions.
-          NO_VERIFY_FUNCTIONS="api invoice-open initiate-subscription-payment verify-subscription-payment grant-manual-subscription paychangu-webhook expire-subscriptions send-renewal-reminders generate-vat-returns generate-partner-invoices finalize-account-deletions retry-failed-webhooks process-invoice-automation ai-chat support-agent suggest-bank-matches accept-invite-link create-invite-link invite-team-member list-team-members create-api-key cancel-account-deletion request-account-deletion export-my-data send-invoice webhook-dispatcher"
+          # Every function deploys with --no-verify-jwt. They all verify JWT
+          # themselves, are public (invoice-open, accept-invite-link), or are
+          # cron/webhook entry points, and deploying WITH the gateway check
+          # rejects CORS preflight -> "Failed to fetch" in the browser. The
+          # previous version branched on a NO_VERIFY_FUNCTIONS list whose two
+          # arms were identical, so the list decided nothing; it is gone rather
+          # than left behind implying a policy that was not applied.
+          #
+          # This step deliberately does NOT stop at the first failure. `--use-api`
+          # bundles each function on the platform, which fetches its remote
+          # imports (esm.sh, deno.land/std, npm:) at deploy time; one CDN blip
+          # used to abandon the remaining functions and, via the frontend gate,
+          # take the whole app back a release. It still fails the run — just at
+          # the end, with every failure named.
+          failed=""
           for dir in supabase/functions/[a-z]*/; do
             fn="$(basename "$dir")"
             echo "Deploying function: $fn"
-            if echo "$NO_VERIFY_FUNCTIONS" | grep -qw "$fn"; then
-              supabase functions deploy "$fn" --use-api --no-verify-jwt --project-ref "$SUPABASE_PROJECT_REF"
-            else
-              supabase functions deploy "$fn" --use-api --no-verify-jwt --project-ref "$SUPABASE_PROJECT_REF"
+            if ! out="$(supabase functions deploy "$fn" --use-api --no-verify-jwt --project-ref "$SUPABASE_PROJECT_REF" 2>&1)"; then
+              echo "$out"
+              first_line="$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | head -n 1)"
+              echo "::error title=Edge Function ${fn} failed to deploy::${first_line:0:400}"
+              failed="${failed} ${fn}"
             fi
           done
+          if [[ -n "$failed" ]]; then
+            echo "::error::Edge Function deployment failed for:${failed}"
+            exit 1
+          fi
+          echo "All Edge Functions deployed."
       # The schedule migrations ship literal <PROJECT_REF>/<CRON_SECRET>
       # placeholders that `db push` applies verbatim, so the HTTP-dispatched
       # cron jobs silently posted to a non-resolving host (renewal reminders
@@ -292,12 +305,16 @@ jobs:
       # users on the previous frontend after the DB and functions have shipped.
       - name: Deploy frontend to Vercel (staging)
         id: frontend
+        # Gated on the DB reaching its target and nothing else. Edge Functions
+        # are forward-only and re-runnable from any commit, and no frontend
+        # feature depends on a particular function build, so a failed function
+        # deploy must not hold the user-facing app back: on 2026-12-09 it did,
+        # after `supabase db push` had already applied 20270212000000.
         if: >-
           ${{ always() && !cancelled() &&
               steps.build.outcome == 'success' &&
               steps.migrate.outcome == 'success' &&
-              steps.verify_migration.outcome == 'success' &&
-              steps.edge.outcome == 'success' }}
+              steps.verify_migration.outcome == 'success' }}
         run: |
           set -euo pipefail
           deploy_stdout="$(mktemp)"
@@ -612,14 +629,24 @@ jobs:
       - name: Deploy Edge Functions (production)
         id: edge
         run: |
+          # See the staging note: report every failing function rather than
+          # abandoning the rest at the first one, then fail the step.
+          failed=""
           for dir in supabase/functions/[a-z]*/; do
             fn="$(basename "$dir")"
             echo "Deploying function: $fn"
-            if ! supabase functions deploy "$fn" --use-api --no-verify-jwt --project-ref "$SUPABASE_PROJECT_REF"; then
-              echo "::error::supabase functions deploy failed for ${fn}"
-              exit 1
+            if ! out="$(supabase functions deploy "$fn" --use-api --no-verify-jwt --project-ref "$SUPABASE_PROJECT_REF" 2>&1)"; then
+              echo "$out"
+              first_line="$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | head -n 1)"
+              echo "::error title=Edge Function ${fn} failed to deploy::${first_line:0:400}"
+              failed="${failed} ${fn}"
             fi
           done
+          if [[ -n "$failed" ]]; then
+            echo "::error::Edge Function deployment failed for:${failed}"
+            exit 1
+          fi
+          echo "All Edge Functions deployed."
       # See the staging note: without this the cron jobs keep posting to
       # 'https://<PROJECT_REF>.supabase.co/...' and never fire.
       - name: Reschedule pg_cron jobs with real URLs (production)
@@ -640,12 +667,16 @@ jobs:
       # users on the previous frontend after the DB and functions have shipped.
       - name: Deploy frontend to Vercel (production)
         id: frontend
+        # Gated on the DB reaching its target and nothing else. Edge Functions
+        # are forward-only and re-runnable from any commit, and no frontend
+        # feature depends on a particular function build, so a failed function
+        # deploy must not hold the user-facing app back: on 2026-12-09 it did,
+        # after `supabase db push` had already applied 20270212000000.
         if: >-
           ${{ always() && !cancelled() &&
               steps.build.outcome == 'success' &&
               steps.migrate.outcome == 'success' &&
-              steps.verify_migration.outcome == 'success' &&
-              steps.edge.outcome == 'success' }}
+              steps.verify_migration.outcome == 'success' }}
         run: |
           set -euo pipefail
           deploy_stdout="$(mktemp)"

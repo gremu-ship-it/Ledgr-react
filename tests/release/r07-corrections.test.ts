@@ -104,10 +104,19 @@ test(meta('R07.APPROVAL.SERVER-COMMAND-SURFACE', 'The correction surface is serv
   const paymentReversal = [
     'reverse_invoice_payment', 'invoice_payment_reversal_eligibility',
   ];
+  // Void journal resolution (20270210000001) adds one private resolver, the
+  // single place the gate and the command agree on which journals an invoice
+  // owns. It is not a command: it posts nothing and writes nothing, and it is
+  // revoked from PUBLIC/anon and granted to authenticated/service_role exactly
+  // like the two functions that call it. It is enumerated because the
+  // correction-shaped name ('..._void_journals') matches this test's pattern —
+  // the guarantee is that no UNDOCUMENTED correction-shaped entrypoint exists,
+  // not that private helpers are invisible.
+  const voidJournalResolution = ['_ledgr_invoice_void_journals'];
   const documentCorrection = [
     'void_invoice', 'invoice_void_eligibility',
     'void_supplier_bill', 'supplier_bill_void_eligibility',
-    ...paymentReversal,
+    ...paymentReversal, ...voidJournalResolution,
   ];
   expect(hits.sort()).toEqual([
     '_ledgr_consume_pos_approval','_ledgr_correction_preflight','authorize_pos_approval',
