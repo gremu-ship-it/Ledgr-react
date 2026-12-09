@@ -12675,6 +12675,79 @@ export type Database = {
           },
         ]
       }
+      reverse_invoice_payment_commands: {
+        Row: {
+          amount_reversed: number
+          audit_log_id: number | null
+          business_id: string
+          client_key: string
+          command_date: string
+          created_at: string
+          created_by: string | null
+          id: string
+          invoice_id: string
+          invoice_payment_id: string
+          payload_hash: string
+          reason_category: string
+          reason_text: string
+          reversal_journal_entry_id: string | null
+        }
+        Insert: {
+          amount_reversed?: number
+          audit_log_id?: number | null
+          business_id: string
+          client_key: string
+          command_date: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          invoice_id: string
+          invoice_payment_id: string
+          payload_hash: string
+          reason_category: string
+          reason_text: string
+          reversal_journal_entry_id?: string | null
+        }
+        Update: {
+          amount_reversed?: number
+          audit_log_id?: number | null
+          business_id?: string
+          client_key?: string
+          command_date?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          invoice_id?: string
+          invoice_payment_id?: string
+          payload_hash?: string
+          reason_category?: string
+          reason_text?: string
+          reversal_journal_entry_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reverse_invoice_payment_commands_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reverse_invoice_payment_commands_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reverse_invoice_payment_commands_invoice_payment_id_fkey"
+            columns: ["invoice_payment_id"]
+            isOneToOne: false
+            referencedRelation: "invoice_payments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       routing_steps: {
         Row: {
           business_id: string
@@ -15426,6 +15499,10 @@ export type Database = {
         Args: { p_business_id: string; p_email: string; p_role: Database["public"]["Enums"]["user_role"] }
         Returns: string
       }
+      invoice_payment_reversal_eligibility: {
+        Args: { p_invoice_id: string }
+        Returns: { eligible: boolean; refusal_code: string; refusal_message: string; shape: string; business_id: string; invoice_id: string; invoice_payment_id: string; command_date: string; settlement_entry_id: string; amount_to_reverse: number; amount_paid_after: number; status_after: string }[]
+      }
       invoice_void_eligibility: {
         Args: { p_invoice_id: string }
         Returns: { eligible: boolean; refusal_code: string; refusal_message: string; shape: string; business_id: string; invoice_id: string; command_date: string; sale_entry_id: string; receipt_entry_id: string; cogs_entry_id: string; stock_to_return: number }[]
@@ -15805,6 +15882,10 @@ export type Database = {
       return_project_materials: {
         Args: { p_payload: Json; p_client_key: string; p_project_id: string }
         Returns: Json
+      }
+      reverse_invoice_payment: {
+        Args: { p_invoice_id: string; p_client_key: string | null; p_reason_category: string | null; p_reason_text: string | null; p_command_date?: string | null }
+        Returns: { invoice_id: string; invoice_payment_id: string; already_processed: boolean; reversal_journal_entry_id: string; amount_reversed: number; amount_paid_after: number; status_after: string; audit_log_id: number }[]
       }
       reverse_journal_entry: {
         Args: { p_original_id: string; p_entry_number: string | null; p_reversal_date: string | null; p_reason: string | null }

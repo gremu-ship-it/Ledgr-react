@@ -96,17 +96,18 @@ test(meta('R07.APPROVAL.SERVER-COMMAND-SURFACE', 'The correction surface is serv
   // expenditure: one non-POS void command and its read-only gate. Same
   // namespace decision as above — it takes an expense, posts reversing mirrors,
   // and neither reads nor writes an approval token.
-  // Void journal resolution (20270210000001) adds one private resolver. It is
-  // not a command: it is the single place the gate and the command agree on
-  // which journals an invoice owns, and it is revoked from PUBLIC and anon and
-  // granted to authenticated/service_role exactly like the two functions that
-  // call it. Enumerated here because the guarantee is that no UNDOCUMENTED
-  // correction-shaped entrypoint exists, and this is one.
-  const voidJournalResolution = ['_ledgr_invoice_void_journals'];
+  // Payment reversal (20270212000000) adds one command and its read-only gate.
+  // It is not a document correction: it does not void anything, it posts one
+  // mirror of the settlement journal and keeps the payment row. Same namespace
+  // decision as the two above, and the trusted bridge it calls lives in
+  // ledgr_private, so it stays out of this public-schema enumeration.
+  const paymentReversal = [
+    'reverse_invoice_payment', 'invoice_payment_reversal_eligibility',
+  ];
   const documentCorrection = [
     'void_invoice', 'invoice_void_eligibility',
     'void_supplier_bill', 'supplier_bill_void_eligibility',
-    ...voidJournalResolution,
+    ...paymentReversal,
   ];
   expect(hits.sort()).toEqual([
     '_ledgr_consume_pos_approval','_ledgr_correction_preflight','authorize_pos_approval',

@@ -13,6 +13,7 @@ import {
   Eye,
   RefreshCw,
   Ban,
+  RotateCcw,
 } from 'lucide-react';
 import { formatMwkDetailed } from '@/lib/formatters';
 import { useAppStore } from '@/store/useAppStore';
@@ -24,7 +25,8 @@ import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { resolveTransactionRate } from '@/lib/currency';
 import { DocumentDownloadButton } from '@/components/documents/DocumentDownloadButton';
 import { VoidInvoiceModal } from '@/components/invoices/VoidInvoiceModal';
-import { canOfferInvoiceVoid } from '@/lib/invoiceCorrectionPermissions';
+import { ReversePaymentModal } from '@/components/invoices/ReversePaymentModal';
+import { canOfferInvoiceVoid, canOfferPaymentReversal } from '@/lib/invoiceCorrectionPermissions';
 import { generateInvoiceDocument, generateDeliveryNoteDocument, generateReceiptDocument } from '@/lib/documents/documentGenerator';
 import {
   businessRowToBranding,
@@ -414,6 +416,7 @@ function InvoiceDetail({
 }) {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showVoidModal, setShowVoidModal] = useState(false);
+  const [showReverseModal, setShowReverseModal] = useState(false);
   const [voidSummary, setVoidSummary] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
@@ -466,6 +469,14 @@ function InvoiceDetail({
   // decision, including authority, period and stock/COGS reversal, and the
   // dialog shows its answer verbatim when it refuses.
   const canVoid = canOfferInvoiceVoid(approvalBusiness?.role, invoice);
+
+  // Reversing a payment is the supported FIRST step when a paid invoice should
+  // have been voided: `void_invoice` refuses a row-backed payment, and says so.
+  // Offering this control next to Void is what turns that refusal into a guided
+  // path instead of a dead end. Display rule only -- the server's
+  // invoice_payment_reversal_eligibility decides, and the dialog shows its
+  // answer verbatim.
+  const canReversePayment = canOfferPaymentReversal(approvalBusiness?.role, invoice);
 
   const businessBranding: BusinessBranding = businessData
     ? businessRowToBranding(businessData as Row<'businesses'>)
@@ -674,6 +685,18 @@ function InvoiceDetail({
                 : []),
             ]}
           />
+          {canReversePayment && (
+            <button
+              onClick={() => {
+                setShowReverseModal(true);
+                setShowVoidModal(false);
+              }}
+              className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-800 transition-colors hover:bg-amber-100"
+            >
+              <RotateCcw className="h-4 w-4" />
+              Reverse payment
+            </button>
+          )}
           {canVoid && (
             <button
               onClick={() => setShowVoidModal(true)}
@@ -712,6 +735,30 @@ function InvoiceDetail({
           // The detail pane renders from the cached invoice row, so refresh the
           // queries rather than patching local state: the status, the ledger and
           // the stock movement all changed server-side.
+          queryClient.invalidateQueries({ queryKey: ['invoice'] });
+          queryClient.invalidateQueries({ queryKey: ['invoices'] });
+        }}
+      />
+
+      <ReversePaymentModal
+        open={showReverseModal}
+        invoiceId={invoice.id}
+        invoiceNumber={invoice.invoice_number}
+        onClose={() => setShowReverseModal(false)}
+        onRequestVoid={() => {
+          // The guided second step. The reversal has already been posted, so
+          // the invoice is no longer row-backed and void_invoice will accept it.
+          setShowReverseModal(false);
+          setShowVoidModal(true);
+        }}
+        onReversed={(result) => {
+          setVoidSummary(
+            result.alreadyProcessed
+              ? 'This payment was already reversed by an earlier attempt; nothing was posted twice.'
+              : `Payment reversed. ${result.amountReversed.toFixed(2)} removed from paid, the invoice is now ${result.statusAfter || 'unpaid'}${result.amountPaidAfter > 0 ? ` with ${result.amountPaidAfter.toFixed(2)} still paid` : ''}. The reversing journal and the reason are on the audit trail.`,
+          );
+          // The invoice, the ledger and the ageing all changed server-side, so
+          // refetch rather than patching the cached row.
           queryClient.invalidateQueries({ queryKey: ['invoice'] });
           queryClient.invalidateQueries({ queryKey: ['invoices'] });
         }}
