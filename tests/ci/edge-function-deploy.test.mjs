@@ -2,7 +2,7 @@
 // Supabase credentials, dependencies, or network required.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -28,7 +28,7 @@ if [[ "$FAIL" == yes && "$3" == accept-invite-link ]]; then
 fi
 
 flaky_502() {
-  echo 'unexpected deploy status 502: {"title":"Error 502: Bad gateway","status":502,"error_code":"origin_bad_gateway","zone":"api.supabase.com","retryable":true,"retry_after":60}'
+  echo "unexpected deploy status 502: {\"title\":\"Error 502: Bad gateway\",\"status\":502,\"error_code\":\"origin_bad_gateway\",\"zone\":\"api.supabase.com\",\"retryable\":true\${RETRY_AFTER:+,\"retry_after\":$RETRY_AFTER}}"
   exit 1
 }
 
@@ -66,7 +66,7 @@ function stepScript(environment) {
  * @param {'staging'|'production'} environment
  * @param {{flaky?: string|string[], flakyOnce?: string|string[], fail?: boolean, budget?: string}} options
  */
-function runEdgeStep(environment, { flaky = '', flakyOnce = '', fail = false, budget = '8' } = {}) {
+function runEdgeStep(environment, { flaky = '', flakyOnce = '', fail = false, budget = '10', retryAfter = '60' } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'edge-deploy-'));
   const list = (value) => (Array.isArray(value) ? value.join(' ') : value);
   try {
@@ -74,7 +74,8 @@ function runEdgeStep(environment, { flaky = '', flakyOnce = '', fail = false, bu
     for (const fn of FUNCTIONS) {
       mkdirSync(join(cwd, 'supabase/functions', fn), { recursive: true });
     }
-    writeFileSync(join(cwd, 'bin/sleep'), '#!/usr/bin/env bash\nexit 0\n', { mode: 0o755 });
+    // Recorded rather than slept: the assertions check the backoff value.
+    writeFileSync(join(cwd, 'bin/sleep'), '#!/usr/bin/env bash\nprintf \'%s\\n\' "$1" >> "$SLEEPS"\n', { mode: 0o755 });
     writeFileSync(join(cwd, 'bin/supabase'), STUB, { mode: 0o755 });
 
     const result = spawnSync('bash', ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', stepScript(environment)], {
@@ -90,10 +91,20 @@ function runEdgeStep(environment, { flaky = '', flakyOnce = '', fail = false, bu
         FLAKY: list(flaky),
         FLAKY_ONCE: list(flakyOnce),
         EDGE_RETRY_BUDGET: budget,
+        RETRY_AFTER: retryAfter,
+        SLEEPS: join(cwd, 'sleeps'),
       },
     });
     const calls = readFileSync(join(cwd, 'calls'), 'utf8').trim().split('\n');
-    return { result, calls, attempts: (fn) => calls.filter((c) => c.startsWith(`functions deploy ${fn} `)).length };
+    const waits = existsSync(join(cwd, 'sleeps'))
+      ? readFileSync(join(cwd, 'sleeps'), 'utf8').trim().split('\n').map(Number)
+      : [];
+    return {
+      result,
+      calls,
+      waits,
+      attempts: (fn) => calls.filter((c) => c.startsWith(`functions deploy ${fn} `)).length,
+    };
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -134,11 +145,12 @@ for (const environment of ['staging', 'production']) {
   // seconds of upstream flakiness turned into a red release.
 
   test(`${environment}: a transient 502 is retried and the step passes`, () => {
-    const { result, attempts } = runEdgeStep(environment, { flakyOnce: 'api' });
+    const { result, attempts, waits } = runEdgeStep(environment, { flakyOnce: 'api' });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(attempts('api'), 2, 'one 502, then success');
     assert.equal(attempts('webhook-dispatcher'), 1, 'healthy functions are not delayed');
-    assert.match(result.stdout, /upstream unavailable \(status 502\) — retrying in 20s \(attempt 1\/4\)/);
+    assert.deepEqual(waits, [60], 'honours the upstream retry_after of 60s');
+    assert.match(result.stdout, /upstream unavailable \(status 502\) — retrying in 60s \(attempt 1\/4\)/);
     assert.match(result.stdout, /All Edge Functions deployed\./);
   });
 
@@ -171,6 +183,16 @@ for (const environment of ['staging', 'production']) {
     assert.equal(attempts('api'), 2);
     assert.equal(attempts('webhook-dispatcher'), 2);
     assert.match(result.stdout, /All Edge Functions deployed\./);
+  });
+
+  test(`${environment}: the backoff honours retry_after but stays clamped`, () => {
+    // Upstream advice is used when present: sleeping less than asked retries
+    // into the same gateway. It is clamped so a hostile or buggy value cannot
+    // stall the step in a sleep that outlasts the job timeout.
+    assert.deepEqual(runEdgeStep(environment, { flakyOnce: 'api' }).waits, [60], 'retry_after: 60 honoured');
+    assert.deepEqual(runEdgeStep(environment, { flakyOnce: 'api', retryAfter: '3600' }).waits, [60], 'absurd value clamped down');
+    assert.deepEqual(runEdgeStep(environment, { flakyOnce: 'api', retryAfter: '5' }).waits, [20], 'too-eager value raised');
+    assert.deepEqual(runEdgeStep(environment, { flakyOnce: 'api', retryAfter: '' }).waits, [20], 'absent value falls back to a 20s ramp');
   });
 
   test(`${environment}: a deterministic failure is not retried`, () => {

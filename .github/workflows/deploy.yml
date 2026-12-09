@@ -283,9 +283,21 @@ jobs:
           # Retries are a shared budget, not a per-function allowance: if the
           # upstream is genuinely down, 26 functions each backing off for two
           # minutes would stall the step for the better part of an hour. This
-          # caps the whole step at 8 retries (worst case 300s of waiting) while
+          # caps the whole step at 10 retries (worst case 600s of waiting) while
           # still letting every function be attempted at least once.
-          retries_left="${EDGE_RETRY_BUDGET:-8}"
+          retries_left="${EDGE_RETRY_BUDGET:-10}"
+          # The upstream states how long to wait ("retry_after": 60). Honouring
+          # it matters: sleeping less would retry into the same bad gateway and
+          # burn an attempt. Clamped to [20s, 60s] so one hostile value cannot
+          # stall the step, and falls back to a simple ramp when absent.
+          retry_wait() {
+            local delay=""
+            if [[ "$1" =~ retry_after[^0-9]*([0-9]+) ]]; then delay="${BASH_REMATCH[1]}"; fi
+            if ! [[ "$delay" =~ ^[0-9]+$ ]]; then delay=$(( $2 * 20 )); fi
+            if (( delay < 20 )); then delay=20; fi
+            if (( delay > 60 )); then delay=60; fi
+            echo "$delay"
+          }
           for dir in supabase/functions/[a-z]*/; do
             fn="$(basename "$dir")"
             echo "Deploying function: $fn"
@@ -309,8 +321,9 @@ jobs:
                 break
               fi
               retries_left=$((retries_left - 1))
-              echo "  upstream unavailable ($(printf '%s' "$out" | grep -oE 'status (429|500|502|503|504)' | head -n 1)) — retrying in $((attempt * 20))s (attempt ${attempt}/${max_attempts})"
-              sleep $((attempt * 20))
+              wait="$(retry_wait "$out" "$attempt")"
+              echo "  upstream unavailable ($(printf '%s' "$out" | grep -oE 'status (429|500|502|503|504)' | head -n 1)) — retrying in ${wait}s (attempt ${attempt}/${max_attempts})"
+              sleep "$wait"
               attempt=$((attempt + 1))
             done
             if [[ "$ok" != true ]]; then
@@ -681,7 +694,19 @@ jobs:
           # Retries are a shared budget (see the staging note): 8 retries for
           # the whole step, so a genuinely down upstream cannot stall it for the
           # better part of an hour.
-          retries_left="${EDGE_RETRY_BUDGET:-8}"
+          retries_left="${EDGE_RETRY_BUDGET:-10}"
+          # The upstream states how long to wait ("retry_after": 60). Honouring
+          # it matters: sleeping less would retry into the same bad gateway and
+          # burn an attempt. Clamped to [20s, 60s] so one hostile value cannot
+          # stall the step, and falls back to a simple ramp when absent.
+          retry_wait() {
+            local delay=""
+            if [[ "$1" =~ retry_after[^0-9]*([0-9]+) ]]; then delay="${BASH_REMATCH[1]}"; fi
+            if ! [[ "$delay" =~ ^[0-9]+$ ]]; then delay=$(( $2 * 20 )); fi
+            if (( delay < 20 )); then delay=20; fi
+            if (( delay > 60 )); then delay=60; fi
+            echo "$delay"
+          }
           for dir in supabase/functions/[a-z]*/; do
             fn="$(basename "$dir")"
             echo "Deploying function: $fn"
@@ -705,8 +730,9 @@ jobs:
                 break
               fi
               retries_left=$((retries_left - 1))
-              echo "  upstream unavailable ($(printf '%s' "$out" | grep -oE 'status (429|500|502|503|504)' | head -n 1)) — retrying in $((attempt * 20))s (attempt ${attempt}/${max_attempts})"
-              sleep $((attempt * 20))
+              wait="$(retry_wait "$out" "$attempt")"
+              echo "  upstream unavailable ($(printf '%s' "$out" | grep -oE 'status (429|500|502|503|504)' | head -n 1)) — retrying in ${wait}s (attempt ${attempt}/${max_attempts})"
+              sleep "$wait"
               attempt=$((attempt + 1))
             done
             if [[ "$ok" != true ]]; then
