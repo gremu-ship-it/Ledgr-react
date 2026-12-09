@@ -197,6 +197,12 @@ const contracts: Contract[] = [
     passMarker: 'VOID SUPPLIER BILL TESTS COMPLETE',
   },
   {
+    name: 'void_invoice_journal_resolution.test.js',
+    id: 'LEGACY.PORT.VOID-JOURNAL-RESOLUTION',
+    expected: 'The journal resolver and the gate that calls it agree with the REAL writer: a Quick Income sale created by save_quick_sale — with and without a tracked stock item — is eligible, the resolved sale is the receivables-debit entry and the resolved receipt is the cash-debit entry, and both balance. A sale crediting 4110 rather than 4112 and a receipt debiting the bank rather than cash both resolve. Two live sale journals, or two live receipts, are refused as ambiguous rather than resolved by LIMIT 1, while a reversed or draft journal is not counted as live. Missing journals are refused as missing_sale or missing_receipt. The command voids a real Quick Income sale end to end, each mirror ties out per account on the opposite side, the invoice becomes void with amount_paid cleared, stock returns to its original location, the same client key replays without posting and a fresh key is refused as already_void. The migration post-check catches a reinstated source_type receipt lookup, a volatile resolver, an anon EXECUTE and a withdrawn authenticated grant, and passes again once repaired. Cross-organisation output stays byte-identical and role probes run through SET SESSION AUTHORIZATION authenticator then SET ROLE.',
+    passMarker: 'VOID JOURNAL RESOLUTION TESTS COMPLETE',
+  },
+  {
     name: 'void_invoice_command.test.js',
     id: 'LEGACY.PORT.VOID-INVOICE-COMMAND',
     expected: 'void_invoice and invoice_void_eligibility are executable by authenticated and service_role only, never PUBLIC or anon; every role probe runs through SET SESSION AUTHORIZATION authenticator then SET ROLE; a member of another organisation gets byte-identical eligibility output for a real invoice and a random UUID; viewer, POS, row-backed-paid, missing-COGS, open-VAT-return and closed-period refusals each write nothing; a Quick Income void posts exactly three mirrors, one audit row and one idempotency row, cancels every original line per account, returns stock to the original location at the original cost, and a replay returns already_processed without adding a row; an injected failure rolls back journals, stock, document state and audit; and a competing client key on a locked invoice posts no partial mirrors.',
