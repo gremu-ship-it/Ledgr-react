@@ -12,7 +12,7 @@
     "should have been a new migration instead. See",
     "tests/database/migration_immutability.test.js."
   ],
-  "productionHead": "20270209000000",
+  "productionHead": "20270210000000",
   "generatedFrom": "main @ 1681b0c + PR2",
   "migrations": [
     {
@@ -1038,6 +1038,10 @@
     {
       "file": "20270209000000_void_invoice_command.sql",
       "sha256": "5915978051b898148faee10801dfcf8ef79aacb1e392d0a57d45d4e82bdfd8c6"
+    },
+    {
+      "file": "20270210000000_void_supplier_bill_command.sql",
+      "sha256": "f0c04c77589d04c67edd5e0a5ffec6652bc0594afb9022f43180d8391cd5958d"
     }
   ]
 }

@@ -14796,6 +14796,10 @@ export type Database = {
         Args: { p_business: string; p_submitter: string | null; p_total: number | null }
         Returns: boolean
       }
+      _ledgr_invoice_void_journals: {
+        Args: { p_business_id: string; p_invoice_id: string }
+        Returns: { sale_entry_id: string; receipt_entry_id: string; cogs_entry_id: string; sale_candidates: number; receipt_candidates: number; cogs_candidates: number; journal_refusal: string }[]
+      }
       _ledgr_is_pos_supervisor: {
         Args: { p_business_id: string; p_user: string }
         Returns: boolean
