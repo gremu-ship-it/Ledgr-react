@@ -96,7 +96,7 @@ test(meta('R07.APPROVAL.SERVER-COMMAND-SURFACE', 'The correction surface is serv
   // expenditure: one non-POS void command and its read-only gate. Same
   // namespace decision as above — it takes an expense, posts reversing mirrors,
   // and neither reads nor writes an approval token.
-  // Void journal resolution (20270213000000) adds one private resolver. It is
+  // Void journal resolution (20270210000001) adds one private resolver. It is
   // not a command: it is the single place the gate and the command agree on
   // which journals an invoice owns, and it is revoked from PUBLIC and anon and
   // granted to authenticated/service_role exactly like the two functions that

@@ -1,5 +1,5 @@
 -- ============================================================================
--- 20270213000000_void_invoice_journal_resolution.sql
+-- 20270210000001_void_invoice_journal_resolution.sql
 --
 -- Quick Income invoices could not be voided at all. INV-0038 in production was
 -- refused with `void_invoice:reconciliation` — "The sale or receipt journal is

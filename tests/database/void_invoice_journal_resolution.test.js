@@ -1,7 +1,7 @@
 // R13 legacy-port: CommonJS runtime, paths, data directory, and port are
 // supplied by tests/release/legacy-database-runner.mjs.
 //
-// 20270213000000 — how void_invoice resolves an invoice's journals.
+// 20270210000001 — how void_invoice resolves an invoice's journals.
 //
 // WHY THIS SUITE EXISTS SEPARATELY
 //
@@ -272,18 +272,26 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
      values ($1,$2,$3,100,0,5)`, [BIZ, TRACKED, LOC]);
 
   // Chart of accounts the command reads: 1131 AR, 4112 income, 1110 cash, 1141 inventory, 5100 COGS.
-  const acct = async (code, name, type, normal) => (await c.query(
+  //
+  // The last argument is is_bank_account, and it is deliberately NOT the flag
+  // production would suggest: 1121 is a real bank and carries the flag, while
+  // 1125 is mobile money and does not. Production has both of those, and also
+  // carries 5121/5122 as EXPENSE accounts WITH the flag — which is why the
+  // resolver tests the account shape and never this flag.
+  const acct = async (code, name, type, normal, isBank = false) => (await c.query(
     `insert into public.accounts
        (business_id, code, name, account_type, currency, normal_balance,
         is_bank_account, is_group, is_system, opening_balance, is_active)
-     values ($1,$2,$3,$4,'MWK',$5,false,false,false,0,true) returning id`,
-    [BIZ, code, name, type, normal])).rows[0].id;
-  for (const [code, name, type, normal] of [
+     values ($1,$2,$3,$4,'MWK',$5,$6,false,false,0,true) returning id`,
+    [BIZ, code, name, type, normal, isBank])).rows[0].id;
+  for (const [code, name, type, normal, isBank] of [
     ['1131','Accounts Receivable','asset','debit'], ['4112','Sales Income','income','credit'],
     ['4110','Goods Sales','income','credit'],
-    ['1110','Cash','asset','debit'], ['1121','Bank','asset','debit'], ['1141','Inventory','asset','debit'],
-    ['5100','Cost of Sales','expense','debit'], ['2121','VAT Payable','liability','credit'],
-  ]) { await acct(code, name, type, normal); }
+    ['1110','Cash','asset','debit'], ['1121','Bank','asset','debit', true],
+    ['1125','Mobile Money — Airtel Money','asset','debit'],
+    ['1141','Inventory','asset','debit'],
+    ['5100','Cost of Sales','expense','debit', true], ['2121','VAT Payable','liability','credit'],
+  ]) { await acct(code, name, type, normal, isBank); }
 
   const q1 = (sql, params) => c.query(sql, params);
   const one = async (sql, params) => (await q1(sql, params)).rows[0];
@@ -436,6 +444,7 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     return je;
   };
 
+  // Inserts the document directly, for shapes no writer produces.
   const bareInvoice = async ({ biz = BIZ, contact = CONTACT, status = 'sent', paid = 0, total = 100 } = {}) =>
     (await one(
       `insert into public.invoices
@@ -450,7 +459,7 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
 
   // ── 1. The real writer's output resolves ─────────────────────────────────
   //
-  // This is the regression. Before 20270213000000 each of these answered
+  // This is the regression. Before 20270210000001 each of these answered
   // void_invoice:reconciliation / quick_income, because the gate looked for a
   // receipt tagged 'invoice_payment' and save_quick_sale tags it 'invoice'.
   {
@@ -572,6 +581,135 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
       check('bank receipt: resolved receipt debits the bank account', false, 'no receipt resolved');
       check('bank receipt: inventory is never mistaken for cash', false, 'no receipt resolved');
     }
+  }
+
+  // ── 4b. Mobile money, through the real settlement writer ─────────────────
+  //
+  // "Cash or bank" must not be decided by a name or a flag.
+  //
+  // Production carries 1125 "Mobile Money — Airtel Money" and 1126 "TNM
+  // Mpamba" as ASSET accounts with is_bank_account = false, and 5121/5122 as
+  // EXPENSE accounts carrying is_bank_account = true. A flag test would reject
+  // both mobile-money accounts and accept a cost-of-sales account as a tender,
+  // so the resolver tests the shape instead: an asset account that is neither
+  // receivables (1131) nor inventory (1141).
+  //
+  // The writer is record_invoice_payment, not save_quick_sale: save_quick_sale
+  // has no tender field at all and always settles to 1110, so it cannot write a
+  // mobile-money receipt. record_invoice_payment settles to
+  // invoice_payments.bank_account_id, which is the only place a tender choice
+  // exists in the real writer set. Note the posting key it writes, which is how
+  // the resolver prefers it over the sale.
+  {
+    const inv = await bareInvoice({ status: 'sent', paid: 0, total: 40 });
+    await c.query(
+      `select public._ledgr_post_entry_keyed($1,'sale:mobile',current_date,'Sale mobile','invoice',$2,'MWK',1,null,null,$3::jsonb)`,
+      [BIZ, inv.id, JSON.stringify([
+        { account_id: await acctId(BIZ, '1131'), is_debit: true, amount: 40, amount_base: 40 },
+        { account_id: await acctId(BIZ, '4112'), is_debit: false, amount: 40, amount_base: 40 },
+      ])]);
+
+    let settled = null;
+    let settleErr = null;
+    try {
+      // Through the app role, as a customer would: the command requires an
+      // authenticated identity, and going via `authenticated` also proves the
+      // grant path rather than bypassing it as the harness superuser.
+      settled = await commitAsUser(U.owner, async () => (await one(
+        `select public.record_invoice_payment($1::jsonb, $2) as r`,
+        [JSON.stringify({
+          invoice_id: inv.id, business_id: BIZ, amount: 40, currency: 'MWK',
+          exchange_rate: 1, original_currency: 'MWK', original_amount: 40,
+          functional_currency: 'MWK', functional_amount: 40,
+          payment_date: new Date().toISOString().slice(0, 10),
+          payment_method: 'airtel_money',
+          bank_account_id: await acctId(BIZ, '1125'),
+        }), '4b000000-0000-4000-8000-0000000000ab'])).r);
+    } catch (e) {
+      settleErr = e.message;
+    }
+
+    if (settleErr) {
+      check('mobile money: the real settlement writer recorded the payment', false, settleErr);
+      check('mobile money: the settlement debits 1125, not 1110', false, settleErr);
+      check('mobile money: a settlement through 1125 resolves as the receipt', false, settleErr);
+    } else {
+      check('mobile money: the real settlement writer recorded the payment', settled !== null);
+      const entry = (await c.query(
+        `select e.id, e.posting_key,
+                (select string_agg(distinct a.code, ',') from public.journal_lines l
+                   join public.accounts a on a.id = l.account_id
+                  where l.journal_entry_id = e.id and l.is_debit) as dr
+           from public.journal_entries e
+          where e.business_id = $1 and e.source_id::text = $2::text
+            and e.source_type = 'invoice'
+            and e.posting_key like 'invoice:' || $2::text || ':settlement:%'`,
+        [BIZ, inv.id])).rows[0];
+      check('mobile money: the settlement debits 1125, not 1110',
+        entry && entry.dr === '1125', entry ? entry.dr : 'no settlement entry');
+      // The resolver is what decides cash-or-bank, so ask it directly. The
+      // GATE refuses this invoice as `paid`, which is correct and unchanged: a
+      // settled invoice is corrected by reversing the payment first, not by a
+      // void.
+      const resolved = await asUser(U.owner, async () => one(
+        `select * from public._ledgr_invoice_void_journals($1,$2)`,
+        [BIZ, inv.id]));
+      check('mobile money: a settlement through 1125 resolves as the receipt',
+        resolved.receipt_entry_id === (entry && entry.id),
+        `receipt=${resolved.receipt_entry_id} entry=${entry && entry.id} ${resolved.journal_refusal || ''}`);
+      if (resolved.receipt_entry_id) {
+        const r = await legs(resolved.receipt_entry_id);
+        check('mobile money: the resolved receipt debits 1125', r.dr === '1125', r.dr);
+      } else {
+        check('mobile money: the resolved receipt debits 1125', false, 'no receipt resolved');
+      }
+      const elig = await asUser(U.owner, async () => one(
+        `select * from public.invoice_void_eligibility($1)`, [inv.id]));
+      check('mobile money: the gate still refuses a settled invoice as paid',
+        elig.eligible === false && elig.refusal_code === 'void_invoice:paid',
+        elig.refusal_code);
+    }
+  }
+
+  // ── 4c. Why the flag cannot decide it ────────────────────────────────────
+  //
+  // A negative control, not a preference. If "cash or bank" were decided by
+  // is_bank_account, the expense account below (cost of sales, flagged) would
+  // classify as a receipt and the mobile-money account (unflagged) would not.
+  {
+    // Settled, so the gate actually demands a receipt: with amount_paid = 0
+    // there is no receipt role to resolve and the invoice is simply eligible.
+    const inv = await bareInvoice({ status: 'paid', paid: 30, total: 30 });
+    const cogs = await acctId(BIZ, '5100');
+    check('flag control: 5100 is an expense account that carries is_bank_account',
+      (await one(`select account_type::text as t, is_bank_account from public.accounts where id=$1`,
+        [cogs])).t === 'expense'
+      && (await one(`select is_bank_account from public.accounts where id=$1`, [cogs])).is_bank_account === true);
+    check('flag control: 1125 is an asset account without is_bank_account',
+      (await one(`select account_type::text as t, is_bank_account from public.accounts where id=$1`,
+        [await acctId(BIZ, '1125')]))
+        .is_bank_account === false);
+
+    // A "receipt" whose debit is the flagged EXPENSE account must NOT resolve:
+    // it credits receivables but debits a cost account, so it is not a
+    // settlement of anything.
+    await c.query(
+      `select public._ledgr_post_entry_keyed($1,'sale:flagctrl',current_date,'Sale','invoice',$2,'MWK',1,null,null,$3::jsonb)`,
+      [BIZ, inv.id, JSON.stringify([
+        { account_id: await acctId(BIZ, '1131'), is_debit: true, amount: 30, amount_base: 30 },
+        { account_id: await acctId(BIZ, '4112'), is_debit: false, amount: 30, amount_base: 30 },
+      ])]);
+    await c.query(
+      `select public._ledgr_post_entry_keyed($1,'receipt:flagctrl',current_date,'Not a receipt','invoice',$2,'MWK',1,null,null,$3::jsonb)`,
+      [BIZ, inv.id, JSON.stringify([
+        { account_id: cogs, is_debit: true, amount: 30, amount_base: 30 },
+        { account_id: await acctId(BIZ, '1131'), is_debit: false, amount: 30, amount_base: 30 },
+      ])]);
+    const elig = await asUser(U.owner, async () => one(
+      `select * from public.invoice_void_eligibility($1)`, [inv.id]));
+    check('flag control: a flagged EXPENSE account is not mistaken for a tender',
+      elig.eligible === false && elig.refusal_code === 'void_invoice:missing_receipt',
+      elig.refusal_code || 'eligible');
   }
 
   // ── 5. Exactly one, never LIMIT 1 ────────────────────────────────────────
@@ -790,7 +928,7 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
   // ── 10. The post-check catches each way the defect could return ──────────
   {
     const migration = fs.readFileSync(
-      path.join(MIG_DIR, '20270213000000_void_invoice_journal_resolution.sql'), 'utf8');
+      path.join(MIG_DIR, '20270210000001_void_invoice_journal_resolution.sql'), 'utf8');
     const start = migration.indexOf('DO $postcheck$');
     const end = migration.indexOf('$postcheck$;', start) + '$postcheck$;'.length;
     const block = migration.slice(start, end);
@@ -822,11 +960,16 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     check('post-check: a volatile resolver is caught', /not STABLE/.test(raised), raised);
 
     // Reinstate the old receipt lookup and prove the check still sees code,
-    // not comments. The replacement keeps the function valid, so the raise can
-    // only come from the check itself.
-    // The pre-fix gate, verbatim. Loading it must make the post-check raise.
+    // not comments. The pre-fix gate, verbatim: loading it must make the
+    // post-check raise, and the replacement keeps the function valid, so the
+    // only possible source of the raise is the check itself.
+    //
+    // Resolved from the repository root, not `__dirname`: the release port
+    // runner copies a CommonJS suite into .cache/r13/, where a sibling-relative
+    // read would point at a directory that does not exist.
     const gateSql = fs.readFileSync(
-      path.join(__dirname, 'fixtures', 'void_invoice_eligibility_prefix.sql'), 'utf8');
+      path.join(MIG_DIR, '..', '..', 'tests', 'database', 'fixtures',
+        'void_invoice_eligibility_prefix.sql'), 'utf8');
     await c.query(gateSql);
     raised = '';
     try { await c.query(block); } catch (e) { raised = e.message; }
