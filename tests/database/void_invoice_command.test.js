@@ -36,6 +36,14 @@ const fs = require('fs');
 const path = require('path');
 
 const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54329);
+
+// The shared production-shape definition. The launcher copies CommonJS suites to
+// a transient .cjs outside this directory, so a relative path would resolve from
+// the wrong place: the launcher passes an absolute one, exactly as it does for
+// LEDGR_PLATFORM_SHIM. A suite run directly (node tests/database/x.test.js) falls
+// back to its own location.
+const LIVE_SHAPE_MODULE = process.env.LEDGR_LIVE_SHAPE_MODULE
+  || path.resolve(__dirname, '../support/production-shape.cjs');
 const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.resolve(process.cwd(), 'supabase/migrations');
 
 async function main() {
@@ -115,70 +123,21 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
   const bad = (l, d) => { failN++; console.log('  FAIL', l, '::', d === undefined ? '' : d); };
   const check = (l, cond, d) => cond ? ok(l) : bad(l, d);
 
-  // LEDGR_R13_LIVE_UUID_SHAPE=1 reproduces production's column shape — the
-  // source_id / created_by columns that are uuid on the live database and text
-  // in the repository schema — before the first unreleased migration. The same
-  // switch, at the same boundary, as tests/release/database.mjs.
-// CORE-007: production's column shape for everything the three void commands
-// write, measured read-only on 2026-12-10: 41 differing columns across 7
-// tables. The three idempotency tables were already identical, so this is not
-// only the source_id/created_by uuid family — int-vs-numeric and defaults the
-// repo leaves to the writer drift too. Kept identical in the three command
-// suites; a suite that drifts here is testing a shape production does not have.
-const LIVE_SHAPE_TYPE = [
-  ['audit_log', 'resource_id', 'uuid', "nullif(resource_id, '')::uuid"],
-  ['expenses', 'approved_by', 'uuid', "nullif(approved_by, '')::uuid"],
-  ['expenses', 'created_by', 'uuid', "nullif(created_by, '')::uuid"],
-  ['expenses', 'receipt_size_bytes', 'integer', 'receipt_size_bytes::integer'],
-  ['invoices', 'created_by', 'uuid', "nullif(created_by, '')::uuid"],
-  ['journal_entries', 'source_id', 'uuid', "nullif(source_id, '')::uuid"],
-  ['journal_entries', 'created_by', 'uuid', "nullif(created_by, '')::uuid"],
-  ['journal_lines', 'line_number', 'smallint', 'line_number::smallint'],
-  ['invoice_payments', 'created_by', 'uuid', "nullif(created_by, '')::uuid"],
-  ['stock_movements', 'source_id', 'uuid', "nullif(source_id, '')::uuid"],
-  ['stock_movements', 'created_by', 'uuid', "nullif(created_by, '')::uuid"],
-  ['accounting_periods', 'closed_by', 'uuid', "nullif(closed_by, '')::uuid"],
-];
-const LIVE_SHAPE_DEFAULT = [
-  ['audit_log', 'occurred_at', 'now()'],
-  ['expenses', 'amount_paid', '0'], ['expenses', 'currency', "'MWK'"],
-  ['expenses', 'discount_amount', '0'], ['expenses', 'discount_percent', '0'],
-  ['expenses', 'exchange_rate', '1'], ['expenses', 'expense_date', 'CURRENT_DATE'],
-  ['expenses', 'expense_type', "'bill'"], ['expenses', 'rate_is_stale', 'false'],
-  ['expenses', 'status', "'draft'"], ['expenses', 'subtotal', '0'],
-  ['expenses', 'total_amount', '0'], ['expenses', 'vat_amount', '0'],
-  ['expenses', 'wht_amount', '0'],
-  ['invoices', 'amount_paid', '0'], ['invoices', 'currency', "'MWK'"],
-  ['invoices', 'discount_amount', '0'], ['invoices', 'discount_percent', '0'],
-  ['invoices', 'exchange_rate', '1'], ['invoices', 'invoice_type', "'invoice'"],
-  ['invoices', 'issue_date', 'CURRENT_DATE'], ['invoices', 'rate_is_stale', 'false'],
-  ['invoices', 'status', "'draft'"], ['invoices', 'subtotal', '0'],
-  ['invoices', 'taxable_amount', '0'], ['invoices', 'template', "'professional'"],
-  ['invoices', 'total_amount', '0'], ['invoices', 'vat_amount', '0'],
-  ['invoices', 'wht_amount', '0'],
-  ['journal_lines', 'currency', "'MWK'"], ['journal_lines', 'exchange_rate', '1'],
-  ['journal_lines', 'rate_is_stale', 'false'], ['journal_lines', 'reconciled', 'false'],
-  ['journal_lines', 'tax_amount', '0'], ['journal_lines', 'tax_code', "'none'"],
-  ['invoice_payments', 'currency', "'MWK'"], ['invoice_payments', 'exchange_rate', '1'],
-  ['invoice_payments', 'payment_date', 'CURRENT_DATE'],
-  ['invoice_payments', 'payment_method', "'bank_transfer'"],
-  ['invoice_payments', 'rate_is_stale', 'false'],
-];
-
+  // LEDGR_R13_LIVE_UUID_SHAPE=1 reproduces production's column shape before the
+  // first unreleased migration. The shape itself lives in ONE place,
+  // tests/support/production-shape.cjs, shared with the release profile: a
+  // per-suite copy drifts, and a suite that drifts is testing a shape
+  // production does not have.
+  const shape = require(LIVE_SHAPE_MODULE);
   const liveShape = process.env.LEDGR_R13_LIVE_UUID_SHAPE === '1';
   const SRC_ID = liveShape ? '$6::uuid' : '$6';
   let liveShapeApplied = false;
   const files = fs.readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort();
   for (const f of files) {
-    if (liveShape && !liveShapeApplied && f.split('_')[0] >= '20261011000000') {
+    if (liveShape && !liveShapeApplied && shape.shouldApplyBefore(f)) {
       liveShapeApplied = true;
-      for (const [t, col, type, expr] of LIVE_SHAPE_TYPE) {
-        await c.query(`alter table public.${t} alter column ${col} type ${type} using ${expr}`);
-      }
-      for (const [t, col, def] of LIVE_SHAPE_DEFAULT) {
-        await c.query(`alter table public.${t} alter column ${col} set default ${def}`);
-      }
-      console.log('live uuid shape applied before', f);
+      await shape.apply(c);
+      console.log('live column shape applied before', f);
     }
     try { await c.query(fs.readFileSync(path.join(MIG_DIR, f), 'utf8')); }
     catch (e) { console.log('REPLAY FAIL', f, '::', e.message.split('\n')[0]); process.exit(1); }

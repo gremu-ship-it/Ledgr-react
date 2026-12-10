@@ -6,7 +6,12 @@ import { join, resolve, dirname } from 'node:path';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
+import { createRequire } from 'node:module';
 import { assertLocalOnly, removeOwnedDirectory } from './safety.mjs';
+
+// The shared production-shape definition (CommonJS, so the four command suites
+// can require it too — see tests/support/production-shape.cjs).
+const productionShape = createRequire(import.meta.url)('../support/production-shape.cjs');
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export async function createDatabaseFixture({ beforeMigration } = {}) {
@@ -58,24 +63,16 @@ export async function createDatabaseFixture({ beforeMigration } = {}) {
       if (beforeMigration) await beforeMigration({ client, name, source });
       // Explicitly excluded platform extension installation, NOT a clean Supabase replay.
       // No other SQL edits and no changes to product migrations on disk.
-      // LEDGR_R13_LIVE_UUID_SHAPE=1: reproduce the live column shape documented in
-      // 20260911000002 (source_id / created_by are uuid on production — owner-confirmed 2026-09-27 incl. invoices.created_by — text in
-      // the repository schema) before the first unreleased migration, so SQL is
-      // checked against BOTH shapes. Local-only; no product migration is edited.
-      if (process.env.LEDGR_R13_LIVE_UUID_SHAPE === '1' && name >= '20261011000000' && !liveShapeApplied) {
+      // LEDGR_R13_LIVE_UUID_SHAPE=1: reproduce production's column shape before
+      // the first unreleased migration, so SQL is checked against BOTH shapes.
+      // The shape is the ONE definition in tests/support/production-shape.cjs,
+      // shared with the four command suites — this file used to carry its own
+      // partial copy, which is how `audit_log.resource_id` was modelled here but
+      // seven other differences were not. Local-only; no product migration is
+      // edited.
+      if (process.env.LEDGR_R13_LIVE_UUID_SHAPE === '1' && !liveShapeApplied && productionShape.shouldApplyBefore(name)) {
         liveShapeApplied = true;
-        for (const [t, c] of [['stock_movements', 'source_id'], ['stock_movements', 'created_by'], ['journal_entries', 'source_id'], ['journal_entries', 'created_by'], ['invoices', 'created_by'], ['invoice_payments', 'created_by'], ['accounting_periods', 'closed_by']]) {
-          await client.query(`alter table public.${t} alter column ${c} type uuid using nullif(${c}, '')::uuid`);
-        }
-        // CORE-007: audit_log.resource_id is uuid on production and text in the
-        // repository schema. Without this the profile cannot reproduce the
-        // 42804 that blocked every invoice void on 2026-12-10.
-        await client.query("alter table public.audit_log alter column resource_id type uuid using nullif(resource_id, '')::uuid");
-        // Provenance note: the three command suites in tests/database carry a
-        // wider profile (41 columns, measured read-only against production on
-        // 2026-12-10) because they exercise writers, not readers. The release
-        // profile stays minimal on purpose — it drives the whole suite and every
-        // extra column is another way for unrelated fixtures to fail.
+        await productionShape.apply(client);
       }
       const sql = source.replace(/create extension if not exists (pg_cron|pg_net)\s*;/gi, '-- R13 platform stub: extension installation excluded');
       try { await client.query(sql); }

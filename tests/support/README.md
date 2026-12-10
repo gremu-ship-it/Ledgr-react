@@ -1,0 +1,87 @@
+# tests/support
+
+Shared, schema-independent test definitions. Nothing here starts a database;
+these files describe what a local replay should look like.
+
+## `production-shape.cjs`
+
+The one definition of production's column shape, used by:
+
+- all four command suites in `tests/database/` (`void_invoice_command`,
+  `void_invoice_journal_resolution`, `void_supplier_bill_command`,
+  `reverse_invoice_payment_command`), and
+- the release profile, `tests/release/database.mjs`.
+
+Before this file existed the shape was copied into each of the four suites and
+partially into the release profile. Three copies of a measurement drift, and
+these did: the per-suite tables were described as "41 differences" but held 52
+entries, of which 7 were not differences and 8 real ones were missing.
+
+### Why it is CommonJS
+
+The four suites are CommonJS and the release profile is ESM. A `.cjs` file is
+loadable from both — `require` there, `createRequire` here — and it keeps this
+directory free of its own `type` setting.
+
+The suites cannot use a relative path: `tests/release/legacy-database-runner.mjs`
+copies CommonJS suites to a transient `.cjs` outside `tests/database`, so the
+launcher passes the module as `LEDGR_LIVE_SHAPE_MODULE` (an absolute path, the
+same technique as `LEDGR_PLATFORM_SHIM`). A suite run directly falls back to its
+own location.
+
+### The numbers
+
+Measured read-only against production on 2026-12-10: 53 columns differ between
+production and the repository schema across the tables the commands write.
+
+| group | count | notes |
+| --- | --- | --- |
+| type differences | 14 | 12 applied, 2 pending |
+| default differences | 39 | all real |
+| carried-over no-ops | 7 | already identical; harmless, kept and labelled |
+| **applied now** | **47** | 12 type + 35 default |
+| **pending (`PHASE_TWO`)** | **6** | 2 type + 4 default |
+| **total measured** | **53** | |
+
+The pending six are real differences held for the change that can attribute
+them. `journal_entries.status` is the one that matters: the sale/receipt
+classifier in `_ledgr_invoice_void_journals` reads it through `status::text`,
+and the repository has no default there.
+
+`tests/ci/command-suite-profile.test.mjs` asserts every number in that table, so
+none of them can drift without a deliberate edit.
+
+### How to re-measure
+
+1. Capture the repository shape (read-only, throwaway database):
+
+   ```sh
+   node scripts/database/schema-shape-probe.mjs > /tmp/repo-shape.json
+   ```
+
+2. Query production's `information_schema.columns` for the same tables,
+   read-only, and compare. The eleven tables are listed in the probe's `TABLES`
+   constant and in the profile test.
+
+3. Update `TYPE`, `DEFAULTS`, `PHASE_TWO_TYPE`, `PHASE_TWO_DEFAULTS` and
+   `CARRIED_NO_OPS`, then the counts in the profile test.
+
+### The gap this cannot close
+
+Production defines `invoices.amount_due` as `GENERATED ALWAYS AS
+(total_amount - amount_paid) STORED`. The repository keeps it as a plain numeric
+maintained by the `trg_invoices_sync_amount_due` trigger. They behave the same
+for every legitimate write, so there is no difference to model — but assigning
+the column is `428C9` on production and silently accepted locally.
+
+A plain column cannot be converted into a generated one at replay time:
+`ALTER TABLE … ALTER COLUMN … SET EXPRESSION` only replaces an **existing**
+expression. Rebuilding the column would work, but `amount_due` is read by the AR
+views, so a rebuild can fail for unrelated reasons and prove nothing.
+
+The gap is therefore covered statically: `command-suite-profile` parses every
+`create function` body in `supabase/migrations` and fails if a command assigns a
+column that `GENERATED_ELSEWHERE` lists. Two commands do today —
+`reverse_invoice_payment` and `settle_insurance_claim` — and both are recorded in
+that test's `KNOWN` list with a pointer to the change that removes them. The test
+fails if an entry outlives its defect, so the list cannot become an allowlist.
