@@ -257,14 +257,23 @@ jobs:
       # to end. Without it, a command that assigns the column is 428C9 on
       # production and green everywhere else.
       - name: Production generated shape
+        # The suite is also a release evidence suite, so it writes its artifact to
+        # an owned directory; without one it passes and then fails in afterAll.
         run: |
-          LEDGR_TEST_ENV=local npx vitest run --config tests/release/vitest.config.ts \
-            tests/release/generated-shape.test.ts
+          set +e
+          EVIDENCE=$(mktemp -d)
+          LEDGR_TEST_ENV=local R13_EVIDENCE_DIR="$EVIDENCE" \
+            npx vitest run --config tests/release/vitest.config.ts \
+              tests/release/generated-shape.test.ts
           status=$?
           if [ $status -ne 0 ]; then
             echo "::error title=generated shape::a command assigns a GENERATED ALWAYS column"
             exit 1
           fi
+          test -s "$EVIDENCE/generated-shape.json" || {
+            echo "::error title=generated shape::suite produced no evidence artifact"
+            exit 1
+          }
           echo "generated-shape.test.ts: amount_due generated, four writers correct"
 
       - name: Run per-PR healthcare gate (types + RPC smoke + fast RLS subset via tests/release/database.mjs)
