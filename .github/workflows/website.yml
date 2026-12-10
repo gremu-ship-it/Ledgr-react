@@ -32,9 +32,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Astro 7.4.14 declares engines.node ">=22.23.4" and refuses to build on
+      # anything older — a floating "22.x" resolves to the newest 22 patch, which
+      # today satisfies it but did not on the runner's cached image. Pinning the
+      # minor keeps the build and the declared engine in step.
       - uses: actions/setup-node@v7
         with:
-          node-version: 22.x
+          node-version: "22.23.4"
           cache: npm
           cache-dependency-path: website/package-lock.json
 
