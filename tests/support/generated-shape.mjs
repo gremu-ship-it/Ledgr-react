@@ -1,5 +1,13 @@
 /**
- * Rebuild `invoices.amount_due` as a GENERATED ALWAYS column on a local replay.
+ * Rebuild the columns production generates as GENERATED ALWAYS columns on a
+ * local replay, so a fixture can be shaped like production instead of like the
+ * repository.
+ *
+ * Two are covered, both with the same history: the repository builds them as
+ * plain numerics and production generates them.
+ *
+ *   invoices.amount_due            (total_amount - amount_paid)
+ *   fixed_assets.net_book_value    (acquisition_cost - accumulated_depreciation)
  *
  * WHY THIS EXISTS
  *
@@ -98,6 +106,90 @@ export async function assignmentSqlState(client) {
   await client.query('begin');
   try {
     await client.query(`update public.invoices set amount_due = 0 where false`);
+    return null;
+  } catch (e) {
+    return e.code ?? 'unknown';
+  } finally {
+    await client.query('rollback');
+  }
+}
+
+/** Views that must be dropped before `fixed_assets.net_book_value` can be rebuilt. */
+const NET_BOOK_VALUE_VIEWS = ['public.v_asset_register'];
+
+/**
+ * Rebuild `fixed_assets.net_book_value` as GENERATED ALWAYS.
+ *
+ * Production defines:
+ *   fixed_assets.net_book_value numeric GENERATED ALWAYS
+ *     AS (acquisition_cost - accumulated_depreciation) STORED
+ * and `depreciable_amount` the same way over (acquisition_cost - residual_value).
+ * The repository builds both as plain numerics, so a client that sends
+ * `net_book_value` in an INSERT or UPDATE payload is accepted locally and raises
+ * `428C9: cannot insert a non-DEFAULT value into column "net_book_value"` on
+ * production — after the row has already been validated, so the whole statement
+ * fails and nothing is written.
+ *
+ * One view depends on the column — `public.v_asset_register`, which projects
+ * `net_book_value` with a fallback — so the same drop/recreate-from-
+ * pg_get_viewdef treatment is needed, in this database only. Unlike
+ * `invoices.amount_due` there is no trigger to remove: nothing keeps
+ * `net_book_value` in step on the repository shape either.
+ */
+export async function makeNetBookValueGenerated(client) {
+  const definitions = [];
+  for (const name of NET_BOOK_VALUE_VIEWS) {
+    const { rows } = await client.query(`select pg_get_viewdef($1::regclass, true) as def`, [name]);
+    if (rows.length) definitions.push({ name, def: rows[0].def });
+  }
+
+  await client.query('begin');
+  try {
+    for (const { name } of definitions) {
+      await client.query(`drop view if exists ${name} cascade`);
+    }
+    await client.query('alter table public.fixed_assets alter column net_book_value drop default');
+    await client.query('alter table public.fixed_assets drop column net_book_value');
+    await client.query(
+      'alter table public.fixed_assets add column net_book_value numeric generated always as '
+      + '(acquisition_cost - accumulated_depreciation) stored',
+    );
+    for (const { name, def } of definitions) {
+      const body = String(def).trim().replace(/;$/, '');
+      await client.query(`create view ${name} with (security_invoker = true) as ${body}`);
+    }
+    await client.query('commit');
+  } catch (e) {
+    await client.query('rollback');
+    throw e;
+  }
+  return {
+    shape: await generatedShape(client, 'fixed_assets', 'net_book_value'),
+    viewsRebuilt: definitions.map((d) => d.name),
+  };
+}
+
+/** Read one column's generation shape from information_schema. */
+export async function generatedShape(client, table, column) {
+  const { rows } = await client.query(`
+    select is_generated, generation_expression
+      from information_schema.columns
+     where table_schema = 'public' and table_name = $1 and column_name = $2`, [table, column]);
+  return rows[0];
+}
+
+/**
+ * Does assigning exactly this column fail the way production fails?
+ * Returns the SQLSTATE, or null if the statement was accepted.
+ *
+ * `where false` keeps it to parse analysis: the column is resolved and the
+ * 428C9 is raised before any row is touched, and the block is rolled back
+ * whether or not it errored.
+ */
+export async function columnAssignmentSqlState(client, table, column) {
+  await client.query('begin');
+  try {
+    await client.query(`update public.${table} set ${column} = 0 where false`);
     return null;
   } catch (e) {
     return e.code ?? 'unknown';

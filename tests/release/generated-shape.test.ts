@@ -39,12 +39,21 @@ import { evidenceSuite } from './evidence';
 import { createDatabaseFixture } from './database.mjs';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore — ESM harness helper
-import { makeAmountDueGenerated, assignmentSqlState } from '../support/generated-shape.mjs';
+import {
+  makeAmountDueGenerated, assignmentSqlState,
+  makeNetBookValueGenerated, columnAssignmentSqlState,
+} from '../support/generated-shape.mjs';
+
+// One suite, one evidence artifact: the release gate maps one artifact to one
+// .test.ts file, so both generated shapes report into the same file rather than
+// teaching the gate a new shape. The ids keep them apart.
+const test = evidenceSuite('generated-shape');
+const meta = (id: string, expected: string, layer: string) => (
+  { id, expected, source: 'tests/release/generated-shape.test.ts', remediation: 'R13', layer }
+);
+const AMOUNT_DUE_LAYER = 'real disposable PostgreSQL17 full migration replay; invoices.amount_due rebuilt as GENERATED ALWAYS; synthetic documents; authenticated command calls';
 
 describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
-  const test = evidenceSuite('generated-shape');
-  const LAYER = 'real disposable PostgreSQL17 full migration replay; invoices.amount_due rebuilt as GENERATED ALWAYS; synthetic documents; authenticated command calls';
-  const meta = (id: string, expected: string) => ({ id, expected, source: 'tests/release/generated-shape.test.ts', remediation: 'R13', layer: LAYER });
 
   let db: Awaited<ReturnType<typeof createDatabaseFixture>>;
   let biz: string;
@@ -113,7 +122,7 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
   };
 
   test(meta('GENERATED-SHAPE.REBUILD',
-    'amount_due is GENERATED ALWAYS and assigning it raises 428C9, as on production'), async () => {
+    'amount_due is GENERATED ALWAYS and assigning it raises 428C9, as on production', AMOUNT_DUE_LAYER), async () => {
     const report = await rebuild();
     expect(report.shape.is_generated).toBe('ALWAYS');
     expect(report.shape.generation_expression).toBe('(total_amount - amount_paid)');
@@ -124,7 +133,7 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
   });
 
   test(meta('GENERATED-SHAPE.REVERSE-PAYMENT',
-    'record_invoice_payment then reverse_invoice_payment leave amount_due generated and correct'), async () => {
+    'record_invoice_payment then reverse_invoice_payment leave amount_due generated and correct', AMOUNT_DUE_LAYER), async () => {
     const inv = await one(
       `insert into public.invoices(business_id, invoice_number, invoice_type, status, contact_id,
                                    issue_date, due_date, currency, exchange_rate, subtotal, discount_amount,
@@ -173,7 +182,7 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
   });
 
   test(meta('GENERATED-SHAPE.VOID-INVOICE',
-    'void_invoice succeeds on the generated shape and leaves amount_due correct'), async () => {
+    'void_invoice succeeds on the generated shape and leaves amount_due correct', AMOUNT_DUE_LAYER), async () => {
     const inv = await one(
       `insert into public.invoices(business_id, invoice_number, invoice_type, status, contact_id,
                                    issue_date, due_date, currency, exchange_rate, subtotal, discount_amount,
@@ -201,7 +210,7 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
   });
 
   test(meta('GENERATED-SHAPE.CLAIM-SETTLEMENT',
-    'settle_insurance_claim leaves amount_due generated and correct'), async () => {
+    'settle_insurance_claim leaves amount_due generated and correct', AMOUNT_DUE_LAYER), async () => {
     // The second command that assigned amount_due. It only touches the invoice
     // when the linked invoice is not void/credit_note and a claim amount
     // settles, so the fixture is built around that path.
@@ -244,7 +253,7 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
   });
 
   test(meta('GENERATED-SHAPE.ASSIGNMENT-REJECTED',
-    'a writer that assigns amount_due fails with 428C9 on the generated shape'), async () => {
+    'a writer that assigns amount_due fails with 428C9 on the generated shape', AMOUNT_DUE_LAYER), async () => {
     // Prove the suite's premise: on this shape the statement both commands used
     // to run fails exactly as production fails it.
     const inv = await one(
@@ -264,5 +273,165 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
     }
     await db.client.query('rollback');
     expect(code).toBe('428C9');
+  });
+});
+
+/**
+ * The second generated column, and the shape of the three client writers.
+ *
+ * Production generates `fixed_assets.net_book_value`. Three payload builders in
+ * the client name it anyway — the CSV import in AssetsPage, the importer in
+ * dataImportService, and AssetRepository.revalue — so each raises 428C9 on
+ * production and succeeds locally. This block rebuilds the column the same way
+ * and drives the two insert paths plus the depreciation write that the
+ * repository does support.
+ */
+describe('production generated shape: fixed_assets.net_book_value is GENERATED ALWAYS', () => {
+  const LAYER = 'real disposable PostgreSQL17 full migration replay; fixed_assets.net_book_value rebuilt as GENERATED ALWAYS; synthetic assets';
+
+  let db: Awaited<ReturnType<typeof createDatabaseFixture>>;
+  let biz: string;
+  let category: string;
+
+  const one = async (sql: string, values: unknown[] = []) => (await db.client.query(sql, values)).rows[0];
+
+  // Does the statement fail, and with which SQLSTATE? Run in a block so a
+  // failure cannot leave a row behind.
+  const sqlStateOf = async (sql: string, values: unknown[] = []) => {
+    await db.client.query('begin');
+    try {
+      await db.client.query(sql, values);
+      return null;
+    } catch (e) {
+      return (e as { code?: string }).code;
+    } finally {
+      await db.client.query('rollback');
+    }
+  };
+
+  beforeAll(async () => {
+    db = await createDatabaseFixture();
+    biz = (await one(
+      `insert into public.businesses
+         (name, base_currency, coa_template, expense_next_number, invoice_next_number,
+          payroll_next_number, financial_year_start, timezone, vat_registered)
+       values ('Asset Gen Shape Ltd','MWK','mw','1','1','1','01-01','Africa/Blantyre',true) returning id`)).id;
+    category = (await one(
+      `insert into public.asset_categories
+         (business_id, name, depreciation_method, residual_percent, useful_life_years, is_depreciable)
+       values ($1,'Equipment','straight_line',10,5,true) returning id`, [biz])).id;
+    await makeNetBookValueGenerated(db.client);
+  }, 420_000);
+
+  afterAll(async () => { await db?.cleanup(); });
+
+  test(meta('FIXED-ASSETS.NBV-GENERATED',
+    'net_book_value is GENERATED ALWAYS and assigning it on either path raises 428C9', LAYER),
+  async () => {
+    expect((await columnAssignmentSqlState(db.client, 'fixed_assets', 'net_book_value')))
+      .toBe('428C9');
+  });
+
+  test(meta('FIXED-ASSETS.INSERT-WITH-NBV-REJECTED',
+    'the CSV import payload shape raises 428C9 exactly as production does', LAYER),
+  async () => {
+    // The payload AssetsPage builds at the CSV import and dataImportService
+    // builds in importFixedAssets: both send net_book_value.
+    const code = await sqlStateOf(
+      `insert into public.fixed_assets
+         (business_id, category_id, asset_number, name, acquisition_date, acquisition_cost,
+          residual_value, useful_life_years, depreciation_method, depreciation_start_date,
+          accumulated_depreciation, net_book_value, status, is_active, is_depreciable)
+       values ($1,$2,'GEN-NBV-1','Generator', current_date, 1000, 100, 5, 'straight_line',
+               current_date, 200, 800, 'active', true, true)`, [biz, category]);
+    expect(code).toBe('428C9');
+  });
+
+  test(meta('FIXED-ASSETS.INSERT-WITHOUT-NBV-ACCEPTED',
+    'the same insert without net_book_value succeeds and the column is computed', LAYER),
+  async () => {
+    const row = await one(
+      `insert into public.fixed_assets
+         (business_id, category_id, asset_number, name, acquisition_date, acquisition_cost,
+          residual_value, useful_life_years, depreciation_method, depreciation_start_date,
+          accumulated_depreciation, status, is_active, is_depreciable)
+       values ($1,$2,'GEN-NBV-2','Generated', current_date, 1000, 100, 5, 'straight_line',
+               current_date, 200, 'active', true, true)
+       returning acquisition_cost, accumulated_depreciation, net_book_value`, [biz, category]);
+    expect(Number(row.net_book_value)).toBe(800);
+  });
+
+  test(meta('FIXED-ASSETS.REVALUE-REJECTED',
+    'AssetRepository.revalue payload raises 428C9; the same update without it is accepted', LAYER),
+  async () => {
+    const asset = await one(
+      `insert into public.fixed_assets
+         (business_id, category_id, asset_number, name, acquisition_date, acquisition_cost,
+          residual_value, useful_life_years, depreciation_method, depreciation_start_date,
+          accumulated_depreciation, status, is_active, is_depreciable)
+       values ($1,$2,'GEN-NBV-3','Revalued', current_date, 1000, 100, 5, 'straight_line',
+               current_date, 200, 'active', true, true) returning id`, [biz, category]);
+
+    // Exactly the update AssetRepository.revalue issues.
+    expect(await sqlStateOf(
+      `update public.fixed_assets
+          set revaluation_date = current_date, revalued_amount = 1200,
+              revaluation_surplus_account = null, net_book_value = 1200
+        where id = $1`, [asset.id])).toBe('428C9');
+
+    // Without it: the audit trail fields land, and net_book_value follows cost.
+    const ok = await one(
+      `update public.fixed_assets
+          set revaluation_date = current_date, revalued_amount = 1200
+        where id = $1 returning net_book_value, revalued_amount`, [asset.id]);
+    expect(Number(ok.revalued_amount)).toBe(1200);
+    expect(Number(ok.net_book_value)).toBe(800);   // still generated from cost
+  });
+
+  test(meta('FIXED-ASSETS.NO-CLIENT-PAYLOAD',
+    'no client payload builder names net_book_value in a write, so none can raise 428C9', LAYER),
+  async () => {
+    // The database tests above prove the SHAPE rejects an assignment. This one
+    // proves the three payload builders do not make it: without this, reverting
+    // any of them to send `net_book_value` would leave every test green, because
+    // they assert on SQL written in the test, not on the client source.
+    const { readFileSync } = await import('node:fs');
+    const sources: [string, string][] = [
+      ['src/pages/AssetsPage.tsx', 'CSV import into fixed_assets (the file input handler)'],
+      ['src/services/dataImportService.ts', 'importFixedAssets'],
+      ['src/dal/repositories/AssetRepository.ts', 'revalue'],
+    ];
+    for (const [file, what] of sources) {
+      const text = readFileSync(file, 'utf8');
+      // Every mention must be a comment or a read. An assignment is `: value` in
+      // an object literal or `= value` in an UPDATE, which is what 428C9 rejects.
+      const offenders = text.split('\n')
+        .map((line, i) => ({ line: line.trim(), n: i + 1 }))
+        .filter(({ line }) => /^\s*net_book_value\s*:/.test(line) || /^\s*net_book_value\s*=/.test(line))
+        .filter(({ line }) => !line.startsWith('//'));
+      expect({ file, what, offenders }).toEqual({ file, what, offenders: [] });
+    }
+  });
+
+  test(meta('FIXED-ASSETS.DEPRECIATION-NEVER-ASSIGNED',
+    'the depreciation path writes accumulated_depreciation only, and net_book_value follows it', LAYER),
+  async () => {
+    const asset = await one(
+      `insert into public.fixed_assets
+         (business_id, category_id, asset_number, name, acquisition_date, acquisition_cost,
+          residual_value, useful_life_years, depreciation_method, depreciation_start_date,
+          accumulated_depreciation, status, is_active, is_depreciable)
+       values ($1,$2,'GEN-NBV-4','Depreciated', current_date, 1000, 100, 5, 'straight_line',
+               current_date, 0, 'active', true, true) returning id`, [biz, category]);
+
+    // What AssetRepository.recordDepreciation issues. It deliberately does not
+    // name net_book_value — the comment there says so — so it works on both
+    // shapes.
+    const after = await one(
+      `update public.fixed_assets
+          set accumulated_depreciation = 200
+        where id = $1 returning accumulated_depreciation, net_book_value`, [asset.id]);
+    expect(Number(after.accumulated_depreciation)).toBe(200);
+    expect(Number(after.net_book_value)).toBe(800);
   });
 });

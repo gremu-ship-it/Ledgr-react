@@ -1389,7 +1389,6 @@ function AssetRegisterTab({ businessId, userId }: { businessId: string; userId: 
                     const acquisitionCost = parseFloat(cols[idx('acquisition_cost')] || '0') || 0;
                     const residualValue = parseFloat(cols[idx('residual_value')] || '0') || 0;
                     const accumulatedDep = parseFloat(cols[idx('accumulated_depreciation')] || '0') || 0;
-                    const netBookValue = acquisitionCost - accumulatedDep;
                     const isDepreciable = resolvedCategory ? isAssetDepreciable({}, resolvedCategory) : true;
 
                     await repos.asset['client'].from('fixed_assets').insert({
@@ -1404,7 +1403,9 @@ function AssetRegisterTab({ businessId, userId }: { businessId: string; userId: 
                       useful_life_years: parseInt(cols[idx('useful_life_years')] || String(resolvedCategory?.useful_life_years ?? '5')),
                       depreciation_start_date: cols[idx('depreciation_start_date')] || cols[idx('acquisition_date')] || today(),
                       accumulated_depreciation: accumulatedDep,
-                      net_book_value: netBookValue,
+                      // net_book_value is GENERATED ALWAYS in production
+                      // (acquisition_cost - accumulated_depreciation), so
+                      // sending it raises 428C9 and the whole row is rejected.
                       is_depreciable: isDepreciable,
                       status: 'active',
                       is_active: true,
