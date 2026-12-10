@@ -137,7 +137,7 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
       [biz, inv.id]);
     await db.client.query(`update public.invoices set journal_entry_id=$2 where id=$1`, [inv.id, saleEntry.id]);
 
-    const payment = await asOwner(
+    await asOwner(
       `select * from public.record_invoice_payment(
          jsonb_build_object('invoice_id', $1::uuid, 'business_id', $2::uuid, 'amount', 100,
                             'payment_date', current_date, 'currency', 'MWK', 'exchange_rate', 1,
