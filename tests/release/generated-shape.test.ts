@@ -32,7 +32,8 @@
  * rather than by the command.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect } from 'vitest';
+import { evidenceSuite } from './evidence';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore — ESM harness helper
 import { createDatabaseFixture } from './database.mjs';
@@ -41,6 +42,10 @@ import { createDatabaseFixture } from './database.mjs';
 import { makeAmountDueGenerated, assignmentSqlState } from '../support/generated-shape.mjs';
 
 describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
+  const test = evidenceSuite('generated-shape');
+  const LAYER = 'real disposable PostgreSQL17 full migration replay; invoices.amount_due rebuilt as GENERATED ALWAYS; synthetic documents; authenticated command calls';
+  const meta = (id: string, expected: string) => ({ id, expected, source: 'tests/release/generated-shape.test.ts', remediation: 'R13', layer: LAYER });
+
   let db: Awaited<ReturnType<typeof createDatabaseFixture>>;
   let biz: string;
   let owner: string;
@@ -107,7 +112,8 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
     return report;
   };
 
-  it('rebuilds amount_due as GENERATED ALWAYS and rejects assignment with 428C9', async () => {
+  test(meta('GENERATED-SHAPE.REBUILD',
+    'amount_due is GENERATED ALWAYS and assigning it raises 428C9, as on production'), async () => {
     const report = await rebuild();
     expect(report.shape.is_generated).toBe('ALWAYS');
     expect(report.shape.generation_expression).toBe('(total_amount - amount_paid)');
@@ -117,7 +123,8 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
     expect(await assignmentSqlState(db.client)).toBe('428C9');
   });
 
-  it('record_invoice_payment then reverse_invoice_payment leaves amount_due correct', async () => {
+  test(meta('GENERATED-SHAPE.REVERSE-PAYMENT',
+    'record_invoice_payment then reverse_invoice_payment leave amount_due generated and correct'), async () => {
     const inv = await one(
       `insert into public.invoices(business_id, invoice_number, invoice_type, status, contact_id,
                                    issue_date, due_date, currency, exchange_rate, subtotal, discount_amount,
@@ -165,7 +172,8 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
     expect(row.reversed_at).toBeTruthy();
   });
 
-  it('void_invoice succeeds and leaves amount_due correct', async () => {
+  test(meta('GENERATED-SHAPE.VOID-INVOICE',
+    'void_invoice succeeds on the generated shape and leaves amount_due correct'), async () => {
     const inv = await one(
       `insert into public.invoices(business_id, invoice_number, invoice_type, status, contact_id,
                                    issue_date, due_date, currency, exchange_rate, subtotal, discount_amount,
@@ -192,7 +200,8 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
     expect(Number(after.amount_due)).toBe(100);   // total - 0 paid, still generated
   });
 
-  it('settle_insurance_claim leaves amount_due correct', async () => {
+  test(meta('GENERATED-SHAPE.CLAIM-SETTLEMENT',
+    'settle_insurance_claim leaves amount_due generated and correct'), async () => {
     // The second command that assigned amount_due. It only touches the invoice
     // when the linked invoice is not void/credit_note and a claim amount
     // settles, so the fixture is built around that path.
@@ -234,7 +243,8 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
     expect(after.status).toBe('paid');
   });
 
-  it('the guard would have caught a writer that assigns amount_due', async () => {
+  test(meta('GENERATED-SHAPE.ASSIGNMENT-REJECTED',
+    'a writer that assigns amount_due fails with 428C9 on the generated shape'), async () => {
     // Prove the suite's premise: on this shape the statement both commands used
     // to run fails exactly as production fails it.
     const inv = await one(

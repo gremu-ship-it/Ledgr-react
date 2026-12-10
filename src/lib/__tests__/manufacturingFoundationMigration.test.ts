@@ -166,6 +166,9 @@ describe('manufacturing foundation migration contract', () => {
       // without a text cast, so they work where the column is uuid (production)
       // and where it is text (this schema).
       '20270213000000',
+      // Production generates invoices.amount_due, so reverse_invoice_payment and
+      // settle_insurance_claim stop assigning it (SQLSTATE 428C9).
+      '20270214000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);
