@@ -67,6 +67,15 @@ export async function createDatabaseFixture({ beforeMigration } = {}) {
         for (const [t, c] of [['stock_movements', 'source_id'], ['stock_movements', 'created_by'], ['journal_entries', 'source_id'], ['journal_entries', 'created_by'], ['invoices', 'created_by'], ['invoice_payments', 'created_by'], ['accounting_periods', 'closed_by']]) {
           await client.query(`alter table public.${t} alter column ${c} type uuid using nullif(${c}, '')::uuid`);
         }
+        // CORE-007: audit_log.resource_id is uuid on production and text in the
+        // repository schema. Without this the profile cannot reproduce the
+        // 42804 that blocked every invoice void on 2026-12-10.
+        await client.query("alter table public.audit_log alter column resource_id type uuid using nullif(resource_id, '')::uuid");
+        // Provenance note: the three command suites in tests/database carry a
+        // wider profile (41 columns, measured read-only against production on
+        // 2026-12-10) because they exercise writers, not readers. The release
+        // profile stays minimal on purpose — it drives the whole suite and every
+        // extra column is another way for unrelated fixtures to fail.
       }
       const sql = source.replace(/create extension if not exists (pg_cron|pg_net)\s*;/gi, '-- R13 platform stub: extension installation excluded');
       try { await client.query(sql); }
