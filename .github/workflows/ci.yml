@@ -24,6 +24,8 @@ on:
   schedule:
     # Nightly full healthcare matrix, race probes, and Chromium PWA PHI cache probe
     - cron: "0 2 * * *"
+    # Weekly dependency advisory report, an hour before Dependabot's Monday run
+    - cron: "0 5 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -380,6 +382,70 @@ jobs:
         run: npm rebuild @embedded-postgres/linux-x64
       - name: Require CORE-005 to fail for the audit-verifier contract reason
         run: node scripts/ci/verify-expected-failure-contracts.mjs
+
+  # ── dependency advisories ───────────────────────────────────────────────────
+  #
+  # Two gates with deliberately different strictness, because they answer
+  # different questions.
+  #
+  # audit-production FAILS. It asks only what a shipped dependency would expose,
+  # at high and above: --omit=dev drops the toolchain, and --audit-level=high
+  # ignores moderate findings, which for a build tool are not exploitable in the
+  # delivered bundle. That keeps the gate green on real risk and red on real
+  # exposure, which is the only way a blocking gate stays trusted.
+  #
+  # audit-weekly REPORTS. The full tree, every trigger, published to the job
+  # summary in a table a reviewer can act on: package, severity, the advisory,
+  # and whether npm has a fix. It never fails the build — moderate findings in
+  # glob/minimatch/workbox are dependency-of-a-dependency and are tracked as a
+  # backlog row, not fixed by a lockfile shuffle.
+  audit-production:
+    name: Production dependency advisories (high+)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: npm
+      - name: Install locked tooling
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Fail on any high or critical advisory in shipped dependencies
+        run: |
+          set +e
+          npm audit --omit=dev --audit-level=high --json > audit-production.json
+          rc=$?
+          set -e
+          node scripts/ci/audit-report.mjs audit-production.json --gate
+          exit $rc
+
+  audit-weekly:
+    name: Dependency advisory report (all severities, weekly)
+    # Weekly with the dependency PRs, plus on demand. Not on every PR: a
+    # report that runs on every push is noise, and noise stops being read.
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'schedule' && github.event.schedule == '0 5 * * 1')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: npm
+      - name: Install locked tooling
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Report every advisory, never fail
+        run: |
+          for dir in . server website; do
+            echo "### ${dir}" >> "$GITHUB_STEP_SUMMARY"
+            ( cd "$dir" && npm audit --json > audit.json 2>/dev/null || true )
+            node scripts/ci/audit-report.mjs "$dir/audit.json" >> "$GITHUB_STEP_SUMMARY" || true
+            echo >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo "zapier has no lockfile, so npm audit cannot run there." >> "$GITHUB_STEP_SUMMARY"
 
   healthcare-nightly:
     name: Nightly healthcare live-gate (full RLS matrix, concurrency races & Chromium PWA)
