@@ -146,9 +146,11 @@ export class AssetRepository extends BaseRepository<'fixed_assets'> {
       revaluation_date: revaluationDate,
       revalued_amount: revaluedAmount,
       revaluation_surplus_account: revaluationSurplusAccountId,
-      // GENERATED STORED in the live schema; payload kept verbatim (type-only
-      // PR — see postDepreciation above).
-      net_book_value: revaluedAmount as never,
+      // net_book_value is GENERATED ALWAYS in production as
+      // (acquisition_cost - accumulated_depreciation), so it is not written:
+      // doing so raises 428C9 and the revaluation fails. On the repository shape
+      // the column is plain and stays consistent either way, because both
+      // shapes derive it from the same two columns.
     });
   }
   

@@ -821,7 +821,9 @@ export async function importFixedAssets(
       depreciation_method: row.data['depreciation_method'] || category?.depreciation_method || 'straight_line',
       depreciation_start_date: row.data['acquisition_date'] || new Date().toISOString().slice(0, 10),
       accumulated_depreciation: accDep,
-      net_book_value: cost - accDep,
+      // net_book_value is GENERATED ALWAYS in production as
+      // (acquisition_cost - accumulated_depreciation); sending it raises 428C9
+      // and the insert is refused.
       asset_account_id: category?.asset_account_id || null,
       accumulated_dep_account_id: category?.accumulated_dep_account_id || null,
       dep_expense_account_id: category?.dep_expense_account_id || null,
