@@ -64,19 +64,24 @@ test('the production-shaped profile matches across suites, not per suite', () =>
   }
 });
 
+// Build a regex from a literal, escaping every metacharacter (CodeQL: "does
+// not escape backslash characters"). Filenames contain dots, so this is not
+// theoretical.
+const literal = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 test('CI runs every command suite in the production-shaped profile', () => {
   for (const name of COMMAND_SUITES) {
     // The runner is the only correct entry point: it hydrates the local
     // platform stubs and forwards the profile variable the suites read.
     const pattern = new RegExp(
-      `LEDGR_R13_LIVE_UUID_SHAPE=1\\s+node\\s+tests/release/legacy-database-runner\\.mjs\\s+${name.replace(/\./g, '\\.')}`,
+      `LEDGR_R13_LIVE_UUID_SHAPE=1\\s+node\\s+tests/release/legacy-database-runner\\.mjs\\s+${literal(name)}`,
     );
     assert.match(ci, pattern, `CI never runs ${name} under LEDGR_R13_LIVE_UUID_SHAPE=1`);
   }
   // And the default profile too, so the text column keeps working.
   for (const name of COMMAND_SUITES) {
     const pattern = new RegExp(
-      `node\\s+tests/release/legacy-database-runner\\.mjs\\s+${name.replace(/\./g, '\\.')}(?!\\s*[\\s\\S]{0,80}LEDGR_R13)`,
+      `node\\s+tests/release/legacy-database-runner\\.mjs\\s+${literal(name)}(?!\\s*[\\s\\S]{0,80}LEDGR_R13)`,
     );
     assert.ok(pattern.test(ci), `${name} is not run in the default profile`);
   }
