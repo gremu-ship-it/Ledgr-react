@@ -258,17 +258,75 @@ jobs:
           # arms were identical, so the list decided nothing; it is gone rather
           # than left behind implying a policy that was not applied.
           #
-          # This step deliberately does NOT stop at the first failure. `--use-api`
-          # bundles each function on the platform, which fetches its remote
-          # imports (esm.sh, deno.land/std, npm:) at deploy time; one CDN blip
-          # used to abandon the remaining functions and, via the frontend gate,
-          # take the whole app back a release. It still fails the run — just at
-          # the end, with every failure named.
+          # This step deliberately does NOT stop at the first failure: one
+          # failing function used to abandon the other 25 and, via the frontend
+          # gate, take the whole app back a release. It still fails the run —
+          # just at the end, with every failure named.
+          #
+          # TRANSIENT 5xx RETRIED (2026-12-09). A run failed 8 of 26 functions
+          # with "unexpected deploy status 502 ... zone: api.supabase.com" while
+          # uploading assets. Cloudflare emitted that on behalf of Supabase's
+          # own API, flagged it retryable with retry_after: 60, and the very same
+          # commit had deployed every function cleanly the day before — so the
+          # funnels that failed are the upstream API's, not ours. `supabase
+          # functions deploy` has no retry, so a few seconds of upstream
+          # flakiness turned into a red release. Every function here is already
+          # ACTIVE from a previous deploy, so a retry re-deploys over it, which
+          # is the safe direction; the upload is idempotent per function.
+          #
+          # Only statuses the upstream itself calls retryable are retried. A
+          # deterministic rejection (401, 403, 400, a bundling error) still
+          # fails on the first attempt, so a real defect is not buried under
+          # three sleeps. Retries draw on a budget shared by the whole step, so
+          # the total wait stays bounded however many functions flake.
           failed=""
+          # Retries are a shared budget, not a per-function allowance: if the
+          # upstream is genuinely down, 26 functions each backing off for two
+          # minutes would stall the step for the better part of an hour. This
+          # caps the whole step at 10 retries (worst case 600s of waiting) while
+          # still letting every function be attempted at least once.
+          retries_left="${EDGE_RETRY_BUDGET:-10}"
+          # The upstream states how long to wait ("retry_after": 60). Honouring
+          # it matters: sleeping less would retry into the same bad gateway and
+          # burn an attempt. Clamped to [20s, 60s] so one hostile value cannot
+          # stall the step, and falls back to a simple ramp when absent.
+          retry_wait() {
+            local delay=""
+            if [[ "$1" =~ retry_after[^0-9]*([0-9]+) ]]; then delay="${BASH_REMATCH[1]}"; fi
+            if ! [[ "$delay" =~ ^[0-9]+$ ]]; then delay=$(( $2 * 20 )); fi
+            if (( delay < 20 )); then delay=20; fi
+            if (( delay > 60 )); then delay=60; fi
+            echo "$delay"
+          }
           for dir in supabase/functions/[a-z]*/; do
             fn="$(basename "$dir")"
             echo "Deploying function: $fn"
-            if ! out="$(supabase functions deploy "$fn" --use-api --no-verify-jwt --project-ref "$SUPABASE_PROJECT_REF" 2>&1)"; then
+            ok=false
+            attempt=1
+            max_attempts=4
+            while (( attempt <= max_attempts )); do
+              if out="$(supabase functions deploy "$fn" --use-api --no-verify-jwt --project-ref "$SUPABASE_PROJECT_REF" 2>&1)"; then
+                ok=true
+                break
+              fi
+              # Retry only what the upstream itself calls retryable.
+              if ! printf '%s' "$out" | grep -qE 'status (429|500|502|503|504)'; then
+                break
+              fi
+              if (( attempt == max_attempts )); then
+                break
+              fi
+              if (( retries_left <= 0 )); then
+                echo "  upstream unavailable — step retry budget spent, not retrying"
+                break
+              fi
+              retries_left=$((retries_left - 1))
+              wait="$(retry_wait "$out" "$attempt")"
+              echo "  upstream unavailable ($(printf '%s' "$out" | grep -oE 'status (429|500|502|503|504)' | head -n 1)) — retrying in ${wait}s (attempt ${attempt}/${max_attempts})"
+              sleep "$wait"
+              attempt=$((attempt + 1))
+            done
+            if [[ "$ok" != true ]]; then
               echo "$out"
               first_line="$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | head -n 1)"
               echo "::error title=Edge Function ${fn} failed to deploy::${first_line:0:400}"
@@ -629,13 +687,55 @@ jobs:
       - name: Deploy Edge Functions (production)
         id: edge
         run: |
-          # See the staging note: report every failing function rather than
-          # abandoning the rest at the first one, then fail the step.
+          # See the staging note for both behaviours: never abandon the rest of
+          # the functions at the first failure, and retry only the upstream 5xx
+          # statuses that Supabase's own API reports as retryable.
           failed=""
+          # Retries are a shared budget (see the staging note): 8 retries for
+          # the whole step, so a genuinely down upstream cannot stall it for the
+          # better part of an hour.
+          retries_left="${EDGE_RETRY_BUDGET:-10}"
+          # The upstream states how long to wait ("retry_after": 60). Honouring
+          # it matters: sleeping less would retry into the same bad gateway and
+          # burn an attempt. Clamped to [20s, 60s] so one hostile value cannot
+          # stall the step, and falls back to a simple ramp when absent.
+          retry_wait() {
+            local delay=""
+            if [[ "$1" =~ retry_after[^0-9]*([0-9]+) ]]; then delay="${BASH_REMATCH[1]}"; fi
+            if ! [[ "$delay" =~ ^[0-9]+$ ]]; then delay=$(( $2 * 20 )); fi
+            if (( delay < 20 )); then delay=20; fi
+            if (( delay > 60 )); then delay=60; fi
+            echo "$delay"
+          }
           for dir in supabase/functions/[a-z]*/; do
             fn="$(basename "$dir")"
             echo "Deploying function: $fn"
-            if ! out="$(supabase functions deploy "$fn" --use-api --no-verify-jwt --project-ref "$SUPABASE_PROJECT_REF" 2>&1)"; then
+            ok=false
+            attempt=1
+            max_attempts=4
+            while (( attempt <= max_attempts )); do
+              if out="$(supabase functions deploy "$fn" --use-api --no-verify-jwt --project-ref "$SUPABASE_PROJECT_REF" 2>&1)"; then
+                ok=true
+                break
+              fi
+              # Retry only what the upstream itself calls retryable.
+              if ! printf '%s' "$out" | grep -qE 'status (429|500|502|503|504)'; then
+                break
+              fi
+              if (( attempt == max_attempts )); then
+                break
+              fi
+              if (( retries_left <= 0 )); then
+                echo "  upstream unavailable — step retry budget spent, not retrying"
+                break
+              fi
+              retries_left=$((retries_left - 1))
+              wait="$(retry_wait "$out" "$attempt")"
+              echo "  upstream unavailable ($(printf '%s' "$out" | grep -oE 'status (429|500|502|503|504)' | head -n 1)) — retrying in ${wait}s (attempt ${attempt}/${max_attempts})"
+              sleep "$wait"
+              attempt=$((attempt + 1))
+            done
+            if [[ "$ok" != true ]]; then
               echo "$out"
               first_line="$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | head -n 1)"
               echo "::error title=Edge Function ${fn} failed to deploy::${first_line:0:400}"
