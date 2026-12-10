@@ -38,6 +38,10 @@ const COMMAND_SUITES = [
   'void_invoice_journal_resolution.test.js',
   'void_supplier_bill_command.test.js',
   'reverse_invoice_payment_command.test.js',
+  // 20270215000000 re-issues void_invoice and the resolver, and the void path
+  // reads stock_movements.source_id and writes audit_log.resource_id. It is a
+  // fourth assertion set over the two void commands, not a new command.
+  'void_invoice_after_reversal.test.js',
 ];
 
 const suite = (name) => readFileSync(join(databaseDir, name), 'utf8');
@@ -182,7 +186,9 @@ test('CI runs every command suite in the production-shaped profile', () => {
 
 test('the suites are the ones on disk', () => {
   // Guards against a rename that silently empties the list above.
-  const onDisk = readdirSync(databaseDir).filter((n) => n.endsWith('_command.test.js') || n === 'void_invoice_journal_resolution.test.js');
+  const onDisk = readdirSync(databaseDir).filter((n) => n.endsWith('.test.js')
+    && (n.endsWith('_command.test.js') || n === 'void_invoice_journal_resolution.test.js'
+      || n === 'void_invoice_after_reversal.test.js'));
   for (const name of COMMAND_SUITES) {
     assert.ok(onDisk.includes(name), `${name} is listed but does not exist`);
   }

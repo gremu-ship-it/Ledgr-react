@@ -209,6 +209,69 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
     expect(Number(after.amount_due)).toBe(100);   // total - 0 paid, still generated
   });
 
+  test(meta('GENERATED-SHAPE.VOID-AFTER-REVERSAL',
+    'pay, reverse, then void header-only on the generated shape leaves amount_due correct', AMOUNT_DUE_LAYER), async () => {
+    // The new sequence, on the shape where assigning amount_due is 428C9.
+    //
+    // A builder invoice has no sale journal: create_invoice_with_lines posts
+    // nothing. record_invoice_payment still settles it, so after the reversal
+    // the invoice is unpaid, unjournaled and has no stock — the header-only
+    // case. void_invoice writes amount_paid = 0 there, which is exactly the
+    // write whose omission (or whose being paired with amount_due) would be
+    // invisible everywhere except on production's generated column.
+    const inv = await one(
+      `insert into public.invoices(business_id, invoice_number, invoice_type, status, contact_id,
+                                   issue_date, due_date, currency, exchange_rate, subtotal, discount_amount,
+                                   discount_percent, taxable_amount, vat_amount, wht_amount, total_amount, amount_paid, client_key)
+       values($1,'GEN-VAR-1','invoice','sent',$2,current_date,current_date,'MWK',1,100,0,0,100,0,0,100,0,gen_random_uuid())
+       returning id, amount_due`, [biz, contact]);
+    expect(Number(inv.amount_due)).toBe(100);
+
+    await asOwner(
+      `select * from public.record_invoice_payment(
+         jsonb_build_object('invoice_id', $1::uuid, 'business_id', $2::uuid, 'amount', 100,
+                            'payment_date', current_date, 'currency', 'MWK', 'exchange_rate', 1,
+                            'payment_method', 'bank_transfer', 'client_key', gen_random_uuid()),
+         gen_random_uuid())`, [inv.id, biz]);
+    const paid = await one(`select amount_paid, amount_due, status::text from public.invoices where id=$1`, [inv.id]);
+    expect(Number(paid.amount_due)).toBe(0);
+    expect(paid.status).toBe('paid');
+
+    await asOwner(
+      `select * from public.reverse_invoice_payment($1, $2, 'entered_in_error', 'generated-shape test', current_date)`,
+      [inv.id, 'gen-var-rev-' + randomUUID()]);
+
+    // Eligible, and eligible for the HEADER-ONLY reason — not for the old
+    // void_invoice:paid that made the guided path a dead end. Read as the owner:
+    // the gate is org-scoped, so an unscoped read answers not_found.
+    const elig = await asOwner(
+      `select eligible, shape, refusal_code from public.invoice_void_eligibility($1)`, [inv.id]);
+    expect(elig.eligible).toBe(true);
+    expect(elig.shape).toBe('header_only');
+    expect(elig.refusal_code).toBeNull();
+
+    const jeBefore = (await db.client.query(
+      `select count(*)::int n from public.journal_entries where business_id=$1`, [biz])).rows[0].n;
+    const voided = await asOwner(
+      `select * from public.void_invoice($1, $2, 'entered_in_error', 'generated-shape test', current_date)`,
+      [inv.id, 'gen-var-void-' + randomUUID()]);
+    // Header-only posts nothing at all: there is no sale to mirror.
+    expect(voided.sale_mirror_entry_id).toBeNull();
+    expect(voided.receipt_mirror_entry_id).toBeNull();
+    expect(voided.cogs_mirror_entry_id).toBeNull();
+
+    const after = await one(`select status::text, amount_paid, amount_due from public.invoices where id=$1`, [inv.id]);
+    expect(after.status).toBe('void');
+    expect(Number(after.amount_paid)).toBe(0);
+    expect(Number(after.amount_due)).toBe(100);   // total - 0 paid, still generated
+    // Nothing was posted by the void: header-only means the entry count does
+    // not move. The settlement and its reversal are already there, and a void
+    // that thought it had a sale to mirror would add a third.
+    expect((await db.client.query(
+      `select count(*)::int n from public.journal_entries where business_id=$1`, [biz])).rows[0].n)
+      .toBe(jeBefore);
+  });
+
   test(meta('GENERATED-SHAPE.CLAIM-SETTLEMENT',
     'settle_insurance_claim leaves amount_due generated and correct', AMOUNT_DUE_LAYER), async () => {
     // The second command that assigned amount_due. It only touches the invoice

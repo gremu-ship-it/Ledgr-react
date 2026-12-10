@@ -229,7 +229,7 @@ jobs:
             echo "::error title=void_invoice_journal_resolution under LEDGR_R13_LIVE_UUID_SHAPE=1::the resolver failed in production's column shape"
             exit 1
           fi
-          echo "void_invoice_journal_resolution.test.js: 93 assertions pass in BOTH DB profiles"
+          echo "void_invoice_journal_resolution.test.js: 94 assertions pass in BOTH DB profiles"
 
       # reverse_invoice_payment was the third command with the same audit
       # defect and had NO second-profile run at all, which is exactly why it
@@ -246,6 +246,22 @@ jobs:
             exit 1
           fi
           echo "reverse_invoice_payment_command.test.js: 116 assertions pass in BOTH DB profiles"
+
+      # void after reversal (20270215000000). It reads and writes
+      # stock_movements.source_id on the void path and audit_log.resource_id on
+      # the audit path, so the text/uuid difference applies to it exactly as it
+      # does to the four above: same assertion set in the other shape.
+      - name: Run the void-after-reversal port in the live UUID-shape profile
+        run: |
+          set +e
+          LEDGR_R13_LIVE_UUID_SHAPE=1 node tests/release/legacy-database-runner.mjs void_invoice_after_reversal.test.js
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=void_invoice_after_reversal under LEDGR_R13_LIVE_UUID_SHAPE=1::the command failed in production's column shape"
+            exit 1
+          fi
+          echo "void_invoice_after_reversal.test.js: 97 assertions pass in BOTH DB profiles"
 
       - name: Every command suite must be covered in both profiles
         run: node --test tests/ci/command-suite-profile.test.mjs
