@@ -91,8 +91,19 @@ function advisories(audit) {
     || a.name.localeCompare(b.name));
 }
 
+/**
+ * Make one value safe inside a markdown table cell.
+ *
+ * Three separate passes, and the order matters: a backslash has to be escaped
+ * before the pipe it might precede, or `\|` becomes `\\|` and renders as two
+ * characters rather than a pipe. Newlines flatten, because a raw one ends the
+ * table row.
+ */
 function cell(text) {
-  return String(text).replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  return String(text)
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .replace(/\r?\n/g, ' ');
 }
 
 const audit = readAudit(file);

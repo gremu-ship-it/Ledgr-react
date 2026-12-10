@@ -68,34 +68,44 @@ const clean = JSON.stringify({
   metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, critical: 0, total: 0 } },
 });
 
-/** Run the extracted step body with a stubbed `npm`, returning the exit code. */
+/**
+ * Run the extracted step body, synchronously, and return its exit code.
+ *
+ * The body is evaluated by `sh -c` because that is how Actions runs it — the
+ * `set +e` / `rc=$?` / `set -e` wiring is part of what is under test. Only
+ * `sh -c` is passed to the shell; every path is handed over as a positional
+ * argument (`$0`, `$1`, `$2`), never interpolated into the command string, so
+ * nothing from the environment or the workspace becomes shell syntax.
+ */
 function runGate({ auditJson, auditExit }) {
   rmSync(work, { recursive: true, force: true });
-  mkdirSync(resolve(work, 'bin'), { recursive: true });
-  // A stub `npm` that writes the fixture and exits with the fixture's code,
-  // standing in for the registry round-trip the real step performs.
-  if (auditJson !== null) writeFileSync(resolve(work, 'audit.json'), auditJson);
-  writeFileSync(resolve(work, 'bin/npm'), `#!/bin/sh\ncat >/dev/null 2>&1 || true\nexit ${auditExit}\n`, { mode: 0o755 });
+  mkdirSync(work, { recursive: true });
 
   // The step writes audit-production.json itself, so substitute the `npm audit`
-  // invocation the same way the stub does: emit the fixture (or nothing) and
-  // exit with the fixture's code. Substituting the invocation rather than
-  // seeding the file keeps `rc=$?` and `exit $rc` in the executed body, which is
-  // the wiring this test exists to prove.
+  // invocation: emit the fixture (or nothing) and exit with the fixture's code.
+  // Substituting the invocation rather than seeding the file keeps `rc=$?` and
+  // `set -e` in the executed body, which is the wiring this test exists to
+  // prove.
   const body = gateBody()
-    .replaceAll('node scripts/ci/audit-report.mjs', `node ${resolve(root, 'scripts/ci/audit-report.mjs')}`);
+    .replaceAll('node scripts/ci/audit-report.mjs', `${JSON.stringify(process.execPath)} "$2"`);
   const invocation = 'npm audit --omit=dev --audit-level=high --json > audit-production.json';
   assert.ok(body.includes(invocation), 'the gate line changed shape; update this substitution');
+  const fixture = resolve(work, 'audit.json');
+  if (auditJson !== null) writeFileSync(fixture, auditJson);
   const replacement = auditJson === null
-    ? `: > audit-production.json; false`
-    : `cp ${resolve(work, 'audit.json')} audit-production.json; ${auditExit === 0 ? 'true' : 'false'}`;
+    ? ': > audit-production.json; false'
+    : `cp "$1" audit-production.json; ${auditExit === 0 ? 'true' : 'false'}`;
   const script = body.replace(invocation, replacement);
 
+  return spawnSyncSh(script, root, [fixture, resolve(root, 'scripts/ci/audit-report.mjs')]);
+}
+
+/** `sh -c <script> <arg0> <arg1> ...`, synchronously, with an argv array. */
+function spawnSyncSh(script, cwd, args) {
   try {
-    execFileSync('sh', ['-c', script], {
-      cwd: root, stdio: 'pipe',
-      env: { ...process.env, PATH: `${resolve(work, 'bin')}:${process.env.PATH}` },
-    });
+    // execFileSync takes argv, not a command line: nothing in `script` is
+    // interpreted except by the single `sh -c` that Actions would also use.
+    execFileSync('sh', ['-c', script, ...args], { cwd, stdio: 'pipe' });
     return 0;
   } catch (e) {
     return e.status ?? 1;
