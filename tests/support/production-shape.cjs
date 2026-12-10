@@ -85,6 +85,10 @@ const DEFAULTS = [
   ['invoices', 'wht_amount', '0'],
 
   ['journal_entries', 'currency', "'MWK'"], ['journal_entries', 'exchange_rate', '1'],
+  // The sale/receipt classifier in _ledgr_invoice_void_journals reads this
+  // through status::text, and the repository leaves it to the writer while
+  // production defaults it. Applied deliberately, not deferred.
+  ['journal_entries', 'status', "'draft'"],
 
   ['journal_lines', 'currency', "'MWK'"], ['journal_lines', 'exchange_rate', '1'],
   ['journal_lines', 'rate_is_stale', 'false'], ['journal_lines', 'reconciled', 'false'],
@@ -108,15 +112,43 @@ const PHASE_TWO_TYPE = [
   ['journal_entries', 'posted_by', 'uuid', "nullif(posted_by, '')::uuid"],
 ];
 
+// journal_entries.status was here and is now APPLIED — the sale/receipt
+// classifier reads it, so it cannot wait.
 const PHASE_TWO_DEFAULTS = [
-  // The repository leaves journal status to the writer; production defaults it.
-  ['journal_entries', 'status', "'draft'"],
   ['stock_movements', 'movement_date', 'CURRENT_DATE'],
   ['stock_movements', 'unit_cost', '0'],
   ['accounting_periods', 'is_closed', 'false'],
 ];
 
 /**
+ * What blocks each PHASE_TWO entry, stated so it is not re-deferred by accident.
+ * None of these are unknown; each is a decision about which change owns it.
+ *
+ *   audit_log.changed_fields   text[] vs ARRAY — the same type. It only changes
+ *                              format_type casing in an information_schema
+ *                              comparison, so it carries no signal and cannot
+ *                              reveal a defect. Never worth applying.
+ *   journal_entries.posted_by  uuid vs text. Real, and same family as the
+ *                              applied created_by columns. Blocked on: nothing
+ *                              technical — it waits so that the read paths that
+ *                              compare posted_by to auth.uid() are audited in
+ *                              the same change, rather than drifting the shape
+ *                              and the code apart.
+ *   stock_movements.movement_date / unit_cost
+ *                              Defaults the repository leaves to the writer.
+ *                              Blocked on: the stock writers are shared with
+ *                              _mfg_wo_movement, which inserts an explicit
+ *                              unit_cost; adding the default changes which
+ *                              column the INSERT path omits, so it belongs with
+ *                              the stock-writer change, not the shape change.
+ *   accounting_periods.is_closed
+ *                              Default false on production, no default here.
+ *                              Blocked on: _ledgr_period_is_open and the period
+ *                              close path both write it explicitly; the default
+ *                              only matters for a partial INSERT, and no command
+ *                              does one yet. Harmless to apply, but it would be
+ *                              modelling a writer that does not exist.
+ *
  * Seven entries above are NOT differences: production and the repository
  * already agree on them. They were carried over from the old per-suite table,
  * where they were mistaken for differences, and they are harmless — setting a

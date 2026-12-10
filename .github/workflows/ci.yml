@@ -250,6 +250,23 @@ jobs:
       - name: Every command suite must be covered in both profiles
         run: node --test tests/ci/command-suite-profile.test.mjs
 
+      # The one shape no table swap can model: invoices.amount_due as a real
+      # GENERATED ALWAYS column. The suite rebuilds it inside its own fixture
+      # (three dependent views dropped and recreated there only) and drives
+      # record payment, reverse payment, void invoice and claim settlement end
+      # to end. Without it, a command that assigns the column is 428C9 on
+      # production and green everywhere else.
+      - name: Production generated shape
+        run: |
+          LEDGR_TEST_ENV=local npx vitest run --config tests/release/vitest.config.ts \
+            tests/release/generated-shape.test.ts
+          status=$?
+          if [ $status -ne 0 ]; then
+            echo "::error title=generated shape::a command assigns a GENERATED ALWAYS column"
+            exit 1
+          fi
+          echo "generated-shape.test.ts: amount_due generated, four writers correct"
+
       - name: Run per-PR healthcare gate (types + RPC smoke + fast RLS subset via tests/release/database.mjs)
         run: |
           node scripts/database/generate-db-types.mjs --check

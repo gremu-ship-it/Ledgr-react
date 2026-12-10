@@ -111,34 +111,40 @@ test('the profile covers every table the commands write', () => {
 
 test('the difference count is the measured one', () => {
   // Measured against production on 2026-12-10: 14 type differences and 39
-  // default differences = 53. 47 are applied now (plus 7 carried-over no-ops
-  // that are not differences at all); 6 wait for the change that can attribute
-  // them (PHASE_TWO). Every one of these numbers is a decision, so a change to
-  // any of them fails here and has to be made deliberately.
+  // default differences = 53. 48 are applied now (plus 7 carried-over no-ops
+  // that are not differences at all, and minus one that has moved across);
+  // 5 wait in PHASE_TWO, each with its blocker recorded in the module.
   assert.equal(shape.TYPE.length, 12, 'the applied type list changed size');
-  assert.equal(shape.DEFAULTS.length, 42, 'the applied default list changed size');
-  assert.equal(shape.PENDING_DIFFERENCES.length, 6, 'the pending profile changed size');
+  assert.equal(shape.DEFAULTS.length, 43, 'the applied default list changed size');
+  assert.equal(shape.PENDING_DIFFERENCES.length, 5, 'the pending profile changed size');
   assert.equal(shape.CARRIED_NO_OPS.length, 7, 'the carried no-op list changed size');
 
-  // The published number, restated as arithmetic that can be checked:
-  //   12 applied types + (42 applied defaults - 7 carried no-ops) = 47 applied
-  //   + 6 pending                                                 = 53 measured
+  // 12 applied types + (43 applied defaults - 7 carried no-ops) = 48 applied
+  // + 5 pending                                              = 53 measured
   const appliedReal = shape.TYPE.length
     + shape.DEFAULTS.length - shape.CARRIED_NO_OPS.length;
-  assert.equal(appliedReal, 47, 'the applied profile should hold 47 real differences');
+  assert.equal(appliedReal, 48, 'the applied profile should hold 48 real differences');
   assert.equal(appliedReal + shape.PENDING_DIFFERENCES.length, 53,
     'the profile should account for all 53 measured differences');
+
+  // journal_entries.status is applied on purpose: the sale/receipt classifier in
+  // _ledgr_invoice_void_journals reads it through status::text, so deferring it
+  // would keep every void test one shape away from production.
+  assert.ok(shape.DIFFERENCES.some((d) => d.t === 'journal_entries' && d.c === 'status'),
+    'journal_entries.status must be in the applied set');
+  assert.ok(!shape.PENDING_DIFFERENCES.some((d) => d.t === 'journal_entries' && d.c === 'status'),
+    'journal_entries.status must not be deferred');
 
   // No column appears twice, and the two phases are disjoint.
   const applied = new Set(shape.DIFFERENCES.map((d) => `${d.t}.${d.c}`));
   for (const d of shape.PENDING_DIFFERENCES) {
     assert.ok(!applied.has(`${d.t}.${d.c}`), `${d.t}.${d.c} is in both the applied and the pending profile`);
   }
-  // A carried no-op must still be an entry, or the list has outlived it.
   for (const key of shape.CARRIED_NO_OPS) {
     assert.ok(applied.has(key), `${key} is listed as a no-op but is not in the applied profile`);
   }
 });
+
 
 
 
@@ -195,45 +201,61 @@ test('the suites are the ones on disk', () => {
 // the existing one cannot be forgotten.
 test('no command assigns a column that is generated on production', () => {
   const GENERATED = shape.GENERATED_ELSEWHERE; // ['invoices.amount_due']
-  const KNOWN = [
-    // Two live commands assign it. Both fail with 428C9 on production today;
-    // neither has ever been exercised there (zero reversed payment rows, and no
-    // settled insurance claim has re-synced an invoice). Each is removed in the
-    // change that deletes its assignment — the assertions below fail if an entry
-    // outlives its defect, so this list cannot quietly become a allowlist.
-    { file: '20270212000000_reverse_invoice_payment.sql', function: 'public.reverse_invoice_payment' },
-    { file: '20270213000000_void_audit_resource_id_uuid.sql', function: 'public.reverse_invoice_payment' },
-    { file: '20270119000000_insurance_claim_invoice_sync.sql', function: 'public.settle_insurance_claim' },
-  ];
-  const found = [];
-  for (const name of readdirSync(migrationDir).filter((n) => n.endsWith('.sql'))) {
+
+  // The guard is deliberately EMPTY. It held three entries before
+  // 20270214000000 stopped reverse_invoice_payment and settle_insurance_claim
+  // assigning amount_due; the assertion below fails if one is re-added, so this
+  // cannot become an allowlist again.
+  const KNOWN = [];
+
+  // Only the EFFECTIVE definition matters: a later CREATE OR REPLACE supersedes
+  // an earlier one, so the historical migrations that still contain the old
+  // assignment are history, not a live defect. This is what lets the fix be a
+  // new migration instead of an edit to a deployed one.
+  const effective = new Map();
+  for (const name of readdirSync(migrationDir).filter((n) => n.endsWith('.sql')).sort()) {
     const source = readFileSync(join(migrationDir, name), 'utf8');
-    // The profile is about COMMANDS — the functions that write on a user's
-    // behalf. A schema migration that talks about the column (the Phase 10
-    // trigger that maintains it on the repository shape) is not a command and
-    // is not what production would reject.
     // The body is between the dollar quotes, not the signature before them.
-    const bodies = [...source.matchAll(/create\s+(?:or\s+replace\s+)?function\s+([\w.]+)[\s\S]*?\bas\s+\$\$([\s\S]*?)\$\$/gi)]
-      .map((m) => ({ name: m[1], body: m[2] }));
-    for (const fn of bodies) {
-      for (const qualified of GENERATED) {
-        const column = qualified.split('.')[1];
-        // `amount_due = …` inside an UPDATE is the defect. `'amount_due', value`
-        // inside a jsonb_build_object for the audit payload is a read, and
-        // `set amount_due = default` is the only legal assignment.
-        const assigned = new RegExp(`\\bset\\b[\\s\\S]{0,240}?\\b${column}\\s*=\\s*(?!default)`, 'i').test(fn.body);
-        if (assigned) found.push({ file: name, function: fn.name, column: qualified });
+    for (const m of source.matchAll(/create\s+(?:or\s+replace\s+)?function\s+([\w.]+)[\s\S]*?\bas\s+\$\$([\s\S]*?)\$\$/gi)) {
+      effective.set(m[1], { file: name, body: m[2] });
+    }
+  }
+
+  const found = [];
+  for (const [fn, { file, body }] of effective) {
+    for (const qualified of GENERATED) {
+      const column = qualified.split('.')[1];
+      // `set amount_due = …` inside an UPDATE is the defect.
+      // `'amount_due', value` inside a jsonb_build_object for the audit payload
+      // is a read, and `set amount_due = default` is the only legal assignment.
+      if (new RegExp(`\\bset\\b[\\s\\S]{0,240}?\\b${column}\\s*=\\s*(?!default)`, 'i').test(body)) {
+        found.push({ file, function: fn, column: qualified });
       }
     }
   }
-  for (const hit of found) {
-    const known = KNOWN.some((k) => k.file === hit.file && k.function === hit.function);
-    assert.ok(known, `${hit.file} ${hit.function} assigns ${hit.column}, which is generated on production`);
+
+  assert.deepEqual(KNOWN, [], 'the known-defect list must stay empty');
+  assert.deepEqual(found, [],
+    `these effective command definitions assign a column that is generated on production: ${
+      found.map((f) => `${f.function} (${f.file}) -> ${f.column}`).join(', ')}`);
+});
+
+test('the fix is a new definition, not an edit to a deployed migration', () => {
+  // 20270214000000 supersedes both commands. If someone instead edited a
+  // deployed migration, the effective-definition check above would still pass
+  // but history would have been rewritten — this is the guard against that.
+  const fix = readFileSync(join(migrationDir, '20270214000000_stop_assigning_generated_amount_due.sql'), 'utf8');
+  for (const fn of ['public.reverse_invoice_payment', 'public.settle_insurance_claim']) {
+    assert.match(fix, new RegExp(`CREATE OR REPLACE FUNCTION ${fn.replace('.', '\\.')}\\b`),
+      `the fix does not redefine ${fn}`);
   }
-  // A later migration that redefines the same function supersedes an earlier
-  // one, so the record is per (function, file), not per assignment.
-  for (const k of KNOWN) {
-    assert.ok(found.some((h) => h.file === k.file && h.function === k.function),
-      `${k.file} ${k.function} no longer assigns a generated column: remove it from KNOWN`);
+  // And the historical migrations keep their assignment: they are the record of
+  // what production was actually running.
+  for (const [file, fn] of [
+    ['20270213000000_void_audit_resource_id_uuid.sql', 'reverse_invoice_payment'],
+    ['20270119000000_insurance_claim_invoice_sync.sql', 'settle_insurance_claim'],
+  ]) {
+    assert.match(readFileSync(join(migrationDir, file), 'utf8'),
+      new RegExp(`amount_due = `), `${file} should still show what it originally did`);
   }
 });

@@ -39,14 +39,16 @@ production and the repository schema across the tables the commands write.
 | type differences | 14 | 12 applied, 2 pending |
 | default differences | 39 | all real |
 | carried-over no-ops | 7 | already identical; harmless, kept and labelled |
-| **applied now** | **47** | 12 type + 35 default |
-| **pending (`PHASE_TWO`)** | **6** | 2 type + 4 default |
+| **applied now** | **48** | 12 type + 36 default |
+| **pending (`PHASE_TWO`)** | **5** | 1 type + 4 default |
 | **total measured** | **53** | |
 
-The pending six are real differences held for the change that can attribute
-them. `journal_entries.status` is the one that matters: the sale/receipt
-classifier in `_ledgr_invoice_void_journals` reads it through `status::text`,
-and the repository has no default there.
+`journal_entries.status` is **applied**: the sale/receipt classifier in
+`_ledgr_invoice_void_journals` reads it through `status::text`, so deferring it
+would keep every void test one shape away from production.
+
+The pending five are real differences held for the change that can attribute
+them, and each blocker is recorded beside the list in `production-shape.cjs`.
 
 `tests/ci/command-suite-profile.test.mjs` asserts every number in that table, so
 none of them can drift without a deliberate edit.
