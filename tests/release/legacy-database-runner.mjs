@@ -142,6 +142,10 @@ export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) 
     // are copied to a transient .cjs outside tests/database, so a relative
     // require would not resolve; an absolute path always does, from ESM too.
     LEDGR_PLATFORM_SHIM: join(root, 'tests/release/legacy-platform-shim.cjs'),
+    // Absolute path to the ONE production-shape definition. CommonJS suites are
+    // copied to a transient .cjs outside tests/database, so a relative require
+    // would resolve from the wrong place; the same reason as the shim above.
+    LEDGR_LIVE_SHAPE_MODULE: join(root, 'tests/support/production-shape.cjs'),
     // The production column shape (uuid where the repository has text). This is
     // the ONE variable a port needs forwarded, because a suite cannot set it for
     // itself: the replay changes column types before the first unreleased

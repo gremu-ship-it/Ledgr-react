@@ -22,7 +22,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const TABLES = [
   'invoices', 'expenses', 'journal_entries', 'journal_lines', 'stock_movements',
   'invoice_payments', 'audit_log', 'invoice_void_commands',
-  'supplier_bill_void_commands', 'reverse_invoice_payment_commands',
+  'supplier_bill_void_commands', 'reverse_invoice_payment_commands', 'accounting_periods',
 ];
 
 const port = await new Promise((resolve, reject) => {
