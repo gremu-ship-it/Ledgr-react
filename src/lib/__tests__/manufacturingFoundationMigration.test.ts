@@ -169,6 +169,11 @@ describe('manufacturing foundation migration contract', () => {
       // Production generates invoices.amount_due, so reverse_invoice_payment and
       // settle_insurance_claim stop assigning it (SQLSTATE 428C9).
       '20270214000000',
+      // Void after reversal: the gate counts active payments only, and the
+      // resolver stops treating a reversal's mirror (and the settlement it
+      // mirrors) as a sale or a receipt. Header-only void for a paid invoice
+      // whose payments are all reversed.
+      '20270215000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

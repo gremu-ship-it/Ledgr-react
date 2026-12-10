@@ -782,12 +782,27 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     check('nothing posted: refused as missing_sale',
       elig.refusal_code === 'void_invoice:missing_sale', elig.refusal_code);
 
+    // An unpaid invoice with nothing posted is the HEADER-ONLY case, and that
+    // is a deliberate change of answer (20270215000000), not a regression:
+    // there is no active payment, no live sale journal and no stock, so there
+    // is no ledger consequence to reverse and voiding the header is the whole
+    // correction. Until that migration this answered missing_sale, which
+    // described a document that could never be voided at all.
+    //
+    // The refusal that must NOT move is the paid one directly above: paid, no
+    // journal and no payment rows is still missing_sale. The full matrix —
+    // including that paid case, the stock-without-a-sale refusal and the
+    // header-only write — lives in void_invoice_after_reversal.test.js.
     const unpaid = await bareInvoice({ status: 'sent', paid: 0, total: 40 });
     elig = await asUser(U.owner, async () => one(
       `select * from public.invoice_void_eligibility($1)`, [unpaid.id]));
-    check('unpaid and nothing posted: still missing_sale',
-      elig.refusal_code === 'void_invoice:missing_sale', elig.refusal_code);
-    check('unpaid and nothing posted: shape is unpaid', elig.shape === 'unpaid', elig.shape);
+    check('unpaid and nothing posted: eligible, header_only',
+      elig.eligible === true && elig.refusal_code === null, `${elig.eligible}/${elig.refusal_code}`);
+    check('unpaid and nothing posted: shape is header_only',
+      elig.shape === 'header_only', elig.shape);
+    check('unpaid and nothing posted: nothing to mirror',
+      elig.sale_entry_id === null && elig.receipt_entry_id === null && elig.cogs_entry_id === null,
+      `${elig.sale_entry_id}/${elig.receipt_entry_id}/${elig.cogs_entry_id}`);
   }
 
   // ── 8. A draft sale journal is not a live sale ───────────────────────────

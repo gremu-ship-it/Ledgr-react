@@ -215,6 +215,12 @@ const contracts: Contract[] = [
     passMarker: 'VOID INVOICE TESTS COMPLETE',
   },
   {
+    name: 'void_invoice_after_reversal.test.js',
+    id: 'LEGACY.PORT.VOID-INVOICE-AFTER-REVERSAL',
+    expected: 'Void after reversal, decided by the owner and driven by the real writers. A journal-backed invoice created by create_invoice_with_lines, settled by record_invoice_payment and then reversed by reverse_invoice_payment is ELIGIBLE to void, and voiding it posts exactly ONE mirror of the sale: the reversal mirror and the settlement it mirrors are excluded from every journal role, so no second cash mirror can be posted. Every account the flow touched nets to zero. A builder invoice with no sale journal is voided HEADER-ONLY after its payment is reversed: one audit row, no journal, no stock movement, and the gate is proved to write nothing when asked. Two payments with one reversed is still refused as void_invoice:paid, with a message naming the way out. Quick Income written by save_quick_sale is unchanged: still quick_income, still two mirrors. A paid invoice with no journal and no payment rows is still refused as missing_sale. A replay of the same client key writes nothing. The migration post-check is present and seven injected breaks each raise, including a gate that counts reversed payments, a resolver that keeps reversal mirrors and a resolver that keeps the settlement of a reversed payment, while the repaired state passes and the bodies are restored byte for byte. Authority and cross-organisation identity are unchanged, the reversal command and the #402 bridge are untouched, and the POS correction commands still exist.',
+    passMarker: 'VOID AFTER REVERSAL TESTS COMPLETE',
+  },
+  {
     name: 'view_reconstruction.test.js',
     id: 'LEGACY.PORT.VIEW-RECONSTRUCTION',
     expected: 'The reconstructed views behave: v_ar_ageing returns exactly the one open invoice in the 31-60 bucket with its contact and amount due (fixture dates are clock-relative, so the bucket cannot age out), the paid and draft invoices stay excluded, and v_reorder_alerts reports only products at or below their reorder level.',

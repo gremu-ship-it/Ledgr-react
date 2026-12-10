@@ -113,6 +113,11 @@ test(meta('R07.APPROVAL.SERVER-COMMAND-SURFACE', 'The correction surface is serv
   // the guarantee is that no UNDOCUMENTED correction-shaped entrypoint exists,
   // not that private helpers are invisible.
   const voidJournalResolution = ['_ledgr_invoice_void_journals'];
+  // Void after reversal (20270215000000) adds NO entrypoint at all: it re-issues
+  // the two functions and the resolver above, which are already enumerated, and
+  // touches nothing on the reversal side. There is therefore nothing to add
+  // here, and that is the assertion — the owner decision is a change of
+  // behaviour inside an existing command, not a wider correction surface.
   const documentCorrection = [
     'void_invoice', 'invoice_void_eligibility',
     'void_supplier_bill', 'supplier_bill_void_eligibility',
