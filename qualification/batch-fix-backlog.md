@@ -37,3 +37,20 @@ For each `(work_order_id, component_product_id)` material-return request, the cu
 ## 6. Missing cancellation routes for linked documents
 
 **Recorded only — no route is implemented in this PR.** There is no verified cancellation route for construction valuation/retention invoices, claim-linked invoices, or generic credit notes. Preserve the linked accounting evidence and refuse an unavailable route rather than attempting a generic deletion or status edit. The user-facing wording for each unavailable route must say **“Contact support.”** A future command/design PR must establish the causal links, authority, accounting-period treatment, reversal journal behaviour, and zero-write refusal tests before adding any route.
+
+## 7. Pin the Edge Function remote imports (supply-chain reproducibility)
+
+**Recorded only — no function body is changed by this row.** Four of the 26 deployed functions fetch dependencies from a third-party host at *deploy* time, because `supabase functions deploy --use-api` resolves remote imports on the platform rather than from the repository:
+
+| import | functions | current specifier |
+|---|---|---|
+| `@supabase/supabase-js` | `generate-vat-returns`, `process-invoice-automation`, `retry-failed-webhooks` | `https://esm.sh/@supabase/supabase-js@2` — **floating major** |
+| `deno.land/std` | `process-invoice-automation`, `retry-failed-webhooks` | `https://deno.land/std@0.177.0/` |
+| `deno.land/std` | the other 19 functions | `https://deno.land/std@0.224.0/` |
+
+Two concrete problems, in order of severity:
+
+1. **`@supabase/supabase-js@2` is not pinned.** `@2` resolves to whatever the newest 2.x is at deploy time, so the same commit can bundle different code on different days, and a bad 2.x release reaches production without a repository change. Every other dependency in the tree is version-pinned; this is the only floating specifier in a deployed function.
+2. **Two `deno.land/std` versions are in use.** `0.177.0` and `0.224.0` serve the same `http/server.ts` role, so identical-looking functions behave differently on upgrade and a fix applied to one version silently skips the other.
+
+The work is to pin `@supabase/supabase-js` to an exact version, consolidate the two `deno.land/std` versions onto one, and add a contract test that fails when a deployed function reintroduces an unpinned remote import. Not started; recorded here so the reasoning is not lost. Note this is **not** a fix for the 2026-12-09 deploy failures — those were an upstream Cloudflare 502 during asset upload, unrelated to what these imports resolve to.
