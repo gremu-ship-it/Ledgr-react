@@ -174,6 +174,10 @@ describe('manufacturing foundation migration contract', () => {
       // mirrors) as a sale or a receipt. Header-only void for a paid invoice
       // whose payments are all reversed.
       '20270215000000',
+      // The shared cash-account rule, and one live entry per role: the supplier
+      // bill's purchase and settlement stop resolving through LIMIT 1 over a
+      // filter that admitted reversed originals.
+      '20270216000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);
