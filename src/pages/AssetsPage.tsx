@@ -23,8 +23,9 @@ const log = createLogger('AssetsPage');
 import type { Row, InsertDto, DepreciationMethod, AssetStatus } from '@/dal/types/database';
 import type { Database } from '@/dal/types/database.generated';
 import {
-  postAssetDepreciation, disposeAsset, revalueAsset,
+  postAssetDepreciation, disposeAsset,
   syncAssetCapitalisation, backfillAssetCapitalisation,
+  REVALUATION_UNAVAILABLE_MESSAGE,
   type DepreciationRunResult, type CapitalisationResult,
 } from '@/services/FixedAssetsJournalService';
 
@@ -1141,81 +1142,52 @@ function DisposeAssetModal({ asset, businessId, userId, onClose }: {
 
 // ── Revalue Asset Modal ────────────────────────────────────────────────────────
 
-function RevalueAssetModal({ asset, businessId, userId, onClose }: {
+/**
+ * Revalue Asset — visible, and refuses before any write.
+ *
+ * The revaluation command is defined and reachable, but `revalueAsset` throws
+ * `RevaluationUnavailableError` on its first line: `fixed_assets.net_book_value`
+ * is GENERATED from cost and accumulated depreciation, so a revaluation could
+ * not show up in the register, in the disposal calculation or in any NBV-based
+ * report. Posting the journal anyway would leave the ledger and the register
+ * disagreeing, so nothing is posted and no column is written.
+ *
+ * There is deliberately no form here. An input that cannot lead anywhere invites
+ * someone to fill it in and lose the work; the honest UI is the explanation.
+ * The props are kept so the call site does not change when the schema fix lands
+ * (B-04 in docs/ops/BACKLOG.md).
+ */
+function RevalueAssetModal({ asset, onClose }: {
   asset: Row<'fixed_assets'>; businessId: string; userId: string; onClose: () => void;
 }) {
-  const queryClient = useQueryClient();
-  const [revaluationDate, setRevaluationDate] = useState(today());
-  const [newValue, setNewValue] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ surplus: number } | null>(null);
-
-  const netBookValue = asset.acquisition_cost - asset.accumulated_depreciation;
-  const newValueNum = parseFloat(newValue) || 0;
-  const previewSurplus = newValueNum - netBookValue;
-
-  const mutation = useMutation({
-    mutationFn: () => revalueAsset(businessId, asset.id, revaluationDate, newValueNum, userId),
-    onSuccess: (res) => {
-      setResult({ surplus: res.surplus });
-      setError(null);
-      queryClient.invalidateQueries({ queryKey: ['assets'] });
-    },
-    onError: (err: Error) => setError(err.message),
-  });
+  const netBookValue = Number(asset.net_book_value ?? (asset.acquisition_cost - asset.accumulated_depreciation));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white shadow-xl">
+      <div className="w-full max-w-md rounded-2xl bg-white shadow-xl" role="dialog" aria-label="Revalue Asset">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
           <h2 className="text-base font-semibold text-gray-900">Revalue Asset</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Close">
+            <X className="h-5 w-5" />
+          </button>
         </div>
         <div className="px-6 py-5 space-y-4">
-          {error && <Alert type="error" message={error} />}
-          {result ? (
-            <Alert type="success" message={`Revaluation recorded. Surplus of ${formatMwkDetailed(result.surplus)} posted to Revaluation Reserve.`} />
-          ) : (
-            <>
-              <p className="text-sm text-gray-500">
-                Revaluing <span className="font-medium text-gray-700">{asset.name}</span> ({asset.asset_number}).
-                Current net book value: <span className="font-medium">{formatMwkDetailed(netBookValue)}</span>
-              </p>
-              <p className="text-xs text-gray-600">
-                Only upward revaluations are supported, per IAS 16. The surplus is posted to equity (Revaluation Reserve), not through profit or loss.
-              </p>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">Revaluation Date *</label>
-                <input type="date" value={revaluationDate} onChange={(e) => setRevaluationDate(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">New Value (MWK) *</label>
-                <input type="number" min="0" step="0.01" value={newValue} onChange={(e) => setNewValue(e.target.value)}
-                  placeholder={`Must exceed ${formatMwkDetailed(netBookValue)}`}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
-              </div>
-              {newValueNum > 0 && (
-                <div className={`rounded-lg px-4 py-3 text-sm font-semibold ${
-                  previewSurplus > 0 ? 'bg-brand-50 text-brand-700' : 'bg-red-50 text-red-700'
-                }`}>
-                  {previewSurplus > 0 ? `Revaluation surplus: ${formatMwkDetailed(previewSurplus)}` : 'New value must exceed net book value'}
-                </div>
-              )}
-            </>
-          )}
+          <p className="text-sm text-gray-500">
+            Revaluing <span className="font-medium text-gray-700">{asset.name}</span> ({asset.asset_number}).
+            Current net book value: <span className="font-medium">{formatMwkDetailed(netBookValue)}</span>
+          </p>
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            <h3 className="mb-1 flex items-center gap-2 font-semibold">
+              <AlertCircle className="h-4 w-4 shrink-0" />Not available yet
+            </h3>
+            {REVALUATION_UNAVAILABLE_MESSAGE}
+          </div>
         </div>
-        <div className="flex justify-end gap-2 border-t border-gray-200 px-6 py-4">
+        <div className="flex justify-end border-t border-gray-200 px-6 py-4">
           <button onClick={onClose}
             className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
-            {result ? 'Close' : 'Cancel'}
+            Close
           </button>
-          {!result && (
-            <button onClick={() => mutation.mutate()} disabled={mutation.isPending || previewSurplus <= 0}
-              className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-60 transition-colors">
-              {mutation.isPending ? 'Processing…' : 'Confirm Revaluation'}
-            </button>
-          )}
         </div>
       </div>
     </div>
