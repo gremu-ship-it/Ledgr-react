@@ -192,9 +192,13 @@ describe('plan catalogue integration parity', () => {
     }
     expect(app).toContain('basePath="/payroll" fallback="/payroll/employees"');
     expect(app).toContain('<Route path="/payroll/tax-config" element={');
-    const payrollPage = source('src/pages/PayrollPage.tsx');
-    expect(payrollPage).toContain("hasCapability(planTier, 'accounting_organisation')");
-    expect(payrollPage).toContain('canRunPayRuns &&');
+    // The accounting_organisation gate for pay runs lives on the live routes
+    // now: the legacy PayrollPage was unreachable since #307 and has been
+    // removed, so asserting on its source proved nothing.
+    for (const path of ['/payroll/pay-runs', '/payroll/pay-runs/new', '/payroll/leave']) {
+      expect(app).toContain(`path="${path}"`);
+    }
+    expect(app.match(/featureKey="payroll" capability="accounting_organisation"/g)?.length).toBeGreaterThanOrEqual(3);
   });
 
   it('keeps Construction Enterprise-gated and removes the obsolete inventory page route', () => {

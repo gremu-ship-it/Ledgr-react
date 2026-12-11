@@ -1,6 +1,15 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { beforeAll, afterAll, expect } from 'vitest';
 import { hydrateLocalPlatformExtensionStubs } from './legacy-database-runner.mjs';
 import { createDatabaseFixture } from './database.mjs';
+import { evidenceSuite } from './evidence';
+
+const test = evidenceSuite('payroll-employee-branch-attribution');
+const SOURCE = 'supabase/migrations/20270106000000_payroll_branch_attribution.sql';
+const LAYER = 'isolated PostgreSQL 17 full migration replay; synthetic two-branch business; authenticated role/JWT simulation; calculate probe rolls back';
+const meta = (id: string, expected: string) => ({
+  id, expected, source: SOURCE, remediation: 'CORE-010', layer: LAYER,
+  productionVerificationRequired: true,
+});
 
 /**
  * Reproduces the production report on the local release database.
@@ -21,8 +30,7 @@ import { createDatabaseFixture } from './database.mjs';
  *
  * No product code is changed by this test.
  */
-describe('payroll employee branch attribution — owner, 2 branches, 2 departments', () => {
-  let db: Awaited<ReturnType<typeof createDatabaseFixture>>;
+let db: Awaited<ReturnType<typeof createDatabaseFixture>>;
   let businessId: string;
   let ownerId: string;
   let branchA: string;
@@ -30,7 +38,7 @@ describe('payroll employee branch attribution — owner, 2 branches, 2 departmen
   let deptA: string;
   let deptB: string;
 
-  beforeAll(async () => {
+beforeAll(async () => {
     hydrateLocalPlatformExtensionStubs();
     db = await createDatabaseFixture();
     const q = (sql: string, values: unknown[] = []) => db.client.query(sql, values);
@@ -56,64 +64,67 @@ describe('payroll employee branch attribution — owner, 2 branches, 2 departmen
       values ($1, 'Finance', true) returning id`, [businessId])).rows[0].id;
   });
 
-  afterAll(async () => { await db?.cleanup?.(); });
+afterAll(async () => { await db?.cleanup?.(); });
 
-  it('has two branches and two departments to choose from', async () => {
-    const q = (sql: string, values: unknown[] = []) => db.client.query(sql, values);
-    const branches = await q(`select count(*)::int n from public.branches where business_id=$1 and deleted_at is null`, [businessId]);
-    const departments = await q(`select count(*)::int n from public.departments where business_id=$1 and deleted_at is null`, [businessId]);
-    expect(branches.rows[0].n).toBe(2);
-    expect(departments.rows[0].n).toBe(2);
-    expect(branchA).not.toBe(branchB);
-    expect(deptA).not.toBe(deptB);
-  });
+test(meta('PAYROLL.ATTRIBUTION.FIXTURE-HAS-TWO-OF-EACH',
+  'The synthetic business exposes two branches and two departments to choose from'), async () => {
+  const q = (sql: string, values: unknown[] = []) => db.client.query(sql, values);
+  const branches = await q(`select count(*)::int n from public.branches where business_id=$1 and deleted_at is null`, [businessId]);
+  const departments = await q(`select count(*)::int n from public.departments where business_id=$1 and deleted_at is null`, [businessId]);
+  expect(branches.rows[0].n).toBe(2);
+  expect(departments.rows[0].n).toBe(2);
+  expect(branchA).not.toBe(branchB);
+  expect(deptA).not.toBe(deptB);
+});
 
-  it('accepts an employee row with NULL branch and NULL department_id', async () => {
-    const q = (sql: string, values: unknown[] = []) => db.client.query(sql, values);
-    const inserted = await q(
-      `insert into public.employees
-         (business_id, employee_number, first_name, last_name, job_title,
-          department, branch_id, department_id, gross_salary, currency,
-          hire_date, start_date, status, is_active, employment_type, pay_frequency,
-          payment_method, tax_exempt)
-       values ($1,'EMP-X1','Form','User','Sales Person','Sales & Marketing',
-               null, null, 500000, 'MWK', '2026-12-01', '2026-12-01', 'active', true,
-               'permanent', 'monthly', 'bank_transfer', false)
-       returning id, branch_id, department_id, department`,
-      [businessId],
-    );
-    const row = inserted.rows[0];
-    expect(row.branch_id).toBeNull();
-    expect(row.department_id).toBeNull();
-    // The free-text column is filled while the FK dimension is not — the exact
-    // pair of facts that make the form look complete in production.
-    expect(row.department).toBe('Sales & Marketing');
-  });
+test(meta('PAYROLL.ATTRIBUTION.NULL-DIMENSIONS-ARE-ACCEPTED',
+  'An employee row with NULL branch_id and department_id is accepted, so the old create path fails silently rather than loudly'), async () => {
+  const q = (sql: string, values: unknown[] = []) => db.client.query(sql, values);
+  const inserted = await q(
+    `insert into public.employees
+       (business_id, employee_number, first_name, last_name, job_title,
+        department, branch_id, department_id, gross_salary, currency,
+        hire_date, start_date, status, is_active, employment_type, pay_frequency,
+        payment_method, tax_exempt)
+     values ($1,'EMP-X1','Form','User','Sales Person','Sales & Marketing',
+             null, null, 500000, 'MWK', '2026-12-01', '2026-12-01', 'active', true,
+             'permanent', 'monthly', 'bank_transfer', false)
+     returning id, branch_id, department_id, department`,
+    [businessId],
+  );
+  const row = inserted.rows[0];
+  expect(row.branch_id).toBeNull();
+  expect(row.department_id).toBeNull();
+  // The free-text column is filled while the FK dimension is not — the exact
+  // pair of facts that make the form look complete in production.
+  expect(row.department).toBe('Sales & Marketing');
+});
 
-  it('refuses payroll calculation for that employee with 23502', async () => {
-    const q = (sql: string, values: unknown[] = []) => db.client.query(sql, values);
-    let sqlstate: string | undefined;
-    let message = '';
-    try {
-      await db.asRole('authenticated', ownerId,
-        `select public.calculate_pay_run($1, '2026-12-01'::date, '2026-12-31'::date, '2026-12-31'::date)`,
-        [businessId]);
-    } catch (error) {
-      sqlstate = (error as { code?: string }).code;
-      message = (error as Error).message;
-    }
-    expect(sqlstate).toBe('23502');
-    expect(message.toLowerCase()).toContain('no branch assigned');
-  });
+test(meta('PAYROLL.ATTRIBUTION.CALCULATE-REFUSES-NO-BRANCH',
+  'calculate_pay_run raises SQLSTATE 23502 naming the missing branch for an unattributed employee'), async () => {
+  const q = (sql: string, values: unknown[] = []) => db.client.query(sql, values);
+  let sqlstate: string | undefined;
+  let message = '';
+  try {
+    await db.asRole('authenticated', ownerId,
+      `select public.calculate_pay_run($1, '2026-12-01'::date, '2026-12-31'::date, '2026-12-31'::date)`,
+      [businessId]);
+  } catch (error) {
+    sqlstate = (error as { code?: string }).code;
+    message = (error as Error).message;
+  }
+  expect(sqlstate).toBe('23502');
+  expect(message.toLowerCase()).toContain('no branch assigned');
+});
 
-  it('still allows the write once a branch is set, and does not require a department', async () => {
-    const q = (sql: string, values: unknown[] = []) => db.client.query(sql, values);
-    await q(`update public.employees set branch_id=$1, department_id=$2
-             where business_id=$3 and employee_number='EMP-X1'`, [branchA, deptA, businessId]);
-    const locked = await q(
-      `select count(*)::int n from public.employees
-        where business_id=$1 and employee_number='EMP-X1'
-          and branch_id is not null and department_id is not null`, [businessId]);
-    expect(locked.rows[0].n).toBe(1);
-  });
+test(meta('PAYROLL.ATTRIBUTION.BRANCH-SUFFICES',
+  'Once a branch is set the employee is calculable; a department is never required'), async () => {
+  const q = (sql: string, values: unknown[] = []) => db.client.query(sql, values);
+  await q(`update public.employees set branch_id=$1, department_id=$2
+           where business_id=$3 and employee_number='EMP-X1'`, [branchA, deptA, businessId]);
+  const locked = await q(
+    `select count(*)::int n from public.employees
+      where business_id=$1 and employee_number='EMP-X1'
+        and branch_id is not null and department_id is not null`, [businessId]);
+  expect(locked.rows[0].n).toBe(1);
 });

@@ -154,6 +154,84 @@ export class PayrollRepository {
     return asRow(data);
   }
 
+  /**
+   * Resolves `branch_id` / `department_id` for an employee write.
+   *
+   * The rule the ledger already enforces (20270106000000): once a business has
+   * at least one active branch, every employee included in a pay run must have
+   * one, or `calculate_pay_run` / `post_pay_run` refuse with 23502. This is the
+   * same rule at the write path, so the form cannot create an employee the
+   * payroll cannot pay. A business with no branches at all is left unrequired —
+   * there is nothing to choose.
+   *
+   * Both values are validated against this tenant: a branch or department that
+   * belongs to another business is refused rather than stored.
+   */
+  private async employeeAttributionValues(
+    businessId: string,
+    data: Record<string, unknown>,
+  ): Promise<{ branch_id: string | null; department_id: string | null }> {
+    const branchId = typeof data.branch_id === 'string' && data.branch_id.trim() ? data.branch_id.trim() : null;
+    const departmentId = typeof data.department_id === 'string' && data.department_id.trim() ? data.department_id.trim() : null;
+
+    const activeBranches = await this.countActiveBranches(businessId);
+    if (branchId) {
+      const { data: branch, error } = await this.client.from('branches')
+        .select('id').eq('business_id', businessId).eq('id', branchId).is('deleted_at', null).maybeSingle();
+      throwIfError('branches', error);
+      if (!branch) throw new ValidationError('employees', 'That branch does not belong to this business.');
+    } else if (activeBranches > 0) {
+      throw new ValidationError(
+        'employees',
+        'Assign a branch before saving: this business has branches, and payroll cannot include an employee without one.',
+      );
+    }
+
+    if (departmentId) {
+      const { data: department, error } = await this.client.from('departments')
+        .select('id').eq('business_id', businessId).eq('id', departmentId).is('deleted_at', null).maybeSingle();
+      throwIfError('departments', error);
+      if (!department) throw new ValidationError('employees', 'That department does not belong to this business.');
+    }
+
+    return { branch_id: branchId, department_id: departmentId };
+  }
+
+  /** Active, non-deleted branches in a business. Drives whether a branch is required. */
+  async countActiveBranches(businessId: string): Promise<number> {
+    const { data, error, count } = await this.client.from('branches')
+      .select('id', { count: 'exact' })
+      .eq('business_id', businessId)
+      .eq('is_active', true)
+      .is('deleted_at', null);
+    throwIfError('branches', error);
+    return count ?? asRows(data).length;
+  }
+
+  /**
+   * Employees that would block a pay run: active, not deleted, and with no
+   * branch in a business that has at least one active branch. Used by the
+   * pay-run screen so it can name people instead of surfacing SQLSTATE 23502.
+   */
+  async getEmployeesMissingBranch(businessId: string): Promise<{ id: string; name: string; employeeNumber: string }[]> {
+    const activeBranches = await this.countActiveBranches(businessId);
+    if (activeBranches === 0) return [];
+    const { data, error } = await this.client.from('employees')
+      .select('id, first_name, last_name, employee_number, status, is_active, branch_id, deleted_at')
+      .eq('business_id', businessId)
+      .eq('is_active', true)
+      .eq('status', 'active')
+      .is('branch_id', null)
+      .is('deleted_at', null)
+      .order('last_name', { ascending: true });
+    throwIfError('employees', error);
+    return asRows<Record<string, unknown>>(data).map((row) => ({
+      id: String(row.id ?? ''),
+      name: [row.first_name, row.last_name].filter(Boolean).join(' ').trim(),
+      employeeNumber: String(row.employee_number ?? ''),
+    }));
+  }
+
   async createEmployee(businessId: string, data: Record<string, unknown>): Promise<Record<string, unknown>> {
     const employeeNumber = typeof data.employee_number === 'string' && data.employee_number.trim()
       ? data.employee_number.trim()
@@ -167,6 +245,7 @@ export class PayrollRepository {
     if (!Number.isFinite(grossSalary) || grossSalary < 0) {
       throw new ValidationError('employees', 'Gross salary must be a valid non-negative amount.');
     }
+    const attribution = await this.employeeAttributionValues(businessId, data);
 
     const employeeValues = {
       business_id: businessId,
@@ -175,6 +254,7 @@ export class PayrollRepository {
       last_name: String(data.last_name).trim(),
       national_id: data.national_id ?? null,
       tax_id: data.tax_id ?? data.tpin ?? null,
+      tpin: data.tpin ?? null,
       email: data.email ?? null,
       phone: data.phone ?? null,
       department: data.department ?? null,
@@ -189,11 +269,15 @@ export class PayrollRepository {
       gross_salary: grossSalary,
       currency,
       payment_method: data.payment_method ?? 'bank_transfer',
+      mobile_money_type: data.mobile_money_type ?? null,
+      mobile_money_number: data.mobile_money_number ?? null,
+      salary_account_id: data.salary_account_id ?? null,
       tax_exempt: data.tax_exempt ?? false,
       is_active: data.is_active ?? true,
       bank_name: data.bank_name ?? null,
       bank_account_number: data.bank_account_number ?? null,
       created_by: data.created_by ?? null,
+      ...attribution,
     };
     const { data: created, error } = await this.client.from('employees').insert(employeeValues).select('*').single();
     throwIfError('employees', error);
@@ -236,6 +320,13 @@ export class PayrollRepository {
     }
     const contractFields = ['gross_salary', 'currency', 'pay_frequency', 'employment_type'];
     const hasContractFields = contractFields.some((field) => Object.prototype.hasOwnProperty.call(employeeData, field));
+    // An edit that touches attribution goes through the same rule as a create:
+    // clearing the branch of a business that has branches is refused here too,
+    // so the edit form cannot strand an employee the payroll needs.
+    if (Object.prototype.hasOwnProperty.call(employeeData, 'branch_id')
+      || Object.prototype.hasOwnProperty.call(employeeData, 'department_id')) {
+      Object.assign(employeeData, await this.employeeAttributionValues(businessId, employeeData));
+    }
     let contractChanged = false;
     if (hasContractFields) {
       const { data: current, error: currentError } = await this.client.from('employees').select('*')

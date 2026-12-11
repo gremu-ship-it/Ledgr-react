@@ -254,6 +254,7 @@ export class BusinessRepository extends BaseRepository<'businesses'> {
       .select(`
         role,
         clinical_role,
+        branch_id,
         is_active,
         business:businesses!inner (
           *
@@ -290,14 +291,15 @@ export class BusinessRepository extends BaseRepository<'businesses'> {
     type MembershipRow = {
       role: string;
       clinical_role?: string | null;
+      branch_id?: string | null;
       business: Row<'businesses'> | Row<'businesses'>[];
     };
     const memberships = (data ?? [])
       .map((row: MembershipRow) => {
         const business = Array.isArray(row.business) ? row.business[0] : row.business;
-        return { role: row.role, clinical_role: row.clinical_role ?? null, business };
+        return { role: row.role, clinical_role: row.clinical_role ?? null, branch_id: row.branch_id ?? null, business };
       })
-      .filter((m): m is { role: string; clinical_role: string | null; business: Row<'businesses'> } =>
+      .filter((m): m is { role: string; clinical_role: string | null; branch_id: string | null; business: Row<'businesses'> } =>
         Boolean(m.business?.id && m.business.name),
       );
 

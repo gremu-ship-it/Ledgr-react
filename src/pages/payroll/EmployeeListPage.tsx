@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
-import { Plus, Search } from 'lucide-react';
+import { AlertTriangle, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { TableSkeleton } from '@/components/ui/Skeleton';
@@ -107,6 +107,7 @@ export function EmployeeListPage() {
               <thead className="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">
                 <tr>
                   <th scope="col" className="px-4 py-3">{t('payroll.employee')}</th>
+                  <th scope="col" className="px-4 py-3">{t('payroll.branch')}</th>
                   <th scope="col" className="px-4 py-3">{t('payroll.department')}</th>
                   <th scope="col" className="px-4 py-3">{t('payroll.jobTitle')}</th>
                   <th scope="col" className="px-4 py-3">{t('payroll.hireDate')}</th>
@@ -136,6 +137,16 @@ export function EmployeeListPage() {
                       <td className="whitespace-nowrap px-4 py-3.5">
                         <span className="block font-medium text-gray-900">{employeeDisplayName(employee) || text(employee.employee_number, '—')}</span>
                         <span className="mt-0.5 block text-xs text-gray-500">{text(employee.employee_number, '—')}</span>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5">
+                        {employee.branch_id
+                          ? <span className="text-gray-700">{text((employee.branch as { name?: unknown } | undefined)?.name, '—')}</span>
+                          : (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">
+                              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                              {t('payroll.noBranchPayrollBlock')}
+                            </span>
+                          )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5 text-gray-700">{text(employee.department, '—')}</td>
                       <td className="whitespace-nowrap px-4 py-3.5 text-gray-700">{text(employee.job_title, '—')}</td>
