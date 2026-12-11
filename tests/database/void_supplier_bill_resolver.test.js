@@ -441,10 +441,18 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
   const eligOf = async (billId) => asRole('authenticated', U.owner,
     () => one(`select * from public.supplier_bill_void_eligibility($1)`, [billId]));
 
-  /** Post the mirrored pair of an entry, as reverse_journal_entry does. */
-  const reverseEntry = async (entryId, sourceId) => (await c.query(
-    `select public.reverse_journal_entry($1,$2,'entered_in_error','resolver fixture',current_date) as id`,
-    [entryId, 'rev-' + sourceId])).rows[0].id;
+  /**
+   * Reverse an entry the way the journal screen does.
+   *
+   * reverse_journal_entry(p_original_id, p_entry_number, p_reversal_date,
+   * p_reason): it sets the ORIGINAL to 'reversed' and posts a mirror carrying
+   * its own generated number. The mirror is tagged with the ORIGINAL's
+   * source_type and source_id -- which is why a reversed expense document can
+   * look like it has two 'expense' entries on it.
+   */
+  const reverseEntry = async (entryId) => (await c.query(
+    `select public.reverse_journal_entry($1, $2, current_date, 'resolver fixture') as out`,
+    [entryId, 'REV-' + String(entryId).slice(0, 8)])).rows[0].out.reversalJournalEntryId;
 
   // ── A. The cash rule itself ────────────────────────────────────────────────
   //
@@ -711,7 +719,7 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
   {
     const { bill } = await mkBill({ paid: true, qty: 5, cost: 10, stock: false });
     const first = one(`select id from public.journal_entries
-                        where business_id=$1 and source_id::text=$2::text
+                        where business_id=$1 and source_id::text=$2
                           and source_type='expense_payment' order by created_at limit 1`,
                        [BIZ, bill.id]);
     const f = await first;
@@ -776,6 +784,76 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
       viewer.ok && viewer.out.refusal_code === 'void_supplier_bill:authority',
       viewer.ok ? viewer.out.refusal_code : viewer.error.message);
   }
+
+  // ── J2. already_void takes precedence over journal resolution ─────────────
+  //
+  // Measured on production, pinned here. A Quick Expense receipt on production
+  // can end up with its journal at 'reversed' -- 69 such receipts exist -- and
+  // the live-only resolver therefore finds ZERO live journals on them, where the
+  // old `status IN ('posted','reversed')` filter found exactly one.
+  //
+  // All 68 of the affected documents are already 'void'. The difference is
+  // invisible ONLY because the gate refuses `already_void` before it looks at
+  // journals. If that ordering were ever reversed -- by a refactor, or by moving
+  // the status check below the resolver -- those documents would start
+  // reporting `missing_purchase` / a missing settlement, i.e. "contact support"
+  // about a wrongly-diagnosed ledger, instead of the truth.
+  //
+  // The state is built directly rather than through reverse_journal_entry:
+  // that RPC now refuses to reverse any expense-linked journal on its own
+  // (is_journal_entry_document_controlled), so it can no longer produce this
+  // shape. What is pinned here is the GATE's precedence, which is independent
+  // of how the state arose.
+  {
+    const { bill, purchase } = await mkBill({ qty: 3, cost: 10, stock: false });
+
+    // The production shape: no live journal left, document already void.
+    await c.query(`update public.journal_entries set status='reversed' where id=$1`, [purchase]);
+    await c.query(`update public.expenses set status='void' where id=$1`, [bill.id]);
+
+    const liveCount = await one(
+      `select count(*)::int as n from public.journal_entries je
+        where je.business_id=$1 and je.source_id::text=$2
+          and je.source_type='expense' and je.status::text='posted'
+          and not exists (select 1 from public.supplier_bill_void_commands c
+                           where c.business_id=$1 and c.expense_id=$2::uuid
+                             and (c.purchase_mirror_entry_id=je.id
+                                  or c.payment_mirror_entry_id=je.id))`,
+      [BIZ, bill.id]);
+    check('already_void precedence: the live-only rule finds NO live purchase journal',
+      liveCount.n === 0, `found ${liveCount.n}`);
+    check('already_void precedence: the old filter would have found one',
+      (await one(`select count(*)::int as n from public.journal_entries
+                   where business_id=$1 and source_id::text=$2
+                     and source_type='expense' and status::text in ('posted','reversed')`,
+        [BIZ, bill.id])).n === 1);
+
+    // …and the gate still says already_void, with that message, not "missing".
+    const e = await eligOf(bill.id);
+    check('already_void precedence: refusal code is already_void',
+      e.ok && e.out.refusal_code === 'void_supplier_bill:already_void',
+      e.ok ? e.out.refusal_code : e.error.message);
+    check('already_void precedence: NOT reported as a missing or ambiguous journal',
+      e.ok && e.out.refusal_code !== 'void_supplier_bill:reconciliation',
+      e.ok && e.out.refusal_code);
+    check('already_void precedence: the message is the one the user sees',
+      e.ok && e.out.refusal_message === 'This bill is already void.',
+      e.ok && e.out.refusal_message);
+    check('already_void precedence: no shape is reported',
+      e.ok && e.out.shape === null, e.ok && e.out.shape);
+
+    // The command agrees with the gate, and writes nothing.
+    const beforeCmd = await one(`select count(*)::int as n from public.journal_entries where business_id=$1`, [BIZ]);
+    const c2 = await asRole('authenticated', U.owner,
+      () => one(`select * from public.void_supplier_bill($1,'void-second','entered_in_error','x',current_date)`,
+        [bill.id]), true);
+    check('already_void precedence: the command refuses a fresh key', c2.ok === false);
+    const afterCmd = await one(`select count(*)::int as n from public.journal_entries where business_id=$1`, [BIZ]);
+    check('already_void precedence: the refused replay posted nothing',
+      beforeCmd.n === afterCmd.n, `${beforeCmd.n} -> ${afterCmd.n}`);
+  }
+
+
 
   // ── K. The post-check block, and six injected breaks that must raise ─────
   //

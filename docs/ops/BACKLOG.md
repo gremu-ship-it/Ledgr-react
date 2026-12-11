@@ -6,6 +6,99 @@ settle it. Newest first.
 
 ---
 
+## B-06 — The key-change branch of the stock-balance trigger is untested
+
+**Status:** open · **Found:** 2026-12-12 · **Severity:** low (unreachable today)
+**Raised by:** the void_supplier_bill resolver work, while reading the trigger.
+
+`public._ledgr_apply_stock_movement_balance()` (installed by
+`20270208000000_stock_balance_track_inventory_guard.sql`) has four branches,
+and the `track_inventory` guard sits in front of all of them:
+
+| branch | covered by |
+|---|---|
+| `INSERT` | `stock_movement_balance_trigger.test.js` and `stock_balance_track_inventory_guard.test.js` |
+| `DELETE` | `stock_balance_track_inventory_guard.test.js` (disables `trg_stock_immutable` for one statement) |
+| `UPDATE`, same business/product/location, quantity changed | `stock_movement_balance_trigger.test.js` (`set quantity = 3`) |
+| `UPDATE`, same, quantity NOT changed | same file (`set notes = …`) |
+| **`UPDATE` that moves the row to another product or location** | **nothing** |
+
+The last one is the untested branch. It subtracts the old quantity from the old
+balance and adds the new quantity to the new one.
+
+### Why it is low severity rather than a live defect
+
+`trg_stock_immutable` refuses UPDATE and DELETE on `stock_movements` outright
+("Create a reversal movement instead"), so the branch is **unreachable through
+any supported path**. The suite that reaches the DELETE branch has to
+`disable trigger trg_stock_immutable` for one statement to get there at all. So
+this is a hole in the test matrix, not a known bug: nothing is currently
+miscalculating.
+
+The branch is also the only one the guard does *not* short-circuit safely for a
+non-tracked product — but that is moot while it cannot be reached.
+
+### What would settle it
+
+A fixture that disables the immutability guard for one statement, moves a
+movement between locations, and asserts both balance rows — the source
+decremented, the destination incremented, and the sum across the two unchanged.
+Same technique the guard suite already uses for its DELETE case.
+
+---
+
+## B-05 — Backup verification compares row COUNTS only, and `webhooks` is not on the list
+
+**Status:** open · **Found:** 2026-12-12 · **Severity:** medium (silent data loss)
+**Raised by:** the audit follow-up on what the weekly backup job actually proves.
+
+`.github/workflows/backup-verify.yml` runs weekly (`17 3 * * 1`) and on dispatch.
+It restores a dump into a throwaway Postgres and runs
+`scripts/verify-backup.sh`, whose own header says what it does: *"assert that row
+counts for a set of core tables match the live source"*.
+
+**Row counts.** A restore that keeps every row but corrupts every value — a
+collation change, a truncated column, a lost default, a zeroed numeric — passes.
+The check proves the restore had the right *shape*, not that the rows survived.
+
+**Coverage.** `TABLES` omits tables that exist on production and hold state that
+a business would miss:
+
+| table | production rows today | in `TABLES`? |
+|---|---|---|
+| `webhooks` | 0 | yes |
+| `webhook_deliveries` | 0 | **no** |
+| `supplier_bill_void_commands` | 2 | **no** |
+| `reverse_invoice_payment_commands` | 0 | **no** |
+
+`webhooks` is the case the owner's note names. It is on the list but verifies
+**as 0 = 0**, so today the check would pass with the table absent from the
+restore entirely. `webhook_deliveries` and both idempotency tables are not
+listed at all — and `supplier_bill_void_commands` already holds 2 rows, so it is
+the first of these to carry state a restore could actually lose.
+
+Measured 2026-12-12 against production. Note the two command tables are not
+optional bookkeeping: they are what makes a void or a payment reversal
+idempotent, so losing them silently re-opens a double-post.
+
+### What is not being proposed here
+
+Nothing about *how* to widen it is decided. Adding tables is trivial; replacing
+counts with a content checksum needs a canonical ordering and a decision about
+which columns are volatile (`updated_at`, generated columns), or it will fail
+every week for the wrong reason. That choice is the owner's.
+
+### What would settle it
+
+A count check on every table that holds user state, plus **at least one**
+content assertion per table — a `md5` over a stable projection, or a per-column
+null/zero census that catches zeroing without depending on row order. And a
+fixture proving the widened check FAILS on a restore with a dropped table and on
+one with a zeroed column, so it cannot become another green tick over an empty
+table.
+
+---
+
 ## B-04 — Revaluation needs net book value to include the revalued amount
 
 **Status:** awaiting an accountant's decision. The action is refused until then.
