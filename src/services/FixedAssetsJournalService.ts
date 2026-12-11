@@ -659,6 +659,51 @@ export interface RevaluationResult {
 }
 
 /**
+ * Why revaluation is refused, in the words the user sees.
+ *
+ * `fixed_assets.net_book_value` is
+ *
+ *     GENERATED ALWAYS AS (acquisition_cost - accumulated_depreciation) STORED
+ *
+ * so it CANNOT include the revalued amount: the only columns a revaluation may
+ * write are `revaluation_date`, `revalued_amount` and
+ * `revaluation_surplus_account`, and none of them is an input to that
+ * expression. Measured against a real database: revalue 1000 cost / 200
+ * accumulated depreciation (NBV 800) to 1200 and the row afterwards has
+ * revalued_amount = 1200 while net_book_value is still 800 — the register, the
+ * disposal gain and every NBV-based report keep using the old figure. The
+ * journal would post, so the ledger and the register would disagree.
+ *
+ * The coalesce fix is not a fix either: `coalesce(revalued_amount,
+ * acquisition_cost) - accumulated_depreciation` gives 1000, not 1200, because
+ * the revalued amount is the new GROSS carrying amount and accumulated
+ * depreciation has to be restated with it.
+ *
+ * So the action stays visible and refuses here, before the first write: no
+ * journal, no command row, no column touched. Making it work needs a generated
+ * expression that includes the revalued amount — a schema change and an
+ * accountant's decision — which is tracked as B-04 in docs/ops/BACKLOG.md.
+ */
+export const REVALUATION_UNAVAILABLE_MESSAGE =
+  'Revaluation is not available yet. An asset\'s net book value is calculated from its '
+  + 'cost and accumulated depreciation, so a revaluation could not be reflected in the '
+  + 'register, the disposal calculation or the reports. No journal was posted and the '
+  + 'asset was not changed.';
+
+/**
+ * Thrown when a caller reaches the revaluation command. Distinct from a plain
+ * Error so the page can tell "not available yet" apart from a real failure.
+ */
+export class RevaluationUnavailableError extends Error {
+  readonly code = 'fixed_asset:revaluation_unavailable';
+
+  constructor() {
+    super(REVALUATION_UNAVAILABLE_MESSAGE);
+    this.name = 'RevaluationUnavailableError';
+  }
+}
+
+/**
  * Upward revaluation per IAS 16 — the surplus is posted to a Revaluation
  * Reserve within equity (never through P&L), auto-resolved by
  * account_subtype='reserves' if not already configured.
@@ -666,7 +711,10 @@ export interface RevaluationResult {
  *   DR Fixed Asset (increase to revalued amount)
  *   CR Revaluation Reserve (equity)
  *
- * Only supports upward revaluation, per the stated requirement.
+ * REFUSED, before any write: see REVALUATION_UNAVAILABLE_MESSAGE above. The
+ * body is kept — rather than deleted — because it is the implementation that a
+ * schema fix would re-enable, and because deleting it would silently turn the
+ * call sites into type errors instead of a clear refusal.
  */
 export async function revalueAsset(
   businessId: string,
@@ -675,6 +723,12 @@ export async function revalueAsset(
   newValue: number,
   postedBy: string,
 ): Promise<RevaluationResult> {
+  throw new RevaluationUnavailableError();
+
+  // Unreachable by construction: the throw above is the command's first
+  // statement. Retained because it is the implementation a schema fix
+  // re-enables, and because deleting it would turn every call site into a type
+  // error rather than a clear refusal.
   const asset = await repos.asset.findById(assetId);
   const netBookValue = asset.acquisition_cost - asset.accumulated_depreciation;
   const surplus = newValue - netBookValue;

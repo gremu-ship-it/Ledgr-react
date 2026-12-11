@@ -6,6 +6,72 @@ settle it. Newest first.
 
 ---
 
+## B-04 — Revaluation needs net book value to include the revalued amount
+
+**Status:** awaiting an accountant's decision. The action is refused until then.
+**Opened:** 2026-12-06. **Raised by:** the Revalue Asset investigation.
+**Owner decision on record:** keep the button, refuse with a clear message.
+
+### Why it is refused rather than fixed
+
+`fixed_assets.net_book_value` on production is
+
+```sql
+net_book_value double precision
+  GENERATED ALWAYS AS (acquisition_cost - accumulated_depreciation) STORED
+```
+
+`AssetRepository.revalue()` writes exactly three columns — `revaluation_date`,
+`revalued_amount`, `revaluation_surplus_account` — and **none of them is an input
+to that expression**. Measured against a real database (cost 1000, accumulated
+depreciation 200, revalue to 1200):
+
+| column | after the revaluation |
+| --- | --- |
+| `revalued_amount` | 1200 |
+| `net_book_value` | **800** ← unchanged |
+| `depreciable_amount` | 800 |
+
+So the journal posts, the ledger says the asset is carried at 1200, and the
+register, the disposal gain and every NBV-based report keep saying 800 — for
+ever, with nothing to reconcile them. Two assets had been revalued on production
+at the time of the measurement, so this was latent rather than live.
+
+### What the obvious fix gets wrong
+
+```sql
+coalesce(revalued_amount, acquisition_cost) - accumulated_depreciation
+```
+
+gives **1000**, not 1200. The revalued amount is the new *gross carrying amount*,
+so accumulated depreciation must be restated with it (IAS 16.35: the asset is
+restated to its revalued amount and accumulated depreciation is either
+eliminated against the gross carrying amount or proportionately restated). A
+generated column cannot do that arithmetic from the columns that exist.
+
+### What a real fix needs
+
+1. An **accountant's decision** on the method — restate accumulated depreciation
+   as zero (eliminate against gross) or restate it proportionately.
+2. A **schema change** to `net_book_value` (and probably `depreciable_amount`),
+   plus a backfill rule for any asset already carrying a `revalued_amount`.
+3. Because `net_book_value` is generated, the change is a column rebuild on a
+   populated table — a separate, rehearsed migration, not a patch.
+
+### Where the refusal lives
+
+- `revalueAsset()` in `src/services/FixedAssetsJournalService.ts` throws
+  `RevaluationUnavailableError` as its first statement: no journal, no post, no
+  command row, no column written.
+- `RevalueAssetModal` in `src/pages/AssetsPage.tsx` stays visible and shows the
+  refusal instead of a form.
+- Pinned by `src/services/__tests__/revalueAssetRefusal.test.ts` and
+  `src/pages/__tests__/AssetsPageRevalueRefusal.test.tsx`; the database side —
+  that the column really is generated and that writing it raises 428C9 — is
+  `FIXED-ASSETS.REVALUE-REJECTED` in `tests/release/generated-shape.test.ts`.
+
+---
+
 ## B-01 — Six production-only `business_users` policies: adopt or drop?
 
 **Status:** awaiting owner decision. No code change made.
