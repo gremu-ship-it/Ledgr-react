@@ -166,6 +166,31 @@ test('the difference count is the measured one', () => {
   }
 });
 
+test('the repository shape is used only where it is declared, and never by accident', () => {
+  // Two legitimate reasons to pin the repository shape:
+  //
+  //   1. a command port's second run, which proves a value that adapts to its
+  //      column works in BOTH shapes (the port step says so in its name);
+  //   2. the healthcare suites, for a defect recorded in
+  //      20270218000000_fix_post_pay_run_actor_uuid.sql: verify_audit_chain
+  //      raises 42883 on production's shape, so the chain assertions cannot run
+  //      there until that separate change lands. Such a step must say which
+  //      defect, in its own body.
+  //
+  // Anything else pinning it is the default being undermined one step at a time.
+  const blocks = ci.split(/\n(?=      - name: )/);
+  const pinned = blocks.filter((b) => /^\s+run:[\s\S]*?^\s{0,12}LEDGR_R13_REPO_SHAPE=1/m.test(b));
+  assert.ok(pinned.length > 0, 'nothing runs in the repository shape — check the default did not flip twice');
+  for (const block of pinned) {
+    const name = block.match(/- name: (.+)/)?.[1] ?? '(unnamed)';
+    if (/repository-shape profile/.test(name)) continue;      // reason 1
+    assert.match(name, /healthcare/i,
+      `${name} pins the repository shape but is neither a command port's second run nor a healthcare step`);
+    assert.match(block, /verify_audit_chain|audit_chain_hash/,
+      `${name} pins the repository shape without naming the recorded defect that requires it`);
+  }
+});
+
 test('the checked-in database types describe the repository shape, not production', () => {
   // The types are a product artifact: they are imported by application code and
   // committed. The fixture they are generated from now applies the production

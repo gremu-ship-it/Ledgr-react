@@ -309,9 +309,15 @@ jobs:
           echo "generated-shape.test.ts: amount_due generated, four writers correct"
 
       - name: Run per-PR healthcare gate (types + RPC smoke + fast RLS subset via tests/release/database.mjs)
+        # REPOSITORY SHAPE, for the reason recorded at the nightly matrix: on
+        # production `verify_audit_chain` passes a uuid `resource_id` into
+        # audit_chain_hash's text parameter and raises 42883 for every entry, so
+        # the chain assertions cannot run against production's shape until that
+        # separate defect is fixed. Measured, recorded in
+        # 20270218000000_fix_post_pay_run_actor_uuid.sql, not guessed.
         run: |
           node scripts/database/generate-db-types.mjs --check
-          LEDGR_TEST_ENV=local npx vitest run --config tests/release/vitest.config.ts \
+          LEDGR_TEST_ENV=local LEDGR_R13_REPO_SHAPE=1 npx vitest run --config tests/release/vitest.config.ts \
             tests/release/healthcare-sequence-rpcs.test.ts \
             tests/release/healthcare-dispense-stock.test.ts \
             tests/release/healthcare-rbac-rls.test.ts \

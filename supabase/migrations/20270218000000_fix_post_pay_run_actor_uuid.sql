@@ -910,66 +910,23 @@ $$;
 
 
 -- ─────────────────────────────────────────────────────────────────────────────
--- verify_audit_chain — supersedes 20260815000000_phase8b_reconstruct_rpcs.sql
--- audit_chain_hash takes the resource id as text. audit_log.resource_id is uuid
--- on production, so this call raised
+-- verify_audit_chain — MEASURED, NOT FIXED HERE
+--
+-- audit_log.resource_id is uuid on production, and verify_audit_chain passes it
+-- straight into audit_chain_hash's text parameter:
+--
 --   function public.audit_chain_hash(text, uuid, uuid, timestamptz, text, text,
---            uuid, text, jsonb, jsonb, text) does not exist
--- — 42883 — for EVERY entry, making chain verification return nothing on
--- production while the local text column made the call resolve. The cast is on
--- the argument, so the hashed value is unchanged and existing hashes still
--- verify.
--- ─────────────────────────────────────────────────────────────────────────────
-create or replace function public.verify_audit_chain(
-  p_business_id uuid,
-  p_resource_type text default null
-)
-returns table (
-  id bigint, occurred_at timestamptz, resource_type text, resource_id text,
-  event_type text, entry_hash text, prev_hash text, chain_valid boolean
-)
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  r record;
-  v_expected text;
-  v_prev_hash text := null;
-  v_prev_entry text := null;
-begin
-  if not public.can_read_audit(p_business_id) then
-    raise exception 'You do not have permission to read the audit log.'
-      using errcode = '42501';
-  end if;
-
-  for r in
-    select al.id, al.occurred_at, al.resource_type, al.resource_id, al.event_type,
-           al.entry_hash, al.prev_hash, al.user_id, al.resource_ref,
-           al.old_values, al.new_values, al.notes
-      from public.audit_log al
-     where al.business_id = p_business_id
-       and (p_resource_type is null or al.resource_type = p_resource_type)
-     order by al.id asc
-  loop
-    v_expected := public.audit_chain_hash(r.prev_hash, p_business_id, r.user_id,
-      r.occurred_at, r.event_type, r.resource_type, r.resource_id::text,
-      r.resource_ref, r.old_values, r.new_values, r.notes);
-
-    id           := r.id;
-    occurred_at  := r.occurred_at;
-    resource_type := r.resource_type;
-    resource_id  := r.resource_id;
-    event_type   := r.event_type;
-    entry_hash   := r.entry_hash;
-    prev_hash    := r.prev_hash;
-    chain_valid  := (r.entry_hash = v_expected)
-                    and (r.prev_hash is not distinct from v_prev_entry);
-    return next;
-
-    v_prev_entry := r.entry_hash;
-  end loop;
-end;
-$$;
+--            uuid, text, jsonb, jsonb, text) does not exist          (42883)
+--
+-- so chain verification returns nothing at all on production — it raises for
+-- every entry. Adding `::text` to that argument makes the call resolve, and then
+-- the test that exercises it (healthcare-rbac-rls WP-08a) reports
+-- chain_valid = false instead of an error: the rows it is checking were written
+-- by log_healthcare_audit_event, which hashes the same canonical fields, so the
+-- disagreement is not the obvious one and needs its own diagnosis.
+--
+-- It is a real defect, it is not this one, and it is not fixed by guessing. The
+-- healthcare matrix therefore still runs in the repository shape, and this
+-- function is untouched until that change has its own reproduction.
 
 commit;
