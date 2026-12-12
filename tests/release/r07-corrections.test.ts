@@ -171,7 +171,7 @@ test(meta('R07.AUDIT.SAME-TENANT-FABRICATED-ACCEPTED', 'Boundary fact: log_manua
   ready();
   await db.asRole('authenticated', identities.A_cashier.id, async (c: C) => {
     await c.query("select public.log_manual_audit_event($1,'pos_refund','invoices',$2,$3,null,$4::jsonb,$5)",
-      [orgs.A.business, 'r13-forged-resource', 'REC-000', JSON.stringify({ approverName: 'Ghost Manager', refundAmount: 1500 }), 'POS Refund of MK 1,500 for #REC-000 (Approved: Ghost Manager)']);
+      [orgs.A.business, '9f9f9f9f-1313-4f4f-8f8f-131313131313', 'REC-000', JSON.stringify({ approverName: 'Ghost Manager', refundAmount: 1500 }), 'POS Refund of MK 1,500 for #REC-000 (Approved: Ghost Manager)']);
     // The audit READ tier does not include cashier (can_read_audit) — verify
     // what was written from the privileged observer position on the same
     // rolled-back connection (harness POS.SALE precedent).

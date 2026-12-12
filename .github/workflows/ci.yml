@@ -179,91 +179,99 @@ jobs:
           else
             exit $rc
           fi
-      # The legacy ports run in ONE profile -- the default one -- because
-      # tests/release/run.mjs builds a whitelisted child env and does not pass
-      # LEDGR_R13_LIVE_UUID_SHAPE through. The second profile exists precisely
-      # for migrations that touch a column whose type differs between the
-      # repository schema (text) and production (uuid), and the void command is
-      # one of them: stock_movements.source_id is text here and uuid there, and
-      # a ::text cast passes one shape and fails the other.
+      # THE TWO PROFILES
       #
-      # So the port that exercises that path is run a second time with the flag
-      # set, through the same runner, before the evidence step. It is the same
-      # assertion set in the other shape, not a different suite.
-      - name: Run the void port in the live UUID-shape profile
+      # The production shape is now the DEFAULT for every suite that runs
+      # against a real database (tests/support/production-shape.cjs), so the
+      # release evidence step above already ran the whole release profile with
+      # production's column types: uuid where the repository has text, the
+      # production defaults, the applied shape. A suite added tomorrow is in
+      # that shape without being enrolled anywhere.
+      #
+      # The repository's own shape is the exception, and it is real: a value
+      # that adapts to its column (`auth.uid()`, no cast) is correct in both
+      # shapes, and the only way to know that is to run both. So each command
+      # port runs a second time with LEDGR_R13_REPO_SHAPE=1 through the same
+      # runner — the same assertion set, in the other shape.
+      - name: Run the void port in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_LIVE_UUID_SHAPE=1 node tests/release/legacy-database-runner.mjs void_invoice_command.test.js
+          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs void_invoice_command.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
-            echo "::error title=void_invoice under LEDGR_R13_LIVE_UUID_SHAPE=1::the command failed in production's column shape"
+            echo "::error title=void_invoice in the repository shape::the command fails when its columns are text"
             exit 1
           fi
-          echo "void_invoice_command.test.js: 66 assertions pass in BOTH DB profiles"
 
-      # void_supplier_bill reads and writes stock_movements.source_id, which is
-      # text in the repository schema and uuid on the live database. The same
-      # second-profile run applies for the same reason.
-      - name: Run the supplier-bill void port in the live UUID-shape profile
+      - name: Run the supplier-bill void port in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_LIVE_UUID_SHAPE=1 node tests/release/legacy-database-runner.mjs void_supplier_bill_command.test.js
+          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs void_supplier_bill_command.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
-            echo "::error title=void_supplier_bill under LEDGR_R13_LIVE_UUID_SHAPE=1::the command failed in production's column shape"
+            echo "::error title=void_supplier_bill in the repository shape::the command fails when its columns are text"
             exit 1
           fi
-          echo "void_supplier_bill_command.test.js: 172 assertions pass in BOTH DB profiles"
 
-      # The journal resolver reads stock_movements.source_id on the same path,
-      # so the same second-profile run applies: text in the repository schema,
-      # uuid on the live database, and a ::text cast passes one and fails the
-      # other.
-      - name: Run the journal-resolution port in the live UUID-shape profile
+      - name: Run the journal-resolution port in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_LIVE_UUID_SHAPE=1 node tests/release/legacy-database-runner.mjs void_invoice_journal_resolution.test.js
+          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs void_invoice_journal_resolution.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
-            echo "::error title=void_invoice_journal_resolution under LEDGR_R13_LIVE_UUID_SHAPE=1::the resolver failed in production's column shape"
+            echo "::error title=void_invoice_journal_resolution in the repository shape::the resolver fails when its columns are text"
             exit 1
           fi
-          echo "void_invoice_journal_resolution.test.js: 94 assertions pass in BOTH DB profiles"
 
-      # reverse_invoice_payment was the third command with the same audit
-      # defect and had NO second-profile run at all, which is exactly why it
-      # surfaced only once the profile started modelling audit_log.resource_id.
-      # CORE-007 fix: every command suite runs in both profiles.
-      - name: Run the payment-reversal port in the live UUID-shape profile
+      - name: Run the payment-reversal port in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_LIVE_UUID_SHAPE=1 node tests/release/legacy-database-runner.mjs reverse_invoice_payment_command.test.js
+          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs reverse_invoice_payment_command.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
-            echo "::error title=reverse_invoice_payment under LEDGR_R13_LIVE_UUID_SHAPE=1::the command failed in production's column shape"
+            echo "::error title=reverse_invoice_payment in the repository shape::the command fails when its columns are text"
             exit 1
           fi
-          echo "reverse_invoice_payment_command.test.js: 116 assertions pass in BOTH DB profiles"
 
-      # void after reversal (20270215000000). It reads and writes
-      # stock_movements.source_id on the void path and audit_log.resource_id on
-      # the audit path, so the text/uuid difference applies to it exactly as it
-      # does to the four above: same assertion set in the other shape.
-      - name: Run the void-after-reversal port in the live UUID-shape profile
+      - name: Run the void-after-reversal port in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_LIVE_UUID_SHAPE=1 node tests/release/legacy-database-runner.mjs void_invoice_after_reversal.test.js
+          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs void_invoice_after_reversal.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
-            echo "::error title=void_invoice_after_reversal under LEDGR_R13_LIVE_UUID_SHAPE=1::the command failed in production's column shape"
+            echo "::error title=void_invoice_after_reversal in the repository shape::the command fails when its columns are text"
             exit 1
           fi
-          echo "void_invoice_after_reversal.test.js: 97 assertions pass in BOTH DB profiles"
+
+      # The static half of the same question. The shape can only check a
+      # command a suite actually runs; this reads the EFFECTIVE definition of
+      # every public function and fails if one writes a text value into a
+      # column that is uuid on production. The payroll post was such a write
+      # and no suite reached it, which is why the check cannot depend on one.
+      - name: No function writes text into a production uuid column
+        run: node --test tests/ci/typed-column-writes.test.mjs
+
+      # The pay-run round trip: create, calculate, post, reverse, in
+      # production's shape. Post and reverse insert the same journal header, and
+      # both wrote a uuid column as text — the post failed on the demo run, the
+      # reverse would have failed on its first production call.
+      - name: Pay-run round trip in production's shape
+        run: |
+          set +e
+          LEDGR_TEST_ENV=local R13_EVIDENCE_DIR="$(mktemp -d)" npx vitest run \
+            --config tests/release/vitest.config.ts \
+            tests/release/payroll-branch-attribution-roundtrip.test.ts
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=pay-run round trip::calculate, post or reverse fails in production's shape"
+            exit 1
+          fi
 
       - name: Every command suite must be covered in both profiles
         run: node --test tests/ci/command-suite-profile.test.mjs
@@ -483,8 +491,23 @@ jobs:
       - name: Verify generated Database types match migrations
         run: node scripts/database/generate-db-types.mjs --check
       - name: Run full healthcare matrix, concurrency races (5a-5d), and live Chromium PWA PHI probe
+        # REPOSITORY SHAPE, deliberately and for one recorded reason.
+        #
+        # The production shape is the default everywhere else. Here it exposes a
+        # divergence that is not a type problem and must not be papered over:
+        # `log_table_change` (the adopted production trigger) hashes
+        # prev|resource_id|op|new|now, while `audit_chain_hash` — which
+        # `verify_audit_chain` calls — hashes its own canonical form. On
+        # production `verify_audit_chain` cannot run at all (it passes a uuid
+        # `resource_id` into a text parameter: 42883; fixed in
+        # 20270218000000), and once it can, the two formulas disagree on rows
+        # the trigger wrote, so chain_valid is false. Reconciling the two writers
+        # changes what a stored audit hash means — a decision for its own change.
+        #
+        # The matrix therefore runs in the repository's shape, where both
+        # writers are the repository's, until that decision is made.
         run: |
-          LEDGR_TEST_ENV=local npx vitest run --config tests/release/vitest.config.ts tests/release/healthcare-*.test.ts
+          LEDGR_TEST_ENV=local LEDGR_R13_REPO_SHAPE=1 npx vitest run --config tests/release/vitest.config.ts tests/release/healthcare-*.test.ts
           LEDGR_TEST_ENV=local LEDGR_R13_LIVE_UUID_SHAPE=1 npx vitest run --config tests/release/vitest.config.ts \
             tests/release/healthcare-dispense-stock.test.ts \
             tests/release/healthcare-sequence-rpcs.test.ts \

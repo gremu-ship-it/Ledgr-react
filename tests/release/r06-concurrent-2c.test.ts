@@ -145,7 +145,7 @@ test(meta('R06.POS.STOCK.CONCURRENT-2C', 'Two independent authenticated sessions
   const loserCounts = (await db.client.query(`select
     (select count(*) from public.invoices where client_key=$1)::int invoices,
     (select count(*) from public.invoice_payments where client_key=$2)::int payments,
-    (select count(*) from public.stock_movements where business_id=$3 and source_type='invoice' and source_id in (select id::text from public.invoices where client_key=$1))::int movements
+    (select count(*) from public.stock_movements where business_id=$3 and source_type='invoice' and source_id::text in (select id::text from public.invoices where client_key=$1))::int movements
     `, [loserKey, key((a.ok ? 4102 : 4101) + 1000), orgs.A.business])).rows[0] as { invoices: number; payments: number; movements: number };
   // Loser has 0 invoice, 0 payment for its keys, and no movement tied to a loser invoice (there is none).
   expect(loserCounts.invoices).toBe(0);
@@ -155,7 +155,7 @@ test(meta('R06.POS.STOCK.CONCURRENT-2C', 'Two independent authenticated sessions
   const winnerInvoice = winner.result.id;
   expect((await db.client.query('select count(*)::int n from public.invoices where client_key=$1', [winnerKey])).rows[0].n).toBe(1);
   expect((await db.client.query('select count(*)::int n from public.invoice_payments where client_key=$1', [key((a.ok ? 4101 : 4102) + 1000)])).rows[0].n).toBe(1);
-  expect((await db.client.query(`select count(*)::int n from public.stock_movements where business_id=$1 and source_type='invoice' and source_id=$2`, [orgs.A.business, winnerInvoice])).rows[0].n).toBe(1);
+  expect((await db.client.query(`select count(*)::int n from public.stock_movements where business_id=$1 and source_type='invoice' and source_id::text=$2::text`, [orgs.A.business, winnerInvoice])).rows[0].n).toBe(1);
   expect((await db.client.query(`select count(*)::int n from public.journal_entries where business_id=$1 and posting_key like 'invoice:' || $2 || ':%'`, [orgs.A.business, winnerInvoice])).rows[0].n).toBe(3);
 
   // Overall delta is exactly one sale: before +1.

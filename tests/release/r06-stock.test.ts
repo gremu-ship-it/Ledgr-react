@@ -138,7 +138,7 @@ test(meta('R06.POS.STOCK.NORMAL', 'A normal POS sale reduces stock exactly (100 
   expect(Number(bal.average_cost)).toBe(900);
 
   const mv = await db.client.query(`select quantity, unit_cost, location_id, movement_type, source_type
-    from public.stock_movements where business_id=$1 and source_type='invoice' and source_id=$2`, [orgs.A.business, normalResult.id]);
+    from public.stock_movements where business_id=$1 and source_type='invoice' and source_id::text=$2::text`, [orgs.A.business, normalResult.id]);
   expect(mv.rows.length).toBe(1);
   expect(Number(mv.rows[0].quantity)).toBe(-1);
   expect(Number(mv.rows[0].unit_cost)).toBe(900);
@@ -161,7 +161,7 @@ test(meta('R06.POS.STOCK.EXACT', 'Selling exactly the available quantity is allo
   const r = await postSale(identities.A_cashier.id, sizedSale(3102, 99));
   expect(r.idempotent).toBe(false);
   expect(await onHand('A')).toBe(0);
-  const mv = await db.client.query(`select quantity from public.stock_movements where business_id=$1 and source_type='invoice' and source_id=$2`, [orgs.A.business, r.id]);
+  const mv = await db.client.query(`select quantity from public.stock_movements where business_id=$1 and source_type='invoice' and source_id::text=$2::text`, [orgs.A.business, r.id]);
   expect(mv.rows.length).toBe(1);
   expect(Number(mv.rows[0].quantity)).toBe(-99);
 });
@@ -189,7 +189,7 @@ test(meta('R06.POS.STOCK.REPLAY', 'Command replay (identical payload + client ke
   expect(replay.number).toBe(normalResult.number);
   expect(replay.idempotent).toBe(true);
 
-  const mv = await db.client.query(`select count(*)::int n from public.stock_movements where business_id=$1 and source_type='invoice' and source_id=$2`, [orgs.A.business, normalResult.id]);
+  const mv = await db.client.query(`select count(*)::int n from public.stock_movements where business_id=$1 and source_type='invoice' and source_id::text=$2::text`, [orgs.A.business, normalResult.id]);
   expect(mv.rows[0].n).toBe(1);
   expect(await journalKeys(normalResult.id, orgs.A.business)).toEqual({ sale: 1, settlement: 1, cogs: 1 });
   expect((await clientKeyCount(3101))).toEqual({ invoice: 1, payment: 1 });
@@ -226,7 +226,7 @@ test(meta('R06.POS.STOCK.CLIENT-TAMPER', 'Caller-supplied stock-affecting values
   ready();
   // Setup: zero-cost inbound raises on_hand 0 → 5; WAC must stay 900 (never a silent zero substitution).
   await db.client.query(`insert into public.stock_movements(business_id, product_id, location_id, movement_type, movement_date, quantity, unit_cost, source_type, source_id, reference)
-    values($1,$2,$3,'purchase',$4,5,0,'r06-probe','tamper-setup-3108','R06 client-tamper setup')`, [orgs.A.business, orgs.A.product, orgs.A.location, DAY]);
+    values($1,$2,$3,'purchase',$4,5,0,'r06-probe',null,'R06 client-tamper setup')`, [orgs.A.business, orgs.A.product, orgs.A.location, DAY]);
   let bal = await balRow('A');
   expect(Number(bal.quantity_on_hand)).toBe(5);
   expect(Number(bal.average_cost)).toBe(900);
@@ -240,7 +240,7 @@ test(meta('R06.POS.STOCK.CLIENT-TAMPER', 'Caller-supplied stock-affecting values
   const r = await postSale(identities.A_cashier.id, tampered);
   expect(r.idempotent).toBe(false);
 
-  const mv = (await db.client.query(`select quantity, unit_cost, location_id from public.stock_movements where business_id=$1 and source_type='invoice' and source_id=$2`, [orgs.A.business, r.id])).rows;
+  const mv = (await db.client.query(`select quantity, unit_cost, location_id from public.stock_movements where business_id=$1 and source_type='invoice' and source_id::text=$2::text`, [orgs.A.business, r.id])).rows;
   expect(mv.length).toBe(1);
   expect(Number(mv[0].quantity)).toBe(-1);
   expect(Number(mv[0].unit_cost)).toBe(900);

@@ -49,7 +49,14 @@ const suite = (name) => readFileSync(join(databaseDir, name), 'utf8');
 test('every command suite models the production column shape', () => {
   for (const name of COMMAND_SUITES) {
     const source = suite(name);
-    assert.match(source, /LEDGR_R13_LIVE_UUID_SHAPE === '1'/, `${name} has no second profile`);
+    // The shape is DEFAULT-ON. A suite that gates it on an environment variable
+    // is a suite that silently tests the repository's text columns until
+    // someone remembers to set it — which is how six production failures were
+    // missed. The only correct expression is the shared decision.
+    assert.match(source, /shape\.useProductionShape\(\)/,
+      `${name} does not use the shared default-on shape decision`);
+    assert.doesNotMatch(source, /process\.env\.LEDGR_R13_LIVE_UUID_SHAPE === '1'/,
+      `${name} still gates the production shape on an explicit opt-in`);
     // The shared definition, not a private copy: a suite that carries its own
     // table drifts, and a drifted suite tests a shape production does not have.
     assert.match(source, /require\(LIVE_SHAPE_MODULE\)/, `${name} does not load the shared shape definition`);
@@ -115,29 +122,39 @@ test('the profile covers every table the commands write', () => {
 
 test('the difference count is the measured one', () => {
   // Measured against production on 2026-12-10: 14 type differences and 39
-  // default differences = 53. 48 are applied now (plus 7 carried-over no-ops
-  // that are not differences at all, and minus one that has moved across);
-  // 5 wait in PHASE_TWO, each with its blocker recorded in the module.
-  assert.equal(shape.TYPE.length, 12, 'the applied type list changed size');
-  assert.equal(shape.DEFAULTS.length, 43, 'the applied default list changed size');
-  assert.equal(shape.PENDING_DIFFERENCES.length, 5, 'the pending profile changed size');
+  // default differences = 53. All 53 are applied now: the second phase was
+  // adopted on 2026-12-13, so nothing is deferred and the deferral list is
+  // empty on purpose. Seven applied entries are carried-over no-ops that were
+  // never differences at all.
+  assert.equal(shape.TYPE.length, 14, 'the applied type list changed size');
+  assert.equal(shape.DEFAULTS.length, 46, 'the applied default list changed size');
   assert.equal(shape.CARRIED_NO_OPS.length, 7, 'the carried no-op list changed size');
 
-  // 12 applied types + (43 applied defaults - 7 carried no-ops) = 48 applied
-  // + 5 pending                                              = 53 measured
+  // 14 applied types + (46 applied defaults - 7 carried no-ops) = 53 applied
+  // + 0 pending                                              = 53 measured
   const appliedReal = shape.TYPE.length
     + shape.DEFAULTS.length - shape.CARRIED_NO_OPS.length;
-  assert.equal(appliedReal, 48, 'the applied profile should hold 48 real differences');
-  assert.equal(appliedReal + shape.PENDING_DIFFERENCES.length, 53,
-    'the profile should account for all 53 measured differences');
+  assert.equal(appliedReal, 53, 'the applied profile should hold all 53 measured differences');
+
+  // The deferral is empty, and that is asserted rather than assumed: a second
+  // phase exists so a regression can be attributed, not as a permanent shelf.
+  assert.equal(shape.PENDING_DIFFERENCES.length, 0,
+    `nothing may be deferred without a blocker recorded here: ${
+      shape.PENDING_DIFFERENCES.map((d) => `${d.t}.${d.c}`).join(', ')}`);
+  assert.equal(shape.PHASE_TWO_TYPE.length, 0, 'the deferred type list must stay empty');
+  assert.equal(shape.PHASE_TWO_DEFAULTS.length, 0, 'the deferred default list must stay empty');
+
+  // journal_entries.posted_by is applied: it is the column the payroll post
+  // wrote as text, and the profile could not see the defect while it was
+  // modelled as text here. This is the assertion that keeps it applied.
+  assert.ok(shape.DIFFERENCES.some((d) => d.t === 'journal_entries' && d.c === 'posted_by'),
+    'journal_entries.posted_by must be in the applied set');
 
   // journal_entries.status is applied on purpose: the sale/receipt classifier in
   // _ledgr_invoice_void_journals reads it through status::text, so deferring it
   // would keep every void test one shape away from production.
   assert.ok(shape.DIFFERENCES.some((d) => d.t === 'journal_entries' && d.c === 'status'),
     'journal_entries.status must be in the applied set');
-  assert.ok(!shape.PENDING_DIFFERENCES.some((d) => d.t === 'journal_entries' && d.c === 'status'),
-    'journal_entries.status must not be deferred');
 
   // No column appears twice, and the two phases are disjoint.
   const applied = new Set(shape.DIFFERENCES.map((d) => `${d.t}.${d.c}`));
@@ -148,9 +165,6 @@ test('the difference count is the measured one', () => {
     assert.ok(applied.has(key), `${key} is listed as a no-op but is not in the applied profile`);
   }
 });
-
-
-
 
 test('the boundary is the first migration production has not deployed', () => {
   // Everything at or after this version is what the suites are testing, so the
@@ -166,21 +180,28 @@ test('the boundary is the first migration production has not deployed', () => {
 // theoretical.
 const literal = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-test('CI runs every command suite in the production-shaped profile', () => {
+test('the production shape is the default, and CI proves it both ways', () => {
+  // Default-on is a property of the code, not of a list in the workflow: the
+  // release profile applies the shape unless LEDGR_R13_REPO_SHAPE=1 is set, so
+  // a suite added tomorrow is in the production shape without being enrolled.
+  assert.equal(shape.useProductionShape({}), true, 'the production shape must be the default');
+  assert.equal(shape.useProductionShape({ LEDGR_R13_REPO_SHAPE: '1' }), false,
+    'the repository shape must be reachable, so a value that adapts to its column is exercised both ways');
+
+  const release = readFileSync(join(root, 'tests/release/database.mjs'), 'utf8');
+  assert.match(release, /productionShape\.useProductionShape\(\)/,
+    'the release profile does not use the shared default-on decision');
+  assert.doesNotMatch(release, /process\.env\.LEDGR_R13_LIVE_UUID_SHAPE === '1'/,
+    'the release profile still requires the shape to be opted into');
+
+  // Every command suite still runs BOTH ways in CI, through the runner that
+  // forwards the exception. The default covers the production shape; the
+  // second run proves the repository's text columns still work.
   for (const name of COMMAND_SUITES) {
-    // The runner is the only correct entry point: it hydrates the local
-    // platform stubs and forwards the profile variable the suites read.
     const pattern = new RegExp(
-      `LEDGR_R13_LIVE_UUID_SHAPE=1\\s+node\\s+tests/release/legacy-database-runner\\.mjs\\s+${literal(name)}`,
+      `LEDGR_R13_REPO_SHAPE=1\\s+node\\s+tests/release/legacy-database-runner\\.mjs\\s+${literal(name)}`,
     );
-    assert.match(ci, pattern, `CI never runs ${name} under LEDGR_R13_LIVE_UUID_SHAPE=1`);
-  }
-  // And the default profile too, so the text column keeps working.
-  for (const name of COMMAND_SUITES) {
-    const pattern = new RegExp(
-      `node\\s+tests/release/legacy-database-runner\\.mjs\\s+${literal(name)}(?!\\s*[\\s\\S]{0,80}LEDGR_R13)`,
-    );
-    assert.ok(pattern.test(ci), `${name} is not run in the default profile`);
+    assert.match(ci, pattern, `CI never runs ${name} in the repository shape`);
   }
 });
 
