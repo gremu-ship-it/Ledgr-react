@@ -12,8 +12,8 @@
     "should have been a new migration instead. See",
     "tests/database/migration_immutability.test.js."
   ],
-  "productionHead": "20270210000000",
-  "generatedFrom": "main @ 1681b0c + PR2",
+  "productionHead": "20270217000000",
+  "generatedFrom": "main @ f7c1f86 (production head 20270217000000)",
   "migrations": [
     {
       "file": "20250101000000_base_schema.sql",
@@ -1042,6 +1042,38 @@
     {
       "file": "20270210000000_void_supplier_bill_command.sql",
       "sha256": "f0c04c77589d04c67edd5e0a5ffec6652bc0594afb9022f43180d8391cd5958d"
+    },
+    {
+      "file": "20270210000001_void_invoice_journal_resolution.sql",
+      "sha256": "acec6e6d24822cf1f69b8537ab524d5a4695cf5f901e18d1c921f8598e64f706"
+    },
+    {
+      "file": "20270211000000_void_supplier_bill_stock_rule.sql",
+      "sha256": "ff1c04a7563516f4dc9bae9a0e751439100b2156afb75204207554d0c255a7f7"
+    },
+    {
+      "file": "20270212000000_reverse_invoice_payment.sql",
+      "sha256": "a1e5e2d93e8ae8a77cef466d9431d561744f09cf7a853d07a5dc8a8b395b9b3a"
+    },
+    {
+      "file": "20270213000000_void_audit_resource_id_uuid.sql",
+      "sha256": "738beabb61670e5aac041763bde4debeaffbde741928ca0b7a89a10721b6fc37"
+    },
+    {
+      "file": "20270214000000_stop_assigning_generated_amount_due.sql",
+      "sha256": "f74dbb73e47e30d99a29e473164c19a996a977a7ef9cc0e4695972a8b5844708"
+    },
+    {
+      "file": "20270215000000_void_invoice_after_reversal.sql",
+      "sha256": "f30aabb1a6c001971c79be3e1679d13293c083f04367ca5221091be3671444a4"
+    },
+    {
+      "file": "20270216000000_void_supplier_bill_resolver.sql",
+      "sha256": "7c18b5e33f009e66669690d9c7fc3f2b20134510295300d346384b690cd6fcb6"
+    },
+    {
+      "file": "20270217000000_fix_post_pay_run_min_uuid.sql",
+      "sha256": "96eb3bbc2a9b646d8bc175d2e992732464025335b5998585acbdca83d112fc78"
     }
   ]
 }

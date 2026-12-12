@@ -162,3 +162,38 @@ test(meta('PAYROLL.ATTRIBUTION.POST-PRODUCES-ATTRIBUTED-JOURNAL',
     expect(row.department_id).toBe(departmentId);
   }
 });
+
+test(meta('PAYROLL.STATUS.SUSPENDED-EXCLUDED',
+  'A suspended employee is excluded from calculate_pay_run while an active colleague is included'), async () => {
+  // calculate_pay_run selects on BOTH status and is_active:
+  //   status IN ('active','terminated')
+  //   AND (is_active IS TRUE OR terminated-date-in-period)
+  // A suspended employee with is_active wrongly saved as true is still excluded
+  // by status, but the flag is what the list, the blocker query and the pay-run
+  // screen read — so the two must agree. This pins the database's half.
+  const suspendedNumber = `SUSP-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+  const suspendedId = (await q(
+    `insert into public.employees
+       (business_id, employee_number, first_name, last_name, gross_salary, currency,
+        hire_date, start_date, status, is_active, employment_type, pay_frequency,
+        payment_method, tax_exempt, branch_id)
+     values ($1,$2,'Sus','Pended',500000,'MWK','2026-05-01','2026-05-01','suspended',false,
+             'permanent','monthly','cash',false,$3)
+     returning id`,
+    [businessId, suspendedNumber, branchId])).rows[0].id;
+
+  const result = await db.commitAsRole('authenticated', ownerId,
+    `select public.calculate_pay_run($1,'2026-06-01'::date,'2026-06-30'::date,'2026-06-30'::date)`,
+    [businessId]);
+  const payload = result.rows[0].calculate_pay_run as {
+    payRunId?: string; employeeCount?: number; lines?: { employee_id: string }[];
+  };
+  expect(payload.employeeCount).toBe(1);
+  const employeeIds = (payload.lines ?? []).map((line) => line.employee_id);
+  expect(employeeIds).not.toContain(suspendedId);
+
+  // And the stored flag agrees with the status, which is what the UI reads.
+  const stored = await q(`select status, is_active from public.employees where id=$1`, [suspendedId]);
+  expect(stored.rows[0].status).toBe('suspended');
+  expect(stored.rows[0].is_active).toBe(false);
+});
