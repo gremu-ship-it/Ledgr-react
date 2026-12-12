@@ -102,7 +102,6 @@ test(meta('PAYROLL.ATTRIBUTION.NULL-DIMENSIONS-ARE-ACCEPTED',
 
 test(meta('PAYROLL.ATTRIBUTION.CALCULATE-REFUSES-NO-BRANCH',
   'calculate_pay_run raises SQLSTATE 23502 naming the missing branch for an unattributed employee'), async () => {
-  const q = (sql: string, values: unknown[] = []) => db.client.query(sql, values);
   let sqlstate: string | undefined;
   let message = '';
   try {
