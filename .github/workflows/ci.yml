@@ -216,6 +216,32 @@ jobs:
             exit 1
           fi
 
+      # One log_manual_audit_event, and the five actions that use it. Production's
+      # audit_log has zero pos_sale/pos_refund/pos_void/period_locked rows ever,
+      # so this proves the write lands in production's shape AND reports which
+      # actions reach it.
+      - name: One audit event, in production's shape
+        run: |
+          set +e
+          node tests/release/legacy-database-runner.mjs one_audit_event_writes.test.js
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=one audit event::the audit write does not land in production's shape"
+            exit 1
+          fi
+
+      - name: One audit event, in the repository-shape profile
+        run: |
+          set +e
+          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs one_audit_event_writes.test.js
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=one audit event in the repository shape::the audit write fails when resource_id is text"
+            exit 1
+          fi
+
       # The static half of the same question. The shape can only check a
       # command a suite actually runs; this reads the EFFECTIVE definition of
       # every public function and fails if one writes a text value into a

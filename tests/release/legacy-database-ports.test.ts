@@ -233,6 +233,12 @@ const contracts: Contract[] = [
     passMarker: 'RESULT production shape: 18 passed, 0 failed',
   },
   {
+    name: 'one_audit_event_writes.test.js',
+    id: 'LEGACY.PORT.ONE-AUDIT-EVENT-WRITES',
+    expected: 'After the full migration replay there is exactly ONE log_manual_audit_event, with the text signature, and the production-only uuid overload is gone; anon cannot execute it while authenticated and service_role can. The call the client actually makes — named notation, untyped literals, ids arriving as JSON strings — writes a row into uuid-typed audit_log.resource_id in the production shape, carrying the caller as a server-derived user_id, the user_email, an ip_address, an entry_hash and a prev_hash that links to its predecessor. Keys on the redaction list are masked while other content survives. A non-member is refused 42501 and a malformed resource id is refused 22023 rather than a driver-level 22P02. The POS sale, journal reversal and period close paths each reach the call and write their row in that shape, and every row this function writes links to the one before it.',
+    passMarker: 'RESULT production shape: 24 passed, 0 failed',
+  },
+  {
     name: 'view_reconstruction.test.js',
     id: 'LEGACY.PORT.VIEW-RECONSTRUCTION',
     expected: 'The reconstructed views behave: v_ar_ageing returns exactly the one open invoice in the 31-60 bucket with its contact and amount due (fixture dates are clock-relative, so the bucket cannot age out), the paid and draft invoices stay excluded, and v_reorder_alerts reports only products at or below their reorder level.',

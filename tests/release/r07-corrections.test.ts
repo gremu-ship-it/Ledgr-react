@@ -167,45 +167,19 @@ test(meta('R07.VOID.NO-STATUS-GUARD', 'SUPERSEDED by H-4 (20261012000000): exact
   expect(referencingVoid).toEqual(['trg_invoices_zz_direct_write_guard']);
 });
 
-// SHAPE-AWARE SINCE THE #438 SPLIT.
+// THE 42804 RECORD IS CLOSED.
 //
-// This probe calls log_manual_audit_event with an all-literal payload, which is
-// what the app does not do — and on production that is the difference between
-// the two overloads. Where audit_log.resource_id is uuid and the function still
-// declares p_resource_id text, the write raises 42804 and the ONLY honest
-// expected outcome is that failure: the defect is real, it is recorded here, and
-// the durable fix removes it (one overload, built from the effective body).
-// Where the column is text — this repository's own shape — the boundary fact
-// stands exactly as it always did.
-//
-// The shape is READ, not assumed from a flag: a build that quietly changed
-// profiles must not silently flip which assertion runs.
-test(meta('R07.AUDIT.SAME-TENANT-FABRICATED-ACCEPTED', 'Boundary fact: log_manual_audit_event accepts caller-fabricated event content (e.g., a forged approver string) for the caller own business; only the ACTOR is server-derived. Where audit_log.resource_id is uuid, the same call instead fails with 42804 — the recorded defect that the one-overload migration removes', 'supabase/migrations/20260815000000_phase8b_reconstruct_rpcs.sql'), async () => {
+// Between #438 and 20270219000000 this probe asserted 42804 in production's
+// shape and the boundary fact in the repository's, because the defect was live
+// and recording it was the only honest thing to do. 20270219000000 removes the
+// duplicate overload and writes a validated uuid, so the defect is gone and the
+// original expectation is the single one again: the caller may fabricate the
+// event CONTENT, and only the actor is server-derived.
+test(meta('R07.AUDIT.SAME-TENANT-FABRICATED-ACCEPTED', 'Boundary fact: log_manual_audit_event accepts caller-fabricated event content (e.g., a forged approver string) for the caller own business; only the ACTOR is server-derived', 'supabase/migrations/20260815000000_phase8b_reconstruct_rpcs.sql'), async () => {
   ready();
-  const resourceIdType = (await db.client.query(
-    `select format_type(a.atttypid, a.atttypmod) as t from pg_attribute a
-      where a.attrelid = 'public.audit_log'::regclass and a.attname = 'resource_id'
-        and a.attnum > 0 and not a.attisdropped`)).rows[0].t as string;
-  expect(['uuid', 'text']).toContain(resourceIdType);
-  if (resourceIdType === 'uuid') {
-    let caught: { code?: string } | undefined;
-    try {
-      await db.asRole('authenticated', identities.A_cashier.id, async (c: C) => {
-        await c.query("select public.log_manual_audit_event($1,'pos_refund','invoices',$2,$3,null,$4::jsonb,$5)",
-          [orgs.A.business, '9f9f9f9f-1313-4f4f-8f8f-131313131313', 'REC-000', JSON.stringify({ approverName: 'Ghost Manager', refundAmount: 1500 }), 'POS Refund of MK 1,500 for #REC-000 (Approved: Ghost Manager)']);
-      });
-    } catch (e) { caught = e as { code?: string }; }
-    // Recorded, not suppressed: the probe passes only because the failure is the
-    // documented one. Any other outcome is a silent change in behaviour.
-    expect(caught?.code).toBe('42804');
-    return;
-  }
   await db.asRole('authenticated', identities.A_cashier.id, async (c: C) => {
     await c.query("select public.log_manual_audit_event($1,'pos_refund','invoices',$2,$3,null,$4::jsonb,$5)",
       [orgs.A.business, '9f9f9f9f-1313-4f4f-8f8f-131313131313', 'REC-000', JSON.stringify({ approverName: 'Ghost Manager', refundAmount: 1500 }), 'POS Refund of MK 1,500 for #REC-000 (Approved: Ghost Manager)']);
-    // The audit READ tier does not include cashier (can_read_audit) — verify
-    // what was written from the privileged observer position on the same
-    // rolled-back connection (harness POS.SALE precedent).
     await c.query('reset role');
     const row = (await c.query("select notes, user_id from public.audit_log where business_id=$1 and resource_ref='REC-000'", [orgs.A.business])).rows[0];
     expect(row.notes as string).toContain('Ghost Manager');
