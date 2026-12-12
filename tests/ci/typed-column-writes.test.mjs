@@ -116,9 +116,11 @@ test('no effective function writes text into a column that is uuid on production
  */
 test('no text-typed name is written into a typed column unadapted', () => {
   const offenders = [];
-  for (const [fn, { file, body }] of effectiveFunctions(join(root, 'supabase/migrations'))) {
-    const beginAt = body.search(/\bbegin\b/i);
-    const types = declaredTypes(body.slice(0, beginAt), body);
+  for (const [fn, { file, body, signature }] of effectiveFunctions(join(root, 'supabase/migrations'))) {
+    // `signature` matters: parameters are declared outside the body, and
+    // passing the body's declare block here is what made an uncast parameter
+    // (log_manual_audit_event's p_resource_id) invisible to this guard.
+    const types = declaredTypes(signature, body);
     for (const site of writeSites(body).sites) {
       const productionType = TYPED.get(`${site.table}.${site.column}`);
       if (!productionType) continue;
@@ -195,6 +197,13 @@ const DEFERRED = [
   { function: 'dispatch_stock_transfer_atomically', column: 'stock_movements.created_by', name: 'v_actor' },
   // audit_log.resource_id is uuid; v_resource_id is declared text.
   { function: 'log_employee_audit_event', column: 'audit_log.resource_id', name: 'v_resource_id' },
+  // audit_log.resource_id is uuid; p_resource_id is a text PARAMETER. This is
+  // the entry that was invisible until parameters were resolved: the name never
+  // appears in the body's declare block, so it read as undefined and skipped.
+  // The fix is deliberately not in the migration beside these — production runs
+  // two overloads of this function, so a body change alone does not decide which
+  // one a caller reaches. It moves to its own change, which removes this line.
+  { function: 'log_manual_audit_event', column: 'audit_log.resource_id', name: 'p_resource_id' },
   // journal_entries.source_id is uuid; the text arm of the shape idiom is
   // reached when v_source_id_type is not 'uuid', which cannot happen on
   // production — so the arm is dead there and the guard's uuid-arm check is

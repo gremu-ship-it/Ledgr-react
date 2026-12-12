@@ -42,6 +42,10 @@ const COMMAND_SUITES = [
   // reads stock_movements.source_id and writes audit_log.resource_id. It is a
   // fourth assertion set over the two void commands, not a new command.
   'void_invoice_after_reversal.test.js',
+  // #438's fifth redefinition writes created_by into stock_movements. Dispatch
+  // already works on production, so the only way to justify the change is to
+  // run the real command in both shapes and read the rows back.
+  'dispatch_stock_transfer_atomically.test.js',
 ];
 
 const suite = (name) => readFileSync(join(databaseDir, name), 'utf8');
@@ -313,7 +317,8 @@ test('the suites are the ones on disk', () => {
   // Guards against a rename that silently empties the list above.
   const onDisk = readdirSync(databaseDir).filter((n) => n.endsWith('.test.js')
     && (n.endsWith('_command.test.js') || n === 'void_invoice_journal_resolution.test.js'
-      || n === 'void_invoice_after_reversal.test.js'));
+      || n === 'void_invoice_after_reversal.test.js'
+      || n === 'dispatch_stock_transfer_atomically.test.js'));
   for (const name of COMMAND_SUITES) {
     assert.ok(onDisk.includes(name), `${name} is listed but does not exist`);
   }

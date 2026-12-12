@@ -188,6 +188,34 @@ jobs:
             exit 1
           fi
 
+      # Stock transfer dispatch WORKS on production, so this change cannot be
+      # justified by a failing report — only by proving it writes the same rows.
+      # The changed line sits in the else of `if v_uuid_columns then`, which is
+      # unreachable where source_id is uuid, so a shape-blind test would pass
+      # whether or not the change were correct. Run it for real in both shapes,
+      # and read created_by/quantity/balances back out of the tables.
+      - name: Stock transfer dispatch in production's shape
+        run: |
+          set +e
+          node tests/release/legacy-database-runner.mjs dispatch_stock_transfer_atomically.test.js
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=stock transfer dispatch::the dispatch fails or writes different rows in production's shape"
+            exit 1
+          fi
+
+      - name: Stock transfer dispatch in the repository-shape profile
+        run: |
+          set +e
+          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs dispatch_stock_transfer_atomically.test.js
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=stock transfer dispatch in the repository shape::the dispatch fails when created_by is text"
+            exit 1
+          fi
+
       # The static half of the same question. The shape can only check a
       # command a suite actually runs; this reads the EFFECTIVE definition of
       # every public function and fails if one writes a text value into a

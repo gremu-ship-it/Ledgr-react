@@ -297,10 +297,33 @@ export function shapeBranchAt(body, offset) {
 export function declaredTypes(signature, body) {
   const types = new Map();
   const record = (block) => {
-    for (const m of block.matchAll(/(\w+)\s+(uuid|text|varchar|character varying|smallint|integer|bigint|numeric|date|timestamptz|jsonb|boolean)\b/gi)) {
+    for (const m of block.matchAll(/(\w+)\s+(uuid|text|varchar|character varying|smallint|integer|bigint|numeric|date|timestamptz|jsonb|boolean|inet)\b/gi)) {
       types.set(m[1], m[2].toLowerCase());
     }
   };
+
+  // PARAMETERS ARE NOT IN THE BODY.
+  //
+  // effectiveFunctions() returns `body` only, and PL/pgSQL bodies never repeat
+  // their signature — so `p_resource_id text` was invisible here and
+  // log_manual_audit_event's write into the uuid column silent-skipped. When no
+  // signature is passed, take it from the body's own CREATE statement, which is
+  // what the migration text actually contains.
+  const from = signature ?? '';
+  const createAt = from.search(/create\s+(?:or\s+replace\s+)?function/i);
+  if (createAt >= 0) {
+    const open = from.indexOf('(', createAt);
+    let depth = 0;
+    let close = -1;
+    for (let i = open; i < from.length; i += 1) {
+      if (from[i] === '(') depth += 1;
+      else if (from[i] === ')') {
+        depth -= 1;
+        if (depth === 0) { close = i; break; }
+      }
+    }
+    if (open >= 0 && close > open) record(from.slice(open + 1, close));
+  }
   record(signature);
   // Locals: everything between `declare` and the matching `begin`.
   const declare = body.search(/\bdeclare\b/i);
@@ -323,7 +346,14 @@ export function effectiveFunctions(migrationDir) {
     for (const m of source.matchAll(
       /create\s+(?:or\s+replace\s+)?function\s+([\w.]+)[\s\S]*?\bas\s+\$\$([\s\S]*?)\$\$/gi,
     )) {
-      effective.set(bareColumn(m[1].replace(/^public\./, 'public.')), { file, body: m[2] });
+      // Keep the signature too: PL/pgSQL bodies never repeat their parameters,
+      // so without it declaredTypes() cannot see `p_resource_id text` and a
+      // parameter written into a typed column goes silently unchecked.
+      effective.set(bareColumn(m[1].replace(/^public\./, 'public.')), {
+        file,
+        signature: m[0].slice(0, m[0].indexOf('AS $$', m[0].search(/\bas\s+\$\$/i))),
+        body: m[2],
+      });
     }
   }
   return effective;
