@@ -193,6 +193,10 @@ describe('manufacturing foundation migration contract', () => {
       // uuid one and every manual audit write raised 42804. Collapses them into
       // one, drops the production-only overload, and adds the id validation.
       '20270219000000',
+      // The employee audit body the repository installs already hashes to
+      // production's; this pins that as an assertion instead of replacing a
+      // body with an identical one.
+      '20270220000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);
