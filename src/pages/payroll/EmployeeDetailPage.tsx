@@ -10,6 +10,7 @@ import { BranchDepartmentFields } from '@/components/payroll/BranchDepartmentFie
 import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
 import { activeOnDate, asRow, asRows, employeeDisplayName, formatDate, formatMoney, numeric, text, todayDate, type Row } from './employeeUtils';
+import { EMPLOYMENT_TYPES_OFFERED, EMPLOYMENT_TYPE_LABELS, PAYMENT_METHODS_OFFERED, PAYMENT_METHOD_LABELS, enumerationOptions } from '@/lib/payroll/employeeOptions';
 
 type Tab = 'overview' | 'components' | 'leave';
 
@@ -112,9 +113,9 @@ function EditEmployeeForm({ employee, businessId, lockedBranchId, onCancel, onSa
         <label className="block space-y-1.5">
           <span className="text-sm font-medium text-gray-700">{t('payroll.employmentType')}</span>
           <select value={form.employment_type} onChange={(event) => field('employment_type', event.target.value)} className={inputClass}>
-            <option value="permanent">{t('payroll.typePermanent')}</option>
-            <option value="contract">{t('payroll.typeContract')}</option>
-            <option value="casual">{t('payroll.typeCasual')}</option>
+            {enumerationOptions(EMPLOYMENT_TYPE_LABELS, form.employment_type, EMPLOYMENT_TYPES_OFFERED).map((option) => (
+              <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+            ))}
           </select>
         </label>
         <label className="block space-y-1.5">
@@ -149,9 +150,9 @@ function EditEmployeeForm({ employee, businessId, lockedBranchId, onCancel, onSa
         <label className="block space-y-1.5">
           <span className="text-sm font-medium text-gray-700">{t('payroll.paymentMethod')}</span>
           <select value={form.payment_method} onChange={(event) => field('payment_method', event.target.value)} className={inputClass}>
-            <option value="bank_transfer">{t('payroll.paymentBankTransfer')}</option>
-            <option value="mobile_money">{t('payroll.paymentMobileMoney')}</option>
-            <option value="cash">{t('payroll.paymentCash')}</option>
+            {enumerationOptions(PAYMENT_METHOD_LABELS, form.payment_method, PAYMENT_METHODS_OFFERED).map((option) => (
+              <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+            ))}
           </select>
         </label>
       </div>

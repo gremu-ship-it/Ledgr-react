@@ -45,6 +45,29 @@ function renderWith(node: React.ReactNode, path = '/') {
   );
 }
 
+function renderAt(path: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes><Route path="/payroll/employees/:id" element={<EmployeeDetailPage />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+/** The select that owns a given option value, so the assertion cannot pass by accident. */
+async function findSelectWithOption(value: string): Promise<HTMLSelectElement> {
+  let found: HTMLSelectElement | undefined;
+  await waitFor(() => {
+    const match = (screen.getAllByRole('combobox') as HTMLSelectElement[])
+      .find((select) => select.querySelector(`option[value="${value}"]`));
+    expect(match, `no select offered ${value}`).toBeTruthy();
+    found = match;
+  });
+  return found as HTMLSelectElement;
+}
+
 beforeEach(() => {
   useAppStore.setState({ currentBusiness: membership() as never });
   vi.spyOn(repos.branch, 'findActive').mockResolvedValue(branches as never);
@@ -206,5 +229,60 @@ describe('CORE-010 — the pay-run screen names the employees that block a run',
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('payroll.calculateBlockedNoBranchNames:Peter Phiri');
     expect(alert.textContent).not.toContain('23502');
+  });
+
+  // ── Existing values the forms do not offer must survive an edit ──────────
+  //
+  // One production employee holds employment_type='part_time', which neither
+  // form offers. A controlled <select> whose value matches no option shows the
+  // first option instead, so the page displayed "Permanent" for a part-time
+  // employee. React kept the real value, so an unrelated save preserved it — but
+  // only by accident, and the screen lied about the record.
+
+  it('shows a stored employment_type the form does not offer, and keeps it on save', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'getEmployee').mockResolvedValue({
+      id: 'employee-part', first_name: 'Part', last_name: 'Timer', employee_number: 'ENHHL-015',
+      status: 'suspended', is_active: false, gross_salary: 300000, pay_frequency: 'monthly',
+      hire_date: '2024-03-01', employment_type: 'part_time', payment_method: 'cash',
+      branch_id: 'branch-ho', department_id: null, contracts: [], components: [],
+    } as never);
+    vi.spyOn(repos.payrollFullCycle, 'getPayComponents').mockResolvedValue([] as never);
+    vi.spyOn(repos.payrollFullCycle, 'getLeaveBalances').mockResolvedValue([] as never);
+    const updateEmployee = vi.spyOn(repos.payrollFullCycle, 'updateEmployee').mockResolvedValue({});
+
+    renderAt('/payroll/employees/employee-part');
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.editEmployee/ }));
+
+    // The select must show what is stored, not silently fall back to option 1.
+    const employmentType = await findSelectWithOption('part_time');
+    expect((employmentType as HTMLSelectElement).value).toBe('part_time');
+    expect(employmentType.selectedOptions[0]?.textContent).toBe('payroll.typePartTime');
+
+    fireEvent.click(screen.getByRole('button', { name: /payroll.saveChanges/ }));
+    await waitFor(() => expect(updateEmployee).toHaveBeenCalled());
+    const payload = updateEmployee.mock.calls[0][2] as Record<string, unknown>;
+    expect(payload.employment_type).toBe('part_time');
+  });
+
+  it('offers the wallet payment methods the column stores, never a non-member', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'getEmployee').mockResolvedValue({
+      id: 'employee-1', first_name: 'Ada', last_name: 'Lovelace', employee_number: 'EMP-001',
+      status: 'active', gross_salary: 300000, pay_frequency: 'monthly', hire_date: '2024-03-01',
+      employment_type: 'permanent', payment_method: 'airtel_money',
+      branch_id: 'branch-ho', department_id: 'dept-fin', contracts: [], components: [],
+    });
+    vi.spyOn(repos.payrollFullCycle, 'getPayComponents').mockResolvedValue([] as never);
+    vi.spyOn(repos.payrollFullCycle, 'getLeaveBalances').mockResolvedValue([] as never);
+    vi.spyOn(repos.payrollFullCycle, 'updateEmployee').mockResolvedValue({});
+
+    renderAt('/payroll/employees/employee-1');
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.editEmployee/ }));
+
+    const paymentMethod = await findSelectWithOption('airtel_money');
+    expect((paymentMethod as HTMLSelectElement).value).toBe('airtel_money');
+    // `mobile_money` is not a member of enum payment_method; offering it made the
+    // save fail with SQLSTATE 22P02.
+    expect(paymentMethod.querySelector('option[value="mobile_money"]')).toBeNull();
+    expect(paymentMethod.querySelector('option[value="tnm_mpamba"]')).not.toBeNull();
   });
 });

@@ -6,6 +6,36 @@ settle it. Newest first.
 
 ---
 
+## B-08 — When a business has no active branches, payroll should not require one
+
+**Status:** proposed · **Found:** 2026-12-06 · **Severity:** low (no customer is
+in this state today)
+**Raised by:** the CORE-010 review. **No code change made; the rule below is
+proposed, not implemented.**
+
+**Proposed rule:** when a business has zero active branches, payroll does not
+require a branch. Today the requirement is unconditional: `calculate_pay_run`
+and `post_pay_run` raise `23502` for any included employee whose `branch_id` is
+NULL, and neither function has a "this business has no branches" path. The
+employee form already gets this right — it only requires a branch when at least
+one active branch exists (`countActiveBranches()`) — so the form and the
+database disagree for a zero-branch business.
+
+**Why it is not urgent:** production has 19 businesses and none with employees
+and zero branches. Every business with employees has 2–15 active branches. The
+zero-branch case is reachable only in tests, which is why it is a backlog row
+rather than a fix.
+
+**What the change would touch:** both functions in
+`20270106000000_payroll_branch_attribution.sql` (as a new migration; that one is
+applied), plus the regression that the pay-run screen's blocker list already
+returns early when `countActiveBranches() === 0`.
+
+**Evidence that would settle it:** a business with employees, zero branches, and
+a payroll they expect to post.
+
+---
+
 ## B-07 — A paid bill cannot be un-paid: no `reverse_supplier_payment` exists
 
 **Status:** open · **Found:** 2026-12-11 · **Severity:** medium (a paid bill is

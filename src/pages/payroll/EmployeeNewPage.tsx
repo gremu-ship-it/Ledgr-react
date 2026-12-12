@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { PAYMENT_METHODS_OFFERED, PAYMENT_METHOD_LABELS } from '@/lib/payroll/employeeOptions';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -26,7 +27,7 @@ interface EmployeeForm {
   status: 'active' | 'on_leave' | 'terminated' | 'suspended';
   bank_name: string;
   bank_account_number: string;
-  payment_method: 'bank_transfer' | 'mobile_money' | 'cash';
+  payment_method: typeof PAYMENT_METHODS_OFFERED[number];
   branch_id: string;
   department_id: string;
 }
@@ -258,9 +259,9 @@ export function EmployeeNewPage() {
             <TextField label={t('payroll.bankName')} value={form.bank_name} autoComplete="organization" onChange={(value) => update('bank_name', value)} />
             <TextField label={t('payroll.bankAccountNumber')} value={form.bank_account_number} autoComplete="off" onChange={(value) => update('bank_account_number', value)} />
             <SelectField label={t('payroll.paymentMethod')} value={form.payment_method} onChange={(value) => update('payment_method', value as EmployeeForm['payment_method'])}>
-              <option value="bank_transfer">{t('payroll.paymentBankTransfer')}</option>
-              <option value="mobile_money">{t('payroll.paymentMobileMoney')}</option>
-              <option value="cash">{t('payroll.paymentCash')}</option>
+              {PAYMENT_METHODS_OFFERED.map((value) => (
+                <option key={value} value={value}>{t(PAYMENT_METHOD_LABELS[value])}</option>
+              ))}
             </SelectField>
           </div>
         </section>
