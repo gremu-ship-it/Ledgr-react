@@ -119,66 +119,6 @@ jobs:
         run: node scripts/database/generate-db-types.mjs --check
       - name: Typecheck release harness
         run: npm run test:release:types
-      - name: Run isolated release evidence
-        # Gate: FAIL (1) → CI fail; BLOCKED (2) → CI pass but evidence retained (documented gate, not a defect)
-        run: |
-          set +e
-          npm run test:release
-          rc=$?
-          set -e
-          # A run that produced no usable evidence is not a pass. Before this
-          # branch, a suite that failed to IMPORT (the legacy-port manifest going
-          # inconsistent) turned into HARNESS.EXECUTION BLOCKED, exit 2, and the
-          # `elif` below exited 0 -- green CI, zero ports executed. That is how
-          # #410's manifest conflict hid nine broken ports for a day.
-          #
-          # So: any BLOCKED outcome that is NOT on the reviewed allowlist fails,
-          # and an exit-2 run with no evidence file fails, on every trigger.
-          if [ $rc -eq 1 ]; then
-            evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
-            if [ -n "$evidence" ]; then
-              node - "$evidence" <<'NODE'
-              const fs = require('node:fs');
-              const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-              for (const outcome of evidence.outcomes ?? []) {
-                if (outcome.status !== 'FAIL') continue;
-                const actual = String(outcome.actual ?? 'unspecified failure')
-                  .replace(/[\r\n]/g, ' ')
-                  .replace(/::/g, ': :');
-                console.error(`::error title=Release evidence ${outcome.id}::${actual}`);
-              }
-          NODE
-            else
-              echo "::error::FAIL detected (exit 1), but no sanitized evidence.json was produced"
-            fi
-            echo "::error::FAIL detected (exit 1) — failing CI"
-            exit 1
-          elif [ $rc -eq 2 ]; then
-            evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
-            if [ -z "$evidence" ]; then
-              echo "::error::release evidence was BLOCKED without producing sanitized evidence.json"
-              exit 1
-            fi
-            # The reviewed allowlist now runs on every trigger, not only nightly.
-            node - "$evidence" <<'NODE'
-            const fs = require('node:fs');
-            const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-            // Only BLOCKED harness outcomes. HARNESS.CLEANUP, .DISCOVERY, .GATE,
-            // .REDACTION, .REFUSE.* are passing meta-assertions; failing on them
-            // would fail every run.
-            const harness = (evidence.outcomes ?? []).filter((o) => String(o.id).startsWith('HARNESS.')
-              && o.status === 'BLOCKED');
-            for (const outcome of harness) {
-              console.error(`::error title=Release harness ${outcome.id}::${String(outcome.actual ?? 'harness did not execute')}`);
-            }
-            if (harness.length) process.exit(1);
-          NODE
-            node scripts/ci/verify-release-blocked-allowlist.mjs "$evidence"
-            echo "BLOCKED remaining (exit 2) — every BLOCKED id is on the reviewed allowlist; evidence retained"
-            exit 0
-          else
-            exit $rc
-          fi
       # THE TWO PROFILES
       #
       # The production shape is now the DEFAULT for every suite that runs
@@ -261,18 +201,84 @@ jobs:
       # both wrote a uuid column as text — the post failed on the demo run, the
       # reverse would have failed on its first production call.
       - name: Pay-run round trip in production's shape
+        # The suite is also a release evidence suite, so it writes its artifact to
+        # an owned directory; the same shape as the generated-shape step below.
         run: |
           set +e
-          LEDGR_TEST_ENV=local R13_EVIDENCE_DIR="$(mktemp -d)" npx vitest run \
-            --config tests/release/vitest.config.ts \
-            tests/release/payroll-branch-attribution-roundtrip.test.ts
-          rc=$?
-          set -e
-          if [ $rc -ne 0 ]; then
+          EVIDENCE=$(mktemp -d)
+          LEDGR_TEST_ENV=local R13_EVIDENCE_DIR="$EVIDENCE" \
+            npx vitest run --config tests/release/vitest.config.ts \
+              tests/release/payroll-branch-attribution-roundtrip.test.ts
+          status=$?
+          if [ $status -ne 0 ]; then
             echo "::error title=pay-run round trip::calculate, post or reverse fails in production's shape"
             exit 1
           fi
+          test -s "$EVIDENCE/payroll-branch-attribution-roundtrip.json" || {
+            echo "::error title=pay-run round trip::suite produced no evidence artifact"
+            exit 1
+          }
 
+      - name: Run isolated release evidence
+        # Gate: FAIL (1) → CI fail; BLOCKED (2) → CI pass but evidence retained (documented gate, not a defect)
+        run: |
+          set +e
+          npm run test:release
+          rc=$?
+          set -e
+          # A run that produced no usable evidence is not a pass. Before this
+          # branch, a suite that failed to IMPORT (the legacy-port manifest going
+          # inconsistent) turned into HARNESS.EXECUTION BLOCKED, exit 2, and the
+          # `elif` below exited 0 -- green CI, zero ports executed. That is how
+          # #410's manifest conflict hid nine broken ports for a day.
+          #
+          # So: any BLOCKED outcome that is NOT on the reviewed allowlist fails,
+          # and an exit-2 run with no evidence file fails, on every trigger.
+          if [ $rc -eq 1 ]; then
+            evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+            if [ -n "$evidence" ]; then
+              node - "$evidence" <<'NODE'
+              const fs = require('node:fs');
+              const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+              for (const outcome of evidence.outcomes ?? []) {
+                if (outcome.status !== 'FAIL') continue;
+                const actual = String(outcome.actual ?? 'unspecified failure')
+                  .replace(/[\r\n]/g, ' ')
+                  .replace(/::/g, ': :');
+                console.error(`::error title=Release evidence ${outcome.id}::${actual}`);
+              }
+          NODE
+            else
+              echo "::error::FAIL detected (exit 1), but no sanitized evidence.json was produced"
+            fi
+            echo "::error::FAIL detected (exit 1) — failing CI"
+            exit 1
+          elif [ $rc -eq 2 ]; then
+            evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+            if [ -z "$evidence" ]; then
+              echo "::error::release evidence was BLOCKED without producing sanitized evidence.json"
+              exit 1
+            fi
+            # The reviewed allowlist now runs on every trigger, not only nightly.
+            node - "$evidence" <<'NODE'
+            const fs = require('node:fs');
+            const evidence = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+            // Only BLOCKED harness outcomes. HARNESS.CLEANUP, .DISCOVERY, .GATE,
+            // .REDACTION, .REFUSE.* are passing meta-assertions; failing on them
+            // would fail every run.
+            const harness = (evidence.outcomes ?? []).filter((o) => String(o.id).startsWith('HARNESS.')
+              && o.status === 'BLOCKED');
+            for (const outcome of harness) {
+              console.error(`::error title=Release harness ${outcome.id}::${String(outcome.actual ?? 'harness did not execute')}`);
+            }
+            if (harness.length) process.exit(1);
+          NODE
+            node scripts/ci/verify-release-blocked-allowlist.mjs "$evidence"
+            echo "BLOCKED remaining (exit 2) — every BLOCKED id is on the reviewed allowlist; evidence retained"
+            exit 0
+          else
+            exit $rc
+          fi
       - name: Every command suite must be covered in both profiles
         run: node --test tests/ci/command-suite-profile.test.mjs
 
