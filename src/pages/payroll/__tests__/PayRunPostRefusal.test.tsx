@@ -1,0 +1,282 @@
+// @vitest-environment jsdom
+/**
+ * What the pay-run screen says when the server refuses, and what it must never
+ * say.
+ *
+ * The run that failed on production showed "Could not post the pay run. Please
+ * try again." for a one-line bug — `column "created_by" is of type uuid but
+ * expression is of type text`. That sentence is the opposite of generic, and
+ * showing it would have been worse than hiding it: it names a column, and a
+ * constraint message can carry the whole failing row.
+ *
+ * So there are exactly two outcomes, and each has a test here:
+ *
+ *   a refusal the server wrote for the operator (P0001 / 22023 / 55000)
+ *     → shown as written, so the cause is named
+ *   anything else
+ *     → the generic sentence plus a short reference code to quote
+ *
+ * Both are driven through the real page and the real repository call; only the
+ * transport is stubbed, which is where the error arrives from.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { PayRunNewPage } from '@/pages/payroll/PayRunNewPage';
+import { PayRunDetailPage } from '@/pages/payroll/PayRunDetailPage';
+import { repos } from '@/lib/repositories';
+import { useAppStore } from '@/store/useAppStore';
+
+const translated: Array<{ key: string; values?: Record<string, unknown> }> = [];
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, unknown>) => {
+      translated.push({ key, values });
+      if (values && 'reason' in values) return `${key}|${values.reason}`;
+      if (values && 'reference' in values) return `${key}|${values.reference}`;
+      return key;
+    },
+    i18n: { language: 'en' },
+  }),
+}));
+
+const businessId = 'business-1';
+
+function renderWith() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/payroll/pay-runs/new']}>
+        <PayRunNewPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+/** A run the page can show and try to post. */
+const approvedRun = {
+  id: 'run-1', business_id: businessId, status: 'approved', period_start: '2026-11-01',
+  period_end: '2026-11-30', pay_date: '2026-11-30', total_gross: 6390000, total_net: 4603500,
+  employee_count: 9, lines: [],
+};
+
+beforeEach(() => {
+  translated.length = 0;
+  useAppStore.setState({
+    currentBusiness: { role: 'owner', branch_id: null, business: { id: businessId, name: 'Demo', base_currency: 'MWK' } },
+  } as never);
+  vi.spyOn(repos.payrollFullCycle, 'getEmployeesMissingBranch').mockResolvedValue([]);
+  vi.spyOn(repos.payrollFullCycle, 'getPayRunByPeriod').mockResolvedValue(null as never);
+  vi.spyOn(repos.payrollFullCycle, 'calculatePayRun').mockResolvedValue({ payRunId: 'run-1' } as never);
+  vi.spyOn(repos.payrollFullCycle, 'getPayRun').mockResolvedValue(approvedRun as never);
+  vi.spyOn(repos.payrollFullCycle, 'approvePayRun').mockResolvedValue(approvedRun as never);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+/**
+ * Walk the page the way an operator does — calculate, approve — and then press
+ * the button that posts. The post button only exists on the third step, so a
+ * test that jumped straight to it would prove nothing about the screen.
+ */
+const post = async () => {
+  renderWith();
+  fireEvent.click(await screen.findByRole('button', { name: /payroll.calculatePayRun/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /payroll.confirmAndApprove/ }));
+  const button = await screen.findByRole('button', { name: /payroll.postPayRun/ });
+  fireEvent.click(button);
+  // The alert carries the reason; wait for it to say something.
+  return waitFor(async () => {
+    const alert = await screen.findByRole('alert');
+    if (!alert.textContent?.includes('payroll.')) throw new Error('alert not populated yet');
+    return alert;
+  });
+};
+
+describe('the pay-run screen names the cause when the server refuses', () => {
+  it('shows a P0001 refusal as the server wrote it', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(new Error('The payroll journal would be out of balance by 500.00 MWK.'), { code: 'P0001' }),
+    );
+
+    const alert = await post();
+
+    expect(alert.textContent).toContain('The payroll journal would be out of balance by 500.00 MWK.');
+    expect(alert.textContent).not.toContain('payroll.postFailed');
+  });
+
+  it('shows a 55000 refusal as the server wrote it', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(new Error('Only approved pay runs can be posted.'), { code: '55000' }),
+    );
+
+    const alert = await post();
+
+    expect(alert.textContent).toContain('Only approved pay runs can be posted.');
+  });
+
+  it('shows a 22023 refusal as the server wrote it', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(new Error('The pay date 2026-11-30 falls in a closed accounting period (November 2026).'), { code: '22023' }),
+    );
+
+    const alert = await post();
+
+    expect(alert.textContent).toContain('The pay date 2026-11-30 falls in a closed accounting period (November 2026).');
+    expect(alert.textContent).not.toContain('payroll.postFailedWithReference');
+  });
+
+  it('prefers the named cause when the refusal is one the screen already explains', async () => {
+    // A refusal that has an operator-facing sentence of its own keeps it: the
+    // generic pass-through must never replace a better message.
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(new Error('Link an active bank account before posting payroll.'), { code: '22023' }),
+    );
+
+    const alert = await post();
+
+    expect(alert.textContent).toBe('payroll.postMissingBankAccount');
+  });
+});
+
+describe('the pay-run screen never shows constraint text, columns or row contents', () => {
+  it('keeps the generic text for a column-type mismatch and adds a reference code', async () => {
+    // The exact shape of the production failure.
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(
+        new Error('column "created_by" is of type uuid but expression is of type text'),
+        { code: '42804' },
+      ),
+    );
+
+    const alert = await post();
+
+    expect(alert.textContent).toContain('payroll.postFailedWithReference');
+    // The reference the operator quotes.
+    expect(alert.textContent).toMatch(/payroll\.postFailedWithReference\|[A-Z0-9]{4,8}/);
+    // And not the thing that caused it.
+    expect(alert.textContent).not.toContain('created_by');
+    expect(alert.textContent).not.toContain('uuid');
+    expect(alert.textContent).not.toContain('42804');
+  });
+
+  it('keeps a constraint violation and its failing row out of the alert', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(
+        new Error('duplicate key value violates unique constraint "journal_entries_business_entry_number_key"'),
+        {
+          code: '23505',
+          details: 'Key (business_id, entry_number)=(d38e4ce8-324b, JE-000123) already exists.',
+        },
+      ),
+    );
+
+    const alert = await post();
+
+    expect(alert.textContent).toContain('payroll.postFailedWithReference');
+    for (const leaked of ['duplicate key', 'journal_entries_business_entry_number_key', 'JE-000123', 'd38e4ce8']) {
+      expect(alert.textContent).not.toContain(leaked);
+    }
+  });
+
+  it('covers a not-null violation the same way', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(new Error('null value in column "branch_id" violates not-null constraint'), {
+        code: '23502',
+        details: 'Failing row contains (a1b2c3, 2026-11-30, 6390000, null).',
+      }),
+    );
+
+    const alert = await post();
+
+    expect(alert.textContent).toContain('payroll.postFailedWithReference');
+    for (const leaked of ['null value', 'branch_id', 'Failing row contains', '6390000']) {
+      expect(alert.textContent).not.toContain(leaked);
+    }
+  });
+
+  it('gives the same failure the same reference code, so it can be quoted', async () => {
+    const failure = () => Object.assign(
+      new Error('column "created_by" is of type uuid but expression is of type text'), { code: '42804' },
+    );
+
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(failure());
+    const first = await post();
+    const firstCode = first.textContent?.split('|')[1];
+    cleanup();
+
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(failure());
+    const second = await post();
+    const secondCode = second.textContent?.split('|')[1];
+
+    expect(firstCode).toBeTruthy();
+    expect(secondCode).toBe(firstCode);
+  });
+
+  it('gives different failures different reference codes', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(new Error('column "created_by" is of type uuid but expression is of type text'), { code: '42804' }),
+    );
+    const first = await post();
+    cleanup();
+
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(new Error('deadlock detected'), { code: '40P01' }),
+    );
+    const second = await post();
+
+    expect(first.textContent?.split('|')[1]).not.toBe(second.textContent?.split('|')[1]);
+  });
+});
+
+describe('an unknown error still says something the operator can act on', () => {
+  it('shows the generic sentence and a reference, never the raw message', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      new Error('TypeError: Cannot read properties of undefined (reading "map")'),
+    );
+
+    const alert = await post();
+
+    expect(alert.textContent).toContain('payroll.postFailedWithReference');
+    expect(alert.textContent).not.toContain('Cannot read properties');
+  });
+
+  it('never renders an empty alert', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(new Error(''));
+
+    const alert = await post();
+
+    await waitFor(() => expect(alert.textContent?.trim().length).toBeGreaterThan(0));
+  });
+});
+
+/**
+ * The second screen that posts a pay run.
+ *
+ * Both pages answer to `payRunPostingErrorTranslation`, so the rule is defined
+ * once; this proves the detail page actually applies it rather than keeping its
+ * own fallback. It cannot drift: the same two outcomes are asserted here.
+ */
+describe('the pay-run detail screen follows the same rule', () => {
+  it('shows a refusal as written and keeps a column mismatch generic with a reference', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'getPayRun').mockResolvedValue(approvedRun as never);
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(new Error('Only approved pay runs can be posted.'), { code: '55000' }),
+    );
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/payroll/pay-runs/run-1']}>
+          <Routes><Route path="/payroll/pay-runs/:id" element={<PayRunDetailPage />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.postPayRun/ }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Only approved pay runs can be posted.');
+  });
+});

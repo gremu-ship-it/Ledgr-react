@@ -227,6 +227,12 @@ const contracts: Contract[] = [
     passMarker: 'VOID AFTER REVERSAL TESTS COMPLETE',
   },
   {
+    name: 'dispatch_stock_transfer_atomically.test.js',
+    id: 'LEGACY.PORT.DISPATCH-STOCK-TRANSFER-ATOMICALLY',
+    expected: 'Dispatch is proved by the rows it writes, in BOTH column shapes, because it already works on production and cannot be justified by a failing report. One call writes exactly two movements: the source debited 4 as transfer_out and the destination credited 4 as transfer_in, each carrying the source average cost, the transfer id as source_id and transfer_id, source_type stock_transfer, and the dispatcher resolved by auth.uid() — including into created_by, which is uuid on production and text in the repository. The transfer is marked dispatched with a timestamp, both balances move 100->96 and 0->4, and a second dispatch of the same transfer adds no movements. The suite also asserts the premise it depends on: where stock_movements.source_id is uuid, v_uuid_columns is coalesce(...,true) and the text arm carrying created_by = v_actor uncast cannot run, so the same assertions must hold with the migration applied and with it skipped.',
+    passMarker: 'RESULT production shape: 18 passed, 0 failed',
+  },
+  {
     name: 'view_reconstruction.test.js',
     id: 'LEGACY.PORT.VIEW-RECONSTRUCTION',
     expected: 'The reconstructed views behave: v_ar_ageing returns exactly the one open invoice in the 31-60 bucket with its contact and amount due (fixture dates are clock-relative, so the bucket cannot age out), the paid and draft invoices stay excluded, and v_reorder_alerts reports only products at or below their reorder level.',

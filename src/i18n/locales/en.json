@@ -5475,6 +5475,8 @@
     "personalDetailsDescription": "Contact, identification, and payment information.",
     "phone": "Phone",
     "postFailed": "Could not post the pay run. Please try again.",
+    "postRefused": "The pay run was not posted. {{reason}}",
+    "postFailedWithReference": "Could not post the pay run. Please try again. If it keeps happening, quote reference {{reference}}.",
     "postPayRun": "Post Pay Run",
     "postSuccessWithJournal": "Payroll posted successfully as journal entry {{number}}.",
     "posted": "Posted",

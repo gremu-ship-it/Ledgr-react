@@ -182,6 +182,11 @@ describe('manufacturing foundation migration contract', () => {
       // uuid column, which PostgreSQL has no aggregate for — every payroll
       // posting raised 42883. Re-creates the function with array_agg instead.
       '20270217000000',
+      // CORE-010 follow-up: post_pay_run then wrote auth.uid()::text into
+      // journal_entries.created_by, which is uuid on production — every
+      // posting raised 42804. Re-defines it, and four other commands with the
+      // same text-into-uuid write, uncast so the value adapts.
+      '20270218000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

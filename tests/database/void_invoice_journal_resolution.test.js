@@ -143,7 +143,9 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
   // per-suite copy drifts, and a suite that drifts is testing a shape
   // production does not have.
   const shape = require(LIVE_SHAPE_MODULE);
-  const liveShape = process.env.LEDGR_R13_LIVE_UUID_SHAPE === '1';
+  // Production shape BY DEFAULT, from the one shared definition; the
+  // exception is LEDGR_R13_REPO_SHAPE=1. See tests/support/production-shape.cjs.
+  const liveShape = shape.useProductionShape();
   const SRC_ID = liveShape ? '$6::uuid' : '$6';
   let liveShapeApplied = false;
   const files = fs.readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort();

@@ -70,7 +70,11 @@ export async function createDatabaseFixture({ beforeMigration } = {}) {
       // partial copy, which is how `audit_log.resource_id` was modelled here but
       // seven other differences were not. Local-only; no product migration is
       // edited.
-      if (process.env.LEDGR_R13_LIVE_UUID_SHAPE === '1' && !liveShapeApplied && productionShape.shouldApplyBefore(name)) {
+      // Production shape BY DEFAULT (see production-shape.cjs): a suite that
+      // never asked for it used to model text columns and pass while the code
+      // failed on production. LEDGR_R13_REPO_SHAPE=1 selects the repository's
+      // own shape, which the two-profile run exercises deliberately.
+      if (productionShape.useProductionShape() && !liveShapeApplied && productionShape.shouldApplyBefore(name)) {
         liveShapeApplied = true;
         await productionShape.apply(client);
       }

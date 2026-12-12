@@ -60,6 +60,8 @@ const TYPE = [
   ['stock_movements', 'source_id', 'uuid', "nullif(source_id, '')::uuid"],
   ['stock_movements', 'created_by', 'uuid', "nullif(created_by, '')::uuid"],
   ['accounting_periods', 'closed_by', 'uuid', "nullif(closed_by, '')::uuid"],
+  ['journal_entries', 'posted_by', 'uuid', "nullif(posted_by, '')::uuid"],
+  ['audit_log', 'changed_fields', 'text[]', 'changed_fields::text[]'],
 ];
 
 // [table, column, production default]
@@ -98,65 +100,46 @@ const DEFAULTS = [
   ['invoice_payments', 'payment_date', 'CURRENT_DATE'],
   ['invoice_payments', 'payment_method', "'bank_transfer'"],
   ['invoice_payments', 'rate_is_stale', 'false'],
-];
-
-// ── measured, not yet applied ────────────────────────────────────────────────
-// Real differences that land in a later change. Keeping them here (rather than
-// deleting them from the record) makes the debt visible and keeps the set
-// reviewable against production.
-const PHASE_TWO_TYPE = [
-  // text[] on production, ARRAY here: same type; it only changes `format_type`
-  // casing in an information_schema comparison, so it carries no risk and no
-  // signal. Recorded for completeness, never applied.
-  ['audit_log', 'changed_fields', 'text[]', 'changed_fields::text[]'],
-  ['journal_entries', 'posted_by', 'uuid', "nullif(posted_by, '')::uuid"],
-];
-
-// journal_entries.status was here and is now APPLIED — the sale/receipt
-// classifier reads it, so it cannot wait.
-const PHASE_TWO_DEFAULTS = [
   ['stock_movements', 'movement_date', 'CURRENT_DATE'],
   ['stock_movements', 'unit_cost', '0'],
   ['accounting_periods', 'is_closed', 'false'],
 ];
 
-/**
- * What blocks each PHASE_TWO entry, stated so it is not re-deferred by accident.
- * None of these are unknown; each is a decision about which change owns it.
- *
- *   audit_log.changed_fields   text[] vs ARRAY — the same type. It only changes
- *                              format_type casing in an information_schema
- *                              comparison, so it carries no signal and cannot
- *                              reveal a defect. Never worth applying.
- *   journal_entries.posted_by  uuid vs text. Real, and same family as the
- *                              applied created_by columns. Blocked on: nothing
- *                              technical — it waits so that the read paths that
- *                              compare posted_by to auth.uid() are audited in
- *                              the same change, rather than drifting the shape
- *                              and the code apart.
- *   stock_movements.movement_date / unit_cost
- *                              Defaults the repository leaves to the writer.
- *                              Blocked on: the stock writers are shared with
- *                              _mfg_wo_movement, which inserts an explicit
- *                              unit_cost; adding the default changes which
- *                              column the INSERT path omits, so it belongs with
- *                              the stock-writer change, not the shape change.
- *   accounting_periods.is_closed
- *                              Default false on production, no default here.
- *                              Blocked on: _ledgr_period_is_open and the period
- *                              close path both write it explicitly; the default
- *                              only matters for a partial INSERT, and no command
- *                              does one yet. Harmless to apply, but it would be
- *                              modelling a writer that does not exist.
- *
- * Seven entries above are NOT differences: production and the repository
- * already agree on them. They were carried over from the old per-suite table,
- * where they were mistaken for differences, and they are harmless — setting a
- * default that is already in force is a no-op. They are listed here so that
- * "every applied entry is either a measured difference, a carried no-op, or in
- * PHASE_TWO" is a checkable statement rather than a comment, and so that the
- * count can never be quietly padded again.
- */
+// ── the measured set, all applied ────────────────────────────────────────────
+// Nothing is deferred any more. The five differences that waited in a second
+// phase were applied on 2026-12-13 after each was tested against the suite the
+// earlier note said blocked it:
+//
+//   audit_log.changed_fields      text[] vs text[]: the same type; it changes
+//                                 only format_type casing. Applied, because a
+//                                 "pending" entry that can never carry signal is
+//                                 a place for a real difference to hide.
+//   journal_entries.posted_by     uuid vs text. The blocking note said it waited
+//                                 on a read-path audit; no effective function
+//                                 compares posted_by to a text value, and the one
+//                                 that wrote it as text (post_pay_run) is fixed
+//                                 in 20270218000000. Applying it is what exposed
+//                                 the second half of that defect.
+//   stock_movements.movement_date default CURRENT_DATE. The stock writers that
+//                                 omitted it were the reason to wait; both now
+//                                 run with the default in force and no assertion
+//                                 changed.
+//   stock_movements.unit_cost     default 0, same reasoning.
+//   accounting_periods.is_closed  default false, same reasoning.
+//
+// PHASE_TWO_TYPE and PHASE_TWO_DEFAULTS are kept, empty, so that the count
+// assertion in command-suite-profile can prove the deferral is empty rather
+// than that the list was deleted.
+const PHASE_TWO_TYPE = [];
+const PHASE_TWO_DEFAULTS = [];
+
+// Seven applied entries are NOT differences: production and the repository
+// already agree on them. They were carried over from the old per-suite table,
+// where they were mistaken for differences, and they are harmless — setting a
+// default that is already in force is a no-op. They are listed here so that
+// "every applied entry is either a measured difference, a carried no-op, or in
+// PHASE_TWO" is a checkable statement rather than a comment, and so that the
+// count can never be quietly padded again.
 const CARRIED_NO_OPS = [
   'expenses.discount_amount',
   'expenses.discount_percent',
@@ -200,6 +183,21 @@ const GENERATED_ELSEWHERE = ['invoices.amount_due'];
 // suites are actually testing, so the shape must be in place before it runs.
 const BEFORE = '20261011000000';
 
+/**
+ * The shape as a hook, for a caller that must not depend on a process variable.
+ *
+ * `createDatabaseFixture` consults `useProductionShape()`, which is right for a
+ * test suite — the shape it runs in is the suite's business. A PRODUCT artifact
+ * is not: `scripts/database/generate-db-types.mjs` writes the checked-in
+ * TypeScript types, and those must describe whatever columns the migrations
+ * define, not whichever profile happened to be exported when it ran. Passing
+ * `beforeMigration` also keeps the fixture's own default untouched, so the hook
+ * cannot be defeated by an ambient variable.
+ */
+const applyBeforeUnconditionally = async ({ client, name }) => {
+  if (shouldApplyBefore(name)) await apply(client);
+};
+
 /** Production shape, flattened into a single reviewable list. */
 const DIFFERENCES = [
   ...TYPE.map(([t, c, type]) => ({ t, c, kind: 'type', to: type })),
@@ -210,6 +208,29 @@ const PENDING_DIFFERENCES = [
   ...PHASE_TWO_TYPE.map(([t, c, type]) => ({ t, c, kind: 'type', to: type })),
   ...PHASE_TWO_DEFAULTS.map(([t, c, def]) => ({ t, c, kind: 'default', to: def })),
 ];
+
+/**
+ * Is the production shape in force for this process?
+ *
+ * PRODUCTION SHAPE BY DEFAULT
+ *
+ * Every suite that runs against a real database runs in this shape unless it
+ * asks not to. The old rule was opt-in (`LEDGR_R13_LIVE_UUID_SHAPE=1`), which
+ * meant a suite that never opted in modelled the repository's text columns and
+ * passed while the same code failed on production — the payroll post and five
+ * other commands were in exactly that position.
+ *
+ * An opt-in list is also a hand-kept list: it is correct only as long as
+ * someone remembers to add the next suite. The default is now the shape
+ * production actually has, and the exception is explicit and greppable:
+ *
+ *   LEDGR_R13_REPO_SHAPE=1   run in the repository's own shape
+ *
+ * That exception exists for the reason this module was written: the two shapes
+ * are both real, and a value that adapts to its column must be exercised in
+ * both. The release profile runs the database suites in both shapes.
+ */
+const useProductionShape = (env = process.env) => env.LEDGR_R13_REPO_SHAPE !== '1';
 
 /**
  * Should the profile be applied before this migration file?
@@ -233,6 +254,8 @@ async function apply(client, { types = TYPE, defaults = DEFAULTS } = {}) {
 }
 
 module.exports = {
+  useProductionShape,
+  applyBeforeUnconditionally,
   BEFORE,
   TYPE,
   DEFAULTS,

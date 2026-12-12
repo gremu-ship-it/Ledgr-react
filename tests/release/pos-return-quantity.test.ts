@@ -178,7 +178,7 @@ test(meta(
   }
   const originalCost = Number((await db.client.query(
     `select unit_cost::numeric unit_cost from public.stock_movements
-      where business_id=$1 and source_type='invoice' and source_id=$2::text and product_id=$3
+      where business_id=$1 and source_type='invoice' and source_id::text=$2::text and product_id=$3
       order by created_at desc, id desc limit 1`,
     [orgs.B.business, saleId, orgs.B.product],
   )).rows[0].unit_cost);
@@ -205,7 +205,7 @@ test(meta(
   // invoice UUID; the command key is retained in the correction/audit records.
   const returned = (await db.client.query(
     `select unit_cost::numeric unit_cost from public.stock_movements
-      where business_id=$1 and source_type='pos_refund' and source_id=$2::text and product_id=$3
+      where business_id=$1 and source_type='pos_refund' and source_id::text=$2::text and product_id=$3
       order by created_at desc, id desc limit 1`,
     [orgs.B.business, saleId, orgs.B.product],
   )).rows[0];

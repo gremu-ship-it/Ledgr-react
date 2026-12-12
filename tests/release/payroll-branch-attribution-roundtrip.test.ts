@@ -163,6 +163,61 @@ test(meta('PAYROLL.ATTRIBUTION.POST-PRODUCES-ATTRIBUTED-JOURNAL',
   }
 });
 
+/**
+ * The third leg of the round trip, and the one this suite did not have.
+ *
+ * `reverse_pay_run` inserts its mirror journal entry the same way `post_pay_run`
+ * does — and wrote `p_pay_run_id::text` into `journal_entries.source_id`, which
+ * is uuid on production. No reversal had ever been run on production, so the
+ * defect had no caller to fail for; the same was true of the post until a demo
+ * pay run was actually posted.
+ *
+ * Running the reverse here, after a real post, is what makes "calculate, post
+ * and reverse are covered in production's shape" a fact rather than a claim.
+ */
+test(meta('PAYROLL.ATTRIBUTION.REVERSE-COMPLETES',
+  'reverse_pay_run completes on the same run (no source_id cast defect) and its mirror entry is attributed'), async () => {
+  if (!runId) throw new Error('post step did not produce a run');
+
+  const reversed = await db.commitAsRole('authenticated', ownerId,
+    `select public.reverse_pay_run($1)`, [runId]);
+  const payload = reversed.rows[0].reverse_pay_run as {
+    reversalJournalEntryId?: string; status?: string;
+  };
+  expect(payload.status).toBe('reversed');
+  expect(payload.reversalJournalEntryId).toBeTruthy();
+
+  const mirror = await q(
+    `select source_type, source_id, status::text, reversal_of, created_by, branch_id
+       from public.journal_entries where id=$1`, [payload.reversalJournalEntryId]);
+  expect(mirror.rows.length).toBe(1);
+  expect(mirror.rows[0].source_type).toBe('payroll');
+  // A uuid on production, text in this repository: the value must be the id
+  // itself, not its text rendering, or the cast fails in one shape and the
+  // comparison fails in the other.
+  expect(mirror.rows[0].source_id).toBe(runId);
+  expect(mirror.rows[0].status).toBe('posted');
+  expect(mirror.rows[0].created_by).toBe(ownerId);
+  expect(mirror.rows[0].branch_id).toBe(branchId);
+
+  // The original is marked reversed, and `reversed_by` on a journal entry is
+  // the ID OF THE REVERSAL ENTRY, not an actor — worth asserting exactly,
+  // because reading it as an actor is the mistake this comment prevents.
+  const original = await q(
+    `select status::text, reversed_by from public.journal_entries
+      where id = (select journal_entry_id from public.pay_runs where id=$1)`, [runId]);
+  expect(original.rows[0].status).toBe('reversed');
+  expect(original.rows[0].reversed_by).toBe(payload.reversalJournalEntryId);
+  expect(mirror.rows[0].reversal_of).toBe(
+    (await q(`select journal_entry_id from public.pay_runs where id=$1`, [runId])).rows[0].journal_entry_id);
+
+  // The run itself is reversed and linked to the mirror, not still posted.
+  const run = await q(
+    `select status::text, reversal_journal_entry_id from public.pay_runs where id=$1`, [runId]);
+  expect(run.rows[0].status).toBe('reversed');
+  expect(run.rows[0].reversal_journal_entry_id).toBe(payload.reversalJournalEntryId);
+});
+
 test(meta('PAYROLL.STATUS.SUSPENDED-EXCLUDED',
   'A suspended employee is excluded from calculate_pay_run while an active colleague is included'), async () => {
   // calculate_pay_run selects on BOTH status and is_active:

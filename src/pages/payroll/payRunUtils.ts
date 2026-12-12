@@ -1,4 +1,5 @@
 import { numeric } from './employeeUtils';
+import { operatorMessage } from '@/dal/errors/RepositoryError';
 
 export function formatPayPeriod(value: unknown, locale: string): string {
   if (!value) return '—';
@@ -37,5 +38,12 @@ export function payRunPostingErrorTranslation(error: unknown): { key: string; va
   if (/Link an active bank account before posting payroll/i.test(message)) return { key: 'payroll.postMissingBankAccount' };
   if (/Pension Payable account/i.test(message)) return { key: 'payroll.postMissingPensionAccount' };
   if (/no included employees/i.test(message)) return { key: 'payroll.postNoEmployees' };
-  return { key: 'payroll.postFailed' };
+
+  // Everything above names a cause in words. What is left is either a refusal
+  // the server wrote for the operator — show it as written — or something we
+  // did not anticipate, where the generic sentence must carry a reference code
+  // so the operator can quote it and we can find it.
+  const shown = operatorMessage(error);
+  if (shown.kind === 'refusal') return { key: 'payroll.postRefused', values: { reason: shown.message } };
+  return { key: 'payroll.postFailedWithReference', values: { reference: shown.reference } };
 }
