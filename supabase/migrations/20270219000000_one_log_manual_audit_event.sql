@@ -29,6 +29,14 @@
 -- absorb it. The same reason means `f(varchar)` beat `f(uuid)` in the probe, and
 -- `p_business_id` binds to uuid only because exactly one candidate remains.
 --
+-- SCOPE OF THAT EVIDENCE: it was measured in PostgreSQL 17.10 through a direct
+-- SQL connection, NOT through PostgREST. Named notation with untyped literals is
+-- the call shape PostgREST generates, and the resolver it reaches is PostgreSQL's
+-- own resolution, so the mechanism carries over — but the end-to-end path
+-- (supabase-js -> PostgREST -> Postgres) has not been exercised here. It must be
+-- confirmed through the running application after deploy, not inferred from this
+-- migration.
+--
 -- Consequence: an untyped literal CAN bind to a uuid parameter — p_business_id
 -- proves it — but with both overloads present, no untyped input can ever reach
 -- the uuid overload. Every caller sends JSON strings, so every caller lands on
