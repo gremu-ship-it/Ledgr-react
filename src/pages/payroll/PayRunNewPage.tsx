@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, CalendarDays, Check, ChevronRight } from 'lucide-react';
@@ -48,6 +48,16 @@ export function PayRunNewPage() {
   const [journalEntryNumber, setJournalEntryNumber] = useState('');
   const [postError, setPostError] = useState('');
 
+  // Named before the run is calculated, not after the database refuses it:
+  // `calculate_pay_run` raises 23502 for these employees, and "23502" is not an
+  // instruction anyone can act on.
+  const missingBranchQuery = useQuery({
+    queryKey: ['payroll-employees-missing-branch', businessId],
+    enabled: Boolean(businessId),
+    queryFn: () => repos.payrollFullCycle.getEmployeesMissingBranch(businessId),
+  });
+  const missingBranch = Array.isArray(missingBranchQuery.data) ? missingBranchQuery.data : [];
+
   const calculateMutation = useMutation({
     mutationFn: async () => {
       const preview = await repos.payrollFullCycle.calculatePayRun(businessId, periodStart, periodEnd, payDate);
@@ -63,7 +73,17 @@ export function PayRunNewPage() {
       setPostError('');
       void queryClient.invalidateQueries({ queryKey: ['payroll-pay-runs', businessId] });
     },
-    onError: () => setFormError(t('payroll.calculateFailed')),
+    onError: (error) => {
+      const message = error instanceof Error ? error.message : String(error ?? '');
+      if (/no branch assigned|Assign a branch to every employee/i.test(message)) {
+        const names = missingBranch.map((employee) => employee.name).filter(Boolean).join(', ');
+        setFormError(names
+          ? t('payroll.calculateBlockedNoBranchNames', { names })
+          : t('payroll.calculateBlockedNoBranch'));
+        return;
+      }
+      setFormError(t('payroll.calculateFailed'));
+    },
   });
 
   const approveMutation = useMutation({
@@ -114,6 +134,11 @@ export function PayRunNewPage() {
     setFormError('');
     if (!businessId || !periodStart || !periodEnd || !payDate || periodStart > periodEnd || payDate < periodStart) {
       setFormError(t('payroll.invalidPayPeriod'));
+      return;
+    }
+    if (missingBranch.length > 0) {
+      const names = missingBranch.map((employee) => employee.name).filter(Boolean).join(', ');
+      setFormError(t('payroll.calculateBlockedNoBranchNames', { names }));
       return;
     }
     setCheckingPeriod(true);
@@ -173,6 +198,19 @@ export function PayRunNewPage() {
       </nav>
 
       {formError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{formError}</p>}
+
+      {missingBranch.length > 0 && (
+        <section role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <h2 className="font-semibold">{t('payroll.payRunBlockedTitle')}</h2>
+          <p className="mt-1">{t('payroll.payRunBlockedDescription')}</p>
+          <ul className="mt-2 list-inside list-disc space-y-0.5">
+            {missingBranch.map((employee) => (
+              <li key={employee.id}>{employee.name}{employee.employeeNumber ? ` (${employee.employeeNumber})` : ''}</li>
+            ))}
+          </ul>
+          <p className="mt-2">{t('payroll.payRunBlockedAction')}</p>
+        </section>
+      )}
 
       {step === 1 && (
         <section className="max-w-3xl rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7">

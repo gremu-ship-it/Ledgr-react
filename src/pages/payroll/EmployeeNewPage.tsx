@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { PAYMENT_METHODS_OFFERED, PAYMENT_METHOD_LABELS } from '@/lib/payroll/employeeOptions';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, Save } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { BranchDepartmentFields } from '@/components/payroll/BranchDepartmentFields';
 import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
 import { databaseErrorCode, text, todayDate } from './employeeUtils';
@@ -25,7 +27,9 @@ interface EmployeeForm {
   status: 'active' | 'on_leave' | 'terminated' | 'suspended';
   bank_name: string;
   bank_account_number: string;
-  payment_method: 'bank_transfer' | 'mobile_money' | 'cash';
+  payment_method: typeof PAYMENT_METHODS_OFFERED[number];
+  branch_id: string;
+  department_id: string;
 }
 
 const initialForm: EmployeeForm = {
@@ -33,6 +37,7 @@ const initialForm: EmployeeForm = {
   department: '', job_title: '', hire_date: todayDate(), termination_date: '',
   employment_type: 'permanent', pay_frequency: 'monthly', gross_salary: '', status: 'active',
   bank_name: '', bank_account_number: '', payment_method: 'bank_transfer',
+  branch_id: '', department_id: '',
 };
 
 interface FieldProps {
@@ -91,6 +96,12 @@ export function EmployeeNewPage() {
   const currency = currentBusiness?.business?.base_currency ?? 'MWK';
   const [form, setForm] = useState<EmployeeForm>(initialForm);
   const [validationError, setValidationError] = useState('');
+  const branchesQuery = useQuery({
+    queryKey: ['branches', businessId],
+    enabled: Boolean(businessId),
+    queryFn: () => repos.branch.findActive(businessId),
+  });
+  const branches = Array.isArray(branchesQuery.data) ? branchesQuery.data : [];
   const update = <K extends keyof EmployeeForm>(key: K, value: EmployeeForm[K]) => setForm((current) => ({ ...current, [key]: value }));
 
   const createMutation = useMutation({
@@ -102,6 +113,8 @@ export function EmployeeNewPage() {
       start_date: form.hire_date,
       hire_date: form.hire_date,
       termination_date: form.termination_date || null,
+      branch_id: form.branch_id || null,
+      department_id: form.department_id || null,
     }),
     onSuccess: async (employee) => {
       await queryClient.invalidateQueries({ queryKey: ['payroll-employees', businessId] });
@@ -133,6 +146,12 @@ export function EmployeeNewPage() {
     }
     if (form.termination_date && form.termination_date < form.hire_date) {
       setValidationError(t('payroll.employeeDateRangeInvalid'));
+      return;
+    }
+    // Required only when the business actually has branches to choose from;
+    // the repository applies the same rule, so this is the friendly message.
+    if (!form.branch_id && branches.length > 0 && !currentBusiness?.branch_id) {
+      setValidationError(t('payroll.employeeBranchRequired'));
       return;
     }
     createMutation.mutate();
@@ -220,6 +239,19 @@ export function EmployeeNewPage() {
 
         <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
           <div className="mb-5 border-b border-gray-100 pb-3">
+            <h2 className="font-semibold text-gray-900">{t('payroll.costCentreDetails')}</h2>
+            <p className="mt-1 text-sm text-gray-500">{t('payroll.costCentreDetailsDescription')}</p>
+          </div>
+          <BranchDepartmentFields
+            businessId={businessId}
+            value={{ branch_id: form.branch_id, department_id: form.department_id }}
+            onChange={(patch) => setForm((current) => ({ ...current, ...patch }))}
+            lockedBranchId={currentBusiness?.branch_id ?? null}
+          />
+        </section>
+
+        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div className="mb-5 border-b border-gray-100 pb-3">
             <h2 className="font-semibold text-gray-900">{t('payroll.bankDetails')}</h2>
             <p className="mt-1 text-sm text-gray-500">{t('payroll.bankDetailsDescription')}</p>
           </div>
@@ -227,9 +259,9 @@ export function EmployeeNewPage() {
             <TextField label={t('payroll.bankName')} value={form.bank_name} autoComplete="organization" onChange={(value) => update('bank_name', value)} />
             <TextField label={t('payroll.bankAccountNumber')} value={form.bank_account_number} autoComplete="off" onChange={(value) => update('bank_account_number', value)} />
             <SelectField label={t('payroll.paymentMethod')} value={form.payment_method} onChange={(value) => update('payment_method', value as EmployeeForm['payment_method'])}>
-              <option value="bank_transfer">{t('payroll.paymentBankTransfer')}</option>
-              <option value="mobile_money">{t('payroll.paymentMobileMoney')}</option>
-              <option value="cash">{t('payroll.paymentCash')}</option>
+              {PAYMENT_METHODS_OFFERED.map((value) => (
+                <option key={value} value={value}>{t(PAYMENT_METHOD_LABELS[value])}</option>
+              ))}
             </SelectField>
           </div>
         </section>

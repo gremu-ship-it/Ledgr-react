@@ -42,5 +42,7 @@ export interface BusinessMembership {
   id?: string;
   role: string;
   clinical_role?: string | null;
+  /** Set when this membership is scoped to one branch. */
+  branch_id?: string | null;
   business: Business;
 }

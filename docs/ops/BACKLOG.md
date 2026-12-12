@@ -6,6 +6,105 @@ settle it. Newest first.
 
 ---
 
+## B-08 — When a business has no active branches, payroll should not require one
+
+**Status:** proposed · **Found:** 2026-12-06 · **Severity:** low (no customer is
+in this state today)
+**Raised by:** the CORE-010 review. **No code change made; the rule below is
+proposed, not implemented.**
+
+**Proposed rule:** when a business has zero active branches, payroll does not
+require a branch. Today the requirement is unconditional: `calculate_pay_run`
+and `post_pay_run` raise `23502` for any included employee whose `branch_id` is
+NULL, and neither function has a "this business has no branches" path. The
+employee form already gets this right — it only requires a branch when at least
+one active branch exists (`countActiveBranches()`) — so the form and the
+database disagree for a zero-branch business.
+
+**Why it is not urgent:** production has 19 businesses and none with employees
+and zero branches. Every business with employees has 2–15 active branches. The
+zero-branch case is reachable only in tests, which is why it is a backlog row
+rather than a fix.
+
+**What the change would touch:** both functions in
+`20270106000000_payroll_branch_attribution.sql` (as a new migration; that one is
+applied), plus the regression that the pay-run screen's blocker list already
+returns early when `countActiveBranches() === 0`.
+
+**Evidence that would settle it:** a business with employees, zero branches, and
+a payroll they expect to post.
+
+---
+
+## B-07 — A paid bill cannot be un-paid: no `reverse_supplier_payment` exists
+
+**Status:** open · **Found:** 2026-12-11 · **Severity:** medium (a paid bill is
+permanently unvoidable through the UI)
+**Raised by:** the refusal audit over the `void_supplier_bill` resolver fielded by
+`20270216000000`. **No code change made.**
+
+### What the audit found
+
+The gate refuses `void_supplier_bill:paid` for any bill carrying a row in
+`public.expense_payments` — one such bill exists on production
+(`93851ac2…`, `EXP-0490`, 2 payment rows, 3 posted journals). That refusal is
+correct: voiding a bill whose settlement is already posted in the ledger would
+leave the settlement stranded. But there is **no path that reverses the
+settlement first**, so the bill can never reach an eligible state:
+
+- `public.reverse_supplier_payment` does **not** exist on production
+  (`pg_proc` count 0). It is named as the next piece of work in
+  `qualification/session-3-document-correction-design-note.md`, and that note is
+  the only other place in the repository that mentions it.
+- `public.reverse_invoice_payment` exists, but only for **sales** invoices, and
+  refuses anything POS before it looks at the payment at all.
+- `reverse_journal_entry` refuses any expense-linked journal outright, so the
+  settlement cannot be unwound by hand either.
+
+### Why the two journals must be resolved by posting key, not by `source_type`
+
+A paid bill's journals all carry `source_type = 'expense'` and
+`source_id = <bill id>`, so the pair cannot be told apart by type. They are
+distinguished by their posting keys:
+
+| purpose | posting key |
+|---|---|
+| purchase (credits creditors) | `expense:<bill id>` |
+| each settlement (debits creditors) | `expense:<bill id>:payment:<payment id>` |
+
+Confirmed on `EXP-0490`: one `expense:d6e86eb6-…` entry and two
+`expense:d6e86eb6-…:payment:<uuid>` entries, all `posted`. The
+`:payment:` suffix joins back to the exact `expense_payments` row whose
+`journal_entry_id` points at it — so the payment row, the journal and the
+posting key are three views of one settlement and can be cross-checked against
+each other.
+
+**A build must resolve by posting key and verify all three agree**, not trust
+`expense_payments.journal_entry_id` alone: 13 `invoice_payments` rows on this
+same production database have `journal_entry_id = NULL`, and a settlement row
+written the same way would be silently treated as unposted and skipped.
+
+### What the action has to do, when it is built
+
+1. Find the settlement journal by
+   `posting_key = format('expense:%s:payment:%s', bill_id, payment_id)`.
+2. Refuse if it is not `posted`, is already mirrored by a
+   `supplier_bill_void_commands` row, or if the amount disagrees with the
+   payment row.
+3. Post the mirror through `reverse_journal_entry` only if that helper can be
+   widened for expense settlements — it currently refuses them all — or post it
+   directly in the shape `void_supplier_bill` uses, recording it in the
+   command table so the resolver's `reversal_mirror` exclusion recognises it.
+4. Only then re-evaluate the bill's own void eligibility: `void_supplier_bill`
+   refuses while any live purchase journal exists, and the purchase entry stays
+   `posted` until the bill itself is voided, so reversing the settlement has to
+   be what lets the void through — not a shortcut around that check.
+
+Until this exists, the refusal message is honest ("this bill has been paid")
+but the user has no next step. That is the finding.
+
+---
+
 ## B-06 — The key-change branch of the stock-balance trigger is untested
 
 **Status:** open · **Found:** 2026-12-12 · **Severity:** low (unreachable today)

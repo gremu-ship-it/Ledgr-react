@@ -55,6 +55,8 @@ export const suites = {
   'manufacturing-provisioning.test.ts': 'manufacturing-provisioning.json',
   'manufacturing-work-orders.test.ts': 'manufacturing-work-orders.json',
   'manufacturing-dashboard.test.ts': 'manufacturing-dashboard.json',
+  'payroll-employee-branch-attribution.test.ts': 'payroll-employee-branch-attribution.json',
+  'payroll-branch-attribution-roundtrip.test.ts': 'payroll-branch-attribution-roundtrip.json',
   'payroll-rls.test.ts': 'payroll-rls.json',
   'trial-balance-report.test.ts': 'trial-balance-report.json',
 };

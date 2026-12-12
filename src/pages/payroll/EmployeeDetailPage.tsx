@@ -6,9 +6,11 @@ import { ArrowLeft, CalendarPlus, Pencil, Plus, Save, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageSkeleton } from '@/components/ui/Skeleton';
+import { BranchDepartmentFields } from '@/components/payroll/BranchDepartmentFields';
 import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
 import { activeOnDate, asRow, asRows, employeeDisplayName, formatDate, formatMoney, numeric, text, todayDate, type Row } from './employeeUtils';
+import { EMPLOYMENT_TYPES_OFFERED, EMPLOYMENT_TYPE_LABELS, PAYMENT_METHODS_OFFERED, PAYMENT_METHOD_LABELS, enumerationOptions } from '@/lib/payroll/employeeOptions';
 
 type Tab = 'overview' | 'components' | 'leave';
 
@@ -37,13 +39,15 @@ function DetailItem({ label, value }: { label: string; value: React.ReactNode })
 
 interface EditEmployeeFormProps {
   employee: Row;
+  businessId: string;
+  lockedBranchId: string | null;
   onCancel: () => void;
   onSave: (values: Record<string, unknown>) => void;
   isSaving: boolean;
   t: (key: string) => string;
 }
 
-function EditEmployeeForm({ employee, onCancel, onSave, isSaving, t }: EditEmployeeFormProps) {
+function EditEmployeeForm({ employee, businessId, lockedBranchId, onCancel, onSave, isSaving, t }: EditEmployeeFormProps) {
   const [form, setForm] = useState(() => ({
     first_name: text(employee.first_name),
     last_name: text(employee.last_name),
@@ -62,6 +66,8 @@ function EditEmployeeForm({ employee, onCancel, onSave, isSaving, t }: EditEmplo
     bank_name: text(employee.bank_name),
     bank_account_number: text(employee.bank_account_number),
     payment_method: text(employee.payment_method, 'bank_transfer'),
+    branch_id: text(employee.branch_id),
+    department_id: text(employee.department_id),
   }));
   const field = (key: keyof typeof form, value: string) => setForm((current) => ({ ...current, [key]: value }));
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -74,6 +80,8 @@ function EditEmployeeForm({ employee, onCancel, onSave, isSaving, t }: EditEmplo
       termination_date: form.termination_date || null,
       end_date: form.termination_date || null,
       is_active: form.status !== 'terminated',
+      branch_id: form.branch_id || null,
+      department_id: form.department_id || null,
     });
   };
   const inputClass = 'h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
@@ -105,9 +113,9 @@ function EditEmployeeForm({ employee, onCancel, onSave, isSaving, t }: EditEmplo
         <label className="block space-y-1.5">
           <span className="text-sm font-medium text-gray-700">{t('payroll.employmentType')}</span>
           <select value={form.employment_type} onChange={(event) => field('employment_type', event.target.value)} className={inputClass}>
-            <option value="permanent">{t('payroll.typePermanent')}</option>
-            <option value="contract">{t('payroll.typeContract')}</option>
-            <option value="casual">{t('payroll.typeCasual')}</option>
+            {enumerationOptions(EMPLOYMENT_TYPE_LABELS, form.employment_type, EMPLOYMENT_TYPES_OFFERED).map((option) => (
+              <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+            ))}
           </select>
         </label>
         <label className="block space-y-1.5">
@@ -131,12 +139,20 @@ function EditEmployeeForm({ employee, onCancel, onSave, isSaving, t }: EditEmplo
           <span className="text-sm font-medium text-gray-700">{t('payroll.terminationDate')}</span>
           <input type="date" value={form.termination_date} onChange={(event) => field('termination_date', event.target.value)} className={inputClass} />
         </label>
+        <div className="sm:col-span-2 border-t border-gray-100 pt-1">
+          <BranchDepartmentFields
+            businessId={businessId}
+            value={{ branch_id: form.branch_id, department_id: form.department_id }}
+            onChange={(patch) => setForm((current) => ({ ...current, ...patch }))}
+            lockedBranchId={lockedBranchId}
+          />
+        </div>
         <label className="block space-y-1.5">
           <span className="text-sm font-medium text-gray-700">{t('payroll.paymentMethod')}</span>
           <select value={form.payment_method} onChange={(event) => field('payment_method', event.target.value)} className={inputClass}>
-            <option value="bank_transfer">{t('payroll.paymentBankTransfer')}</option>
-            <option value="mobile_money">{t('payroll.paymentMobileMoney')}</option>
-            <option value="cash">{t('payroll.paymentCash')}</option>
+            {enumerationOptions(PAYMENT_METHOD_LABELS, form.payment_method, PAYMENT_METHODS_OFFERED).map((option) => (
+              <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+            ))}
           </select>
         </label>
       </div>
@@ -405,6 +421,8 @@ export function EmployeeDetailPage() {
           <EditEmployeeForm
             key={String(employee.id)}
             employee={employee}
+            businessId={businessId}
+            lockedBranchId={currentBusiness?.branch_id ?? null}
             t={t}
             isSaving={updateMutation.isPending}
             onCancel={() => { setEditing(false); updateMutation.reset(); }}

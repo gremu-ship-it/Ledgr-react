@@ -178,6 +178,10 @@ describe('manufacturing foundation migration contract', () => {
       // bill's purchase and settlement stop resolving through LIMIT 1 over a
       // filter that admitted reversed originals.
       '20270216000000',
+      // CORE-010: post_pay_run derived the journal header with MIN() over a
+      // uuid column, which PostgreSQL has no aggregate for — every payroll
+      // posting raised 42883. Re-creates the function with array_agg instead.
+      '20270217000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);
