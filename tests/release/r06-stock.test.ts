@@ -226,7 +226,7 @@ test(meta('R06.POS.STOCK.CLIENT-TAMPER', 'Caller-supplied stock-affecting values
   ready();
   // Setup: zero-cost inbound raises on_hand 0 → 5; WAC must stay 900 (never a silent zero substitution).
   await db.client.query(`insert into public.stock_movements(business_id, product_id, location_id, movement_type, movement_date, quantity, unit_cost, source_type, source_id, reference)
-    values($1,$2,$3,'purchase',$4,5,0,'r06-probe',null,'R06 client-tamper setup')`, [orgs.A.business, orgs.A.product, orgs.A.location, DAY]);
+    values($1,$2,$3,'purchase',$4,5,0,'r06-probe','0ea4b7c1-0000-4000-8000-000000003108','R06 client-tamper setup')`, [orgs.A.business, orgs.A.product, orgs.A.location, DAY]);
   let bal = await balRow('A');
   expect(Number(bal.quantity_on_hand)).toBe(5);
   expect(Number(bal.average_cost)).toBe(900);

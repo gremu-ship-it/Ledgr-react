@@ -166,6 +166,70 @@ test('the difference count is the measured one', () => {
   }
 });
 
+test('a redefinition does not quietly drop audit-integrity behaviour', () => {
+  // WHEN THIS WAS WRITTEN
+  //
+  // 20270218000000 redefined log_manual_audit_event from
+  // 20260815000000_phase8b_reconstruct_rpcs.sql, which is NOT the effective
+  // definition: 20261220000000 supersedes it and adds PII redaction,
+  // ip_address and user_email. The migration looked like a one-line cast fix
+  // and was actually a revert of a later fix — and every test stayed green,
+  // because nothing compared a redefinition with the body it replaced.
+  //
+  // A token-level diff is too noisy to be a gate (a legitimate rewrite renames
+  // and re-formats freely). These markers are different: each is audit-integrity
+  // behaviour that a rewrite should never silently lose. If one disappears, the
+  // author superseded the wrong definition or intended a change that deserves
+  // to be stated.
+  const MARKERS = [
+    '_redact_audit_pii',            // PII removed before an audit row is written
+    '_redact_healthcare_audit_phi', // the healthcare equivalent
+    '_audit_request_ip',            // ip_address source
+    'user_email',                   // the actor's email on the row
+    'prev_hash',                    // chain linkage
+    'entry_hash',                   // chain hash
+  ];
+  const fnRe = /create\s+(?:or\s+replace\s+)?function\s+public\.([\w]+)\s*\([\s\S]*?\bas\s+\$\$([\s\S]*?)\$\$/gi;
+  const renameRe = /alter\s+function\s+public\.([\w]+)\s*\([\s\S]*?\)\s*rename\s+to\s+([\w]+)/gi;
+
+  // A body can also change owner: 20261019000001 renames the 18-argument
+  // create_business_with_owner to _ledgr_create_business_with_owner_core, so the
+  // audit insert lives on under a name that no CREATE statement ever mentions.
+  // Tracking only CREATEs reported that rename as a lost capability; the fix is
+  // to replay both statement kinds in file order against one name -> body map.
+  const files = readdirSync(migrationDir).filter((n) => n.endsWith('.sql')).sort();
+  const bodies = new Map(files.map((f) => [f, readFileSync(join(migrationDir, f), 'utf8')]));
+  const findings = [];
+  const effective = new Map();
+  for (const file of files) {
+    const source = bodies.get(file);
+    const events = [];
+    for (const m of source.matchAll(fnRe)) events.push({ at: m.index, kind: 'create', fn: m[1], body: m[2] });
+    for (const m of source.matchAll(renameRe)) events.push({ at: m.index, kind: 'rename', from: m[1], to: m[2] });
+    events.sort((a, b) => a.at - b.at);
+
+    for (const event of events) {
+      if (event.kind === 'rename') {
+        if (effective.has(event.from)) {
+          effective.set(event.to, effective.get(event.from));
+          effective.delete(event.from);
+        }
+        continue;
+      }
+      const previous = effective.get(event.fn);
+      if (previous) {
+        const lost = MARKERS.filter((marker) => previous.body.includes(marker) && !event.body.includes(marker));
+        if (lost.length) findings.push({ file, function: event.fn, superseded: previous.file, lost });
+      }
+      effective.set(event.fn, { file, body: event.body });
+    }
+  }
+
+  assert.deepEqual(findings, [],
+    `these redefinitions drop audit-integrity behaviour — check which definition they were copied from:\n${
+      findings.map((f) => `  ${f.function} (${f.file}) supersedes ${f.superseded}; lost: ${f.lost.join(', ')}`).join('\n')}`);
+});
+
 test('the repository shape is used only where it is declared, and never by accident', () => {
   // Two legitimate reasons to pin the repository shape:
   //

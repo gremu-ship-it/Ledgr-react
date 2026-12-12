@@ -833,100 +833,96 @@ END;
 $$;
 
 -- ─────────────────────────────────────────────────────────────────────────────
--- log_manual_audit_event — supersedes 20260815000000_phase8b_reconstruct_rpcs.sql
--- audit_log.resource_id is uuid on production and text here, so the verified
--- parameter (a fabricated string is a legitimate thing to attempt) was written
--- straight into a uuid column: 42804 for every well-formed caller on
--- production, while every local suite accepted it.
+-- log_manual_audit_event — supersedes 20261220000000_audit_triggers_and_verifier_fix.sql
 --
--- The cast is at the INSERT only. The hash is computed over p_resource_id
--- before it, so the value that goes into the chain is unchanged and no existing
--- audit row stops verifying. A value that is not a uuid is refused as malformed
--- rather than stored, which is the honest outcome for a typed column.
+-- audit_log.resource_id is uuid on production and text in this repository, and
+-- the verified parameter (a fabricated string is a legitimate thing to attempt)
+-- was written straight into it:
+--
+--   column "resource_id" is of type uuid but expression is of type text  (42804)
+--
+-- reproduced on a local replay of production's shape with this exact body, and
+-- absent once the value is adapted — so every manual audit write fails on
+-- production while every local suite accepts it.
+--
+-- The body is copied from 20261220000000, which is the definition production is
+-- running (md5 cbbc19684d96c082d73fdd803a313aad, identical to the repository's).
+-- That matters: 20260815000000_phase8b_reconstruct_rpcs.sql also defines this
+-- function, and taking the older one would silently drop PII redaction,
+-- ip_address and user_email — reverting a later fix while appearing to make a
+-- one-line change.
+--
+-- Three differences from the original, and nothing else:
+--   * a validated v_resource_id, so a malformed id is refused in words;
+--   * the INSERT writes it;
+--   * the hash still takes p_resource_id, so the chain value is unchanged.
 -- ─────────────────────────────────────────────────────────────────────────────
-create or replace function public.log_manual_audit_event(
+CREATE OR REPLACE FUNCTION public.log_manual_audit_event(
   p_business_id uuid,
   p_event_type text,
   p_resource_type text,
   p_resource_id text,
-  p_resource_ref text default null,
-  p_old_values jsonb default null,
-  p_new_values jsonb default null,
-  p_notes text default null
+  p_resource_ref text DEFAULT NULL,
+  p_old_values jsonb DEFAULT NULL,
+  p_new_values jsonb DEFAULT NULL,
+  p_notes text DEFAULT NULL
 )
-returns void
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_user_id  uuid := auth.uid();
-  v_email    text;
-  v_now      timestamptz := now();
-  v_prev     text;
-  v_hash     text;
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_email text;
+  v_now timestamptz := now();
+  v_prev text;
+  v_hash text;
   v_resource_id uuid;
-begin
-  if v_user_id is null then
-    raise exception 'You must be signed in.' using errcode = '42501';
-  end if;
-  if not public.can_write_business_data(p_business_id) then
-    raise exception 'You do not have permission to write audit entries for this business.'
-      using errcode = '42501';
-  end if;
+  v_old_values jsonb := public._redact_audit_pii(p_old_values);
+  v_new_values jsonb := public._redact_audit_pii(p_new_values);
+  v_ip inet := public._audit_request_ip();
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'You must be signed in.' USING errcode = '42501';
+  END IF;
+  IF NOT public.can_write_business_data(p_business_id) THEN
+    RAISE EXCEPTION 'You do not have permission to write audit entries for this business.'
+      USING errcode = '42501';
+  END IF;
 
-  select email into v_email from auth.users where id = v_user_id;
+  SELECT email INTO v_email FROM auth.users WHERE id = v_user_id;
+  SELECT entry_hash INTO v_prev
+    FROM public.audit_log
+   WHERE business_id = p_business_id
+   ORDER BY id DESC
+   LIMIT 1;
 
-  select entry_hash into v_prev
-    from public.audit_log
-   where business_id = p_business_id
-   order by id desc limit 1;
-
-  -- audit_log.resource_id is uuid on production and text here. Validate the
-  -- value once, in words: a malformed id must not surface as a driver-level
-  -- 22P02, and it must not enter the chain, which is hashed over the raw text
-  -- so that every existing entry keeps verifying.
-  begin
+  -- audit_log.resource_id is uuid on production and text here. Validate once,
+  -- in words: a malformed id must not surface as a driver-level 22P02, and it
+  -- must not enter the chain, which is hashed over the raw text so existing
+  -- hashes keep verifying.
+  BEGIN
     v_resource_id := nullif(p_resource_id, '')::uuid;
-  exception when invalid_text_representation then
-    raise exception 'The resource id must be a valid identifier.' using errcode = '22023';
-  end;
+  EXCEPTION WHEN invalid_text_representation THEN
+    RAISE EXCEPTION 'The resource id must be a valid identifier.' USING ERRCODE = '22023';
+  END;
 
-  v_hash := public.audit_chain_hash(v_prev, p_business_id, v_user_id, v_now,
-    p_event_type, p_resource_type, p_resource_id, p_resource_ref,
-    p_old_values, p_new_values, p_notes);
+  v_hash := public.audit_chain_hash(
+    v_prev, p_business_id, v_user_id, v_now, p_event_type, p_resource_type,
+    p_resource_id, p_resource_ref, v_old_values, v_new_values, p_notes
+  );
 
-  insert into public.audit_log (
+  INSERT INTO public.audit_log (
     business_id, user_id, user_email, event_type, resource_type, resource_id,
     resource_ref, old_values, new_values, notes, occurred_at, ip_address,
     prev_hash, entry_hash
-  ) values (
+  ) VALUES (
     p_business_id, v_user_id, v_email, p_event_type, p_resource_type,
-    v_resource_id, p_resource_ref, p_old_values, p_new_values, p_notes,
-    v_now, '0.0.0.0'::inet, v_prev, v_hash
+    v_resource_id, p_resource_ref, v_old_values, v_new_values, p_notes,
+    v_now, v_ip, v_prev, v_hash
   );
-end;
+END;
 $$;
-
-
--- ─────────────────────────────────────────────────────────────────────────────
--- verify_audit_chain — MEASURED, NOT FIXED HERE
---
--- audit_log.resource_id is uuid on production, and verify_audit_chain passes it
--- straight into audit_chain_hash's text parameter:
---
---   function public.audit_chain_hash(text, uuid, uuid, timestamptz, text, text,
---            uuid, text, jsonb, jsonb, text) does not exist          (42883)
---
--- so chain verification returns nothing at all on production — it raises for
--- every entry. Adding `::text` to that argument makes the call resolve, and then
--- the test that exercises it (healthcare-rbac-rls WP-08a) reports
--- chain_valid = false instead of an error: the rows it is checking were written
--- by log_healthcare_audit_event, which hashes the same canonical fields, so the
--- disagreement is not the obvious one and needs its own diagnosis.
---
--- It is a real defect, it is not this one, and it is not fixed by guessing. The
--- healthcare matrix therefore still runs in the repository shape, and this
--- function is untouched until that change has its own reproduction.
 
 commit;
