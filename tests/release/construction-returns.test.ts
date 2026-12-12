@@ -165,7 +165,7 @@ async function projectCost(c: C, business: string, projectRef: string) {
 
 const movementFor = (c: C, returnId: string, uid: string | null = identities.A_owner.id) =>
   suRows(c, `select movement_type, quantity, unit_cost, location_id, source_type, source_id, client_key, movement_date
-               from public.stock_movements where business_id=$1 and source_type='construction_return' and source_id=$2::text`,
+               from public.stock_movements where business_id=$1 and source_type='construction_return' and source_id::text=$2::text`,
     [orgs.A.business, returnId], uid);
 
 const balanceAt = (c: C, business: string, product: string, location: string, uid: string | null = identities.A_owner.id) =>
@@ -715,7 +715,7 @@ test(meta('RET.RETURN.CONCURRENT-DUPLICATE',
 
       await su(c);
       const rows = (await c.query('select count(*)::int n from public.construction_material_returns where business_id=$1 and client_key=$2', [orgs.A.business, shared])).rows[0].n;
-      const movements = (await c.query("select count(*)::int n from public.stock_movements where business_id=$1 and source_type='construction_return' and source_id=$2::text", [orgs.A.business, first.id])).rows[0].n;
+      const movements = (await c.query("select count(*)::int n from public.stock_movements where business_id=$1 and source_type='construction_return' and source_id::text=$2::text", [orgs.A.business, first.id])).rows[0].n;
       expect(Number(rows)).toBe(1);
       expect(Number(movements)).toBe(1);
       await as(c, identities.A_owner.id);
@@ -778,7 +778,7 @@ test(meta('RET.RETURN.CONCURRENT-OVERRUN',
       const accepted = (await c.query('select id from public.construction_material_returns where business_id=$1 and source_issue_id=$2 and reason=$3',
         [orgs.A.business, P.A.issue_A2.id, 'RET concurrent A'])).rows;
       expect(accepted.length).toBe(1);
-      const movements = Number((await c.query("select count(*)::int n from public.stock_movements where business_id=$1 and source_type='construction_return' and source_id=$2::text", [orgs.A.business, accepted[0].id])).rows[0].n);
+      const movements = Number((await c.query("select count(*)::int n from public.stock_movements where business_id=$1 and source_type='construction_return' and source_id::text=$2::text", [orgs.A.business, accepted[0].id])).rows[0].n);
       expect(movements).toBe(1);
       await as(c, identities.A_owner.id);
     } finally {
@@ -940,7 +940,7 @@ test(meta('RET.RETURN.GL-BOUNDARY',
       expect(movement.movement_type).toBe('construction_return_in');
       expect(movement.source_type).toBe('construction_return');
       // The label is distinct from the POS restock label: a site return is never a sale return.
-      const posRestocks = await suCount(c, "select count(*)::int n from public.stock_movements where business_id=$1 and source_type='pos_return' and source_id=$2::text", [business, result.id]);
+      const posRestocks = await suCount(c, "select count(*)::int n from public.stock_movements where business_id=$1 and source_type='pos_return' and source_id::text=$2::text", [business, result.id]);
       expect(posRestocks).toBe(0);
 
       expect(await suCount(c, 'select count(*)::int n from public.journal_entries where business_id=$1', [business])).toBe(journalsBefore);

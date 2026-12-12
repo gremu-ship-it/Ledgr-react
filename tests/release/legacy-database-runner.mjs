@@ -151,6 +151,10 @@ export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) 
     // itself: the replay changes column types before the first unreleased
     // migration, and a suite that applied it late would test neither shape
     // honestly. Absent means the default (repository) shape.
+    // The shape is default-on, so the ONE thing that must be forwarded is the
+    // exception. LEDGR_R13_LIVE_UUID_SHAPE is still forwarded for the historical
+    // command ports that gate their own SQL on it.
+    ...(process.env.LEDGR_R13_REPO_SHAPE === '1' ? { LEDGR_R13_REPO_SHAPE: '1' } : {}),
     ...(process.env.LEDGR_R13_LIVE_UUID_SHAPE === '1'
       ? { LEDGR_R13_LIVE_UUID_SHAPE: '1' }
       : {}),

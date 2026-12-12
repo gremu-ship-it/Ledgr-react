@@ -49,7 +49,14 @@ const suite = (name) => readFileSync(join(databaseDir, name), 'utf8');
 test('every command suite models the production column shape', () => {
   for (const name of COMMAND_SUITES) {
     const source = suite(name);
-    assert.match(source, /LEDGR_R13_LIVE_UUID_SHAPE === '1'/, `${name} has no second profile`);
+    // The shape is DEFAULT-ON. A suite that gates it on an environment variable
+    // is a suite that silently tests the repository's text columns until
+    // someone remembers to set it — which is how six production failures were
+    // missed. The only correct expression is the shared decision.
+    assert.match(source, /shape\.useProductionShape\(\)/,
+      `${name} does not use the shared default-on shape decision`);
+    assert.doesNotMatch(source, /process\.env\.LEDGR_R13_LIVE_UUID_SHAPE === '1'/,
+      `${name} still gates the production shape on an explicit opt-in`);
     // The shared definition, not a private copy: a suite that carries its own
     // table drifts, and a drifted suite tests a shape production does not have.
     assert.match(source, /require\(LIVE_SHAPE_MODULE\)/, `${name} does not load the shared shape definition`);
@@ -115,29 +122,39 @@ test('the profile covers every table the commands write', () => {
 
 test('the difference count is the measured one', () => {
   // Measured against production on 2026-12-10: 14 type differences and 39
-  // default differences = 53. 48 are applied now (plus 7 carried-over no-ops
-  // that are not differences at all, and minus one that has moved across);
-  // 5 wait in PHASE_TWO, each with its blocker recorded in the module.
-  assert.equal(shape.TYPE.length, 12, 'the applied type list changed size');
-  assert.equal(shape.DEFAULTS.length, 43, 'the applied default list changed size');
-  assert.equal(shape.PENDING_DIFFERENCES.length, 5, 'the pending profile changed size');
+  // default differences = 53. All 53 are applied now: the second phase was
+  // adopted on 2026-12-13, so nothing is deferred and the deferral list is
+  // empty on purpose. Seven applied entries are carried-over no-ops that were
+  // never differences at all.
+  assert.equal(shape.TYPE.length, 14, 'the applied type list changed size');
+  assert.equal(shape.DEFAULTS.length, 46, 'the applied default list changed size');
   assert.equal(shape.CARRIED_NO_OPS.length, 7, 'the carried no-op list changed size');
 
-  // 12 applied types + (43 applied defaults - 7 carried no-ops) = 48 applied
-  // + 5 pending                                              = 53 measured
+  // 14 applied types + (46 applied defaults - 7 carried no-ops) = 53 applied
+  // + 0 pending                                              = 53 measured
   const appliedReal = shape.TYPE.length
     + shape.DEFAULTS.length - shape.CARRIED_NO_OPS.length;
-  assert.equal(appliedReal, 48, 'the applied profile should hold 48 real differences');
-  assert.equal(appliedReal + shape.PENDING_DIFFERENCES.length, 53,
-    'the profile should account for all 53 measured differences');
+  assert.equal(appliedReal, 53, 'the applied profile should hold all 53 measured differences');
+
+  // The deferral is empty, and that is asserted rather than assumed: a second
+  // phase exists so a regression can be attributed, not as a permanent shelf.
+  assert.equal(shape.PENDING_DIFFERENCES.length, 0,
+    `nothing may be deferred without a blocker recorded here: ${
+      shape.PENDING_DIFFERENCES.map((d) => `${d.t}.${d.c}`).join(', ')}`);
+  assert.equal(shape.PHASE_TWO_TYPE.length, 0, 'the deferred type list must stay empty');
+  assert.equal(shape.PHASE_TWO_DEFAULTS.length, 0, 'the deferred default list must stay empty');
+
+  // journal_entries.posted_by is applied: it is the column the payroll post
+  // wrote as text, and the profile could not see the defect while it was
+  // modelled as text here. This is the assertion that keeps it applied.
+  assert.ok(shape.DIFFERENCES.some((d) => d.t === 'journal_entries' && d.c === 'posted_by'),
+    'journal_entries.posted_by must be in the applied set');
 
   // journal_entries.status is applied on purpose: the sale/receipt classifier in
   // _ledgr_invoice_void_journals reads it through status::text, so deferring it
   // would keep every void test one shape away from production.
   assert.ok(shape.DIFFERENCES.some((d) => d.t === 'journal_entries' && d.c === 'status'),
     'journal_entries.status must be in the applied set');
-  assert.ok(!shape.PENDING_DIFFERENCES.some((d) => d.t === 'journal_entries' && d.c === 'status'),
-    'journal_entries.status must not be deferred');
 
   // No column appears twice, and the two phases are disjoint.
   const applied = new Set(shape.DIFFERENCES.map((d) => `${d.t}.${d.c}`));
@@ -149,8 +166,109 @@ test('the difference count is the measured one', () => {
   }
 });
 
+test('a redefinition does not quietly drop audit-integrity behaviour', () => {
+  // WHEN THIS WAS WRITTEN
+  //
+  // 20270218000000 redefined log_manual_audit_event from
+  // 20260815000000_phase8b_reconstruct_rpcs.sql, which is NOT the effective
+  // definition: 20261220000000 supersedes it and adds PII redaction,
+  // ip_address and user_email. The migration looked like a one-line cast fix
+  // and was actually a revert of a later fix — and every test stayed green,
+  // because nothing compared a redefinition with the body it replaced.
+  //
+  // A token-level diff is too noisy to be a gate (a legitimate rewrite renames
+  // and re-formats freely). These markers are different: each is audit-integrity
+  // behaviour that a rewrite should never silently lose. If one disappears, the
+  // author superseded the wrong definition or intended a change that deserves
+  // to be stated.
+  const MARKERS = [
+    '_redact_audit_pii',            // PII removed before an audit row is written
+    '_redact_healthcare_audit_phi', // the healthcare equivalent
+    '_audit_request_ip',            // ip_address source
+    'user_email',                   // the actor's email on the row
+    'prev_hash',                    // chain linkage
+    'entry_hash',                   // chain hash
+  ];
+  const fnRe = /create\s+(?:or\s+replace\s+)?function\s+public\.([\w]+)\s*\([\s\S]*?\bas\s+\$\$([\s\S]*?)\$\$/gi;
+  const renameRe = /alter\s+function\s+public\.([\w]+)\s*\([\s\S]*?\)\s*rename\s+to\s+([\w]+)/gi;
 
+  // A body can also change owner: 20261019000001 renames the 18-argument
+  // create_business_with_owner to _ledgr_create_business_with_owner_core, so the
+  // audit insert lives on under a name that no CREATE statement ever mentions.
+  // Tracking only CREATEs reported that rename as a lost capability; the fix is
+  // to replay both statement kinds in file order against one name -> body map.
+  const files = readdirSync(migrationDir).filter((n) => n.endsWith('.sql')).sort();
+  const bodies = new Map(files.map((f) => [f, readFileSync(join(migrationDir, f), 'utf8')]));
+  const findings = [];
+  const effective = new Map();
+  for (const file of files) {
+    const source = bodies.get(file);
+    const events = [];
+    for (const m of source.matchAll(fnRe)) events.push({ at: m.index, kind: 'create', fn: m[1], body: m[2] });
+    for (const m of source.matchAll(renameRe)) events.push({ at: m.index, kind: 'rename', from: m[1], to: m[2] });
+    events.sort((a, b) => a.at - b.at);
 
+    for (const event of events) {
+      if (event.kind === 'rename') {
+        if (effective.has(event.from)) {
+          effective.set(event.to, effective.get(event.from));
+          effective.delete(event.from);
+        }
+        continue;
+      }
+      const previous = effective.get(event.fn);
+      if (previous) {
+        const lost = MARKERS.filter((marker) => previous.body.includes(marker) && !event.body.includes(marker));
+        if (lost.length) findings.push({ file, function: event.fn, superseded: previous.file, lost });
+      }
+      effective.set(event.fn, { file, body: event.body });
+    }
+  }
+
+  assert.deepEqual(findings, [],
+    `these redefinitions drop audit-integrity behaviour — check which definition they were copied from:\n${
+      findings.map((f) => `  ${f.function} (${f.file}) supersedes ${f.superseded}; lost: ${f.lost.join(', ')}`).join('\n')}`);
+});
+
+test('the repository shape is used only where it is declared, and never by accident', () => {
+  // Two legitimate reasons to pin the repository shape:
+  //
+  //   1. a command port's second run, which proves a value that adapts to its
+  //      column works in BOTH shapes (the port step says so in its name);
+  //   2. the healthcare suites, for a defect recorded in
+  //      20270218000000_fix_post_pay_run_actor_uuid.sql: verify_audit_chain
+  //      raises 42883 on production's shape, so the chain assertions cannot run
+  //      there until that separate change lands. Such a step must say which
+  //      defect, in its own body.
+  //
+  // Anything else pinning it is the default being undermined one step at a time.
+  const blocks = ci.split(/\n(?=      - name: )/);
+  const pinned = blocks.filter((b) => /^\s+run:[\s\S]*?^\s{0,12}LEDGR_R13_REPO_SHAPE=1/m.test(b));
+  assert.ok(pinned.length > 0, 'nothing runs in the repository shape — check the default did not flip twice');
+  for (const block of pinned) {
+    const name = block.match(/- name: (.+)/)?.[1] ?? '(unnamed)';
+    if (/repository-shape profile/.test(name)) continue;      // reason 1
+    assert.match(name, /healthcare/i,
+      `${name} pins the repository shape but is neither a command port's second run nor a healthcare step`);
+    assert.match(block, /verify_audit_chain|audit_chain_hash/,
+      `${name} pins the repository shape without naming the recorded defect that requires it`);
+  }
+});
+
+test('the checked-in database types describe the repository shape, not production', () => {
+  // The types are a product artifact: they are imported by application code and
+  // committed. The fixture they are generated from now applies the production
+  // shape BY DEFAULT, so without this the regenerated file flipped
+  // accounting_periods.is_closed and forty other columns to optional — a silent
+  // change to the application's own types, describing a database this
+  // repository does not define.
+  const generator = readFileSync(join(root, 'scripts/database/generate-db-types.mjs'), 'utf8');
+  assert.match(generator, /LEDGR_R13_REPO_SHAPE = '1'/,
+    'the type generator does not pin the repository shape');
+  // And the pinned shape must be restored, so a caller is not left altered.
+  assert.match(generator, /previous === undefined[\s\S]{0,80}delete process\.env\.LEDGR_R13_REPO_SHAPE/,
+    'the type generator does not restore the shape variable it pins');
+});
 
 test('the boundary is the first migration production has not deployed', () => {
   // Everything at or after this version is what the suites are testing, so the
@@ -166,21 +284,28 @@ test('the boundary is the first migration production has not deployed', () => {
 // theoretical.
 const literal = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-test('CI runs every command suite in the production-shaped profile', () => {
+test('the production shape is the default, and CI proves it both ways', () => {
+  // Default-on is a property of the code, not of a list in the workflow: the
+  // release profile applies the shape unless LEDGR_R13_REPO_SHAPE=1 is set, so
+  // a suite added tomorrow is in the production shape without being enrolled.
+  assert.equal(shape.useProductionShape({}), true, 'the production shape must be the default');
+  assert.equal(shape.useProductionShape({ LEDGR_R13_REPO_SHAPE: '1' }), false,
+    'the repository shape must be reachable, so a value that adapts to its column is exercised both ways');
+
+  const release = readFileSync(join(root, 'tests/release/database.mjs'), 'utf8');
+  assert.match(release, /productionShape\.useProductionShape\(\)/,
+    'the release profile does not use the shared default-on decision');
+  assert.doesNotMatch(release, /process\.env\.LEDGR_R13_LIVE_UUID_SHAPE === '1'/,
+    'the release profile still requires the shape to be opted into');
+
+  // Every command suite still runs BOTH ways in CI, through the runner that
+  // forwards the exception. The default covers the production shape; the
+  // second run proves the repository's text columns still work.
   for (const name of COMMAND_SUITES) {
-    // The runner is the only correct entry point: it hydrates the local
-    // platform stubs and forwards the profile variable the suites read.
     const pattern = new RegExp(
-      `LEDGR_R13_LIVE_UUID_SHAPE=1\\s+node\\s+tests/release/legacy-database-runner\\.mjs\\s+${literal(name)}`,
+      `LEDGR_R13_REPO_SHAPE=1\\s+node\\s+tests/release/legacy-database-runner\\.mjs\\s+${literal(name)}`,
     );
-    assert.match(ci, pattern, `CI never runs ${name} under LEDGR_R13_LIVE_UUID_SHAPE=1`);
-  }
-  // And the default profile too, so the text column keeps working.
-  for (const name of COMMAND_SUITES) {
-    const pattern = new RegExp(
-      `node\\s+tests/release/legacy-database-runner\\.mjs\\s+${literal(name)}(?!\\s*[\\s\\S]{0,80}LEDGR_R13)`,
-    );
-    assert.ok(pattern.test(ci), `${name} is not run in the default profile`);
+    assert.match(ci, pattern, `CI never runs ${name} in the repository shape`);
   }
 });
 
