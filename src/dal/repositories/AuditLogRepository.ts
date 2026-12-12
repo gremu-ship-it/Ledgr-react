@@ -110,6 +110,39 @@ export class AuditLogRepository {
     }) as { user_id: string; user_email: string | null }[];
   }
 
+  /**
+   * Every event_type present in this business's audit rows.
+   *
+   * The Action filter used to be a hardcoded list of four values, which meant a
+   * row of any other shape — pos_sale, pos_refund, pos_void, period_locked,
+   * period_unlocked, the employee_* family, the healthcare events — could be
+   * read but never filtered for: selecting "All actions" and paging was the only
+   * way to find one. Reading the values from the data is what keeps the filter
+   * complete as writers are added, which no fixed list can do.
+   *
+   * Read the same way getDistinctResourceTypes reads resource_type: one column,
+   * deduplicated here. PostgREST has no DISTINCT, and a grouped view would have
+   * to be a migration.
+   */
+  async getDistinctEventTypes(businessId: string): Promise<string[]> {
+    const { data, error } = await this.client
+      .from('audit_log')
+      .select('event_type')
+      .eq('business_id', businessId)
+      .order('event_type', { ascending: true });
+
+    if (error) throw toRepositoryError('audit_log', error);
+
+    const seen = new Set<string>();
+    return (data ?? [])
+      .map((r) => r.event_type)
+      .filter((t): t is string => {
+        if (!t || seen.has(t)) return false;
+        seen.add(t);
+        return true;
+      });
+  }
+
   async getDistinctResourceTypes(businessId: string): Promise<string[]> {
     const { data, error } = await this.client
       .from('audit_log')
