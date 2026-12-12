@@ -109,7 +109,10 @@ export function EmployeeNewPage() {
       ...form,
       gross_salary: Number(form.gross_salary),
       currency,
-      is_active: form.status !== 'terminated',
+      // Employable ONLY at status 'active'. 'suspended' once meant is_active
+      // false but saved as true, and 'terminated' once meant true — both put
+      // people into pay runs that calculate_pay_run otherwise excludes by status.
+      is_active: form.status === 'active',
       start_date: form.hire_date,
       hire_date: form.hire_date,
       termination_date: form.termination_date || null,

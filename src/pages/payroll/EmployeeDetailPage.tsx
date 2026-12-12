@@ -79,7 +79,10 @@ function EditEmployeeForm({ employee, businessId, lockedBranchId, onCancel, onSa
       gross_salary: salary,
       termination_date: form.termination_date || null,
       end_date: form.termination_date || null,
-      is_active: form.status !== 'terminated',
+      // Employable ONLY at status 'active'. 'suspended' once meant is_active
+      // false but saved as true, and 'terminated' once meant true — both put
+      // people into pay runs that calculate_pay_run otherwise excludes by status.
+      is_active: form.status === 'active',
       branch_id: form.branch_id || null,
       department_id: form.department_id || null,
     });

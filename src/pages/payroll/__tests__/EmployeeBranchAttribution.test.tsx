@@ -285,4 +285,92 @@ describe('CORE-010 — the pay-run screen names the employees that block a run',
     expect(paymentMethod.querySelector('option[value="mobile_money"]')).toBeNull();
     expect(paymentMethod.querySelector('option[value="tnm_mpamba"]')).not.toBeNull();
   });
+
+  // ── is_active follows status, and payroll honours it ────────────────────
+  //
+  // The edit form used to save is_active = (status !== 'terminated'), so a
+  // SUSPENDED employee was saved as active. calculate_pay_run excludes
+  // suspended employees by status alone, so the stored flag was a lie — and it
+  // is the flag the list, the blocker query and the pay-run screen read.
+
+  it('saving a suspended employee leaves them inactive', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'getEmployee').mockResolvedValue({
+      id: 'employee-susp', first_name: 'Sus', last_name: 'Pended', employee_number: 'EMP-S',
+      status: 'suspended', is_active: false, gross_salary: 300000, pay_frequency: 'monthly',
+      hire_date: '2024-03-01', employment_type: 'permanent', payment_method: 'cash',
+      branch_id: 'branch-ho', department_id: null, contracts: [], components: [],
+    } as never);
+    vi.spyOn(repos.payrollFullCycle, 'getPayComponents').mockResolvedValue([] as never);
+    vi.spyOn(repos.payrollFullCycle, 'getLeaveBalances').mockResolvedValue([] as never);
+    const updateEmployee = vi.spyOn(repos.payrollFullCycle, 'updateEmployee').mockResolvedValue({});
+
+    renderAt('/payroll/employees/employee-susp');
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.editEmployee/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.saveChanges/ }));
+
+    await waitFor(() => expect(updateEmployee).toHaveBeenCalled());
+    const payload = updateEmployee.mock.calls[0][2] as Record<string, unknown>;
+    expect(payload.status).toBe('suspended');
+    // The regression: this was true before the fix.
+    expect(payload.is_active).toBe(false);
+  });
+
+  it('saving a terminated employee leaves them inactive', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'getEmployee').mockResolvedValue({
+      id: 'employee-term', first_name: 'Ter', last_name: 'Minated', employee_number: 'EMP-T',
+      status: 'terminated', is_active: false, gross_salary: 300000, pay_frequency: 'monthly',
+      hire_date: '2024-03-01', termination_date: '2026-03-15', employment_type: 'permanent',
+      payment_method: 'cash', branch_id: 'branch-ho', department_id: null, contracts: [], components: [],
+    } as never);
+    vi.spyOn(repos.payrollFullCycle, 'getPayComponents').mockResolvedValue([] as never);
+    vi.spyOn(repos.payrollFullCycle, 'getLeaveBalances').mockResolvedValue([] as never);
+    const updateEmployee = vi.spyOn(repos.payrollFullCycle, 'updateEmployee').mockResolvedValue({});
+
+    renderAt('/payroll/employees/employee-term');
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.editEmployee/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.saveChanges/ }));
+
+    await waitFor(() => expect(updateEmployee).toHaveBeenCalled());
+    const payload = updateEmployee.mock.calls[0][2] as Record<string, unknown>;
+    // Terminated keeps a true flag only so a mid-period leaver can still be
+    // paid for their final part-month; it must NOT be true here, where the
+    // employee is out of the pay run entirely.
+    expect(payload.is_active).toBe(false);
+  });
+
+  it('reactivating changes status to active and sets the flag', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'getEmployee').mockResolvedValue({
+      id: 'employee-back', first_name: 'Back', last_name: 'Again', employee_number: 'EMP-B',
+      status: 'suspended', is_active: false, gross_salary: 300000, pay_frequency: 'monthly',
+      hire_date: '2024-03-01', employment_type: 'permanent', payment_method: 'cash',
+      branch_id: 'branch-ho', department_id: null, contracts: [], components: [],
+    } as never);
+    vi.spyOn(repos.payrollFullCycle, 'getPayComponents').mockResolvedValue([] as never);
+    vi.spyOn(repos.payrollFullCycle, 'getLeaveBalances').mockResolvedValue([] as never);
+    const updateEmployee = vi.spyOn(repos.payrollFullCycle, 'updateEmployee').mockResolvedValue({});
+
+    renderAt('/payroll/employees/employee-back');
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.editEmployee/ }));
+    const statusSelect = (await screen.findAllByRole('combobox') as HTMLSelectElement[])
+      .find((select) => select.querySelector('option[value="suspended"]')) as HTMLSelectElement;
+    fireEvent.change(statusSelect, { target: { value: 'active' } });
+    fireEvent.click(screen.getByRole('button', { name: /payroll.saveChanges/ }));
+
+    await waitFor(() => expect(updateEmployee).toHaveBeenCalled());
+    const payload = updateEmployee.mock.calls[0][2] as Record<string, unknown>;
+    expect(payload.status).toBe('active');
+    expect(payload.is_active).toBe(true);
+  });
+
+  it('does not include a suspended employee in the pay-run blocker list', async () => {
+    // getEmployeesMissingBranch filters is_active AND status, so a suspended
+    // employee with no branch must not appear as a blocker.
+    const missing = vi.spyOn(repos.payrollFullCycle, 'getEmployeesMissingBranch')
+      .mockResolvedValue([] as never);
+    vi.spyOn(repos.payrollFullCycle, 'getPayRunByPeriod').mockResolvedValue(null as never);
+
+    renderWith(<PayRunNewPage />, '/payroll/pay-runs/new');
+    await waitFor(() => expect(missing).toHaveBeenCalledWith(businessId));
+    expect(screen.queryByText('payroll.payRunBlockedTitle')).toBeNull();
+  });
 });

@@ -6,6 +6,89 @@ settle it. Newest first.
 
 ---
 
+## B-09 — Cost-centre payroll report with CSV export
+
+**Status:** proposed · **Found:** 2026-12-06 · **Severity:** medium
+**Lost with:** `PayrollPage.tsx` (`CostCentersTab`), removed in #436 as unreachable.
+
+**What it did:** a per-branch/per-department payroll report over a chosen pay run
+or the live employee set — employee, branch, department, cost centre, gross, PAYE,
+employee pension, other deductions, net — with a "Export Cost Center Report (CSV)"
+button. It also displayed configured PAYE bands and the `tpr_pension` tax config
+alongside the figures.
+
+**Why it matters:** `journal_lines` now carry `branch_id` and `department_id`
+(the whole point of CORE-010), so the data this report needs is correct and
+newly reliable. Branch Performance reports exist elsewhere, but nothing presents
+payroll cost by cost centre or exports it.
+
+**What it would take:** a report page reading `pay_runs` + `pay_run_lines` joined
+to `employees`/`branches`/`departments`, reusing the existing CSV helper
+(`services/dataBackupService.csvCell`). The query is the part that already
+existed; the tab can be rebuilt rather than resurrected.
+
+---
+
+## B-10 — Branch and department filters on the employee list
+
+**Status:** proposed · **Found:** 2026-12-06 · **Severity:** low
+**Lost with:** `PayrollPage.tsx` (`EmployeesTab`), removed in #436.
+
+**What it did:** filtered the employee directory by branch and by department,
+including explicit "Unassigned Branch" and "Unassigned Department" views, plus a
+filtered-view label.
+
+**Why it matters:** #436 added a Branch column and a per-row no-branch flag, so
+the gap is visible but not filterable. With 15 branches at `93851ac2` the list
+becomes hard to audit; "Unassigned Branch" was the fastest way to find exactly
+the employees that block a pay run.
+
+**Note:** `getEmployeesMissingBranch` already answers the "unassigned branch"
+case for the pay-run screen; surfacing it as a list filter is the cheap first
+step. Branch/department filter options need `findActive` for both, already
+available.
+
+---
+
+## B-11 — Payroll breakdown CSV export
+
+**Status:** proposed · **Found:** 2026-12-06 · **Severity:** low
+**Lost with:** `PayrollPage.tsx` (`PayrollRunsTab`), removed in #436.
+
+**What it did:** "Export Breakdown (CSV)" for the selected pay run — per-employee
+gross, deductions, net for that run.
+
+**Why it matters:** the pay-run detail page shows the breakdown on screen but
+offers no export. Whatever an employer currently does with that file (payroll
+file to a bank, an accountant, a spreadsheet) now has no path.
+
+**What it would take:** a button on `PayRunDetailPage` building rows from
+`pay_run_lines` + `pay_run_component_details`; the old exporter is a small
+function (`downloadPayrollCsv`) and porting it is mechanical.
+
+---
+
+## B-12 — Employee CSV import entry point
+
+**Status:** proposed · **Found:** 2026-12-06 · **Severity:** medium
+**Lost with:** `PayrollPage.tsx`; `ImportEmployeesModal.tsx` still exists but is
+now orphaned — nothing imports it.
+
+**What it did:** "Import CSV" / "Bulk Import" opened a modal that parsed a CSV of
+employees and created them in bulk. It was reachable from the employee tab's
+toolbar and from the empty state.
+
+**Why it matters:** and why it is worth doing soon — the modal's promised columns
+now actually persist. Before CORE-010, importing branch and department would have
+been silently discarded by `createEmployee`; that is fixed, so wiring the modal up
+would make the feature work for the first time.
+
+**Watch out:** any import path must go through `createEmployee` so it inherits the
+branch-required rule and the attribution validation, rather than inserting rows
+directly and recreating CORE-010.
+
+---
+
 ## B-08 — When a business has no active branches, payroll should not require one
 
 **Status:** proposed · **Found:** 2026-12-06 · **Severity:** low (no customer is
