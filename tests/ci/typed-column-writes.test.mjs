@@ -162,9 +162,27 @@ test('every INSERT the guard reads pairs its columns with its values', () => {
  * Writes that are real, are in a function this change does not own, and need
  * their own fix. Listed rather than allowed silently.
  *
- * Each was verified by executing the shape: a text value written into a uuid
- * column raises SQLSTATE 42804 in PL/pgSQL exactly as the payroll post did, so
- * none of these four can succeed on production as its body stands.
+ * What each of these would do on production, measured rather than assumed:
+ *
+ *   dispatch_stock_transfer_atomically (two entries, one per arm)
+ *       DEAD ON PRODUCTION, not a live defect. Both writes sit in the `else`
+ *       of `if v_uuid_columns then`, and v_uuid_columns is
+ *       coalesce(v_source_id_is_uuid, true) — true whenever stock_movements
+ *       exists. The text arm is unreachable there, so the uuid arm runs.
+ *
+ *   log_employee_audit_event
+ *       REAL, and the only entry that is: audit_log.resource_id is uuid and
+ *       v_resource_id is declared text. Production does not run this body —
+ *       it carries a corrected v_resource_id uuid version that this repository
+ *       has not been given (see the note below).
+ *
+ *   post_financial_journal
+ *       DEAD ON PRODUCTION: guarded by v_source_id_type, so the text arm is
+ *       only reached on an install where source_id is still text.
+ *
+ * The two entries with identical function/column/name are not a copy-paste
+ * error: they are the two arms of the shape idiom, and this list is compared
+ * as a multiset against what the scanner reports.
  *
  * This is deliberately NOT an allowlist that shrinks the check: the assertion
  * below fails if an entry is removed without being fixed, and fails if anything
@@ -172,6 +190,7 @@ test('every INSERT the guard reads pairs its columns with its values', () => {
  */
 const DEFERRED = [
   // stock_movements.created_by is uuid on production; v_actor is declared text.
+  // Two arms, so two entries: the list is compared as a multiset.
   { function: 'dispatch_stock_transfer_atomically', column: 'stock_movements.created_by', name: 'v_actor' },
   { function: 'dispatch_stock_transfer_atomically', column: 'stock_movements.created_by', name: 'v_actor' },
   // audit_log.resource_id is uuid; v_resource_id is declared text.

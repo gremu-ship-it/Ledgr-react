@@ -28,9 +28,15 @@
 --
 -- WHAT THIS DOES
 --
--- Re-defines each of the five functions with the value written uncast, so it
--- adapts to whichever type the column has: uuid on production, text in this
--- repository. That is not a test accommodation — it is the only expression
+-- Re-defines each function with the value written uncast, so it adapts to
+-- whichever type the column has: uuid on production, text in this repository.
+--
+-- The sixth redefinition, log_manual_audit_event, is a different defect with a
+-- different cause: audit_log.resource_id is uuid and the parameter is text, so
+-- the INSERT raises 42804 a different way. It also has to be rebuilt from
+-- 20261220000000, its effective definition, because copying the older
+-- 20260815000000 body would silently revert PII redaction, ip_address and
+-- user_email. tests/ci/command-suite-profile.test.mjs now fails on that. That is not a test accommodation — it is the only expression
 -- that is correct in both shapes, and it is what pay_runs.posted_by in the same
 -- function already did.
 --
