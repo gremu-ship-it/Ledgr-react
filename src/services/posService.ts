@@ -1,6 +1,7 @@
 import { repos } from '@/lib/repositories';
 import { supabase } from '@/lib/supabase';
 import { createLogger } from '@/lib/logger';
+import { checkAuditWrite, reportAuditWriteFailure } from '@/services/auditWriteGuard';
 import type { InsertDto, PaymentMethod, Row } from '@/dal/types/database';
 import type { PosSaleQueuePayload } from '@/offline/payloads';
 import { retryNonCritical } from '@/lib/nonCriticalRetry';
@@ -991,12 +992,10 @@ async function logPosSaleAudit(
   payload: PosSaleQueuePayload,
   invoice: Row<'invoices'>,
 ): Promise<void> {
-  const rpcFn = supabase.rpc as unknown as (
-    fn: string,
-    args: Record<string, unknown>,
-  ) => Promise<unknown>;
-
-  await rpcFn('log_manual_audit_event', {
+  // The RPC resolves with { error } rather than rejecting, so this used to
+  // discard every failure: a 42804 on production left the sale posted and the
+  // screen reporting success, with no audit row and no warning anywhere.
+  const { error } = await supabase.rpc('log_manual_audit_event', {
     p_business_id: businessId,
     p_event_type: 'pos_sale',
     p_resource_type: 'invoices',
@@ -1018,6 +1017,10 @@ async function logPosSaleAudit(
     },
     p_notes: `POS Sale #${payload.receiptNumber} completed by ${payload.cashierName} | Total: MK ${payload.total.toLocaleString()} | Cash: MK ${payload.cashSales.toLocaleString()}, Other: MK ${payload.otherSales.toLocaleString()}`,
   });
+
+  // Reported, never thrown: the sale has already been posted and the receipt
+  // handed over, so a missing audit line must not undo it.
+  checkAuditWrite({ error }, 'pos_sale', businessId);
 }
 
 /** Assembles the receipt/sale view model both branches return to the UI. */
@@ -1372,8 +1375,7 @@ async function processReturnLocal(
 
   // 5. Audit log
   try {
-    const rpcFn = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<unknown>;
-    await rpcFn('log_manual_audit_event', {
+    const { error } = await supabase.rpc('log_manual_audit_event', {
       p_business_id: businessId,
       p_event_type: 'pos_refund',
       p_resource_type: 'invoices',
@@ -1390,8 +1392,10 @@ async function processReturnLocal(
       },
       p_notes: `POS Refund of MK ${totalRefund.toLocaleString()} for #${receiptNumber}. Reason: ${reason} (demo simulation)`,  
     });
+    // The refund has already been posted; report the gap rather than undo it.
+    checkAuditWrite({ error }, 'pos_refund', businessId);
   } catch (auditErr) {
-    log.warn('Audit log failed for POS refund', { error: auditErr });
+    reportAuditWriteFailure('pos_refund', businessId, auditErr as { message?: string });
   }
 
   return {
@@ -1488,8 +1492,7 @@ async function processVoidLocal(
 
   // 5. Audit Log
   try {
-    const rpcFn = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<unknown>;
-    await rpcFn('log_manual_audit_event', {
+    const { error } = await supabase.rpc('log_manual_audit_event', {
       p_business_id: businessId,
       p_event_type: 'pos_void',
       p_resource_type: 'invoices',
@@ -1503,8 +1506,10 @@ async function processVoidLocal(
       },
       p_notes: `POS Void of #${receiptNumber} (MK ${Number(invoice.total_amount).toLocaleString()}). Reason: ${reason} (demo simulation)`,
     });
+    // The void has already been applied; report the gap rather than undo it.
+    checkAuditWrite({ error }, 'pos_void', businessId);
   } catch (auditErr) {
-    log.warn('Audit log failed for POS void', { error: auditErr });
+    reportAuditWriteFailure('pos_void', businessId, auditErr as { message?: string });
   }
 
   return { success: true };

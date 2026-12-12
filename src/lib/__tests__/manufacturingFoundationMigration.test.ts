@@ -187,6 +187,12 @@ describe('manufacturing foundation migration contract', () => {
       // posting raised 42804. Re-defines it, and four other commands with the
       // same text-into-uuid write, uncast so the value adapts.
       '20270218000000',
+      // Production carries two log_manual_audit_event overloads differing only
+      // in p_resource_id's type. An untyped literal is resolved to the PREFERRED
+      // text type before candidate selection, so no client call could reach the
+      // uuid one and every manual audit write raised 42804. Collapses them into
+      // one, drops the production-only overload, and adds the id validation.
+      '20270219000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

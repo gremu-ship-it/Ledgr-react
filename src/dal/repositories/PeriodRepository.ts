@@ -4,9 +4,7 @@ import type { Json } from '../types/database.generated';
 import { fetchAllRows } from '@/lib/paginateQuery';
 import { BaseRepository } from './BaseRepository';
 import { ValidationError, toRepositoryError } from '../errors/RepositoryError';
-import { createLogger } from '@/lib/logger';
-
-const log = createLogger('PeriodRepository');
+import { checkAuditWrite } from '@/services/auditWriteGuard';
 
 interface AuditLogEntry {
   business_id: string;
@@ -191,7 +189,7 @@ export class PeriodRepository extends BaseRepository<'accounting_periods'> {
     p_notes: entry.notes ?? null,
   });
 
-  if (error) {
-    log.error('Failed to write audit_log entry', error as Error);
-  }
+  // Reported to tracking and shown as a warning; never thrown. close() and
+  // open() have already committed their command by the time this runs.
+  checkAuditWrite({ error }, entry.event_type, entry.business_id);
 }}
