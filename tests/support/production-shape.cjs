@@ -183,6 +183,21 @@ const GENERATED_ELSEWHERE = ['invoices.amount_due'];
 // suites are actually testing, so the shape must be in place before it runs.
 const BEFORE = '20261011000000';
 
+/**
+ * The shape as a hook, for a caller that must not depend on a process variable.
+ *
+ * `createDatabaseFixture` consults `useProductionShape()`, which is right for a
+ * test suite — the shape it runs in is the suite's business. A PRODUCT artifact
+ * is not: `scripts/database/generate-db-types.mjs` writes the checked-in
+ * TypeScript types, and those must describe whatever columns the migrations
+ * define, not whichever profile happened to be exported when it ran. Passing
+ * `beforeMigration` also keeps the fixture's own default untouched, so the hook
+ * cannot be defeated by an ambient variable.
+ */
+const applyBeforeUnconditionally = async ({ client, name }) => {
+  if (shouldApplyBefore(name)) await apply(client);
+};
+
 /** Production shape, flattened into a single reviewable list. */
 const DIFFERENCES = [
   ...TYPE.map(([t, c, type]) => ({ t, c, kind: 'type', to: type })),
@@ -240,6 +255,7 @@ async function apply(client, { types = TYPE, defaults = DEFAULTS } = {}) {
 
 module.exports = {
   useProductionShape,
+  applyBeforeUnconditionally,
   BEFORE,
   TYPE,
   DEFAULTS,

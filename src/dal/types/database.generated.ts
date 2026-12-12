@@ -15578,7 +15578,7 @@ export type Database = {
         Returns: Json
       }
       log_manual_audit_event: {
-        Args: { p_business_id: string; p_event_type: string; p_resource_type: string; p_resource_id: string; p_resource_ref?: string | null; p_old_values?: Json | null; p_new_values?: Json | null; p_notes?: string | null }
+        Args: { p_business_id: string; p_event_type: string; p_resource_type: string; p_resource_id: string | null; p_resource_ref?: string | null; p_old_values?: Json | null; p_new_values?: Json | null; p_notes?: string | null }
         Returns: undefined
       }
       manufacturing_bom_activate: {

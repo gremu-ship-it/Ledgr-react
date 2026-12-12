@@ -166,6 +166,21 @@ test('the difference count is the measured one', () => {
   }
 });
 
+test('the checked-in database types describe the repository shape, not production', () => {
+  // The types are a product artifact: they are imported by application code and
+  // committed. The fixture they are generated from now applies the production
+  // shape BY DEFAULT, so without this the regenerated file flipped
+  // accounting_periods.is_closed and forty other columns to optional — a silent
+  // change to the application's own types, describing a database this
+  // repository does not define.
+  const generator = readFileSync(join(root, 'scripts/database/generate-db-types.mjs'), 'utf8');
+  assert.match(generator, /LEDGR_R13_REPO_SHAPE = '1'/,
+    'the type generator does not pin the repository shape');
+  // And the pinned shape must be restored, so a caller is not left altered.
+  assert.match(generator, /previous === undefined[\s\S]{0,80}delete process\.env\.LEDGR_R13_REPO_SHAPE/,
+    'the type generator does not restore the shape variable it pins');
+});
+
 test('the boundary is the first migration production has not deployed', () => {
   // Everything at or after this version is what the suites are testing, so the
   // shape must be in place before it runs. Pinning it here means a new
