@@ -125,4 +125,131 @@ describe('PayrollRepository', () => {
     expect(contractQuery.update).toHaveBeenCalledWith({ effective_to: '2026-11-03' });
     expect(contractQuery.lt).toHaveBeenCalledWith('effective_from', '2026-11-04');
   });
+
+  // ── CORE-010: the six columns #307 dropped must reach the database ──────────
+  //
+  // The page tests spy on createEmployee/updateEmployee, so they prove what the
+  // form sends. These exercise the repository itself and assert the payload it
+  // actually hands to PostgREST — the layer where the columns were lost.
+
+  /** A client whose `from(table)` returns a fresh chainable stub per table. */
+  function attributionClient(options: { activeBranches?: number; businessCurrency?: string } = {}) {
+    const { activeBranches = 1, businessCurrency = 'MWK' } = options;
+    const calls: Record<string, unknown[]> = {};
+    const record = (table: string, method: string, args: unknown[]) => {
+      calls[`${table}.${method}`] = args;
+    };
+
+    const chain = (table: string, terminal: (method: string) => unknown) => {
+      const builder: Record<string, unknown> = {};
+      for (const method of ['select', 'eq', 'is', 'in', 'order', 'limit', 'update', 'upsert', 'delete', 'insert']) {
+        builder[method] = vi.fn(function (this: unknown, ...args: unknown[]) {
+          record(table, method, args);
+          return this;
+        });
+      }
+      builder.maybeSingle = vi.fn(() => Promise.resolve(terminal('maybeSingle') as never));
+      builder.single = vi.fn(() => Promise.resolve(terminal('single') as never));
+      // Awaiting the builder directly resolves to the terminal value.
+      builder.then = (resolve: (v: unknown) => unknown) => Promise.resolve(terminal('then')).then(resolve);
+      return builder;
+    };
+
+    const client = {
+      from: vi.fn((table: string) => {
+        if (table === 'branches') {
+          // Existence check for a chosen branch, plus the active-branch count.
+          return chain('branches', (method) => method === 'maybeSingle'
+            ? { data: { id: 'branch-ho' }, error: null, count: activeBranches }
+            : { data: null, error: null, count: activeBranches });
+        }
+        if (table === 'departments') {
+          return chain('departments', (method) => method === 'maybeSingle'
+            ? { data: { id: 'dept-fin' }, error: null }
+            : { data: null, error: null });
+        }
+        if (table === 'businesses') {
+          return chain('businesses', () => ({ data: { base_currency: businessCurrency }, error: null }));
+        }
+        if (table === 'employee_contracts') {
+          return chain('employee_contracts', () => ({ data: null, error: null }));
+        }
+        // employees: the insert returns the written row.
+        return chain('employees', () => ({
+          data: { id: 'employee-new', branch_id: 'branch-ho', department_id: 'dept-fin' }, error: null, count: 0,
+        }));
+      }),
+    } as unknown as SupabaseClient<Database>;
+
+    return { client, calls };
+  }
+
+  it('createEmployee writes branch_id and department_id', async () => {
+    const { client, calls } = attributionClient();
+    const repository = new PayrollRepository(client);
+
+    await repository.createEmployee('business-1', {
+      first_name: 'Page', last_name: 'Created', gross_salary: 900000,
+      branch_id: 'branch-ho', department_id: 'dept-fin',
+    });
+
+    // The regression: this payload used to omit both dimensions entirely.
+    expect(calls['employees.insert']).toEqual([
+      expect.objectContaining({ branch_id: 'branch-ho', department_id: 'dept-fin' }),
+    ]);
+  });
+
+  it('createEmployee writes the other five columns #307 dropped', async () => {
+    const { client, calls } = attributionClient();
+    const repository = new PayrollRepository(client);
+
+    await repository.createEmployee('business-1', {
+      first_name: 'Page', last_name: 'Created', gross_salary: 900000,
+      branch_id: 'branch-ho', department_id: 'dept-fin',
+      salary_account_id: 'acct-1', mobile_money_type: 'airtel_money',
+      mobile_money_number: '0999999999', tpin: 'TPIN-123',
+    });
+
+    const payload = (calls['employees.insert'] as Record<string, unknown>[])[0];
+    expect(payload.salary_account_id).toBe('acct-1');
+    expect(payload.mobile_money_type).toBe('airtel_money');
+    expect(payload.mobile_money_number).toBe('0999999999');
+    expect(payload.tpin).toBe('TPIN-123');
+    expect(payload.tax_id).toBe('TPIN-123');
+  });
+
+  it('createEmployee refuses a branch-less create when the business has branches', async () => {
+    const { client, calls } = attributionClient({ activeBranches: 1 });
+    const repository = new PayrollRepository(client);
+
+    await expect(repository.createEmployee('business-1', {
+      first_name: 'No', last_name: 'Branch', gross_salary: 900000,
+    })).rejects.toThrow(/Assign a branch/);
+    expect(calls['employees.insert']).toBeUndefined();
+  });
+
+  it('createEmployee allows a branch-less create when the business has no branches', async () => {
+    const { client, calls } = attributionClient({ activeBranches: 0 });
+    const repository = new PayrollRepository(client);
+
+    await repository.createEmployee('business-1', {
+      first_name: 'No', last_name: 'Branches', gross_salary: 900000,
+    });
+    expect(calls['employees.insert']).toEqual([
+      expect.objectContaining({ branch_id: null, department_id: null }),
+    ]);
+  });
+
+  it('updateEmployee writes both dimensions through the same rule', async () => {
+    const { client, calls } = attributionClient();
+    const repository = new PayrollRepository(client);
+
+    await repository.updateEmployee('business-1', 'employee-1', {
+      branch_id: 'branch-ho', department_id: 'dept-fin',
+    });
+
+    expect(calls['employees.update']).toEqual([
+      expect.objectContaining({ branch_id: 'branch-ho', department_id: 'dept-fin' }),
+    ]);
+  });
 });
