@@ -49,6 +49,9 @@ const COMMAND_SUITES = [
   // 20270219000000 collapses two overloads into one and adds the id check; its
   // write must be proved in both column shapes.
   'one_audit_event_writes.test.js',
+  // 20270220000000 asserts the employee audit body rather than replacing it. Its
+  // write path is audit_log.resource_id, so it is proved in both column shapes.
+  'employee_audit_body.test.js',
 ];
 
 const suite = (name) => readFileSync(join(databaseDir, name), 'utf8');
@@ -322,7 +325,8 @@ test('the suites are the ones on disk', () => {
     && (n.endsWith('_command.test.js') || n === 'void_invoice_journal_resolution.test.js'
       || n === 'void_invoice_after_reversal.test.js'
       || n === 'dispatch_stock_transfer_atomically.test.js'
-      || n === 'one_audit_event_writes.test.js'));
+      || n === 'one_audit_event_writes.test.js'
+      || n === 'employee_audit_body.test.js'));
   for (const name of COMMAND_SUITES) {
     assert.ok(onDisk.includes(name), `${name} is listed but does not exist`);
   }

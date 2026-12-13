@@ -242,6 +242,31 @@ jobs:
             exit 1
           fi
 
+      # 20270220000000 asserts the employee audit body instead of replacing it,
+      # and breaks its own pin three ways to prove the check fires. Run in both
+      # profiles because the assertion is about audit_log.resource_id's type.
+      - name: Employee audit body, in production's shape
+        run: |
+          set +e
+          node tests/release/legacy-database-runner.mjs employee_audit_body.test.js
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=employee audit body::the pinned body check does not hold in production's shape"
+            exit 1
+          fi
+
+      - name: Employee audit body, in the repository-shape profile
+        run: |
+          set +e
+          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs employee_audit_body.test.js
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=employee audit body in the repository shape::the pinned body check does not hold when resource_id is text"
+            exit 1
+          fi
+
       # The static half of the same question. The shape can only check a
       # command a suite actually runs; this reads the EFFECTIVE definition of
       # every public function and fails if one writes a text value into a

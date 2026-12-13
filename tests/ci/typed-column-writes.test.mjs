@@ -153,6 +153,38 @@ test('no text-typed name is written into a typed column unadapted', () => {
     'the set of deferred text-into-typed writes changed. Fix the write, or add it to DEFERRED with its reason.');
 });
 
+test('the effective reader sees bodies written with a named dollar quote', () => {
+  // The guard above is only as good as the bodies it is given. Until
+  // 20270220000000 it read only `AS $$ … $$`, so every `AS $function$ … $
+  // function$` definition — 45 files, 71 functions — was invisible, and the
+  // functions it did see were sometimes the superseded version of a body
+  // redefined that way. That blind spot hid the fact that
+  // log_employee_audit_event no longer has the defect it was deferred for, and
+  // it would have hidden a real one in any of the 71.
+  const fns = effectiveFunctions(join(root, 'supabase/migrations'));
+
+  // A function whose last definition uses a named tag, and which a later
+  // migration redefined — the exact shape that used to leave a stale body.
+  const employee = fns.get('log_employee_audit_event');
+  assert.ok(employee, 'log_employee_audit_event is not in the effective set at all');
+  assert.equal(employee.file, '20261222000000_fix_employee_audit_resource_id_type.sql',
+    'the reader returned a superseded definition of a named-tag function');
+  assert.match(employee.body, /v_resource_id\s+uuid/,
+    'the reader returned the pre-fix body, so the uuid resource id is invisible to it');
+
+  // And the reader must resolve the tag it opened: a `$$` body that mentions
+  // $function$ in passing must not be truncated at that mention.
+  assert.equal(fns.size > 400, true,
+    `the effective set holds only ${fns.size} functions; named-tag definitions are being missed`);
+
+  // Both declare-block forms that a naive scan gets wrong.
+  const types = declaredTypes(employee.signature, employee.body);
+  assert.equal(types.get('v_resource_id'), 'uuid');
+  const tableChange = fns.get('log_table_change');
+  assert.equal(declaredTypes(tableChange.signature, tableChange.body).get('v_changed'), 'text[]',
+    'text[] is being truncated to text, which reports a correct write as a defect');
+});
+
 test('every INSERT the guard reads pairs its columns with its values', () => {
   // A multi-row INSERT whose arity the scanner cannot pair would be skipped,
   // and a skipped statement is a column this guard does not check.
@@ -172,12 +204,23 @@ test('every INSERT the guard reads pairs its columns with its values', () => {
  *       coalesce(v_source_id_is_uuid, true) — true whenever stock_movements
  *       exists. The text arm is unreachable there, so the uuid arm runs.
  *
- *   log_employee_audit_event
- *       REAL, and the only entry that is: audit_log.resource_id is uuid and
- *       v_resource_id is declared text. Production does not run this body —
- *       it carries a corrected v_resource_id uuid version that this repository
- *       has not been given (see the note below).
+ *   log_employee_audit_event — REMOVED, and the entry was wrong.
+ *       It said audit_log.resource_id is uuid while v_resource_id is declared
+ *       text, and that production runs a corrected body the repository had not
+ *       been given. Both halves were false by the time this guard read them, and
+ *       neither could be seen from inside the guard:
  *
+ *         the body    20261222000000 declares v_resource_id uuid and casts it to
+ *                     text only for audit_chain_hash. Production runs exactly
+ *                     those bytes: md5(prosrc) dfbdf9e4397f8c213bc1157a04e99302,
+ *                     length 1971, measured read-only 2026-12-06.
+ *         the entry   was matched against the STALE body from 20261220000000,
+ *                     because effectiveFunctions() read only `AS $$ … $$` and
+ *                     every named-tag `AS $function$ … $function$` definition —
+ *                     45 files, 71 functions — was invisible or out of date. It
+ *                     kept this entry alive against a body that no longer
+ *                     existed, and would have hidden a real defect in any of the
+ *                     71.
  *   post_financial_journal
  *       DEAD ON PRODUCTION: guarded by v_source_id_type, so the text arm is
  *       only reached on an install where source_id is still text.
@@ -195,8 +238,6 @@ const DEFERRED = [
   // Two arms, so two entries: the list is compared as a multiset.
   { function: 'dispatch_stock_transfer_atomically', column: 'stock_movements.created_by', name: 'v_actor' },
   { function: 'dispatch_stock_transfer_atomically', column: 'stock_movements.created_by', name: 'v_actor' },
-  // audit_log.resource_id is uuid; v_resource_id is declared text.
-  { function: 'log_employee_audit_event', column: 'audit_log.resource_id', name: 'v_resource_id' },
   // journal_entries.source_id is uuid; the text arm of the shape idiom is
   // reached when v_source_id_type is not 'uuid', which cannot happen on
   // production — so the arm is dead there and the guard's uuid-arm check is

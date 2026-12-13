@@ -233,6 +233,12 @@ const contracts: Contract[] = [
     passMarker: 'RESULT production shape: 18 passed, 0 failed',
   },
   {
+    name: 'employee_audit_body.test.js',
+    id: 'LEGACY.PORT.EMPLOYEE-AUDIT-BODY',
+    expected: 'The employee audit trigger function the repository installs already hashes to production\'s dfbdf9e4… (1971 bytes) without being replaced — measured by running the file of record and hashing what PostgreSQL stored, and pinned as a fact in 20270220000000, which defines no function and only asserts. The mechanism that made a one-byte divergence look real is recorded and asserted: the newline after the opening dollar quote is the body\'s first byte, so discarding it yields 97f72350… at 1970 bytes. The pin is then broken three times and required to refuse each break with the message naming it — one extra byte fails the hash check, a text resource id fails the type check even when the hash is made to agree, and a dropped trigger fails the attachment check — with the pinned state restored and re-asserted after each. Finally the trigger fires for INSERT, UPDATE and DELETE, writing one audit row per operation with the employee id in uuid-typed resource_id, the caller recorded server-side, the fixed five-key redaction applied (names and emails not redacted), and each row chained to its predecessor.',
+    passMarker: 'EMPLOYEE AUDIT BODY TESTS COMPLETE: 43 passed, 0 failed',
+  },
+  {
     name: 'one_audit_event_writes.test.js',
     id: 'LEGACY.PORT.ONE-AUDIT-EVENT-WRITES',
     expected: 'After the full migration replay there is exactly ONE log_manual_audit_event, with the text signature, and the production-only uuid overload is gone; anon cannot execute it while authenticated and service_role can. The call the client actually makes — named notation, untyped literals, ids arriving as JSON strings — writes a row into uuid-typed audit_log.resource_id in the production shape, carrying the caller as a server-derived user_id, the user_email, an ip_address, an entry_hash and a prev_hash that links to its predecessor. Keys on the redaction list are masked while other content survives. A non-member is refused 42501 and a malformed resource id is refused 22023 rather than a driver-level 22P02. The POS sale, journal reversal and period close paths each reach the call and write their row in that shape, and every row this function writes links to the one before it.',

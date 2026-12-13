@@ -297,8 +297,14 @@ export function shapeBranchAt(body, offset) {
 export function declaredTypes(signature, body) {
   const types = new Map();
   const record = (block) => {
-    for (const m of block.matchAll(/(\w+)\s+(uuid|text|varchar|character varying|smallint|integer|bigint|numeric|date|timestamptz|jsonb|boolean|inet)\b/gi)) {
-      types.set(m[1], m[2].toLowerCase());
+    // `text[]` and `character varying` must be resolved, not truncated to
+    // their first word. `v_changed text[]` was recorded as `text`, so a bare
+    // `v_changed` written into the text[]-typed audit_log.changed_fields was
+    // reported as a text-into-typed defect. It was a false positive in the one
+    // direction that matters: it would have justified "fixing" a correct write,
+    // and it would equally have hidden a real array-into-uuid write.
+    for (const m of block.matchAll(/(\w+)\s+(character\s+varying|text\[\]|uuid|text|varchar|smallint|integer|bigint|numeric|date|timestamptz|jsonb|boolean|inet)(?![a-z0-9_\[])/gi)) {
+      types.set(m[1], m[2].toLowerCase().replace(/\s+/g, ' '));
     }
   };
 
@@ -343,16 +349,29 @@ export function effectiveFunctions(migrationDir) {
   const files = readdirSync(migrationDir).filter((n) => n.endsWith('.sql')).sort();
   for (const file of files) {
     const source = readFileSync(join(migrationDir, file), 'utf8');
+    // ANY dollar-quote tag, not just `$$`.
+    //
+    // This matched only `AS $$ … $$` until 20270220000000, so every function
+    // written with a named tag — `AS $function$ … $function$`, which is what
+    // `pg_get_functiondef` emits and what 45 of this corpus's migration files
+    // contain — was invisible to every guard built on this reader. The visible
+    // consequence was that the typed-write guard carried a stale body of
+    // log_employee_audit_event (the text-typed version its file of record
+    // replaced in 20261222000000) and 71 functions were missing outright,
+    // including medical, prescription-safety and stock-balance triggers.
+    //
+    // The tag is captured and required again at the close, because `$function$`
+    // inside a `$$`-quoted body would otherwise end it early.
     for (const m of source.matchAll(
-      /create\s+(?:or\s+replace\s+)?function\s+([\w.]+)[\s\S]*?\bas\s+\$\$([\s\S]*?)\$\$/gi,
+      /create\s+(?:or\s+replace\s+)?function\s+([\w.]+)([\s\S]*?)\bas\s+\$(\w*)\$([\s\S]*?)\$\3\$/gi,
     )) {
       // Keep the signature too: PL/pgSQL bodies never repeat their parameters,
       // so without it declaredTypes() cannot see `p_resource_id text` and a
       // parameter written into a typed column goes silently unchecked.
       effective.set(bareColumn(m[1].replace(/^public\./, 'public.')), {
         file,
-        signature: m[0].slice(0, m[0].indexOf('AS $$', m[0].search(/\bas\s+\$\$/i))),
-        body: m[2],
+        signature: m[0].slice(0, m[0].indexOf('as $', m[0].search(/\bas\s+\$/i))),
+        body: m[4],
       });
     }
   }
