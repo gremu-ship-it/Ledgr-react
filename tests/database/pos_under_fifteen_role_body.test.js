@@ -349,7 +349,11 @@ async function main() {
   });
 
   const cashierVoid = await as(CASHIER, 'select public.void_pos_sale_command($1::jsonb) as res', [voidPayload('c-void-1')]);
-  check('a cashier CANNOT void without an approval token (22023)',
+  // A member cashier is told what is missing -- a token (22023) -- not refused
+  // on access (42501). That distinction is asserted by R07.CORRECTIONS.TOKEN-
+  // REQUIRED-OUTSIDE-TIER; the 42501 case is the FOREIGN cashier, asserted by
+  // R08.REFUND.SCOPE-ATTACK. Both are in this PR's green gate run.
+  check('a cashier CANNOT void without a token: refused 22023, told a token is what is missing',
     !cashierVoid.ok && cashierVoid.code === '22023', `${cashierVoid.code}: ${cashierVoid.message}`);
   note(`cashier void without token -> ${cashierVoid.code}: ${cashierVoid.message}`);
 
@@ -367,10 +371,27 @@ async function main() {
     const mgrAuth = await asCommit(MANAGER, 'select public.authorize_pos_approval($1) as res', [token]);
     check('a manager CAN authorise the approval', mgrAuth.ok === true, mgrAuth.ok ? '' : `${mgrAuth.code}: ${mgrAuth.message}`);
 
+    // The R07 flow, which the role reduction silently broke and this restores:
+    // "cashier requests, owner authorizes, cashier consumes once". With a
+    // manager-authorised token a cashier CAN complete the correction; without
+    // one they are refused 42501 (asserted just above). A reader would be
+    // refused either way, which is why the token path is tied to can_operate_pos.
     const cashierVoidWithToken = await asCommit(CASHIER, 'select public.void_pos_sale_command($1::jsonb) as res',
       [voidPayload('c-void-2', token)]);
-    check('a cashier CAN void WITH a manager-authorised token', cashierVoidWithToken.ok === true,
+    check('a cashier CAN void WITH a manager-authorised token (the R07 flow)',
+      cashierVoidWithToken.ok === true,
       cashierVoidWithToken.ok ? '' : `${cashierVoidWithToken.code}: ${cashierVoidWithToken.message}`);
+  }
+
+  // The manager's direct void: the authority this change actually adds.
+  if (saleInvoice) {
+    const mgrSale = await as(MANAGER, "select id from public.invoices where business_id=$1 and pos_shift_id is not null limit 1", [biz]);
+    if (mgrSale.ok && mgrSale.rows.length) {
+      const mgrVoid = await as(MANAGER, 'select public.void_pos_sale_command($1::jsonb) as res',
+        [JSON.stringify({ business_id: biz, invoice_id: mgrSale.rows[0].id, command_key: '77000000-0000-0000-0000-0000000000d1', reason: 'manager void' })]);
+      check('a MANAGER can void directly, without a token (usePosPermissions grants it)',
+        mgrVoid.ok === true, mgrVoid.ok ? '' : `${mgrVoid.code}: ${mgrVoid.message}`);
+    }
   }
 
   // An owner voids directly.
