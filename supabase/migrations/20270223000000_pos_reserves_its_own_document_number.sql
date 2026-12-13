@@ -19,9 +19,18 @@
 --
 --   Splits the numbering from the permission, without loosening either.
 --
---   * public.reserve_next_document_number keeps its body, its 42501 and its
---     grants exactly as production has them (md5 e1c1fa99… before and after).
---     It now delegates the lock-and-increment to an internal helper.
+--   * public.reserve_next_document_number keeps its permission gate, its 42501,
+--     its 22023 and its grants exactly, and loses only the increment itself,
+--     which moves into the helper. Its BODY therefore changes:
+--
+--       before (production)  md5 e1c1fa99…  2254 bytes
+--       after                md5 1e9071a5…  1108 bytes
+--
+--     The permission behaviour is unchanged -- every caller it admitted before
+--     is admitted now, every caller it refused is still refused -- but the body
+--     is not byte-identical and an earlier revision of this comment wrongly said
+--     it was. The only structural change is that the UPDATE ... RETURNING block
+--     is replaced by a call to the helper.
 --   * public._ledgr_reserve_pos_document_number does the numbering: the same
 --     UPDATE ... RETURNING on public.businesses that serialises concurrent
 --     callers on the row lock, the same prefixing, the same 22023 for an
