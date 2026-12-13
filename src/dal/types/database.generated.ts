@@ -15573,6 +15573,10 @@ export type Database = {
         Args: { p_shift_id: string; p_include_history?: boolean }
         Returns: Json
       }
+      list_audit_event_types: {
+        Args: { p_business_id: string }
+        Returns: string[]
+      }
       list_pos_price_override_requests: {
         Args: { p_business_id: string }
         Returns: Json
