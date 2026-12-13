@@ -14870,6 +14870,10 @@ export type Database = {
         Args: { p_project_id: string; p_valuation_id: string; p_valuation_number: number; p_lines: Json; p_notes: string | null }
         Returns: { gross_amount: number; previous_cumulative: number }[]
       }
+      _ledgr_reserve_pos_document_number: {
+        Args: { p_business_id: string; p_kind: string }
+        Returns: string
+      }
       _ledgr_resolve_construction_client: {
         Args: { p_project_id: string }
         Returns: string

@@ -175,7 +175,19 @@ describe('mobile bottom navigation', () => {
     expect(screen.queryByText('Stock movement')).toBeNull();
   });
 
-  it('hides the quick-entry button entirely for a read-only role', () => {
+  it('keeps the quick-entry button for a cashier even though canWrite is false', () => {
+    // The regression this pins. canWrite mirrors can_write_business_data, which
+    // now carries production's 15 roles -- a cashier is not a master-data
+    // writer. Gating the FAB on canWrite alone made the till's own action
+    // disappear: a cashier exists to press "New invoice". The till's authority
+    // is can_operate_pos, so the till roles keep the button while every other
+    // screen action stays behind both gates.
+    state.role = 'cashier';
+    renderNav();
+    expect(screen.getByRole('button', { name: 'common.openAddMenu' })).toBeTruthy();
+  });
+
+  it('still hides the quick-entry button for a read-only role', () => {
     state.role = 'viewer';
     renderNav();
     expect(screen.queryByRole('button', { name: 'common.openAddMenu' })).toBeNull();

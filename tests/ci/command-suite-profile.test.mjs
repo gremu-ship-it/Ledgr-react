@@ -55,6 +55,9 @@ const COMMAND_SUITES = [
   // 20270221000000's function is SECURITY INVOKER over audit_log, so its read
   // path depends on the table grant and on RLS in both column shapes.
   'list_audit_event_types.test.js',
+  // 20270223000000 and 20270224000000: the till under production's 15-role
+  // body, in both column shapes.
+  'pos_under_fifteen_role_body.test.js',
 ];
 
 const suite = (name) => readFileSync(join(databaseDir, name), 'utf8');
@@ -330,7 +333,8 @@ test('the suites are the ones on disk', () => {
       || n === 'dispatch_stock_transfer_atomically.test.js'
       || n === 'one_audit_event_writes.test.js'
       || n === 'employee_audit_body.test.js'
-      || n === 'list_audit_event_types.test.js'));
+      || n === 'list_audit_event_types.test.js'
+      || n === 'pos_under_fifteen_role_body.test.js'));
   for (const name of COMMAND_SUITES) {
     assert.ok(onDisk.includes(name), `${name} is listed but does not exist`);
   }

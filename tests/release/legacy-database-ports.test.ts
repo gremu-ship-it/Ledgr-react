@@ -181,7 +181,7 @@ const contracts: Contract[] = [
   {
     name: 'cwbd_production_body.test.js',
     id: 'LEGACY.PORT.CWBD-PRODUCTION-BODY',
-    expected: 'Installing production\'s 15-role can_write_business_data body refuses master-data writes for cashier, manager and stock_clerk on every table whose write policy calls it, while can_operate_pos still admits the cashier and manager to the till and stock/read paths stay open; restoring the repository body re-admits the cashier.',
+    expected: 'A database built from these migrations carries production\'s 15-role can_write_business_data (18 roles removed: cashier, manager, stock_clerk), which refuses master-data writes for all three on every table whose write policy calls it, while can_operate_pos still admits the cashier and manager to the till and stock/read paths stay open; a cashier completes a POS sale by EXECUTING the command, not by inference from a gate.',
     passMarker: 'CWBD PRODUCTION-BODY TESTS COMPLETE: 12 passed, 0 failed',
   },
   {
@@ -237,6 +237,12 @@ const contracts: Contract[] = [
     id: 'LEGACY.PORT.EMPLOYEE-AUDIT-BODY',
     expected: 'The employee audit trigger function the repository installs already hashes to production\'s dfbdf9e4… (1971 bytes) without being replaced — measured by running the file of record and hashing what PostgreSQL stored, and pinned as a fact in 20270220000000, which defines no function and only asserts. The mechanism that made a one-byte divergence look real is recorded and asserted: the newline after the opening dollar quote is the body\'s first byte, so discarding it yields 97f72350… at 1970 bytes. The pin is then broken three times and required to refuse each break with the message naming it — one extra byte fails the hash check, a text resource id fails the type check even when the hash is made to agree, and a dropped trigger fails the attachment check — with the pinned state restored and re-asserted after each. Finally the trigger fires for INSERT, UPDATE and DELETE, writing one audit row per operation with the employee id in uuid-typed resource_id, the caller recorded server-side, the fixed five-key redaction applied (names and emails not redacted), and each row chained to its predecessor.',
     passMarker: 'EMPLOYEE AUDIT BODY TESTS COMPLETE: 43 passed, 0 failed',
+  },
+  {
+    name: 'pos_under_fifteen_role_body.test.js',
+    id: 'LEGACY.PORT.POS-UNDER-15-ROLE-BODY',
+    expected: 'Under production\'s 15-role can_write_business_data, a cashier and a manager each run a full till session through the real commands -- open a shift, complete a sale with a tracked stock item and a cash tender, hold, list and resume an order, record a cash movement, close the shift -- and the correction rule holds role by role: owner/admin/manager correct directly, cashier, sales_manager, branch_manager and customer_service_rep need a live manager-authorised token, and a viewer or accountant holding a VALID token is refused 42501 with the token left unconsumed and still usable afterwards; a cashier cannot edit a product or tax setting, the PUBLIC reserve_next_document_number still refuses the cashier with 42501 while the internal one is unreachable by any client role, the till audit writer admits a cashier for pos_sale, pos_refund and pos_void only -- a cashier cannot write period_locked or journal_entry_reversed (42501) while the owner can -- and four concurrent tills reserve contiguous document numbers with no duplicates and no gaps.',
+    passMarker: 'POS UNDER 15-ROLE BODY TESTS COMPLETE: 68 passed, 0 failed',
   },
   {
     name: 'list_audit_event_types.test.js',

@@ -267,6 +267,30 @@ jobs:
             exit 1
           fi
 
+      # 20270223000000 + 20270224000000: the till under production's 15-role
+      # body. Both profiles: the body hash and the RLS path are shape-dependent.
+      - name: The till under the 15-role body, in production's shape
+        run: |
+          set +e
+          node tests/release/legacy-database-runner.mjs pos_under_fifteen_role_body.test.js
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=POS under 15 roles::a cashier can no longer complete a sale, or the till lost a command"
+            exit 1
+          fi
+
+      - name: The till under the 15-role body, in the repository-shape profile
+        run: |
+          set +e
+          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs pos_under_fifteen_role_body.test.js
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=POS under 15 roles in the repository shape::the till breaks when resource_id is text"
+            exit 1
+          fi
+
       # 20270221000000: the Audit Log Action filter's event-type list. Run in
       # both profiles because the function reads audit_log through the caller's
       # own privileges and RLS.

@@ -112,6 +112,52 @@ describe('usePosPermissions & Role-Based Access Control', () => {
     expect(result.current.requireApprovalRefund).toBe(true);
   });
 
+  // The server rule, asserted here so the button and the door agree:
+  //   owner, admin, manager  -> direct void/refund, no token
+  //   cashier, sales_clerk, sales_manager, branch_manager, customer_service_rep
+  //                          -> till role: needs a manager approval token
+  //   everything else        -> refused
+  // The server side is _ledgr_correction_preflight (see
+  // tests/database/pos_under_fifteen_role_body.test.js, which proves the
+  // accountant and viewer cases are 42501 and never consume the token).
+  it('agrees with the server: only owner/admin/manager void or refund directly', () => {
+    const direct = ['owner', 'admin', 'manager'];
+    const tokenRequired = ['cashier', 'sales_clerk', 'sales_manager', 'branch_manager', 'customer_service_rep'];
+    const refused = ['accountant', 'viewer', 'auditor', 'board_member', 'payroll_manager', 'data_entry', 'supervisor', 'inventory_manager'];
+
+    for (const role of direct) {
+      useAppStore.setState({ currentBusiness: { role, business: { id: 'biz-001', name: 'T' } } as never });
+      const { result } = renderHook(() => usePosPermissions());
+      expect(`${role}:${result.current.canVoidSale}`).toBe(`${role}:true`);
+      expect(`${role}:${result.current.canRefundSale}`).toBe(`${role}:true`);
+    }
+    for (const role of tokenRequired) {
+      useAppStore.setState({ currentBusiness: { role, business: { id: 'biz-001', name: 'T' } } as never });
+      const { result } = renderHook(() => usePosPermissions());
+      // No direct button: the UI must send them through the approval request.
+      expect(`${role}:${result.current.canVoidSale}`).toBe(`${role}:false`);
+      expect(`${role}:${result.current.canRefundSale}`).toBe(`${role}:false`);
+    }
+    for (const role of refused) {
+      useAppStore.setState({ currentBusiness: { role, business: { id: 'biz-001', name: 'T' } } as never });
+      const { result } = renderHook(() => usePosPermissions());
+      expect(`${role}:${result.current.canVoidSale}`).toBe(`${role}:false`);
+      expect(`${role}:${result.current.canRefundSale}`).toBe(`${role}:false`);
+    }
+  });
+
+  it('sales_manager and branch_manager are NOT the direct tier even though isManager is true', () => {
+    for (const role of ['sales_manager', 'branch_manager']) {
+      useAppStore.setState({ currentBusiness: { role, business: { id: 'biz-001', name: 'T' } } as never });
+      const { result } = renderHook(() => usePosPermissions());
+      // isManager still governs discounts/overrides ...
+      expect(`${role}:manager=${result.current.isManager}`).toBe(`${role}:manager=true`);
+      // ... but not void/refund authority.
+      expect(`${role}:void=${result.current.canVoidSale}`).toBe(`${role}:void=false`);
+      expect(`${role}:refund=${result.current.canRefundSale}`).toBe(`${role}:refund=false`);
+    }
+  });
+
   it('enforces route permissions and home paths for cashier, manager, and stock clerk', () => {
     // Cashier routes
     expect(isPathAllowedForRole('cashier', '/pos')).toBe(true);
