@@ -101,6 +101,17 @@ export function usePosPermissions(): PosUserPermissions {
   const isManager = role === 'manager' || role === 'sales_manager' || role === 'branch_manager';
   const isCashier = role === 'cashier' || role === 'sales_clerk';
 
+  // Who may void or refund WITHOUT a manager approval token. The server is the
+  // authority here; this mirror must not be wider than it. It is:
+  //   - owner and admin, and the single `manager` role -- the exact
+  //     direct tier _ledgr_correction_preflight admits;
+  //   - NOT sales_manager or branch_manager, which isManager covers for
+  //     discounts and overrides. They are till roles: the preflight keys their
+  //     path on can_operate_pos, so they must request a token like any other
+  //     till role. Treating them as direct here would offer a button the
+  //     server refuses with 22023.
+  const isDirectCorrectionTier = isOwnerOrAdmin || role === 'manager';
+
   // Calculate maximum authorized discount percentage without needing manager approval
   let maxDiscount = 0;
   if (isOwnerOrAdmin) {
@@ -124,16 +135,17 @@ export function usePosPermissions(): PosUserPermissions {
 
   // F15 (R08.1 sign-off): pos_settings.require_approval_for_void/refund are
   // read-only DISPLAY of the effective R07 server contract — void/refund
-  // always require direct tier (owner/admin/manager) or a live approval
-  // token. The flags are no longer consulted by any decision path, so a
+  // always require the direct tier (owner/admin/manager, where `manager` is the
+  // single manager role — see isDirectCorrectionTier) or a live approval token
+  // held by a role the server admits to the till. The flags are no longer consulted by any decision path, so a
   // stored `false` can no longer promise a rogue direct-action button the
   // server would reject anyway. Non-tier holders reach the approval-request
   // flow (PosSalesHistoryModal routes them there when these are false).
   const requireApprovalVoid = true;
   const requireApprovalRefund = true;
 
-  const canVoid = isOwnerOrAdmin || isManager;
-  const canRefund = isOwnerOrAdmin || isManager;
+  const canVoid = isDirectCorrectionTier;
+  const canRefund = isDirectCorrectionTier;
 
   return {
     role,

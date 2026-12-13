@@ -34,8 +34,10 @@
 --     tier stopped including cashier. A cashier presenting NO token is refused
 --     22023 "requires a manager approval token" -- told a token is what is
 --     missing, not refused on access -- which is what R07 asserts. A caller
---     outside the business is refused 42501 on access (R08), and a reader is
---     refused 42501 whatever token they present.
+--     outside the business is refused 42501 on access (R08), and a back-office
+--     writer or a reader is refused 42501 whatever token they present, because
+--     the token path is keyed on can_operate_pos (the till), not on the
+--     master-data write tier.
 --   * request_pos_approval: a cashier may now ASK for an approval; authorising
 --     one still requires owner/admin/manager (authorize_pos_approval).
 --
@@ -212,33 +214,36 @@ begin
     where r.business_id = p_business_id and r.user_id = v_user and r.is_active = true;
   -- WHO GETS THROUGH, AND WITH WHAT
   --
-  --   This reproduces the shipped behaviour exactly, with one allowance added,
-  --   and the difference between the two refusal codes is the point:
+  --   Three doors, in this order, and the order is the rule:
   --
-  --   a member the till admits (cashier, or any of the 15)
-  --     -> reaches the token branch below and, holding no token, is refused
-  --        22023 "manager approval token". R07.CORRECTIONS.TOKEN-REQUIRED-
-  --        OUTSIDE-TIER asserts that code: a cashier may ASK for the correction
-  --        and must be told a token is what is missing.
-  --   a caller outside this business
-  --     -> refused 42501 on access, never invited to fetch a token.
-  --        R08.REFUND.SCOPE-ATTACK asserts that code for a foreign-org cashier.
-  --   a reader (viewer, auditor, board_member)
-  --     -> refused 42501, token or no token: a token is not a substitute for
-  --        write access for someone who may only read.
-  --   owner / admin / manager
-  --     -> proceed directly. This is the one addition: production's 15-role body
-  --        does not count a manager as a master-data writer, so a manager was
-  --        being refused a direct correction that usePosPermissions grants them
-  --        (owner|admin|manager) and that this function's own comment says it
-  --        mirrors.
+  --   1. owner, admin, manager -> direct. No token. This is the one allowance
+  --      added to production's body, and it names the `manager` role alone --
+  --      a strict SUBSET of usePosPermissions.canVoid/canRefund, which also
+  --      admits sales_manager and branch_manager. Those two are till roles, not
+  --      correction authorities, so they take door 2 like any other till role.
+  --      The asymmetry is deliberate: the server is narrower than the client.
   --
-  --   A member cashier holding a valid token proceeds and the branch below
-  --   consumes it -- the R07 flow, "cashier requests, owner authorizes, cashier
-  --   consumes once", which broke the moment the write tier stopped including
-  --   cashier and which this restores.
+  --   2. a live till role (can_operate_pos: cashier, sales_clerk, sales_manager,
+  --      branch_manager, customer_service_rep) -> must present a manager-
+  --      authorised token, or is refused 22023 "requires a manager approval
+  --      token". A member cashier is TOLD a token is missing, not refused on
+  --      access: R07.CORRECTIONS.TOKEN-REQUIRED-OUTSIDE-TIER asserts that code.
+  --
+  --   3. everyone else -> refused 42501 on access, token or no token. This
+  --      covers back-office roles that hold the master-data write tier
+  --      (accountant, data_entry, inventory_manager, purchasing_officer,
+  --      warehouse_worker, supervisor, tax_compliance_officer, treasury_manager,
+  --      asset_manager) and read-only roles (viewer, auditor, board_member,
+  --      payroll_manager, stock_clerk). A token is not a substitute for till
+  --      access. A caller outside the business is in this door too, and is
+  --      refused 42501 rather than invited to fetch a token, which is what
+  --      R08.REFUND.SCOPE-ATTACK asserts for a foreign-org cashier.
+  --
+  --   Because 3 precedes the token branch, a reader or back-office caller
+  --   holding a VALID token is refused without the token ever being looked at,
+  --   so it is not consumed. Asserted for viewer and accountant below.
   if v_role is null or v_role not in ('owner', 'admin', 'manager') then
-    if not (public.can_write_business_data(p_business_id) or public.can_operate_pos(p_business_id)) then
+    if not public.can_operate_pos(p_business_id) then
       raise exception 'You do not have permission to correct documents for this business.'
           using errcode = '42501';
     end if;
@@ -381,19 +386,21 @@ begin
     raise exception '20270224000000 FAILED: the correction preflight no longer names the manager tier'
       using errcode = 'raise_exception';
   end if;
-  -- ...and everyone outside that tier still has to clear the till's own doors:
-  -- a reader is refused on access whatever token they hold, and a foreign caller
-  -- is refused 42501 rather than invited to fetch a token.
+  -- ...and outside that tier the token path is tied to the till, not to the
+  -- master-data write tier: a back-office writer and a reader are both refused
+  -- on access, so a token is never a substitute for can_operate_pos.
   if position('manager approval token' in v_src) = 0 then
     raise exception '20270224000000 FAILED: the correction preflight no longer requires a token'
       using errcode = 'raise_exception';
   end if;
-  -- Both till gates must appear: the write tier and can_operate_pos. The token
-  -- path is admitted only through them, never on its own -- a token is not a
-  -- substitute for till access for a reader.
-  if position('can_write_business_data' in v_src) = 0
-     or position('can_operate_pos' in v_src) = 0 then
+  if position('can_operate_pos' in v_src) = 0 then
     raise exception '20270224000000 FAILED: the correction preflight does not tie the token path to the till'
+      using errcode = 'raise_exception';
+  end if;
+  -- The write tier must NOT gate the token path -- that was the defect: it let
+  -- accountant and other back-office writers through on a token.
+  if position('can_write_business_data' in v_src) > 0 then
+    raise exception '20270224000000 FAILED: the correction preflight still gates on the master-data write tier'
       using errcode = 'raise_exception';
   end if;
 

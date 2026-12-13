@@ -16,6 +16,20 @@
 //   proves the till still works for a cashier and a manager, and that it works
 //   for the reasons claimed rather than by accident.
 //
+// THE CORRECTION RULE THIS SUITE ASSERTS
+//
+//   owner / admin / manager   -> void and refund directly
+//   cashier, sales_manager, branch_manager, customer_service_rep
+//                             -> till roles: need a manager approval token
+//   back-office writers and read-only roles
+//                             -> refused 42501, token or no token, and a
+//                                token they hold is not consumed
+//
+//   The server is the authority (see _ledgr_correction_preflight); the client
+//   (usePosPermissions) is asserted separately by src/hooks/__tests__/
+//   usePosPermissions.test.ts, which must never offer a direct button the
+//   server would refuse.
+//
 // WHAT IT WOULD CATCH
 //
 //   Before 20270223000000 a cashier's sale died at the number reservation:
@@ -35,6 +49,19 @@ const LIVE_SHAPE_MODULE = process.env.LEDGR_LIVE_SHAPE_MODULE
 const OWNER   = '77000000-0000-0000-0000-000000000001';
 const MANAGER = '77000000-0000-0000-0000-000000000002';
 const CASHIER = '77000000-0000-0000-0000-000000000003';
+// The roles the correction rule has to get right. A till role that must fetch a
+// token, two that are managers for discounts but not for corrections, and two
+// that hold access but must never correct.
+const SALES_MANAGER = '77000000-0000-0000-0000-000000000004';
+const BRANCH_MANAGER = '77000000-0000-0000-0000-000000000005';
+const CS_REP = '77000000-0000-0000-0000-000000000006';
+const VIEWER = '77000000-0000-0000-0000-000000000007';
+const ACCOUNTANT = '77000000-0000-0000-0000-000000000008';
+// R08 allows one open shift per cashier, so concurrent tills need distinct ones.
+const CASHIERS = [CASHIER,
+  '77000000-0000-0000-0000-000000000009',
+  '77000000-0000-0000-0000-00000000000a',
+  '77000000-0000-0000-0000-00000000000b'];
 
 async function main() {
   const dataDir = process.env.LEDGR_LEGACY_DATA_DIR || '/tmp/pgpos15/data';
@@ -118,7 +145,10 @@ async function main() {
   check('the public reserve still is executable by authenticated (unchanged)', internals.public_auth_can === true);
 
   // ═══ 2. FIXTURE ══════════════════════════════════════════════════════════
-  for (const [id, email] of [[OWNER, 'owner@x.test'], [MANAGER, 'manager@x.test'], [CASHIER, 'cashier@x.test']]) {
+  for (const [id, email] of [[OWNER, 'owner@x.test'], [MANAGER, 'manager@x.test'], [CASHIER, 'cashier@x.test'],
+                              [SALES_MANAGER, 'sales_mgr@x.test'], [BRANCH_MANAGER, 'branch_mgr@x.test'],
+                              [CS_REP, 'cs_rep@x.test'], [VIEWER, 'viewer@x.test'], [ACCOUNTANT, 'accountant@x.test'],
+                              [CASHIERS[1], 'cashier2@x.test'], [CASHIERS[2], 'cashier3@x.test'], [CASHIERS[3], 'cashier4@x.test']]) {
     await c.query('insert into auth.users(id,email,raw_user_meta_data) values($1,$2,$3)', [id, email, JSON.stringify({ full_name: email })]);
     await c.query('insert into public.user_profiles(id,full_name) values($1,$2) on conflict(id) do nothing', [id, email]);
   }
@@ -128,6 +158,13 @@ async function main() {
     ['Till Fifteen Organisation'])).rows[0].id;
   await c.query("insert into public.business_users(business_id,user_id,role,is_active) values($1,$2,'manager',true)", [biz, MANAGER]);
   await c.query("insert into public.business_users(business_id,user_id,role,is_active) values($1,$2,'cashier',true)", [biz, CASHIER]);
+  for (const uid of CASHIERS.slice(1)) {
+    await c.query("insert into public.business_users(business_id,user_id,role,is_active) values($1,$2,'cashier',true)", [biz, uid]);
+  }
+  for (const [uid, role] of [[SALES_MANAGER, 'sales_manager'], [BRANCH_MANAGER, 'branch_manager'],
+                             [CS_REP, 'customer_service_rep'], [VIEWER, 'viewer'], [ACCOUNTANT, 'accountant']]) {
+    await c.query('insert into public.business_users(business_id,user_id,role,is_active) values($1,$2,$3,true)', [biz, uid, role]);
+  }
   await c.query("select set_config('request.jwt.claim.role','service_role',false)");
   await c.query("update public.businesses set operating_models=array['RETAIL'], plan_tier='growth', plan_expires_at='2099-01-01'::date where id=$1", [biz]);
   await c.query("select set_config('request.jwt.claim.role','',false)");
@@ -331,6 +368,29 @@ async function main() {
       }),
     ]);
     check('A MANAGER CAN COMPLETE A SALE', mSale.ok === true, mSale.ok ? '' : `${mSale.code}: ${mSale.message}`);
+    // The rest of the till surface, as a manager. A manager is not a
+    // master-data writer on this body, so every one of these has to reach
+    // can_operate_pos -- which is the point of the reduction not being a
+    // lockdown of the till.
+    const mHeld = await asCommit(MANAGER, 'select public.hold_pos_order_command($1,$2,$3::jsonb) as res',
+      [biz, mShift, JSON.stringify({
+        command_key: '77000000-0000-0000-0000-0000000000f2',
+        reference_note: 'Table 7',
+        cart_items: [{ product_id: prod, description: 'Widget', quantity: 1, unit_price: 1500, line_total: 1500 }],
+        subtotal: 1500, discount_amount: 0, total_amount: 1500,
+      })]);
+    check('a manager can HOLD AN ORDER', mHeld.ok === true, mHeld.ok ? '' : `${mHeld.code}: ${mHeld.message}`);
+    if (mHeld.ok) {
+      const mList = await as(MANAGER, 'select public.list_pos_held_orders($1) as res', [mShift]);
+      check('a manager can LIST held orders', mList.ok === true, mList.ok ? '' : String(mList.code));
+      const mr = mHeld.rows[0].res;
+      const mHeldId = mr.held_order_id ?? mr.order_id ?? mr.id;
+      const mResume = await as(MANAGER, 'select public.resume_pos_held_order_command($1,$2) as res', [mHeldId, mShift]);
+      check('a manager can RESUME a held order', mResume.ok === true, mResume.ok ? '' : `${mResume.code}: ${mResume.message}`);
+    }
+    const mCash = await asCommit(MANAGER, 'select public.record_pos_cash_movement_command($1::jsonb) as res',
+      [JSON.stringify({ business_id: biz, shift_id: mShift, movement_type: 'cash_in', amount: 500, reason: 'Float top-up', command_key: 'm-cash-1' })]);
+    check('a manager can RECORD A CASH MOVEMENT', mCash.ok === true, mCash.ok ? '' : `${mCash.code}: ${mCash.message}`);
     const mClose = await asCommit(MANAGER, 'select public.close_pos_shift_command($1::jsonb) as res',
       [JSON.stringify({ business_id: biz, shift_id: mShift, command_key: 'm-close-1', closing_cash: 5000 })]);
     check('a manager can CLOSE THE SHIFT', mClose.ok === true, mClose.ok ? '' : `${mClose.code}: ${mClose.message}`);
@@ -428,6 +488,161 @@ async function main() {
     check('an OWNER can void directly, without a token', ownerVoid.ok === true, ownerVoid.ok ? '' : `${ownerVoid.code}: ${ownerVoid.message}`);
   } else {
     note(`owner sale failed, skipping the direct-void check: ${another.code} ${another.message}`);
+  }
+
+  // ═══ 6b. THE RULE, ROLE BY ROLE ═════════════════════════════════════════
+  //
+  // Confirmed rule: owner, admin, manager void and refund directly. Cashier and
+  // the sales roles need a manager approval token. Back-office and read-only
+  // roles are refused -- and refused BEFORE the token is looked at, so a token
+  // they hold is not consumed.
+  console.log('\n=== 6b. THE RULE: DIRECT / TOKEN / REFUSED ===');
+
+  // A fresh sale for each probe, so a successful correction cannot mask the next.
+  let probeSeq = 0;
+  const freshSale = async (who) => {
+    probeSeq++;
+    const key = `77000000-0000-0000-0000-0000000001${String(probeSeq).padStart(2, '0')}`;
+    const r = await asCommit(who, 'select public.post_pos_sale_plan_gated($1::jsonb) as res', [salePayload(key, 1500)]);
+    return r.ok ? r.rows[0].res.id ?? r.rows[0].res.invoice_id : null;
+  };
+  const voidProbe = async (who, invoiceId, token, key) => asCommit(who, 'select public.void_pos_sale_command($1::jsonb) as res',
+    [JSON.stringify({ business_id: biz, invoice_id: invoiceId, command_key: key, reason: 'rule probe',
+                      ...(token ? { approval_token: token } : {}) })]);
+  // Mint + authorise a live token for one invoice. Uses the real commands.
+  const mintAndAuthorise = async (invoiceId, requester, key) => {
+    const m = await asCommit(requester, 'select public.request_pos_approval($1,$2,$3,$4,$5) as res',
+      [biz, 'void_sale', invoiceId, 1500, 'rule probe']);
+    if (!m.ok) return { ok: false, code: m.code, message: m.message };
+    const token = m.rows[0].res.token;
+    const auth = await asCommit(MANAGER, 'select public.authorize_pos_approval($1) as res', [token]);
+    return auth.ok ? { ok: true, token, id: m.rows[0].res.id } : { ok: false, code: auth.code, message: auth.message };
+  };
+
+  // (i) A back-office writer and a reader, each holding a VALID token.
+  //     Both must be 42501, and the approval must still be unconsumed after.
+  for (const [label, who, role] of [['viewer', VIEWER, 'viewer'], ['accountant', ACCOUNTANT, 'accountant']]) {
+    const inv = await freshSale(CASHIER);
+    if (!inv) { bad(`${role} probe: could not create a sale to hold the token`, 'sale failed'); continue; }
+    const minted = await mintAndAuthorise(inv, CASHIER, `tok-${label}`);
+    if (!minted.ok) { bad(`${role} probe: could not mint+authorise a token`, `${minted.code}: ${minted.message}`); continue; }
+    const attempt = await voidProbe(who, inv, minted.token, `77000000-0000-0000-0000-0000000002${label === 'viewer' ? '01' : '02'}`);
+    check(`a ${role} holding a VALID token is refused 42501`, !attempt.ok && attempt.code === '42501',
+      `${attempt.code}: ${attempt.message}`);
+    // The token must not have been touched: this is what "42501 runs before token
+    // lookup" means, proven rather than asserted in prose.
+    const row = (await c.query('select consumed_at, consumed_by, authorized_at from public.pos_approvals where id=$1', [minted.id])).rows[0];
+    check(`the ${role}'s refusal did not consume the token`, row && row.consumed_at === null,
+      JSON.stringify(row));
+    // And it is still usable by someone the rule does admit -- proof it is a real,
+    // live token and the refusal was on access, not on token validity.
+    const cashierUses = await voidProbe(CASHIER, inv, minted.token, `77000000-0000-0000-0000-0000000002${label === 'viewer' ? '11' : '12'}`);
+    check(`the ${role}'s token is still live: a cashier can consume it afterwards`, cashierUses.ok === true,
+      cashierUses.ok ? '' : `${cashierUses.code}: ${cashierUses.message}`);
+  }
+
+  // (ii) The till roles: direct tier or token, per the confirmed rule.
+  for (const [role, who, direct] of [['sales_manager', SALES_MANAGER, false], ['branch_manager', BRANCH_MANAGER, false],
+                                     ['customer_service_rep', CS_REP, false]]) {
+    const inv = await freshSale(CASHIER);
+    if (!inv) { bad(`${role}: could not create a sale`, 'sale failed'); continue; }
+    const noToken = await voidProbe(who, inv, null, `77000000-0000-0000-0000-0000000003${role === 'sales_manager' ? '01' : role === 'branch_manager' ? '02' : '03'}`);
+    if (direct) {
+      check(`a ${role} voids directly (${role} is in the direct tier)`, noToken.ok === true,
+        noToken.ok ? '' : `${noToken.code}: ${noToken.message}`);
+    } else {
+      check(`a ${role} without a token is refused 22023 (token required)`,
+        !noToken.ok && noToken.code === '22023', `${noToken.code}: ${noToken.message}`);
+      const minted = await mintAndAuthorise(inv, who, `tok-${role}`);
+      if (!minted.ok) { bad(`${role}: could not mint+authorise a token`, `${minted.code}: ${minted.message}`); continue; }
+      const withToken = await voidProbe(who, inv, minted.token, `77000000-0000-0000-0000-0000000004${role === 'sales_manager' ? '01' : role === 'branch_manager' ? '02' : '03'}`);
+      check(`a ${role} WITH a manager-authorised token can void (till role, token path)`,
+        withToken.ok === true, withToken.ok ? '' : `${withToken.code}: ${withToken.message}`);
+    }
+  }
+
+  // ═══ 6c. TWO TILLS AT ONCE: NO GAPS, NO DUPLICATES ══════════════════════
+  //
+  // The numbering fix has to hold when two sales reserve at the same moment.
+  // _ledgr_reserve_pos_document_number increments on the businesses row, so the
+  // UPDATE takes a row lock; the second caller waits and gets the next integer
+  // rather than a duplicate or a gap. This proves it on two real connections
+  // rather than trusting the read of the function.
+  console.log('\n=== 6c. CONCURRENT RESERVATION ===');
+  {
+    const concurrent = 4;
+    const clients = [];
+    for (let i = 0; i < concurrent; i++) {
+      const cc = new Client({ host: '127.0.0.1', port: PORT, user: 'postgres', password: 'postgres', database: 'postgres' });
+      await cc.connect();
+      clients.push(cc);
+    }
+    // Each connection opens its own shift as the cashier, so the sales are
+    // concurrent but legal, then posts one sale.
+    const openShift = async (cc, i) => {
+      await cc.query('begin');
+      await cc.query("select set_config('request.jwt.claim.sub',$1,true), set_config('request.jwt.claim.role','authenticated',true)", [CASHIERS[i]]);
+      await cc.query('set local role authenticated');
+      const term = (await c.query("insert into public.pos_terminals (business_id,name,branch_id,code) values ($1,$2,$3,$4) returning id",
+        [biz, `Till C${i}`, branch, `TC${i}`])).rows[0].id;
+      const r = await cc.query('select public.open_pos_shift_command($1::jsonb) as res',
+        [JSON.stringify({ business_id: biz, terminal_id: term, command_key: `c-conc-open-${i}`, opening_cash: 1000 })]);
+      await cc.query('commit');
+      return { shift: r.rows[0].res.shift_id, terminal: term };
+    };
+    const before = Number((await c.query("select invoice_next_number from public.businesses where id=$1", [biz])).rows[0].invoice_next_number);
+    const sessions = [];
+    for (let i = 0; i < concurrent; i++) sessions.push(await openShift(clients[i], i));
+
+    const postSale = async (cc, i) => {
+      const { shift, terminal } = sessions[i];
+      const key = `77000000-0000-0000-0000-0000000005${String(i).padStart(2, '0')}`;
+      await cc.query('begin');
+      try {
+        await cc.query("select set_config('request.jwt.claim.sub',$1,true), set_config('request.jwt.claim.role','authenticated',true)", [CASHIERS[i]]);
+        await cc.query('set local role authenticated');
+        const r = await cc.query('select public.post_pos_sale_plan_gated($1::jsonb) as res', [JSON.stringify({
+          business_id: biz, terminal_id: terminal, client_key: key, receipt_number: `REC-C${i}`,
+          shift_id: shift, cash_sales: 1500, other_sales: 0, is_credit_sale: false,
+          customer: { name: 'Walk-in' },
+          invoice: {
+            contact_id: walkin, branch_id: branch, invoice_type: 'sales', status: 'paid',
+            issue_date: '2026-12-06', due_date: '2026-12-06',
+            currency: 'MWK', original_currency: 'MWK', exchange_rate: 1, original_amount: 1500,
+            functional_currency: 'MWK', functional_amount: 1500, subtotal: 1500,
+            discount_amount: 0, discount_percent: 0, taxable_amount: 1500, vat_amount: 0, wht_amount: 0,
+            total_amount: 1500, rate_date: '2026-12-06', rate_is_stale: false, created_by: 'cashier',
+          },
+          lines: [{ line_number: 1, description: 'Widget', quantity: 1, unit_price: 1500,
+                    discount_percent: 0, discount_amount: 0, tax_code: 'none', tax_rate: 0, tax_amount: 0,
+                    line_total: 1500, product_id: prod, location_id: loc }],
+          payments: [{ amount: 1500, payment_method: 'cash', currency: 'MWK', exchange_rate: 1,
+                       functional_amount: 1500, payment_date: '2026-12-06', client_key: key.slice(0, 34) + 'a2' }],
+        })]);
+        await cc.query('commit');
+        return { ok: true, number: r.rows[0].res.number };
+      } catch (e) {
+        await cc.query('rollback');
+        return { ok: false, code: e.code, message: (e.message || '').split('\n')[0] };
+      }
+    };
+
+    const results = await Promise.all(clients.map((cc, i) => postSale(cc, i)));
+    for (const cc of clients) { try { await cc.end(); } catch { /* closed */ } }
+
+    const okAll = results.every(r => r.ok);
+    check(`${concurrent} concurrent sales all complete`, okAll,
+      JSON.stringify(results.filter(r => !r.ok).slice(0, 2)));
+    if (okAll) {
+      const nums = results.map(r => r.number);
+      check('no two concurrent sales share a document number', new Set(nums).size === nums.length, nums.join(','));
+      // Gaps: the integers drawn must be contiguous from `before`.
+      const seq = nums.map(n => Number(String(n).split('-').pop())).sort((a, b) => a - b);
+      const contiguous = seq[0] === before && seq.every((v, i) => v === before + i);
+      check('concurrent reservations leave no gap in the sequence', contiguous, `before=${before} seq=${seq.join(',')}`);
+      const after = Number((await c.query("select invoice_next_number from public.businesses where id=$1", [biz])).rows[0].invoice_next_number);
+      check('the counter advanced exactly once per sale', after === before + concurrent, `${before} -> ${after}`);
+    }
   }
 
   // ═══ 7. THE REDUCTION DID NOT LEAK ══════════════════════════════════════
