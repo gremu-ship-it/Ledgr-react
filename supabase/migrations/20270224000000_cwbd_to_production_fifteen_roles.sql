@@ -80,6 +80,7 @@ DECLARE
   v_old_values jsonb := public._redact_audit_pii(p_old_values);
   v_new_values jsonb := public._redact_audit_pii(p_new_values);
   v_ip inet := public._audit_request_ip();
+  v_till_event_ok boolean;
 BEGIN
   IF v_user_id IS NULL THEN
     RAISE EXCEPTION 'You must be signed in.' USING errcode = '42501';
@@ -113,8 +114,14 @@ BEGIN
   -- Every other caller -- journal reversal, period close/unlock, back-office --
   -- holds the write tier and is unaffected.
   IF NOT public.can_write_business_data(p_business_id) THEN
-    IF p_event_type IS NULL OR p_event_type <> ALL (ARRAY['pos_sale', 'pos_refund', 'pos_void']) THEN
-      RAISE EXCEPTION 'The till may record pos_sale, pos_refund and pos_void audit entries only (got %).', coalesce(p_event_type, 'null')
+    -- The boolean is assigned first so the check is null-safe without an
+    -- "is null" test on the argument: `null = ANY(...)` is NULL, and an IF over
+    -- NULL would fall through and admit a null event type. coalesce on the
+    -- local, not on the parameter, also keeps the generated RPC signature at
+    -- `p_event_type: string` (the repo's type generator reads the body).
+    v_till_event_ok := p_event_type = ANY (ARRAY['pos_sale', 'pos_refund', 'pos_void']);
+    IF NOT coalesce(v_till_event_ok, false) THEN
+      RAISE EXCEPTION 'The till may record pos_sale, pos_refund and pos_void audit entries only (got %).', p_event_type
         USING errcode = '42501';
     END IF;
   END IF;
