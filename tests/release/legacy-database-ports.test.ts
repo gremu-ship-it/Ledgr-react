@@ -233,6 +233,12 @@ const contracts: Contract[] = [
     passMarker: 'RESULT production shape: 18 passed, 0 failed',
   },
   {
+    name: 'list_audit_event_types.test.js',
+    id: 'LEGACY.PORT.LIST-AUDIT-EVENT-TYPES',
+    expected: 'list_audit_event_types(uuid) is SECURITY INVOKER and STABLE, refuses a caller who may not read that audit log with 42501 rather than an empty array, is executable by authenticated and service_role and not by anon, and returns every event_type present in a business with more than 1,000 audit rows -- where a 1,000-row fetch of the column finds fewer, which is the reason the function exists. authenticated holds SELECT on audit_log as production grants, which an invoker function needs, while RLS stays enabled so the grant widens nothing.',
+    passMarker: 'LIST AUDIT EVENT TYPES TESTS COMPLETE: 32 passed, 0 failed',
+  },
+  {
     name: 'one_audit_event_writes.test.js',
     id: 'LEGACY.PORT.ONE-AUDIT-EVENT-WRITES',
     expected: 'After the full migration replay there is exactly ONE log_manual_audit_event, with the text signature, and the production-only uuid overload is gone; anon cannot execute it while authenticated and service_role can. The call the client actually makes — named notation, untyped literals, ids arriving as JSON strings — writes a row into uuid-typed audit_log.resource_id in the production shape, carrying the caller as a server-derived user_id, the user_email, an ip_address, an entry_hash and a prev_hash that links to its predecessor. Keys on the redaction list are masked while other content survives. A non-member is refused 42501 and a malformed resource id is refused 22023 rather than a driver-level 22P02. The POS sale, journal reversal and period close paths each reach the call and write their row in that shape, and every row this function writes links to the one before it.',

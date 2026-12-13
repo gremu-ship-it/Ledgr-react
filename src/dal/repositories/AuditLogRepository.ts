@@ -110,6 +110,42 @@ export class AuditLogRepository {
     }) as { user_id: string; user_email: string | null }[];
   }
 
+  /**
+   * Every event_type present in this business's audit rows.
+   *
+   * The Action filter used to be a hardcoded list of four values, which meant a
+   * row of any other shape — pos_sale, pos_refund, pos_void, period_locked,
+   * period_unlocked, the employee_* family, the healthcare events — could be
+   * read but never filtered for: selecting "All actions" and paging was the only
+   * way to find one.
+   *
+   * This calls a function rather than reading the column, and that is the whole
+   * point. `.select('event_type')` has no DISTINCT — PostgREST does not have one
+   * — so it transfers every matching row, and `max_rows` (1000) silently cuts
+   * the result off. Measured on production: the busiest business holds 19,924
+   * audit rows carrying 9 event types, and the first 1000 rows carry 6 of them.
+   * A row-fetching implementation would drop `UPDATE` and
+   * `journal_entry_reversed` from the filter and leave 7,740 rows unfilterable,
+   * with nothing in the UI to show it.
+   *
+   * The function is `security invoker`, so the caller's own RLS applies, and it
+   * refuses with 42501 rather than returning an empty array when the caller may
+   * not read that audit log — an empty list would be indistinguishable from a
+   * business with no audit rows.
+   *
+   * getDistinctResourceTypes and getDistinctUsers below still read columns and
+   * carry the same ceiling; they are follow-ups, not part of this change.
+   */
+  async getDistinctEventTypes(businessId: string): Promise<string[]> {
+    const { data, error } = await this.client.rpc('list_audit_event_types', {
+      p_business_id: businessId,
+    });
+
+    if (error) throw toRepositoryError('audit_log', error);
+
+    return (data ?? []) as string[];
+  }
+
   async getDistinctResourceTypes(businessId: string): Promise<string[]> {
     const { data, error } = await this.client
       .from('audit_log')

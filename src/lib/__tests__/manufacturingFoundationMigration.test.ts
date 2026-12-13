@@ -193,6 +193,9 @@ describe('manufacturing foundation migration contract', () => {
       // uuid one and every manual audit write raised 42804. Collapses them into
       // one, drops the production-only overload, and adds the id validation.
       '20270219000000',
+      // The Audit Log Action filter's event-type list: a function, not a
+      // PostgREST row fetch, because max_rows truncates the fetch to 1000 rows.
+      '20270221000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

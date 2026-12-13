@@ -49,6 +49,9 @@ const COMMAND_SUITES = [
   // 20270219000000 collapses two overloads into one and adds the id check; its
   // write must be proved in both column shapes.
   'one_audit_event_writes.test.js',
+  // 20270221000000's function is SECURITY INVOKER over audit_log, so its read
+  // path depends on the table grant and on RLS in both column shapes.
+  'list_audit_event_types.test.js',
 ];
 
 const suite = (name) => readFileSync(join(databaseDir, name), 'utf8');
@@ -322,7 +325,8 @@ test('the suites are the ones on disk', () => {
     && (n.endsWith('_command.test.js') || n === 'void_invoice_journal_resolution.test.js'
       || n === 'void_invoice_after_reversal.test.js'
       || n === 'dispatch_stock_transfer_atomically.test.js'
-      || n === 'one_audit_event_writes.test.js'));
+      || n === 'one_audit_event_writes.test.js'
+      || n === 'list_audit_event_types.test.js'));
   for (const name of COMMAND_SUITES) {
     assert.ok(onDisk.includes(name), `${name} is listed but does not exist`);
   }
