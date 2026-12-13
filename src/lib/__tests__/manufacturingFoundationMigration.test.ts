@@ -202,6 +202,12 @@ describe('manufacturing foundation migration contract', () => {
       // production's busiest business offers 6 of 9 event types and leaves
       // 7,740 of 19,924 rows unfilterable.
       '20270221000000',
+      // The till reserves its own invoice number, so a cashier's sale no longer
+      // dies on can_write_business_data.
+      '20270223000000',
+      // can_write_business_data moves to production's 15 roles; the POS paths
+      // that depended on it are re-gated on the till / the manager tier.
+      '20270224000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

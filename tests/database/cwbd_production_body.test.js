@@ -16,7 +16,21 @@
 //   stock_clerk  stock receipt -> stock movements/balances policies
 //   manager      POS reports   -> read path, no write involved
 //
-// If a workflow DOES break, the assertion fails and the summary says which.
+// THE FIRST OF THOSE WAS WRONG, AND THIS FILE USED TO ASSERT IT.
+//
+//   It checked can_operate_pos() and called the result "a cashier CAN complete a
+//   POS sale". can_operate_pos() is one of two gates a sale passes; the other is
+//   the document number, reserved through reserve_next_document_number() ->
+//   can_write_business_data(). Under production's 15-role body a cashier passed
+//   the first and died at the second with
+//   42501 You do not have permission to record invoice documents.
+//   The test could not see it because it never executed a sale.
+//
+//   That is fixed in 20270223000000 (the sale reserves through an internal
+//   helper with no client grants). The sale is now EXECUTED below, not inferred
+//   from a gate, and tests/database/pos_under_fifteen_role_body.test.js runs the
+//   whole till session -- open, sell, hold, resume, cash movement, close, void --
+//   as a cashier and as a manager.
 const EP = require('embedded-postgres').default;
 const { Client } = require('pg');
 const fs = require('fs');
@@ -148,14 +162,20 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     console.log('replay OK:', files.length, 'migrations');
 
     // ── 1. What the repository ships today ────────────────────────────────
+    // The REBUILT database now ships production's body, so this measures what a
+    // database built from these migrations actually has -- not the 18-role body
+    // the repository used to carry. The superset relationship is history, and is
+    // recorded below rather than asserted.
     const repoRoles = (await q(`select prosrc from pg_proc where proname='can_write_business_data'`)).rows[0].prosrc
       .match(/'([a-z_]+)'/g).map((x) => x.replace(/'/g, ''));
     console.log('\n=== 1. ROLE SETS ===');
-    console.log('  repository (18):', repoRoles.join(', '));
-    const extra = repoRoles.filter((r) => !['owner', 'admin', 'accountant', 'supervisor', 'data_entry', 'inventory_manager', 'sales_clerk', 'purchasing_officer', 'warehouse_worker', 'sales_manager', 'customer_service_rep', 'tax_compliance_officer', 'treasury_manager', 'asset_manager', 'branch_manager'].includes(r));
-    console.log('  production (15): the above minus', extra.join(', '));
-    check('the repository is a strict superset of production', extra.length === 3, JSON.stringify(extra));
-    check('the three extra roles are exactly cashier, manager, stock_clerk',
+    console.log('  a database built from these migrations:', repoRoles.length, 'roles —', repoRoles.join(', '));
+    const PREVIOUSLY_EXTRA = ['cashier', 'manager', 'stock_clerk'];
+    const extra = PREVIOUSLY_EXTRA.filter((r) => !repoRoles.includes(r));
+    console.log('  the three roles this decision removed:', extra.join(', '));
+    check('a repository-built database now carries production\'s 15 roles, not 18',
+      repoRoles.length === 15 && extra.length === 3, `${repoRoles.length} roles`);
+    check('the three removed roles are exactly cashier, manager, stock_clerk',
       JSON.stringify(extra.sort()) === JSON.stringify(['cashier', 'manager', 'stock_clerk']), JSON.stringify(extra));
 
     // ── 2. Install production's body ──────────────────────────────────────
@@ -245,9 +265,66 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     console.log('  NOTE  can_operate_pos          :', JSON.stringify(canSell));
     console.log('  NOTE  can_write_business_data  :', JSON.stringify(canWrite));
 
-    // POS sale: gated by can_operate_pos only.
-    check('a cashier CAN complete a POS sale (can_operate_pos admits the till role)',
-      canSell.cashier === true);
+    // POS sale: EXECUTED, not inferred.
+    //
+    // This used to assert "can_operate_pos is true, therefore a cashier can
+    // sell". It cannot sell, and this file could not tell, because a sale
+    // passes a second gate -- the document number -- that a gate check never
+    // reaches. The assertion below runs the command. Under the 15-role body
+    // without 20270223000000 it fails with 42501 and this line goes red; with
+    // it, the sale completes.
+    const saleRan = await (async () => {
+      const invoice = JSON.stringify({
+        business_id: BIZ,
+        customer: { name: 'Walk-in' },
+        invoice: {
+          contact_id: null, invoice_type: 'sales', status: 'paid',
+          issue_date: '2026-12-06', due_date: '2026-12-06',
+          currency: 'MWK', original_currency: 'MWK', exchange_rate: 1, original_amount: 100,
+          functional_currency: 'MWK', functional_amount: 100, subtotal: 100,
+          discount_amount: 0, discount_percent: 0, taxable_amount: 100,
+          vat_amount: 0, wht_amount: 0, total_amount: 100,
+          rate_date: '2026-12-06', rate_is_stale: false, created_by: 'cashier',
+        },
+        lines: [{
+          line_number: 1, description: 'Test', quantity: 1, unit_price: 100,
+          discount_percent: 0, discount_amount: 0, tax_code: 'none', tax_rate: 0,
+          tax_amount: 0, line_total: 100,
+        }],
+        payments: [{
+          amount: 100, payment_method: 'cash', currency: 'MWK', exchange_rate: 1,
+          functional_amount: 100, payment_date: '2026-12-06',
+        }],
+      });
+      // A POS sale needs a retail business on a paid tier and an open shift;
+      // those are setup, not permissions, and are established the same way
+      // tests/database/pos_under_fifteen_role_body.test.js does.
+      await q(`select set_config('request.jwt.claim.role','service_role',false)`);
+      await q(`update public.businesses set operating_models = array['RETAIL'], plan_tier='growth', plan_expires_at='2099-01-01'::date where id=$1`, [BIZ]);
+      await q(`select set_config('request.jwt.claim.role','',false)`);
+      let branchId = (await q(`select id from public.branches where business_id=$1 limit 1`, [BIZ])).rows[0]?.id;
+      if (!branchId) {
+        branchId = (await q(`insert into public.branches (business_id,name,code) values ($1,'Main','MAIN') returning id`, [BIZ])).rows[0].id;
+      }
+      // The cashier must hold the terminal's branch (R08).
+      await q(`update public.business_users set branch_id=$1 where business_id=$2 and user_id=$3`, [branchId, BIZ, CASHIER]);
+      const term = (await q(
+        `insert into public.pos_terminals (business_id,name,branch_id,code)
+         values ($1,'T',$2,'T1') returning id`, [BIZ, branchId])).rows[0]?.id;
+      const openShift = await runAs(CASHIER, 'select public.open_pos_shift_command($1::jsonb) as res',
+        [JSON.stringify({ business_id: BIZ, terminal_id: term, command_key: 'cwbd-open-1', opening_cash: 1000 })], true);
+      const shiftId = openShift.ok ? openShift.rows[0].res.shift_id : null;
+      const retryInvoice = JSON.parse(invoice);
+      retryInvoice.terminal_id = term;
+      retryInvoice.shift_id = shiftId;
+      retryInvoice.client_key = '76000000-0000-0000-0000-0000000000zz'.replace('zz', 'a9');
+      const r = await runAs(CASHIER, 'select public.post_pos_sale_plan_gated($1::jsonb) as res',
+        [JSON.stringify(retryInvoice)]);
+      return r;
+    })();
+    check('a cashier CAN complete a POS sale (the command was executed, not inferred)',
+      saleRan.ok === true,
+      saleRan.ok ? '' : `${saleRan.code}: ${saleRan.message}`);
     check('the POS gate is independent of can_write_business_data (which refuses the cashier here)',
       canSell.cashier === true && canWrite.cashier === false);
 

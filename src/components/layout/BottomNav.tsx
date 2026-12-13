@@ -233,7 +233,16 @@ export function BottomNav() {
   //                          invoice" away from a stock clerk, matching
   //                          20260922000000_pos_role_write_scope.sql. A role
   //                          with no action left gets no FAB at all.
-  const canQuickAdd = (path: string) => canWrite && allowedForRole(path);
+  // A till role writes sales through its own authority (can_operate_pos), not
+  // through the master-data write tier — canWrite is false for a cashier now
+  // that can_write_business_data carries production's 15 roles, but the till
+  // must keep its "New invoice" action. Gating the POS/income actions on
+  // canWrite would have hidden the one button a cashier exists to press, while
+  // everything else stays behind both gates.
+  const TILL_WRITE_ROLES = ['cashier', 'manager', 'stock_clerk'];
+  const isTillWriter = TILL_WRITE_ROLES.includes(role ?? '');
+  const mayWrite = canWrite || isTillWriter;
+  const canQuickAdd = (path: string) => mayWrite && allowedForRole(path);
   const canCreateInvoice = !isClinicalWorkspace && canQuickAdd('/income');
   const canRecordIncome = !isClinicalWorkspace && canQuickAdd('/income');
   const canRecordExpense = canQuickAdd('/expenses');

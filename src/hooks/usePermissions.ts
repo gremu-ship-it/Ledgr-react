@@ -411,7 +411,10 @@ export function usePermissions(): Permissions {
     case 'cashier':
       return {
         canRead: true,
-        canWrite: true,
+        // NOT a master-data writer: can_write_business_data lists production's
+        // 15 roles and this is not one of them. The till's authority is
+        // can_operate_pos, which is checked by the POS commands themselves.
+        canWrite: false,
         canDelete: false,
         canManageUsers: false,
         canManageBilling: false,
@@ -428,7 +431,10 @@ export function usePermissions(): Permissions {
     case 'manager':
       return {
         canRead: true,
-        canWrite: true,
+        // NOT a master-data writer: can_write_business_data lists production's
+        // 15 roles and this is not one of them. The till's authority is
+        // can_operate_pos, which is checked by the POS commands themselves.
+        canWrite: false,
         canDelete: false,
         canManageUsers: false,
         canManageBilling: false,
@@ -445,7 +451,10 @@ export function usePermissions(): Permissions {
     case 'stock_clerk':
       return {
         canRead: true,
-        canWrite: true,
+        // NOT a master-data writer: can_write_business_data lists production's
+        // 15 roles and this is not one of them. The till's authority is
+        // can_operate_pos, which is checked by the POS commands themselves.
+        canWrite: false,
         canDelete: false,
         canManageUsers: false,
         canManageBilling: false,

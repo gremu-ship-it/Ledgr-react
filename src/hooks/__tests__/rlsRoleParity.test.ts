@@ -23,6 +23,15 @@ const MIGRATION = resolve(
   REPO_ROOT,
   'supabase/migrations/20260728000008_role_aware_master_data_rls.sql',
 );
+
+// The 18-role can_write_business_data in MIGRATION is SUPERSEDED. 20270224000000
+// replaces it with production's 15-role body, and that is what a database
+// actually runs, so the PARITY assertion reads this file. Reading the old one
+// would let it pass while checking a body nothing installs.
+const WRITE_BODY_MIGRATION = resolve(
+  REPO_ROOT,
+  'supabase/migrations/20270224000000_cwbd_to_production_fifteen_roles.sql',
+);
 const LADDER_MIGRATION = resolve(
   REPO_ROOT,
   'supabase/migrations/20260728000009_role_aware_user_has_role.sql',
@@ -80,13 +89,15 @@ function uiWriteRoles(): string[] {
 
 /** Roles listed inside can_write_business_data() in the migration. */
 function sqlWriteRoles(): string[] {
-  const sql = readFileSync(MIGRATION, 'utf8');
+  const sql = readFileSync(WRITE_BODY_MIGRATION, 'utf8');
   const fnStart = sql.indexOf('function public.can_write_business_data');
   expect(fnStart, 'can_write_business_data not found in migration').toBeGreaterThan(-1);
 
   const listStart = sql.indexOf('bu.role::text in (', fnStart);
-  const listEnd = sql.indexOf('Deliberately absent', listStart);
-  expect(listStart).toBeGreaterThan(-1);
+  expect(listStart, 'no role list in the migration body').toBeGreaterThan(-1);
+  // The list ends at the first ')' after the opening one -- the new body has no
+  // "Deliberately absent" trailer to search for.
+  const listEnd = sql.indexOf(')', listStart + 'bu.role::text in ('.length);
   expect(listEnd).toBeGreaterThan(listStart);
 
   return [...sql.slice(listStart, listEnd).matchAll(/'([a-z_]+)'/g)]
