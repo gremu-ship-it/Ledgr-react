@@ -98,6 +98,27 @@ BEGIN
       USING errcode = '42501';
   END IF;
 
+  -- A caller who reaches this function ONLY through the till -- i.e. the till
+  -- gate is true and the master-data write tier is not -- may write the three
+  -- entries the till itself produces. Nobody else's history.
+  --
+  -- Without this a cashier could write any event type the table accepts:
+  -- 'period_locked', 'journal_entry_reversed', an 'invoice_voided' against a
+  -- document they never touched. The row is hash-chained and permanent, and the
+  -- audit trail is the record of who did what, so the authority to append to it
+  -- must not exceed the authority to act.
+  --
+  -- The three are exactly the till's own writes (src/services/posService.ts):
+  --   pos_sale   1000    pos_refund 1380    pos_void 1495
+  -- Every other caller -- journal reversal, period close/unlock, back-office --
+  -- holds the write tier and is unaffected.
+  IF NOT public.can_write_business_data(p_business_id) THEN
+    IF p_event_type IS NULL OR p_event_type <> ALL (ARRAY['pos_sale', 'pos_refund', 'pos_void']) THEN
+      RAISE EXCEPTION 'The till may record pos_sale, pos_refund and pos_void audit entries only (got %).', coalesce(p_event_type, 'null')
+        USING errcode = '42501';
+    END IF;
+  END IF;
+
   -- audit_log.resource_id is uuid on production and text in this repository.
   -- Validate once, in words: a malformed id must not surface as a driver-level
   -- 22P02, and it must not enter the chain, which is hashed over the raw text so

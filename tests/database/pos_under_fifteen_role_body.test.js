@@ -289,6 +289,43 @@ async function main() {
   check("A CASHIER'S TILL CAN STILL WRITE ITS OWN AUDIT ROW", auditWrite.ok === true,
     auditWrite.ok ? '' : `${auditWrite.code}: ${auditWrite.message}`);
 
+  // The audit writer admits the till, but only for the till's own event types.
+  // A cashier appending 'period_locked' would be a permanent, hash-chained claim
+  // about an accounting period they cannot even lock.
+  const cashierPeriodAudit = await asCommit(CASHIER,
+    `select public.log_manual_audit_event(
+       p_business_id := $1, p_event_type := 'period_locked', p_resource_type := 'accounting_periods',
+       p_resource_id := $2, p_resource_ref := 'FY 2026')`,
+    [biz, (await c.query('select id from public.invoices where business_id=$1 and pos_shift_id is not null limit 1', [biz])).rows[0]?.id ?? null]);
+  check('a cashier CANNOT write a period_locked audit entry',
+    !cashierPeriodAudit.ok && cashierPeriodAudit.code === '42501',
+    `${cashierPeriodAudit.code}: ${cashierPeriodAudit.message}`);
+
+  const cashierJournalAudit = await asCommit(CASHIER,
+    `select public.log_manual_audit_event(
+       p_business_id := $1, p_event_type := 'journal_entry_reversed', p_resource_type := 'journal_entries',
+       p_resource_id := $2)`,
+    [biz, (await c.query('select id from public.invoices where business_id=$1 and pos_shift_id is not null limit 1', [biz])).rows[0]?.id ?? null]);
+  check('a cashier CANNOT write a journal_entry_reversed audit entry',
+    !cashierJournalAudit.ok && cashierJournalAudit.code === '42501',
+    `${cashierJournalAudit.code}: ${cashierJournalAudit.message}`);
+
+  const cashierRefundAudit = await asCommit(CASHIER,
+    `select public.log_manual_audit_event(
+       p_business_id := $1, p_event_type := 'pos_refund', p_resource_type := 'invoices',
+       p_resource_id := $2, p_resource_ref := 'REC-REFUND-CHECK')`,
+    [biz, (await c.query('select id from public.invoices where business_id=$1 and pos_shift_id is not null limit 1', [biz])).rows[0]?.id ?? null]);
+  check('a cashier CAN still write a pos_refund audit entry (the till keeps its own record)',
+    cashierRefundAudit.ok === true, cashierRefundAudit.ok ? '' : `${cashierRefundAudit.code}: ${cashierRefundAudit.message}`);
+
+  const ownerPeriodAudit = await asCommit(OWNER,
+    `select public.log_manual_audit_event(
+       p_business_id := $1, p_event_type := 'period_locked', p_resource_type := 'accounting_periods',
+       p_resource_id := $2, p_resource_ref := 'FY 2026')`,
+    [biz, (await c.query('select id from public.invoices where business_id=$1 and pos_shift_id is not null limit 1', [biz])).rows[0]?.id ?? null]);
+  check('an owner CAN still write a period_locked audit entry (back-office unaffected)',
+    ownerPeriodAudit.ok === true, ownerPeriodAudit.ok ? '' : `${ownerPeriodAudit.code}: ${ownerPeriodAudit.message}`);
+
   // Idempotent replay.
   const replay = await asCommit(CASHIER, 'select public.post_pos_sale_plan_gated($1::jsonb) as res',
     [salePayload('77000000-0000-0000-0000-0000000000a1', 1500)]);
