@@ -124,23 +124,40 @@ export class AuditLogRepository {
    * deduplicated here. PostgREST has no DISTINCT, and a grouped view would have
    * to be a migration.
    */
+  /**
+   * Every event_type present in this business's audit rows.
+   *
+   * The Action filter used to be a hardcoded list of four values, so a row of
+   * any other shape — pos_sale, pos_refund, pos_void, period_locked,
+   * period_unlocked, the employee_* family, the healthcare events — could be
+   * read but never filtered for.
+   *
+   * This calls a function rather than reading the column, and that is the whole
+   * point. `.select('event_type')` has no DISTINCT — PostgREST does not have
+   * one — so it transfers every matching row, and `max_rows` (1000 in
+   * supabase/config.toml) silently cuts the result off. Measured on production:
+   * the busiest business holds 19,924 audit rows carrying 9 event types, and
+   * the first 1000 rows carry 6. A row-fetching implementation drops `UPDATE`
+   * and `journal_entry_reversed` from the filter — two of the four values the
+   * old hardcoded list did offer — and leaves 7,740 rows unfilterable, with
+   * nothing in the UI to show it.
+   *
+   * The function is `security invoker`, so the caller's own RLS applies, and it
+   * refuses with 42501 rather than returning an empty array when the caller may
+   * not read that audit log — an empty list must keep meaning "no audit rows",
+   * never "not allowed".
+   *
+   * getDistinctResourceTypes and getDistinctUsers below still read columns and
+   * carry the same ceiling; they are follow-ups, not part of this change.
+   */
   async getDistinctEventTypes(businessId: string): Promise<string[]> {
-    const { data, error } = await this.client
-      .from('audit_log')
-      .select('event_type')
-      .eq('business_id', businessId)
-      .order('event_type', { ascending: true });
+    const { data, error } = await this.client.rpc('list_audit_event_types', {
+      p_business_id: businessId,
+    });
 
     if (error) throw toRepositoryError('audit_log', error);
 
-    const seen = new Set<string>();
-    return (data ?? [])
-      .map((r) => r.event_type)
-      .filter((t): t is string => {
-        if (!t || seen.has(t)) return false;
-        seen.add(t);
-        return true;
-      });
+    return (data ?? []) as string[];
   }
 
   async getDistinctResourceTypes(businessId: string): Promise<string[]> {

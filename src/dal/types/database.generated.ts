@@ -15565,6 +15565,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: { out_business_id: string; out_business_name: string; out_trading_name: string; out_email: string; out_phone: string; out_plan_tier: string; out_created_at: string; out_owner_emails: string; out_owner_names: string }[]
       }
+      list_audit_event_types: {
+        Args: { p_business_id: string | null }
+        Returns: string[]
+      }
       list_partner_admins: {
         Args: { p_partner_id: string }
         Returns: { out_user_id: string; out_email: string; out_name: string; out_role: string; out_created_at: string }[]

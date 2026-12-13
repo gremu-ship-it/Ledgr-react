@@ -197,6 +197,11 @@ describe('manufacturing foundation migration contract', () => {
       // production's; this pins that as an assertion instead of replacing a
       // body with an identical one.
       '20270220000000',
+      // The Audit Log Action filter's event-type list. A function, not a
+      // PostgREST row fetch: max_rows truncates a fetch to 1,000 rows, which on
+      // production's busiest business offers 6 of 9 event types and leaves
+      // 7,740 of 19,924 rows unfilterable.
+      '20270221000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);
