@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { supabase } from '@/lib/supabase';
-import { AuditLogRepository } from '@/dal/repositories/AuditLogRepository';
+import { AuditExportIncompleteError, AuditLogRepository } from '@/dal/repositories/AuditLogRepository';
 import { PermissionGate } from '@/components/rbac/PermissionGate';
 import { pushAuditChainWarning, pushAuditVerified } from '@/lib/notifications';
 import type { AuditLogEntry, ChainVerificationResult } from '@/dal/repositories/AuditLogRepository';
@@ -414,8 +414,12 @@ export function AuditLogPage() {
     let exp;
     try {
       exp = await fetchExport();
-    } catch {
-      setExportError('Could not build the export. Nothing was downloaded — the file would have been incomplete.');
+    } catch (err) {
+      // A verification failure explains itself (it names the count or the
+      // checksum that did not match); anything else is generic.
+      setExportError(err instanceof AuditExportIncompleteError
+        ? err.message
+        : 'Could not build the export. Nothing was downloaded — the file would have been incomplete.');
       setExporting(null);
       return;
     }
@@ -530,8 +534,12 @@ export function AuditLogPage() {
     let exp;
     try {
       exp = await fetchExport();
-    } catch {
-      setExportError('Could not build the export. Nothing was downloaded — the file would have been incomplete.');
+    } catch (err) {
+      // A verification failure explains itself (it names the count or the
+      // checksum that did not match); anything else is generic.
+      setExportError(err instanceof AuditExportIncompleteError
+        ? err.message
+        : 'Could not build the export. Nothing was downloaded — the file would have been incomplete.');
       setExporting(null);
       return;
     }

@@ -157,14 +157,14 @@ async function main() {
   check('audit_log_platform_admin_read survives (NOT redundant -- a platform admin need not be a member)',
     policies.some(p => p.policyname === 'audit_log_platform_admin_read'));
 
-  const grants = (await c.query(
+  const tableGrants = (await c.query(
     `select string_agg(privilege_type, ',' order by privilege_type) as privs
        from information_schema.role_table_grants
       where table_schema='public' and table_name='audit_log' and grantee='authenticated'`)).rows[0];
-  note(`authenticated privileges on audit_log: ${grants.privs}`);
-  check('authenticated can still SELECT audit_log', (grants.privs || '').split(',').includes('SELECT'));
+  note(`authenticated privileges on audit_log: ${tableGrants.privs}`);
+  check('authenticated can still SELECT audit_log', (tableGrants.privs || '').split(',').includes('SELECT'));
   check('authenticated holds NO write privilege on audit_log',
-    !/INSERT|UPDATE|DELETE|TRUNCATE/.test(grants.privs || ''), grants.privs);
+    !/INSERT|UPDATE|DELETE|TRUNCATE/.test(tableGrants.privs || ''), tableGrants.privs);
 
   // ═══ 2. THE LOCKDOWN DID NOT BREAK AUDITING ══════════════════════════════
   console.log('\n=== 2. AN AUDITED WRITE BY EVERY ROLE STILL SUCCEEDS ===');
@@ -233,8 +233,8 @@ async function main() {
     }
   }
 
-  // ═══ 4. THE EXPORT: EVERY ROW, TRUE COUNT, CHECKSUM ══════════════════════
-  console.log('\n=== 4. THE EXPORT RETURNS EVERY MATCHING ROW ===');
+  // ═══ 4. THE EXPORT: THE HEAD IS ONE ROW, THE PAGES ARE BOUNDED ═══════════
+  console.log('\n=== 4. THE EXPORT IS PAGED, AND COMPLETENESS IS CHECKED ===');
 
   // Seed inside a service_role context so the volume tests are not gated by the
   // writer's role rules. These are fixtures, not the audit path under test.
@@ -249,100 +249,198 @@ async function main() {
     await c.query("select set_config('request.jwt.claim.role','',false)");
   };
 
-  const exportAs = async (uid, params) => {
-    const r = await as(uid,
-      `select * from public.export_audit_log($1,$2,$3,$4,$5,$6,$7)`,
-      [biz, ...params]);
-    return r;
-  };
+  // FILTERS is the all-null 6-tuple the head and every page share.
+  const FILTERS = [null, null, null, null, null, null];
 
-  // (a) A viewer/auditor gate: a role that cannot read cannot export.
-  const cashierExport = await exportAs(CASHIER, [null, null, null, null, null, null]);
-  check('a cashier cannot export the audit log (42501)', cashierExport.ok === false && cashierExport.code === '42501',
-    `${cashierExport.code}: ${cashierExport.message}`);
-
-  // (b) Just over one page of 50.
-  await seed(60, 'sixty');
-  const sixty = await exportAs(AUDITOR, [null, null, null, null, null, null]);
-  check('the export runs for an auditor', sixty.ok === true, sixty.ok ? '' : `${sixty.code}: ${sixty.message}`);
-  if (sixty.ok) {
-    const rows = sixty.rows;
-    const declared = Number(rows[0].matches);
-    check('60-row export returns more than one page of rows (>50)', rows.length > 50, String(rows.length));
-    check('every returned row declares the same true match count',
-      rows.every(r => Number(r.matches) === declared), `${declared} vs ${rows.map(r=>r.matches).join(',')}`);
-    check('the declared count equals the number of rows actually returned',
-      declared === rows.length, `declared ${declared}, returned ${rows.length}`);
-    check('rows come back oldest-first (id ascending)',
-      rows.every((r, i) => i === 0 || Number(rows[i - 1].id) < Number(r.id)));
-  }
-
-  // (c) Over PostgREST's 1,000-row cap.
-  await seed(1200, 'twelvehundred');
-  const big = await exportAs(AUDITOR, [null, null, null, null, null, null]);
-  if (big.ok) {
-    const rows = big.rows;
-    const declared = Number(rows[0].matches);
-    note(`export with 1,200+ seeded rows: declared ${declared}, returned ${rows.length}`);
-    check('a >1,000-row export returns every row (PostgREST max_rows is not a ceiling here)',
-      rows.length > 1000, String(rows.length));
-    check('nothing is truncated: declared count equals returned rows at >1,000',
-      declared === rows.length, `declared ${declared}, returned ${rows.length}`);
-
-    // The checksum must cover every exported row and recompute independently.
-    // The canonical form the SQL digest uses. A consumer holding only the CSV
-    // must be able to reproduce the digest, so this is a documented format, not
-    // whatever the driver happens to render.
-    // The export hands back the exact string it hashed, so reproducing the
-    // digest needs no timestamp parsing at all -- which is the point.
+  // Mirror of the repository's exportAll: head, then keyset pages bounded by the
+  // head's watermark, then the two completeness checks. This is deliberately
+  // the client's logic re-expressed against raw SQL, because the defect being
+  // fixed lived in the gap between "the SQL returns everything" and "what the
+  // client ends up holding".
+  const PAGE = 500;
+  const exportAll = async (uid) => {
+    const head = await as(uid, 'select * from public.export_audit_log_head($1,$2,$3,$4,$5,$6,$7)', [biz, ...FILTERS]);
+    if (!head.ok) return head;
+    const h = head.rows[0];
+    const matches = Number(h.matches);
+    const lastId = h.last_id === null ? null : Number(h.last_id);
+    const rows = [];
+    let after = null;
+    for (let i = 0; i < Math.ceil(matches / PAGE) + 2; i++) {
+      const pg = await as(uid,
+        'select * from public.export_audit_log_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+        [biz, ...FILTERS, after, lastId, PAGE]);
+      if (!pg.ok) return pg;
+      if (pg.rows.length === 0) break;
+      rows.push(...pg.rows);
+      const last = Number(pg.rows[pg.rows.length - 1].id);
+      if (pg.rows.length < PAGE) break;
+      after = last;
+    }
     const rowLine = (r) => [String(r.id), r.occurred_at_utc ?? '', r.event_type ?? '',
       r.resource_type ?? '', r.resource_id ?? '', r.user_id ?? '', r.entry_hash ?? ''].join('\u0001');
-    const recompute = crypto.createHash('sha256').update(rows.map(rowLine).join('\n')).digest('hex');
-    note(`declared checksum ${rows[0].content_sha256}`);
-    note(`recomputed from CSV-equivalent rows ${recompute}`);
-    check('the export declares a checksum', !!rows[0].content_sha256);
-    check('the declared checksum is EXACTLY reproducible from the exported rows',
-      recompute === rows[0].content_sha256, `declared ${rows[0].content_sha256}, recomputed ${recompute}`);
-    // The DB digest uses postgres's timestamptz::text rendering; we compare
-    // coverage rather than format by checking the digest changes when one row is
-    // excluded, which is what "over the full export" has to mean.
-    const digestOf = (subset) =>
-      crypto.createHash('sha256').update(subset.map(rowLine).join('\n')).digest('hex');
-    check('dropping one row changes the recomputed checksum (the digest covers every row)',
-      digestOf(rows) !== digestOf(rows.slice(1)));
-    // And the declared digest is stable across two calls over the same set.
-    const again = await exportAs(AUDITOR, [null, null, null, null, null, null]);
-    check('the declared checksum is stable across repeated exports',
-      again.ok && again.rows[0].content_sha256 === rows[0].content_sha256,
-      again.ok ? `${again.rows[0].content_sha256} vs ${rows[0].content_sha256}` : again.code);
+    const digest = crypto.createHash('sha256').update(rows.map(rowLine).join('\n')).digest('hex');
+    return { ...head, rows, matches, lastId, firstId: h.first_id, declared: String(h.content_sha256), digest };
+  };
+
+  // (a) A role that cannot read cannot export — the head or a page.
+  const cashierHead = await as(CASHIER, 'select * from public.export_audit_log_head($1,$2,$3,$4,$5,$6,$7)', [biz, ...FILTERS]);
+  check('a cashier cannot read the export head (42501, not an empty export)',
+    cashierHead.ok === false && cashierHead.code === '42501',
+    `${cashierHead.code}: ${cashierHead.message}`);
+  const cashierPage = await as(CASHIER,
+    'select * from public.export_audit_log_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+    [biz, ...FILTERS, null, null, PAGE]);
+  check('a cashier cannot page the export (42501, not an empty page)',
+    cashierPage.ok === false && cashierPage.code === '42501',
+    `${cashierPage.code}: ${cashierPage.message}`);
+  check('the removed one-shot export is gone (no export_audit_log function)',
+    (await c.query("select count(*)::int n from pg_proc p join pg_namespace n2 on n2.oid=p.pronamespace where n2.nspname='public' and p.proname='export_audit_log'")).rows[0].n === 0);
+
+  // (a2) The grant boundary, checked at run time as well as in the migration's
+  //      post-check: anon (and therefore anyone unauthenticated) cannot reach
+  //      any export helper at all -- the refusal is at the door, not inside the
+  //      42501 guard.
+  const exportFns = ['export_audit_log_head', 'export_audit_log_page',
+    '_ledgr_audit_export_digest', '_ledgr_audit_export_row_line', '_ledgr_audit_export_matching'];
+  const exportGrants = (await c.query(
+    `select p.proname,
+            has_function_privilege('anon',           p.oid, 'EXECUTE') as anon_can,
+            has_function_privilege('authenticated',  p.oid, 'EXECUTE') as auth_can,
+            has_function_privilege('service_role',   p.oid, 'EXECUTE') as service_can,
+            exists (select 1 from aclexplode(p.proacl) a
+                     where a.grantee = 0 and a.privilege_type = 'EXECUTE') as public_can
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname = any($1)`, [exportFns])).rows;
+  check('every export helper is found (5 functions)',
+    exportGrants.length === 5, exportGrants.map(g => g.proname).join(','));
+  check('no export helper is executable by anon',
+    exportGrants.every(g => g.anon_can === false),
+    exportGrants.filter(g => g.anon_can).map(g => g.proname).join(','));
+  check('no export helper is executable by PUBLIC',
+    exportGrants.every(g => g.public_can === false),
+    exportGrants.filter(g => g.public_can).map(g => g.proname).join(','));
+  check('every export helper is executable by authenticated and service_role, and only those',
+    exportGrants.every(g => g.auth_can === true && g.service_can === true),
+    exportGrants.filter(g => !g.auth_can || !g.service_can).map(g => g.proname).join(','));
+
+  // (b) The head is a SINGLE ROW whatever the log size — the property that makes
+  //     PostgREST's max_rows unreachable for it. 1,260 rows must still be one.
+  await seed(60, 'sixty');
+  await seed(1200, 'twelvehundred');
+  const big = await exportAll(AUDITOR);
+  if (!big.ok) {
+    bad('the export runs for an auditor', `${big.code}: ${big.message}`);
   } else {
-    bad('the >1,000-row export runs', `${big.code}: ${big.message}`);
+    note(`export: declared ${big.matches}, downloaded ${big.rows.length} in ${Math.ceil(big.matches / PAGE)} page(s)`);
+    check('the head is exactly one row for a 1,260-row log (max_rows cannot clip it)',
+      big.rows.length >= 0 && (await as(AUDITOR, 'select * from public.export_audit_log_head($1,$2,$3,$4,$5,$6,$7)', [biz, ...FILTERS])).rows.length === 1);
+    check('the export spans more than PostgREST max_rows (1,000)',
+      big.matches > 1000, String(big.matches));
+    check('every declared row is downloaded (received == declared)', 
+      big.rows.length === big.matches, `declared ${big.matches}, received ${big.rows.length}`);
+    check('the downloaded rows recompute to the declared checksum EXACTLY',
+      big.digest === big.declared, `declared ${big.declared}, recomputed ${big.digest}`);
+    check('rows come back oldest-first (id ascending, keyset order)',
+      big.rows.every((r, i) => i === 0 || Number(big.rows[i - 1].id) < Number(r.id)));
+    check('the page size is respected (no page exceeds 500)',
+      (await as(AUDITOR,
+        'select * from public.export_audit_log_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+        [biz, ...FILTERS, null, big.lastId, PAGE])).rows.length <= PAGE);
+
+    // A dropped row must change the digest: that is what "covers every row" means.
+    const rowLine = (r) => [String(r.id), r.occurred_at_utc ?? '', r.event_type ?? '',
+      r.resource_type ?? '', r.resource_id ?? '', r.user_id ?? '', r.entry_hash ?? ''].join('\u0001');
+    const digestOf = (subset) => crypto.createHash('sha256').update(subset.map(rowLine).join('\n')).digest('hex');
+    check('dropping one row changes the digest (it covers every row)',
+      digestOf(big.rows) !== digestOf(big.rows.slice(1)));
+
+    // THE DEFECT ITSELF: what a max_rows-limited reader would have received is
+    // NOT the export, and must be refused rather than written.
+    const clipped = big.rows.slice(0, 1000);
+    check('a 1,000-row truncation of a 1,260-row export fails the count check (refused, not written)',
+      clipped.length !== big.matches, `truncated ${clipped.length} vs declared ${big.matches}`);
+    check('and a truncation is caught by the checksum even if the count were believed',
+      digestOf(clipped) !== big.declared);
   }
 
-  // (d) Filters are applied server-side, and the count reflects the filter.
-  const filtered = await exportAs(AUDITOR, [null, null, null, null, 'pos_sale', null]);
-  if (filtered.ok) {
+  // (c) The watermark: a row inserted mid-export cannot leak into the pages and
+  //     make a correct export fail its own check.
+  if (big.ok) {
+    const head = await as(AUDITOR, 'select * from public.export_audit_log_head($1,$2,$3,$4,$5,$6,$7)', [biz, ...FILTERS]);
+    const wm = Number(head.rows[0].last_id);
+    const declared = Number(head.rows[0].matches);
+    const firstPage = await as(AUDITOR,
+      'select * from public.export_audit_log_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+      [biz, ...FILTERS, null, wm, PAGE]);
+    await seed(5, 'inserted-mid-export');
+    const rest = [];
+    let after = Number(firstPage.rows[firstPage.rows.length - 1].id);
+    for (;;) {
+      const pg = await as(AUDITOR,
+        'select * from public.export_audit_log_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+        [biz, ...FILTERS, after, wm, PAGE]);
+      if (!pg.ok || pg.rows.length === 0) break;
+      rest.push(...pg.rows);
+      after = Number(pg.rows[pg.rows.length - 1].id);
+      if (pg.rows.length < PAGE) break;
+    }
+    const held = [...firstPage.rows, ...rest];
+    check('rows inserted mid-export do not appear (the head watermark bounds every page)',
+      held.length === declared, `head declared ${declared}, pages held ${held.length}`);
+    const rowLine = (r) => [String(r.id), r.occurred_at_utc ?? '', r.event_type ?? '',
+      r.resource_type ?? '', r.resource_id ?? '', r.user_id ?? '', r.entry_hash ?? ''].join('\u0001');
+    check('and the export still verifies after the mid-export insert',
+      crypto.createHash('sha256').update(held.map(rowLine).join('\n')).digest('hex') === head.rows[0].content_sha256);
+  }
+
+  // (d) A page size above max_rows is REFUSED, not silently clipped.
+  const tooBig = await as(AUDITOR,
+    'select * from public.export_audit_log_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+    [biz, ...FILTERS, null, null, 1001]);
+  check('a page larger than max_rows (1,000) is refused with 22023',
+    tooBig.ok === false && tooBig.code === '22023', `${tooBig.code}: ${tooBig.message}`);
+  const zeroPage = await as(AUDITOR,
+    'select * from public.export_audit_log_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+    [biz, ...FILTERS, null, null, 0]);
+  check('a zero-row page is refused with 22023',
+    zeroPage.ok === false && zeroPage.code === '22023', `${zeroPage.code}: ${zeroPage.message}`);
+
+  // (e) Filters are applied server-side, and the count reflects the filter.
+  const filteredHead = await as(AUDITOR,
+    'select * from public.export_audit_log_head($1,$2,$3,$4,$5,$6,$7)',
+    [biz, null, null, null, null, 'pos_sale', null]);
+  const filteredPage = await as(AUDITOR,
+    'select * from public.export_audit_log_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+    [biz, null, null, null, null, 'pos_sale', null, null, null, PAGE]);
+  if (filteredHead.ok && filteredPage.ok) {
     check('a filter is applied server-side: every returned row is pos_sale',
-      filtered.rows.every(r => r.event_type === 'pos_sale'),
-      [...new Set(filtered.rows.map(r => r.event_type))].join(','));
-    check('the declared count reflects the filter, not the table',
-      Number(filtered.rows[0].matches) === filtered.rows.length,
-      `${filtered.rows[0] && filtered.rows[0].matches} vs ${filtered.rows.length}`);
+      filteredPage.rows.every(r => r.event_type === 'pos_sale'),
+      [...new Set(filteredPage.rows.map(r => r.event_type))].join(','));
   }
-  const none = await exportAs(AUDITOR, [null, null, null, null, 'no_such_event_type', null]);
-  check('a filter with no matches returns no rows (not an error)', none.ok === true && none.rows.length === 0,
-    none.ok ? String(none.rows.length) : `${none.code}: ${none.message}`);
+  const noneHead = await as(AUDITOR,
+    'select * from public.export_audit_log_head($1,$2,$3,$4,$5,$6,$7)',
+    [biz, null, null, null, null, 'no_such_event_type', null]);
+  check('a filter with no matches declares 0 and digests the empty set (not an error)',
+    noneHead.ok === true && Number(noneHead.rows[0].matches) === 0 && !!noneHead.rows[0].content_sha256,
+    noneHead.ok ? JSON.stringify(noneHead.rows[0]) : `${noneHead.code}: ${noneHead.message}`);
 
-  // (e) The export is INVOKER-rights: it cannot read another business's log.
+  // (f) The export is INVOKER-rights: it cannot read another business's log.
   await c.query("select set_config('request.jwt.claim.sub',$1,false), set_config('request.jwt.claim.role','service_role',false)", [OWNER]);
   const otherBiz = (await c.query(
     "select public.create_business_with_owner($1,'Other Org','R','OT',null,false,'MWK','07-01','UTC',null,null,'Malawi',null,null,null,'INV','EXP','PAY') as id",
     ['Other Org'])).rows[0].id;
   await c.query("select set_config('request.jwt.claim.role','',false)");
-  const crossTenant = await exportAs(AUDITOR, [null, null, null, null, null, null]);
-  const cross = await as(AUDITOR, 'select * from public.export_audit_log($1,null,null,null,null,null,null)', [otherBiz]);
-  check("the export cannot be pointed at another business's log (42501)",
-    cross.ok === false && cross.code === '42501', `${cross.code}: ${cross.message}`);
+  const crossHead = await as(AUDITOR,
+    'select * from public.export_audit_log_head($1,$2,$3,$4,$5,$6,$7)',
+    [otherBiz, ...FILTERS]);
+  check("the export head cannot be pointed at another business's log (42501)",
+    crossHead.ok === false && crossHead.code === '42501', `${crossHead.code}: ${crossHead.message}`);
+  const crossPage = await as(AUDITOR,
+    'select * from public.export_audit_log_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+    [otherBiz, ...FILTERS, null, null, PAGE]);
+  check("an export page cannot be pointed at another business's log (42501)",
+    crossPage.ok === false && crossPage.code === '42501', `${crossPage.code}: ${crossPage.message}`);
 
   console.log(`\nAUDIT LOG EXPORT TESTS COMPLETE: ${pass} passed, ${failN} failed`);
   await c.end(); await PG.stop();

@@ -24,15 +24,25 @@ export interface AuditLogFilters {
  * A full server-side export: every matching row plus the metadata needed to say
  * what the file contains and to prove nothing was dropped.
  *
- * The row count is NOT capped here on purpose. The page previously exported
- * `findByBusiness`'s first page (50 rows) and labelled it with that length, and
- * PostgREST truncates any single response to max_rows (1,000) anyway. The RPC
- * returns the whole filtered set in one statement, with `matches` for the true
- * count and `contentSha256` over every row.
+ * WHY THIS IS PAGED, AND WHY IT REFUSES. PostgREST caps any single response at
+ * max_rows (supabase/config.toml: 1,000) — including a stored procedure's result
+ * set. A one-shot "return every row" export therefore silently hands a
+ * 20,000-row business 1,000 rows. That is the defect this replaces: the page
+ * used to export one page of 50 and title it with that number.
+ *
+ * So the repository calls export_audit_log_head for the truth (count, id span,
+ * SHA-256 over every matching row), downloads the rows in keyset pages bounded
+ * by that head's watermark, and only returns when BOTH hold:
+ *
+ *   rows.length === matches, and
+ *   the digest recomputed over exactly those rows === contentSha256.
+ *
+ * Otherwise it throws — the page writes no file — because an incomplete export
+ * that looks complete is worse than no export.
  */
 export interface AuditLogExport {
   rows:      AuditLogExportRow[];
-  /** The true number of rows matching the filters. Equals rows.length. */
+  /** The true number of rows matching the filters. Guaranteed === rows.length. */
   matches:   number;
   firstId:   number | null;
   lastId:    number | null;
@@ -54,6 +64,51 @@ export interface AuditLogExportRow {
   notes:          string | null;
   entry_hash:     string | null;
   prev_hash:      string | null;
+}
+
+/**
+ * The exact bytes the checksum covers, for one row. MUST stay byte-identical to
+ * public._ledgr_audit_export_row_line in migration 20270225000000: the whole
+ * completeness check is "recompute this and compare". Fields joined by U+0001,
+ * nulls as '', id numeric, timestamp the canonical UTC microsecond string.
+ */
+export function canonicalExportRowLine(row: AuditLogExportRow): string {
+  const f = (v: string | null | undefined): string => (v === null || v === undefined ? '' : String(v));
+  return [
+    String(row.id),
+    f(row.occurred_at_utc),
+    f(row.event_type),
+    f(row.resource_type),
+    f(row.resource_id),
+    f(row.user_id),
+    f(row.entry_hash),
+  ].join('\u0001');
+}
+
+/** SHA-256 (lowercase hex) over rows joined by newline, in order. */
+export async function exportContentSha256(rows: AuditLogExportRow[]): Promise<string> {
+  const bytes = new TextEncoder().encode(rows.map(canonicalExportRowLine).join('\n'));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+/**
+ * Thrown when the download did not turn out to be the export the server
+ * declared. The page shows `.message` and writes nothing.
+ */
+/**
+ * Rows per export page. Below PostgREST's max_rows (1,000) so a page can never
+ * be clipped in transit; export_audit_log_page refuses anything above 1,000.
+ */
+const PAGE_SIZE = 500;
+
+export class AuditExportIncompleteError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AuditExportIncompleteError';
+  }
 }
 
 export interface ChainVerificationResult {
@@ -119,11 +174,16 @@ export class AuditLogRepository {
    * bounded by `limit`. Exporting from `findByBusiness` produces a file of one
    * page that looks complete -- which is the defect this replaces.
    */
+  /**
+   * Download a complete, verified export. Throws rather than return a partial
+   * one: the caller writes a file only when this resolves.
+   *
+   * Export pages are downloaded in keyset order (id ascending) inside the head's
+   * watermark. If the count or the digest disagrees with the head, this throws
+   * AuditExportIncompleteError and nothing is returned to write.
+   */
   async exportAll(filters: AuditLogFilters): Promise<AuditLogExport> {
-    const { data, error } = await (this.client.rpc as unknown as (
-      fn: 'export_audit_log',
-      args: Record<string, unknown>,
-    ) => Promise<{ data: unknown[] | null; error: unknown }>)('export_audit_log', {
+    const params = {
       p_business_id:   filters.businessId,
       p_from_date:     filters.fromDate     ?? null,
       p_to_date:       filters.toDate ? `${filters.toDate}T23:59:59.999Z` : null,
@@ -131,35 +191,103 @@ export class AuditLogRepository {
       p_resource_type: filters.resourceType ?? null,
       p_event_type:    filters.eventType    ?? null,
       p_search:        filters.search       ?? null,
-    });
+    };
+    const rpc = this.client.rpc as unknown as (
+      fn: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: unknown[] | null; error: unknown }>;
 
-    if (error) throw toRepositoryError('audit_log', error as never);
+    // 1. The head: one row, whatever the log size, so max_rows cannot clip it.
+    const headRes = await rpc('export_audit_log_head', params);
+    if (headRes.error) throw toRepositoryError('audit_log', headRes.error as never);
 
-    const rows = (data ?? []) as Array<Record<string, unknown>>;
-    if (rows.length === 0) {
+    const headRow = (headRes.data ?? [])[0] as Record<string, unknown> | undefined;
+    if (!headRow) {
+      throw new AuditExportIncompleteError(
+        'The server did not describe the export. Nothing was downloaded.',
+      );
+    }
+    const matches       = Number(headRow.matches);
+    const contentSha256 = String(headRow.content_sha256 ?? '');
+    const firstId       = headRow.first_id === null || headRow.first_id === undefined
+      ? null : Number(headRow.first_id);
+    const lastId        = headRow.last_id === null || headRow.last_id === undefined
+      ? null : Number(headRow.last_id);
+
+    if (!Number.isFinite(matches) || matches < 0) {
+      throw new AuditExportIncompleteError(
+        'The server returned an unusable export count. Nothing was downloaded.',
+      );
+    }
+    if (matches === 0) {
       return { rows: [], matches: 0, firstId: null, lastId: null, contentSha256: '' };
     }
-    const head = rows[0];
-    return {
-      rows: rows.map((r) => ({
-        id:              Number(r.id),
-        occurred_at:     String(r.occurred_at ?? ''),
-        occurred_at_utc: String(r.occurred_at_utc ?? ''),
-        event_type:      String(r.event_type ?? ''),
-        resource_type:   String(r.resource_type ?? ''),
-        resource_id:     (r.resource_id as string | null) ?? null,
-        resource_ref:    (r.resource_ref as string | null) ?? null,
-        user_id:         (r.user_id as string | null) ?? null,
-        user_email:      (r.user_email as string | null) ?? null,
-        notes:           (r.notes as string | null) ?? null,
-        entry_hash:      (r.entry_hash as string | null) ?? null,
-        prev_hash:       (r.prev_hash as string | null) ?? null,
-      })),
-      matches:       Number(head.matches),
-      firstId:       head.first_id === null || head.first_id === undefined ? null : Number(head.first_id),
-      lastId:        head.last_id  === null || head.last_id  === undefined ? null : Number(head.last_id),
-      contentSha256: String(head.content_sha256 ?? ''),
-    };
+
+    // 2. The pages. PAGE_SIZE is below max_rows (1,000) with margin, and the
+    //    function refuses anything above 1,000, so the transport cannot clip a
+    //    page even silently.
+    const rows: AuditLogExportRow[] = [];
+    let afterId: number | null = null;
+    // One extra page is allowed past the expected count so that "the server
+    // returned MORE rows than it declared" is detected rather than looped on.
+    const maxPages = Math.ceil(matches / PAGE_SIZE) + 1;
+
+    for (let page = 0; page < maxPages; page++) {
+      const pageRes = await rpc('export_audit_log_page', {
+        ...params,
+        p_after_id: afterId,
+        p_up_to_id: lastId,
+        p_limit:    PAGE_SIZE,
+      });
+      if (pageRes.error) throw toRepositoryError('audit_log', pageRes.error as never);
+
+      const batch = (pageRes.data ?? []) as Array<Record<string, unknown>>;
+      if (batch.length === 0) break;
+
+      for (const r of batch) {
+        rows.push({
+          id:              Number(r.id),
+          occurred_at:     String(r.occurred_at ?? ''),
+          occurred_at_utc: String(r.occurred_at_utc ?? ''),
+          event_type:      String(r.event_type ?? ''),
+          resource_type:   String(r.resource_type ?? ''),
+          resource_id:     (r.resource_id as string | null) ?? null,
+          resource_ref:    (r.resource_ref as string | null) ?? null,
+          user_id:         (r.user_id as string | null) ?? null,
+          user_email:      (r.user_email as string | null) ?? null,
+          notes:           (r.notes as string | null) ?? null,
+          entry_hash:      (r.entry_hash as string | null) ?? null,
+          prev_hash:       (r.prev_hash as string | null) ?? null,
+        });
+      }
+
+      // Order is the digest's contract, and keyset paging depends on it too.
+      const last = Number(batch[batch.length - 1].id);
+      if (batch.length < PAGE_SIZE) break;
+      if (afterId !== null && last <= afterId) {
+        throw new AuditExportIncompleteError(
+          'The export stopped advancing. Nothing was downloaded — the file would have been incomplete.',
+        );
+      }
+      afterId = last;
+    }
+
+    // 3. The two independent completeness checks. Either failing means no file.
+    if (rows.length !== matches) {
+      throw new AuditExportIncompleteError(
+        `The export holds ${rows.length} of ${matches} entries the server declared. `
+        + 'Nothing was downloaded — the file would have been incomplete.',
+      );
+    }
+    const recomputed = await exportContentSha256(rows);
+    if (recomputed !== contentSha256) {
+      throw new AuditExportIncompleteError(
+        'The exported entries do not match the checksum the server declared. '
+        + 'Nothing was downloaded — the file would have been incomplete.',
+      );
+    }
+
+    return { rows, matches, firstId, lastId, contentSha256 };
   }
 
   async verifyChain(

@@ -13,6 +13,14 @@ const audit = vi.hoisted(() => ({
 }));
 
 vi.mock('@/dal/repositories/AuditLogRepository', () => ({
+  // The page distinguishes a verification failure (which explains itself) from
+  // any other error, so the real error class has to exist in the mock too.
+  AuditExportIncompleteError: class AuditExportIncompleteError extends Error {
+    constructor(message: string) {
+      super(message);
+      this.name = 'AuditExportIncompleteError';
+    }
+  },
   AuditLogRepository: class {
     findByBusiness = audit.findByBusiness;
     exportAll = audit.exportAll;
@@ -180,6 +188,37 @@ describe('AuditLogPage verification failures', () => {
     const dataLines = csv.split('\n').filter((l) => /^"\d+",/.test(l));
     expect(dataLines).toHaveLength(4321);
     expect(dataLines.length).toBeGreaterThan(50);
+  });
+
+  // The export refuses rather than ships an incomplete file. Both handlers must
+  // surface the reason and write NOTHING: a file that looks complete and is not
+  // is the defect this whole change exists to prevent.
+  it('writes no CSV when the export fails its completeness check', async () => {
+    renderPage();
+    await screen.findByText('INV-001');
+    const { AuditExportIncompleteError } = await import('@/dal/repositories/AuditLogRepository');
+    audit.exportAll.mockRejectedValue(new AuditExportIncompleteError(
+      'The export holds 1000 of 20240 entries the server declared. '
+      + 'Nothing was downloaded — the file would have been incomplete.',
+    ));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    await screen.findByText(/holds 1000 of 20240 entries/);
+    expect(blobCalls).toHaveLength(0);
+  });
+
+  it('writes no PDF when the export fails its checksum check', async () => {
+    renderPage();
+    await screen.findByText('INV-001');
+    const { AuditExportIncompleteError } = await import('@/dal/repositories/AuditLogRepository');
+    audit.exportAll.mockRejectedValue(new AuditExportIncompleteError(
+      'The exported entries do not match the checksum the server declared. '
+      + 'Nothing was downloaded — the file would have been incomplete.',
+    ));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export Signed PDF' }));
+    await screen.findByText(/do not match the checksum/);
+    expect(blobCalls).toHaveLength(0);
   });
 });
 

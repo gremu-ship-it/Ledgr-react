@@ -1,0 +1,42 @@
+Audit-log export — size and timing at production's largest business
+Recorded 2026-12-13. Read-only measurement on the migration harness.
+
+WHY
+  #444 Q3 asks for time and payload for the largest production business,
+  measured at that business's row count, against the statement timeout.
+
+WHAT "LARGEST" IS
+  select business_id, count(*) from public.audit_log group by 1 order by 2 desc
+  on production (hsuhuvuxfuufrlejsatw), read-only:
+
+    93851ac2-73ac-4241-b462-ec8d9d663f8b   20240
+    b15238b7-2b36-4761-bc73-cf7e87a925bb    6179
+    d38e4ce8-324b-4d27-b42d-74c25c5288a7    1557
+    9fcd8091-5e25-4fed-bad6-609d47ebfdde     350
+    67cab316-0851-41c8-b345-28ac85495256     337
+
+  So the harness was loaded with 20,240 rows (business creation and the replay
+  add ~329, hence 20,569 matching). Row content is full size: a realistic
+  notes string, reference, resource id and two 64-hex hashes per row.
+
+HOW MEASURED
+  probe_export_scale.cjs (this directory) replays all 272 migrations, seeds the
+  rows, then performs the export exactly as the client does: one head call,
+  then keyset pages of 500, all as `authenticated` with a real JWT sub.
+
+RESULT (two consecutive runs; times vary by a few percent)
+  head (count + id span + SHA-256 over all 20,569 rows)      364-375 ms
+  42 pages of 500, total download                            3444-3480 ms
+  slowest single page                                        158-162 ms
+  rows received / declared                                   20569 / 20569  MATCH
+  recomputed digest / declared digest                        identical     MATCH
+  bytes the checksum covers                                  4021.8 KiB
+  CSV the user receives (checksum columns)                   4303.0 KiB
+
+AGAINST THE TIMEOUT
+  Supabase's authenticated statement timeout is 8 s by default. The slowest
+  single statement here is the head at ~0.37 s (the one that reads every row),
+  and the slowest page at ~0.16 s. No single statement is near the ceiling: the
+  3.4 s is the sum of 42 sequential round trips, not one long query. Paging is
+  what makes that so — the one-shot export would have been a single ~0.4 s
+  statement too, but it would have been truncated to 1,000 rows by max_rows.
