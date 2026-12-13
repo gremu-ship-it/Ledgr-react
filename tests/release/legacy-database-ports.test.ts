@@ -242,7 +242,7 @@ const contracts: Contract[] = [
     name: 'pos_under_fifteen_role_body.test.js',
     id: 'LEGACY.PORT.POS-UNDER-15-ROLE-BODY',
     expected: 'Under production\'s 15-role can_write_business_data, a cashier and a manager run a full till session through the real commands -- open a shift, complete a sale with a tracked stock item and a cash tender, hold, list and resume an order, record a cash movement, close the shift -- and a cashier still cannot void without a manager-authorised token, cannot edit a product or tax setting, and the PUBLIC reserve_next_document_number still refuses the cashier with 42501 while the internal one is unreachable by any client role.',
-    passMarker: 'POS UNDER 15-ROLE BODY TESTS COMPLETE: 42 passed, 0 failed',
+    passMarker: 'POS UNDER 15-ROLE BODY TESTS COMPLETE: 43 passed, 0 failed',
   },
   {
     name: 'list_audit_event_types.test.js',

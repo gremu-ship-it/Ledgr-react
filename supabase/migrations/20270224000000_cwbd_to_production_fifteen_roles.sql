@@ -45,6 +45,86 @@
 --   this migration (after line-ending normalisation), so each diff against
 --   production is exactly the one change described.
 
+-- ── The audit writer the till calls ─────────────────────────────────────────
+
+create or replace function public.log_manual_audit_event(
+  p_business_id uuid,
+  p_event_type text,
+  p_resource_type text,
+  p_resource_id text,
+  p_resource_ref text default null,
+  p_old_values jsonb default null,
+  p_new_values jsonb default null,
+  p_notes text default null
+) returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $fn$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_email text;
+  v_now timestamptz := now();
+  v_prev text;
+  v_hash text;
+  v_resource_id uuid;
+  v_old_values jsonb := public._redact_audit_pii(p_old_values);
+  v_new_values jsonb := public._redact_audit_pii(p_new_values);
+  v_ip inet := public._audit_request_ip();
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'You must be signed in.' USING errcode = '42501';
+  END IF;
+  -- The till writes its own audit rows through this function (a sale's
+  -- pos_sale entry, a refund's pos_refund entry), so gating it on the
+  -- master-data write tier meant a cashier completed a sale and wrote no audit
+  -- row -- the entry the audit trail exists to hold. The authority to describe
+  -- what you just did is the authority to do it, which is can_operate_pos.
+  --
+  -- Nothing widens: the tenant check below still refuses a caller outside this
+  -- business, the PII redaction still runs, and the hash chain still links to
+  -- the previous entry. Only the role list behind the gate changes.
+  IF NOT (public.can_write_business_data(p_business_id) OR public.can_operate_pos(p_business_id)) THEN
+    RAISE EXCEPTION 'You do not have permission to write audit entries for this business.'
+      USING errcode = '42501';
+  END IF;
+
+  -- audit_log.resource_id is uuid on production and text in this repository.
+  -- Validate once, in words: a malformed id must not surface as a driver-level
+  -- 22P02, and it must not enter the chain, which is hashed over the raw text so
+  -- existing hashes keep verifying. Assigning the uuid into a text column is a
+  -- valid assignment cast, so one expression serves both shapes.
+  BEGIN
+    v_resource_id := nullif(btrim(p_resource_id), '')::uuid;
+  EXCEPTION WHEN invalid_text_representation THEN
+    RAISE EXCEPTION 'The resource id must be a valid identifier.' USING ERRCODE = '22023';
+  END;
+
+  SELECT email INTO v_email FROM auth.users WHERE id = v_user_id;
+  SELECT entry_hash INTO v_prev
+    FROM public.audit_log
+   WHERE business_id = p_business_id
+   ORDER BY id DESC
+   LIMIT 1;
+
+  v_hash := public.audit_chain_hash(
+    v_prev, p_business_id, v_user_id, v_now, p_event_type, p_resource_type,
+    p_resource_id, p_resource_ref, v_old_values, v_new_values, p_notes
+  );
+
+  INSERT INTO public.audit_log (
+    business_id, user_id, user_email, event_type, resource_type, resource_id,
+    resource_ref, old_values, new_values, notes, occurred_at, ip_address,
+    prev_hash, entry_hash
+  ) VALUES (
+    p_business_id, v_user_id, v_email, p_event_type, p_resource_type,
+    v_resource_id, p_resource_ref, v_old_values, v_new_values, p_notes,
+    v_now, v_ip, v_prev, v_hash
+  );
+END;
+$fn$;
+
 -- ── The role set moves to production's 15 ───────────────────────────────────
 
 create or replace function public.can_write_business_data(p_business_id uuid)
@@ -206,6 +286,8 @@ revoke all on function public._ledgr_correction_preflight(uuid, uuid, text, uuid
 revoke all on function public.can_write_business_data(uuid) from public, anon;
 grant execute on function public.can_write_business_data(uuid) to authenticated, service_role;
 grant execute on function public.request_pos_approval(uuid, text, uuid, numeric, text, integer) to authenticated;
+revoke all on function public.log_manual_audit_event(uuid, text, text, text, text, jsonb, jsonb, text) from public, anon;
+grant execute on function public.log_manual_audit_event(uuid, text, text, text, text, jsonb, jsonb, text) to authenticated, service_role;
 
 -- ── Post-check ──────────────────────────────────────────────────────────────
 do $$
@@ -263,6 +345,14 @@ begin
   end if;
   if position('manager' in v_src) = 0 then
     raise exception '20270224000000 FAILED: the correction preflight no longer names the manager tier'
+      using errcode = 'raise_exception';
+  end if;
+
+  -- The till can still write the audit rows it makes.
+  select prosrc into v_src from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = 'log_manual_audit_event';
+  if position('can_operate_pos' in v_src) = 0 then
+    raise exception '20270224000000 FAILED: log_manual_audit_event no longer admits the till'
       using errcode = 'raise_exception';
   end if;
 

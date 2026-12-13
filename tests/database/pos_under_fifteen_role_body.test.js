@@ -239,6 +239,19 @@ async function main() {
     check('the sale is recorded against the till shift', after.pos_invoices > 0, String(after.pos_invoices));
   }
 
+  // The till's own audit row. A sale and a refund both write through
+  // log_manual_audit_event from the client, so if that function keeps gating on
+  // the master-data write tier a cashier sells and nothing is recorded -- the
+  // entry the audit trail exists to hold. This is the check that was missing
+  // when the role reduction first broke it.
+  const auditWrite = await asCommit(CASHIER,
+    `select public.log_manual_audit_event(
+       p_business_id := $1, p_event_type := 'pos_sale', p_resource_type := 'invoices',
+       p_resource_id := $2, p_resource_ref := 'REC-CHECK', p_notes := 'till audit check')`,
+    [biz, (await c.query('select id from public.invoices where business_id=$1 and pos_shift_id is not null limit 1', [biz])).rows[0]?.id ?? null]);
+  check("A CASHIER'S TILL CAN STILL WRITE ITS OWN AUDIT ROW", auditWrite.ok === true,
+    auditWrite.ok ? '' : `${auditWrite.code}: ${auditWrite.message}`);
+
   // Idempotent replay.
   const replay = await asCommit(CASHIER, 'select public.post_pos_sale_plan_gated($1::jsonb) as res',
     [salePayload('77000000-0000-0000-0000-0000000000a1', 1500)]);
