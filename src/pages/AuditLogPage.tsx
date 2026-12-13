@@ -280,6 +280,11 @@ export function AuditLogPage() {
   const [eventType, setEventType]   = useState('');
   const [userId, setUserId]         = useState('');
   const [showVerify, setShowVerify] = useState(false);
+  // Export state. The export is a server round-trip that can return thousands of
+  // rows, so it gets its own busy flag and its own failure message rather than
+  // silently producing a short file.
+  const [exporting, setExporting] = useState<'csv' | 'pdf' | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   // ── Audit log query ───────────────────────────────────────────
@@ -374,8 +379,52 @@ export function AuditLogPage() {
   }, [businessId, chainData, tamperCount, showVerify, verificationUnavailable]);
 
   // ── PDF Export (Signed for auditors) ─────────────────────────
-  const handleExportPDF = useCallback(() => {
-    if (!logData?.data.length) return;
+  // What the export actually covers, in the words the file will use. Stated on
+  // the document because "Entries: 50" over a 19,924-row log was the defect.
+  const describeFilters = useCallback((): string => {
+    const parts: string[] = [];
+    if (fromDate)     parts.push(`from ${fromDate}`);
+    if (toDate)       parts.push(`to ${toDate}`);
+    if (resourceType) parts.push(`resource type "${resourceType}"`);
+    if (eventType)    parts.push(`action "${eventType}"`);
+    if (userId)       parts.push(`user ${userId}`);
+    if (search)       parts.push(`matching "${search}"`);
+    return parts.length ? parts.join(', ') : 'no filters (every entry)';
+  }, [fromDate, toDate, resourceType, eventType, userId, search]);
+
+  // One fetch, used by both formats, so the CSV and the PDF can never disagree
+  // about what was exported.
+  const fetchExport = useCallback(async () => {
+    if (!businessId) return null;
+    const result = await auditRepo.exportAll({
+      businessId,
+      fromDate:     fromDate     || undefined,
+      toDate:       toDate       || undefined,
+      userId:       userId       || undefined,
+      resourceType: resourceType || undefined,
+      eventType:    eventType    || undefined,
+      search:       search       || undefined,
+    });
+    return result;
+  }, [businessId, fromDate, toDate, userId, resourceType, eventType, search]);
+
+  const handleExportPDF = useCallback(async () => {
+    setExportError(null);
+    setExporting('pdf');
+    let exp;
+    try {
+      exp = await fetchExport();
+    } catch {
+      setExportError('Could not build the export. Nothing was downloaded — the file would have been incomplete.');
+      setExporting(null);
+      return;
+    }
+    if (!exp) { setExporting(null); return; }
+    if (exp.rows.length === 0) {
+      setExportError('No audit entries match these filters. Nothing to export.');
+      setExporting(null);
+      return;
+    }
 
     // SECURITY: Escape HTML entities to prevent XSS from audit log content
     const esc = (str: string | null | undefined): string => {
@@ -403,7 +452,9 @@ export function AuditLogPage() {
       <div class="meta">
         Business: ${esc(currentBusiness?.business?.name) || '—'}<br>
         Generated: ${esc(new Date().toISOString())}<br>
-        Entries: ${logData.data.length} • Chain verification: ${verificationUnavailable ? 'UNAVAILABLE' : showVerify ? (tamperCount === 0 ? 'VERIFIED' : 'VIOLATIONS') : 'NOT VERIFIED'}
+        Filters: ${esc(describeFilters())}<br>
+        <strong>Entries: ${exp.matches}</strong> (every matching row; id ${exp.firstId ?? '—'}–${exp.lastId ?? '—'})<br>
+        Export checksum (SHA-256 over all ${exp.matches} rows): <span class="hash">${esc(exp.contentSha256)}</span>
       </div>
       <table>
         <thead>
@@ -413,7 +464,7 @@ export function AuditLogPage() {
           </tr>
         </thead>
         <tbody>
-          ${logData.data.map(e => {
+          ${exp.rows.map(e => {
             const chain = chainMap.get(e.id as unknown as number);
             const status = verificationUnavailable
               ? 'UNAVAILABLE'
@@ -469,33 +520,62 @@ export function AuditLogPage() {
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     }
-  }, [logData, currentBusiness, showVerify, tamperCount, chainMap, verificationUnavailable]);
+    setExporting(null);
+  }, [currentBusiness, showVerify, tamperCount, chainMap, verificationUnavailable, fetchExport, describeFilters]);
 
   // ── CSV Export ────────────────────────────────────────────────
-  const handleExportCSV = useCallback(() => {
-    if (!logData?.data.length) return;
+  const handleExportCSV = useCallback(async () => {
+    setExportError(null);
+    setExporting('csv');
+    let exp;
+    try {
+      exp = await fetchExport();
+    } catch {
+      setExportError('Could not build the export. Nothing was downloaded — the file would have been incomplete.');
+      setExporting(null);
+      return;
+    }
+    if (!exp) { setExporting(null); return; }
+    if (exp.rows.length === 0) {
+      setExportError('No audit entries match these filters. Nothing to export.');
+      setExporting(null);
+      return;
+    }
 
+    // The columns the checksum covers, in the order it covers them, so a reader
+    // holding only this file can recompute contentSha256 and prove nothing was
+    // dropped. `occurred_at` is the pre-formatted UTC string the digest hashed,
+    // not a re-rendered timestamp.
     const headers = [
-      'occurred_at', 'resource_type', 'resource_ref', 'event_type',
-      'user_email', 'changed_fields', 'entry_hash', 'prev_hash', 'chain_valid',
+      'id', 'occurred_at', 'event_type', 'resource_type', 'resource_id',
+      'user_id', 'entry_hash',
     ];
 
-    const rows = logData.data.map((e) => {
-      const chain = chainMap.get(e.id as unknown as number);
-      return [
-        e.occurred_at,
-        e.resource_type,
-        e.resource_ref ?? '',
-        e.event_type,
-        e.user_email ?? e.user_id ?? '',
-        (e.changed_fields ?? []).join('; '),
-        e.entry_hash ?? '',
-        e.prev_hash ?? '',
-        verificationUnavailable ? 'unavailable' : chain ? (chain.chain_valid ? 'VALID' : 'TAMPERED') : '',
-      ].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',');
-    });
+    const rows = exp.rows.map((e) => [
+      e.id,
+      e.occurred_at_utc,
+      e.event_type,
+      e.resource_type,
+      e.resource_id ?? '',
+      e.user_id ?? '',
+      e.entry_hash ?? '',
+    ].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','));
 
-    const csv = [headers.join(','), ...rows].join('\n');
+    // The provenance block. A CSV cannot carry a header, so the facts that make
+    // the file auditable go in the first rows: what was filtered, how many rows
+    // the server says match, and the checksum over all of them.
+    const meta = [
+      `"# Ledgr audit log export"`,
+      `"# generated",${JSON.stringify(new Date().toISOString())}`,
+      `"# filters",${JSON.stringify(describeFilters())}`,
+      `"# entries",${JSON.stringify(String(exp.matches))}`,
+      `"# first_id",${JSON.stringify(String(exp.firstId ?? ''))}`,
+      `"# last_id",${JSON.stringify(String(exp.lastId ?? ''))}`,
+      `"# checksum_sha256",${JSON.stringify(exp.contentSha256)}`,
+      `"# checksum_covers",${JSON.stringify(headers.join(','))}`,
+    ];
+
+    const csv = [...meta, headers.join(','), ...rows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -503,7 +583,9 @@ export function AuditLogPage() {
     a.download = `ledgr_audit_log_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-  }, [logData, chainMap, verificationUnavailable]);
+    setExporting(null);
+  }, [fetchExport, describeFilters]);
+
 
   if (!businessId) {
     return (
@@ -525,6 +607,12 @@ export function AuditLogPage() {
       }
     >
       <div className="space-y-5">
+        {exportError && (
+          <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            <Shield className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{exportError}</span>
+          </div>
+        )}
         {/* Header */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -550,19 +638,21 @@ export function AuditLogPage() {
             </button>
             <button
               onClick={handleExportCSV}
-              disabled={!logData?.data.length}
+              disabled={exporting !== null}
+              title="Exports every matching entry, not just this page"
               className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40 transition-colors"
             >
-              <Download className="h-4 w-4" />
-              Export CSV
+              {exporting === 'csv' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+              {exporting === 'csv' ? 'Exporting…' : 'Export CSV'}
             </button>
             <button
               onClick={handleExportPDF}
-              disabled={!logData?.data.length}
+              disabled={exporting !== null}
+              title="Exports every matching entry, not just this page"
               className="flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-40 transition-colors"
             >
-              <FileText className="h-4 w-4" />
-              Export Signed PDF
+              {exporting === 'pdf' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+              {exporting === 'pdf' ? 'Exporting…' : 'Export Signed PDF'}
             </button>
           </div>
         </div>

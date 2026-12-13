@@ -20,6 +20,42 @@ export interface AuditLogFilters {
   offset?:       number;
 }
 
+/**
+ * A full server-side export: every matching row plus the metadata needed to say
+ * what the file contains and to prove nothing was dropped.
+ *
+ * The row count is NOT capped here on purpose. The page previously exported
+ * `findByBusiness`'s first page (50 rows) and labelled it with that length, and
+ * PostgREST truncates any single response to max_rows (1,000) anyway. The RPC
+ * returns the whole filtered set in one statement, with `matches` for the true
+ * count and `contentSha256` over every row.
+ */
+export interface AuditLogExport {
+  rows:      AuditLogExportRow[];
+  /** The true number of rows matching the filters. Equals rows.length. */
+  matches:   number;
+  firstId:   number | null;
+  lastId:    number | null;
+  /** SHA-256 over every exported row, in order. Reproducible from the CSV. */
+  contentSha256: string;
+}
+
+export interface AuditLogExportRow {
+  id:             number;
+  occurred_at:    string;
+  /** The exact string the checksum hashes; the CSV writes this, not occurred_at. */
+  occurred_at_utc: string;
+  event_type:     string;
+  resource_type:  string;
+  resource_id:    string | null;
+  resource_ref:   string | null;
+  user_id:        string | null;
+  user_email:     string | null;
+  notes:          string | null;
+  entry_hash:     string | null;
+  prev_hash:      string | null;
+}
+
 export interface ChainVerificationResult {
   id:            number;
   occurred_at:   string;
@@ -72,6 +108,57 @@ export class AuditLogRepository {
     return {
       data: (data ?? []) as AuditLogEntry[],
       count: count ?? 0,
+    };
+  }
+
+  /**
+   * Every audit row matching the filters, server-side, with the true count and a
+   * checksum over the whole set.
+   *
+   * Use this for exports; `findByBusiness` is for the on-screen page and is
+   * bounded by `limit`. Exporting from `findByBusiness` produces a file of one
+   * page that looks complete -- which is the defect this replaces.
+   */
+  async exportAll(filters: AuditLogFilters): Promise<AuditLogExport> {
+    const { data, error } = await (this.client.rpc as unknown as (
+      fn: 'export_audit_log',
+      args: Record<string, unknown>,
+    ) => Promise<{ data: unknown[] | null; error: unknown }>)('export_audit_log', {
+      p_business_id:   filters.businessId,
+      p_from_date:     filters.fromDate     ?? null,
+      p_to_date:       filters.toDate ? `${filters.toDate}T23:59:59.999Z` : null,
+      p_user_id:       filters.userId       ?? null,
+      p_resource_type: filters.resourceType ?? null,
+      p_event_type:    filters.eventType    ?? null,
+      p_search:        filters.search       ?? null,
+    });
+
+    if (error) throw toRepositoryError('audit_log', error as never);
+
+    const rows = (data ?? []) as Array<Record<string, unknown>>;
+    if (rows.length === 0) {
+      return { rows: [], matches: 0, firstId: null, lastId: null, contentSha256: '' };
+    }
+    const head = rows[0];
+    return {
+      rows: rows.map((r) => ({
+        id:              Number(r.id),
+        occurred_at:     String(r.occurred_at ?? ''),
+        occurred_at_utc: String(r.occurred_at_utc ?? ''),
+        event_type:      String(r.event_type ?? ''),
+        resource_type:   String(r.resource_type ?? ''),
+        resource_id:     (r.resource_id as string | null) ?? null,
+        resource_ref:    (r.resource_ref as string | null) ?? null,
+        user_id:         (r.user_id as string | null) ?? null,
+        user_email:      (r.user_email as string | null) ?? null,
+        notes:           (r.notes as string | null) ?? null,
+        entry_hash:      (r.entry_hash as string | null) ?? null,
+        prev_hash:       (r.prev_hash as string | null) ?? null,
+      })),
+      matches:       Number(head.matches),
+      firstId:       head.first_id === null || head.first_id === undefined ? null : Number(head.first_id),
+      lastId:        head.last_id  === null || head.last_id  === undefined ? null : Number(head.last_id),
+      contentSha256: String(head.content_sha256 ?? ''),
     };
   }
 

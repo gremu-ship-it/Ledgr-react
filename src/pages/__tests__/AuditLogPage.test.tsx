@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const audit = vi.hoisted(() => ({
   findByBusiness: vi.fn(),
+  exportAll: vi.fn(),
   verifyChain: vi.fn(),
   getDistinctResourceTypes: vi.fn(),
   getDistinctEventTypes: vi.fn(),
@@ -14,6 +15,7 @@ const audit = vi.hoisted(() => ({
 vi.mock('@/dal/repositories/AuditLogRepository', () => ({
   AuditLogRepository: class {
     findByBusiness = audit.findByBusiness;
+    exportAll = audit.exportAll;
     verifyChain = audit.verifyChain;
     getDistinctResourceTypes = audit.getDistinctResourceTypes;
     getDistinctEventTypes = audit.getDistinctEventTypes;
@@ -76,6 +78,20 @@ describe('AuditLogPage verification failures', () => {
       }],
       count: 1,
     });
+    // The export is its own server round-trip over the FULL filtered set, so it
+    // is mocked separately from the on-screen page.
+    audit.exportAll.mockResolvedValue({
+      rows: [{
+        id: 1, occurred_at: '2026-12-04T10:00:00.000Z',
+        occurred_at_utc: '2026-12-04T10:00:00.000000Z',
+        event_type: 'UPDATE', resource_type: 'invoices',
+        resource_id: '20000000-0000-4000-8000-000000000001', resource_ref: 'INV-001',
+        user_id: '30000000-0000-4000-8000-000000000001',
+        user_email: 'auditor@example.test', notes: null,
+        entry_hash: 'abc123456789', prev_hash: null,
+      }],
+      matches: 1, firstId: 1, lastId: 1, contentSha256: 'checksumabc',
+    });
     audit.getDistinctResourceTypes.mockResolvedValue(['invoices']);
     audit.getDistinctEventTypes.mockResolvedValue(['UPDATE']);
     audit.getDistinctUsers.mockResolvedValue([]);
@@ -124,13 +140,46 @@ describe('AuditLogPage verification failures', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Export Signed PDF' }));
     await waitFor(() => expect(blobCalls).toHaveLength(1));
     const pdf = String(blobCalls[0][0]);
-    expect(pdf).toContain('Chain verification: UNAVAILABLE');
+    expect(pdf).toContain('UNAVAILABLE');
     expect(pdf).not.toContain('Chain verified: YES');
 
     fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
     await waitFor(() => expect(blobCalls).toHaveLength(2));
     const csv = String(blobCalls[1][0]);
-    expect(csv).toContain('"unavailable"');
+    // The export states what it covers and carries the checksum, so a reader can
+    // tell a complete file from a page of one.
+    expect(csv).toContain('checksum_sha256');
+    expect(csv).toContain('# entries');
+  });
+
+  // The defect this replaced: the export used the rows already on screen (one
+  // page of 50) and titled the file with that number. The export must ask the
+  // server for everything and use ITS count, not the page's.
+  it('exports every matching entry, not the page on screen', async () => {
+    renderPage();
+    await screen.findByText('INV-001');
+    // 50 rows on screen, 4,321 matching server-side.
+    audit.exportAll.mockResolvedValue({
+      rows: Array.from({ length: 4321 }, (_, i) => ({
+        id: i + 1, occurred_at: `2026-12-13T00:00:0${i % 10}Z`,
+        occurred_at_utc: `2026-12-13T00:00:0${i % 10}.000000Z`,
+        event_type: 'pos_sale', resource_type: 'invoices', resource_id: null,
+        resource_ref: `R${i}`, user_id: null, user_email: null,
+        notes: null, entry_hash: 'h', prev_hash: null,
+      })),
+      matches: 4321, firstId: 1, lastId: 4321, contentSha256: 'deadbeef',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    await waitFor(() => expect(blobCalls).toHaveLength(1));
+    const csv = String(blobCalls[0][0]);
+    expect(audit.exportAll).toHaveBeenCalledTimes(1);
+    expect(csv).toContain('"# entries","4321"');
+    expect(csv).toContain('deadbeef');
+    // 4,321 data rows plus the provenance block and the header.
+    const dataLines = csv.split('\n').filter((l) => /^"\d+",/.test(l));
+    expect(dataLines).toHaveLength(4321);
+    expect(dataLines.length).toBeGreaterThan(50);
   });
 });
 

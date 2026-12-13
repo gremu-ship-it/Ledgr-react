@@ -14694,6 +14694,10 @@ export type Database = {
         Args: { p_business_id: string }
         Returns: undefined
       }
+      _ledgr_audit_export_digest: {
+        Args: { p_input: string | null }
+        Returns: string
+      }
       _ledgr_closed_period: {
         Args: { p_business: string; p_date: string }
         Returns: Database["public"]["Tables"]["accounting_periods"]["Row"]
@@ -15353,6 +15357,10 @@ export type Database = {
       effective_plan_tier: {
         Args: { p_plan_tier: string | null; p_plan_expires_at: string | null }
         Returns: string
+      }
+      export_audit_log: {
+        Args: { p_business_id: string | null; p_from_date?: string | null; p_to_date?: string | null; p_user_id?: string | null; p_resource_type?: string | null; p_event_type?: string | null; p_search?: string | null }
+        Returns: { id: number; occurred_at: string; occurred_at_utc: string; event_type: string; resource_type: string; resource_id: string; resource_ref: string; user_id: string; user_email: string; notes: string; entry_hash: string; prev_hash: string; matches: number; first_id: number; last_id: number; content_sha256: string }[]
       }
       finalize_and_pay_visit_invoice: {
         Args: { p_business_id: string; p_visit_id: string | null; p_invoice_id: string; p_payment: Json | null; p_client_key: string; p_mark_visit_completed?: boolean | null }

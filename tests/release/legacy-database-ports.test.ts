@@ -245,6 +245,12 @@ const contracts: Contract[] = [
     passMarker: 'POS UNDER 15-ROLE BODY TESTS COMPLETE: 68 passed, 0 failed',
   },
   {
+    name: 'audit_log_export.test.js',
+    id: 'LEGACY.PORT.AUDIT-LOG-EXPORT',
+    expected: 'The repository closes audit_log write access in the safe direction: audit_log_insert is created with check (false) so a replayed database matches production instead of relying on the platform template, the redundant audit_log_select policy is dropped because its predicate is user_has_role(...,\'auditor\') which is can_read_audit, verbatim, while audit_log_platform_admin_read is kept because a platform admin need not be a business member, and authenticated keeps SELECT with no write privilege. The lockdown is proved safe rather than assumed: every one of the 9 functions that inserts into audit_log is SECURITY DEFINER and owned by postgres, and after the revoke an audited write still succeeds as owner, admin, accountant and cashier, a viewer is still refused 42501, and even the owner cannot INSERT directly. Reads are unchanged for every role. export_audit_log returns EVERY matching row server-side -- checked at 60 rows (over one page of 50) and at 1,200+ rows, past PostgREST max_rows of 1,000 -- with a declared count equal to the rows returned, oldest-first order, server-side filtering whose count reflects the filter, an empty result rather than an error when nothing matches, 42501 for a caller who may not read and for another business\'s log, and a SHA-256 over every exported row that is EXACTLY reproducible from the returned rows and changes when a row is dropped.',
+    passMarker: 'AUDIT LOG EXPORT TESTS COMPLETE: 36 passed, 0 failed',
+  },
+  {
     name: 'list_audit_event_types.test.js',
     id: 'LEGACY.PORT.LIST-AUDIT-EVENT-TYPES',
     expected: 'list_audit_event_types(uuid) is SECURITY INVOKER and STABLE, refuses a caller who may not read that audit log with 42501 rather than an empty array, is executable by authenticated and service_role and not by anon, and returns every event_type present in a business with more than 1,000 audit rows -- where a 1,000-row fetch of the column finds fewer, which is the reason the function exists. authenticated holds SELECT on audit_log as production grants, which an invoker function needs, while RLS stays enabled so the grant widens nothing.',
