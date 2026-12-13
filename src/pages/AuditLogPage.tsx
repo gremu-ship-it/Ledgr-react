@@ -36,12 +36,56 @@ const EVENT_COLORS: Record<string, string> = {
   UPDATE:                    'bg-blue-50 text-blue-700',
   DELETE:                    'bg-red-50 text-red-700',
   journal_entry_reversed:    'bg-purple-50 text-purple-700',
+  pos_sale:                  'bg-teal-50 text-teal-700',
+  pos_refund:                'bg-amber-50 text-amber-700',
+  pos_void:                  'bg-rose-50 text-rose-700',
+  period_locked:             'bg-slate-100 text-slate-700',
+  period_unlocked:           'bg-indigo-50 text-indigo-700',
+};
+const EVENT_COLOR_FALLBACK = 'bg-gray-100 text-gray-600';
+
+/**
+ * Human labels for the event types this app writes.
+ *
+ * The raw value is what the filter sends and what a row carries, so it is never
+ * rewritten — only displayed. A type that appears in the data but not here still
+ * lists and still filters; it is shown with a label derived from the value
+ * itself rather than being hidden, because a filter that silently omits a value
+ * is worse than one with a plain label.
+ */
+const EVENT_LABELS: Record<string, string> = {
+  INSERT:                  'INSERT (row created)',
+  UPDATE:                  'UPDATE (row changed)',
+  DELETE:                  'DELETE (row removed)',
+  journal_entry_reversed:  'Journal entry reversed',
+  pos_sale:                'POS sale',
+  pos_refund:              'POS refund',
+  pos_void:                'POS void',
+  period_locked:           'Period locked',
+  period_unlocked:         'Period unlocked',
+  employee_created:        'Employee created',
+  employee_updated:        'Employee updated',
+  employee_deleted:        'Employee deleted',
+  invoice_voided:          'Invoice voided',
+  supplier_bill_voided:    'Supplier bill voided',
+  payment_reversed:        'Payment reversed',
+  healthcare_audit:        'Healthcare event',
 };
 
+function eventLabel(type: string) {
+  if (EVENT_LABELS[type]) return EVENT_LABELS[type];
+  // pos_sale / period_locked / anything the server adds later: pos sale, period
+  // locked. Never blank, never the raw identifier in a sentence.
+  return fmtTable(type);
+}
+
 function EventBadge({ type }: { type: string }) {
-  const color = EVENT_COLORS[type] ?? 'bg-gray-100 text-gray-600';
+  const color = EVENT_COLORS[type] ?? EVENT_COLOR_FALLBACK;
   return (
-    <span className={cls('inline-flex rounded-full px-2 py-0.5 text-xs font-semibold', color)}>
+    <span
+      className={cls('inline-flex rounded-full px-2 py-0.5 text-xs font-semibold', color)}
+      title={type}
+    >
       {type}
     </span>
   );
@@ -273,6 +317,17 @@ export function AuditLogPage() {
   const { data: resourceTypes = [] } = useQuery({
     queryKey: ['audit_resource_types', businessId],
     queryFn: () => auditRepo.getDistinctResourceTypes(businessId!),
+    enabled: Boolean(businessId),
+    staleTime: 5 * 60_000,
+  });
+
+  // ── Event types ───────────────────────────────────────────────
+  // Every value present in this business's rows, not a fixed list: the Action
+  // filter has to offer what the data holds, or a row can be read but never
+  // filtered for.
+  const { data: eventTypes = [] } = useQuery({
+    queryKey: ['audit_event_types', businessId],
+    queryFn: () => auditRepo.getDistinctEventTypes(businessId!),
     enabled: Boolean(businessId),
     staleTime: 5 * 60_000,
   });
@@ -586,8 +641,9 @@ export function AuditLogPage() {
           {filtersOpen && (
             <div className="mt-4 grid grid-cols-1 gap-3 border-t border-gray-100 pt-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-500">From Date</label>
+                <label htmlFor="audit-filter-from" className="mb-1 block text-xs font-medium text-gray-500">From Date</label>
                 <input
+                  id="audit-filter-from"
                   type="date"
                   value={fromDate}
                   onChange={(e) => { setFromDate(e.target.value); setPage(0); }}
@@ -595,8 +651,9 @@ export function AuditLogPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-500">To Date</label>
+                <label htmlFor="audit-filter-to" className="mb-1 block text-xs font-medium text-gray-500">To Date</label>
                 <input
+                  id="audit-filter-to"
                   type="date"
                   value={toDate}
                   onChange={(e) => { setToDate(e.target.value); setPage(0); }}
@@ -604,8 +661,9 @@ export function AuditLogPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-500">Table</label>
+                <label htmlFor="audit-filter-resource-type" className="mb-1 block text-xs font-medium text-gray-500">Table</label>
                 <select
+                  id="audit-filter-resource-type"
                   value={resourceType}
                   onChange={(e) => { setResourceType(e.target.value); setPage(0); }}
                   className="w-full rounded-lg border border-gray-200 px-3 py-1.5 text-sm focus:border-brand-500 focus:outline-none"
@@ -617,22 +675,23 @@ export function AuditLogPage() {
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-500">Action</label>
+                <label htmlFor="audit-filter-event-type" className="mb-1 block text-xs font-medium text-gray-500">Action</label>
                 <select
+                  id="audit-filter-event-type"
                   value={eventType}
                   onChange={(e) => { setEventType(e.target.value); setPage(0); }}
                   className="w-full rounded-lg border border-gray-200 px-3 py-1.5 text-sm focus:border-brand-500 focus:outline-none"
                 >
                   <option value="">All actions</option>
-                  <option value="INSERT">INSERT</option>
-                  <option value="UPDATE">UPDATE</option>
-                  <option value="DELETE">DELETE</option>
-                  <option value="journal_entry_reversed">Reversal</option>
+                  {eventTypes.map((t) => (
+                    <option key={t} value={t}>{eventLabel(t)}</option>
+                  ))}
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-500">User</label>
+                <label htmlFor="audit-filter-user" className="mb-1 block text-xs font-medium text-gray-500">User</label>
                 <select
+                  id="audit-filter-user"
                   value={userId}
                   onChange={(e) => { setUserId(e.target.value); setPage(0); }}
                   className="w-full rounded-lg border border-gray-200 px-3 py-1.5 text-sm focus:border-brand-500 focus:outline-none"
