@@ -52,6 +52,9 @@ const COMMAND_SUITES = [
   // 20270220000000 asserts the employee audit body rather than replacing it. Its
   // write path is audit_log.resource_id, so it is proved in both column shapes.
   'employee_audit_body.test.js',
+  // 20270221000000's function is SECURITY INVOKER over audit_log, so its read
+  // path depends on the table grant and on RLS in both column shapes.
+  'list_audit_event_types.test.js',
 ];
 
 const suite = (name) => readFileSync(join(databaseDir, name), 'utf8');
@@ -326,7 +329,8 @@ test('the suites are the ones on disk', () => {
       || n === 'void_invoice_after_reversal.test.js'
       || n === 'dispatch_stock_transfer_atomically.test.js'
       || n === 'one_audit_event_writes.test.js'
-      || n === 'employee_audit_body.test.js'));
+      || n === 'employee_audit_body.test.js'
+      || n === 'list_audit_event_types.test.js'));
   for (const name of COMMAND_SUITES) {
     assert.ok(onDisk.includes(name), `${name} is listed but does not exist`);
   }

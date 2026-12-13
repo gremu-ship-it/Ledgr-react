@@ -324,7 +324,8 @@ export function AuditLogPage() {
   // ── Event types ───────────────────────────────────────────────
   // Every value present in this business's rows, not a fixed list: the Action
   // filter has to offer what the data holds, or a row can be read but never
-  // filtered for.
+  // filtered for. Served by list_audit_event_types(), not by reading the
+  // column — max_rows would cut a column read off at 1000 rows.
   const { data: eventTypes = [] } = useQuery({
     queryKey: ['audit_event_types', businessId],
     queryFn: () => auditRepo.getDistinctEventTypes(businessId!),
