@@ -251,6 +251,18 @@ const contracts: Contract[] = [
     passMarker: 'AUDIT LOG EXPORT TESTS COMPLETE: 44 passed, 0 failed',
   },
   {
+    name: 'approval_token_ttl.test.js',
+    id: 'LEGACY.PORT.APPROVAL-TOKEN-TTL',
+    expected: 'Approval tokens last 30 minutes at most and 15 minutes by default: a single shared policy function, _ledgr_approval_ttl_minutes, answers 15 for no argument or an explicit null, honours 1 through 30 exactly, and REFUSES 31, 45, 240 and 1440 with 22023 rather than clamping them -- because both minting functions return expires_at and a silent clamp puts a time on a supervisor\'s screen that nobody agreed to. The old four-hour window can no longer be minted by either request_pos_approval or request_pos_price_override, and the stored expiry, read from the row rather than the returned JSON, really is the number of minutes requested; a refused request writes no token row. The default token expires in 15 minutes. Gates, grants and rights are unchanged: a cashier may still ask, a viewer is still refused 42501, anon still cannot execute, authenticated can execute all three functions, and both minting functions are still SECURITY DEFINER. Neither function computes its own 240-minute ceiling any more.',
+    passMarker: 'APPROVAL TOKEN TTL TESTS COMPLETE: 30 passed, 0 failed',
+  },
+  {
+    name: 'pos_quick_sale_mixed_concurrency.test.js',
+    id: 'LEGACY.PORT.POS-QUICK-SALE-MIXED-CONCURRENCY',
+    expected: 'post_pos_sale and save_quick_sale reach the same invoice counter by different routes -- one through the internal _ledgr_reserve_pos_document_number, the other through the public reserve_next_document_number -- so the test that matters races them against each other rather than each against itself. Four till sales and four quick saves are issued in one concurrent batch and every one commits; no two share a document number ACROSS BOTH PATHS; the reservations form one contiguous run from the starting value with no gap and no repeat; the counter advances exactly once per sale; both paths drew from the single shared counter; every reserved number has exactly one invoice row; and every invoice from either path has a balanced journal entry.',
+    passMarker: 'MIXED CONCURRENCY TESTS COMPLETE: 9 passed, 0 failed',
+  },
+  {
     name: 'list_audit_event_types.test.js',
     id: 'LEGACY.PORT.LIST-AUDIT-EVENT-TYPES',
     expected: 'list_audit_event_types(uuid) is SECURITY INVOKER and STABLE, refuses a caller who may not read that audit log with 42501 rather than an empty array, is executable by authenticated and service_role and not by anon, and returns every event_type present in a business with more than 1,000 audit rows -- where a 1,000-row fetch of the column finds fewer, which is the reason the function exists. authenticated holds SELECT on audit_log as production grants, which an invoker function needs, while RLS stays enabled so the grant widens nothing.',

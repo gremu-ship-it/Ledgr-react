@@ -213,6 +213,10 @@ describe('manufacturing foundation migration contract', () => {
       // audit_log_select dropped, and export_audit_log added so an export can
       // return every matching row with a true count and a checksum.
       '20270225000000',
+      // Approval tokens: 30 minutes maximum, 15 by default, in both minting
+      // functions, through one shared policy function. A request above the
+      // ceiling is refused (22023), not silently clamped.
+      '20270226000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

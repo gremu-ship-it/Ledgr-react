@@ -14674,6 +14674,10 @@ export type Database = {
         Args: { p_business_id: string; p_product_id: string; p_location_id: string; p_quantity: number | null; p_unit_cost: number | null; p_moved_at: string }
         Returns: undefined
       }
+      _ledgr_approval_ttl_minutes: {
+        Args: { p_requested: number | null }
+        Returns: number
+      }
       _ledgr_assert_account: {
         Args: { p_account_id: string | null; p_business_id: string; p_role: string }
         Returns: string
@@ -15890,7 +15894,7 @@ export type Database = {
         Returns: Json
       }
       request_pos_price_override: {
-        Args: { p_business_id: string | null; p_kind: string; p_product_id?: string | null; p_unit_price?: number | null; p_max_discount_percent?: number | null; p_reason?: string | null; p_ttl_minutes?: number | null }
+        Args: { p_business_id: string | null; p_kind: string; p_product_id?: string | null; p_unit_price?: number | null; p_max_discount_percent?: number | null; p_reason?: string | null; p_ttl_minutes?: number }
         Returns: Json
       }
       requires_approval: {

@@ -113,6 +113,13 @@ test(meta('R07.APPROVAL.SERVER-COMMAND-SURFACE', 'The correction surface is serv
   // the guarantee is that no UNDOCUMENTED correction-shaped entrypoint exists,
   // not that private helpers are invisible.
   const voidJournalResolution = ['_ledgr_invoice_void_journals'];
+  // Approval token lifetime (20270226000000) adds ONE private policy function,
+  // because the 240-minute ceiling lived inside each minting function's SQL and
+  // two copies of a policy cannot be asserted against each other. It mints
+  // nothing, reads no table and answers a pure arithmetic question; it is
+  // enumerated here because '..._approval_...' matches this test's pattern, and
+  // the guarantee is that no UNDOCUMENTED correction-shaped entrypoint exists.
+  const approvalTtlPolicy = ['_ledgr_approval_ttl_minutes'];
   // Void after reversal (20270215000000) adds NO entrypoint at all: it re-issues
   // the two functions and the resolver above, which are already enumerated, and
   // touches nothing on the reversal side. There is therefore nothing to add
@@ -127,7 +134,7 @@ test(meta('R07.APPROVAL.SERVER-COMMAND-SURFACE', 'The correction surface is serv
     '_ledgr_consume_pos_approval','_ledgr_correction_preflight','authorize_pos_approval',
     'refund_pos_sale_command','request_pos_approval','void_pos_sale_command',
     ...invoiceApproval, ...constructionPolicy, ...p4cWorkflows, ...phase6Allowlist,
-    ...documentCorrection,
+    ...documentCorrection, ...approvalTtlPolicy,
 
   ].sort());
 });
