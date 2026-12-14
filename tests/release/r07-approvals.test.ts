@@ -137,7 +137,10 @@ test(meta('R07.APPROVAL.EXPIRY-ENFORCED', 'Expired approvals are denied at autho
     await c.query('set local role authenticated');
     await deniedInTx(c, () => authorize(c, identities.A_owner.id, String(req.token)), ['22023'], /expired/);
     // Authorized-then-expired consumption is likewise refused.
-    const req2 = await requestApproval(c, orgs.A.business, 'void_sale', posted.id, 60);
+    // 30 is the maximum a token may be minted for (20270226000000). It used to
+    // ask for 60 against a four-hour ceiling; the point of the case is an
+    // AUTHORIZED token that then expires, so any valid lifetime will do.
+    const req2 = await requestApproval(c, orgs.A.business, 'void_sale', posted.id, 30);
     await authorize(c, identities.A_owner.id, String(req2.token));
     await c.query('reset role');
     await expire(String(req2.token));
