@@ -34,7 +34,7 @@ payloads and row-shaped text, applied to any `error` passed through, plus a test
 
 ## B-09 — Cost-centre payroll report with CSV export
 
-**Status:** proposed · **Found:** 2026-12-06 · **Severity:** medium
+**Status:** done · **Found:** 2026-12-06 · **Severity:** medium
 **Lost with:** `PayrollPage.tsx` (`CostCentersTab`), removed in #436 as unreachable.
 
 **What it did:** a per-branch/per-department payroll report over a chosen pay run

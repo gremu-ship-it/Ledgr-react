@@ -18,6 +18,7 @@ import { saveQuickSaleViaRpc, newSaveClientKey } from '@/services/quickSaveServi
 import { enterDemoMode, exitDemoMode } from '@/lib/demo/session';
 import { clearDemoData } from '@/lib/demo/store';
 import { DEMO_BUSINESS_ID, DEMO_USER_ID } from '@/lib/demo/constants';
+import { buildCostCentreReport } from '@/lib/payroll/costCentreReport';
 
 const businessRepo = new BusinessRepository(supabase);
 const statements = new FinancialStatementRepository(supabase);
@@ -285,6 +286,20 @@ describe('demo writes through the real service layer', () => {
     const debit = lines.filter((l) => l.is_debit).reduce((s, l) => s + Number(l.amount_base), 0);
     const credit = lines.filter((l) => !l.is_debit).reduce((s, l) => s + Number(l.amount_base), 0);
     expect(Math.abs(debit - credit)).toBeLessThan(0.01);
+  });
+
+  it('builds a payroll cost centre report from seeded posted pay runs', async () => {
+    const runs = await repos.payrollFullCycle.getPayRuns(DEMO_BUSINESS_ID, { status: 'posted', page: 1, pageSize: 10 });
+    expect(runs.rows.length).toBeGreaterThanOrEqual(2);
+
+    const rawRun = await repos.payrollFullCycle.getCostCentreReport(DEMO_BUSINESS_ID, String(runs.rows[0].id));
+    const report = buildCostCentreReport(rawRun);
+
+    expect(report.totals.headcount).toBe(3);
+    expect(report.branchRows).toHaveLength(1);
+    expect(report.branchRows[0].branchCode).toBe('LGW');
+    expect(report.departmentRows).toHaveLength(3);
+    expect(report.departmentRows.map((d) => d.costCentre).sort()).toEqual(['CC-100', 'CC-200', 'CC-300']);
   });
 
   it('fails loudly, not silently, on operations the demo cannot perform', async () => {

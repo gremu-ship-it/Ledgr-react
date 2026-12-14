@@ -52,7 +52,7 @@ export const DEMO_MODE_KEY = 'ledgr-demo-mode';
  * schema the UI expects.
  */
 export const DEMO_STATE_KEY = 'ledgr-demo-state';
-export const DEMO_STATE_VERSION = 1;
+export const DEMO_STATE_VERSION = 2;
 
 /**
  * How long a seeded demo stays usable before it is automatically reset to the

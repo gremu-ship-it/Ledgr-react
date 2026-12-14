@@ -45,12 +45,13 @@ function error(message: string, code: string, details = ''): DemoQueryError {
 /** Every table the app can query, so embeds resolve even when the seed is empty. */
 const KNOWN_TABLES = [
   'accounts', 'accounting_periods', 'api_keys', 'asset_categories', 'assets', 'audit_log',
-  'bank_statement_lines', 'bank_statements', 'business_invitations', 'business_terms_acceptances',
+  'bank_statement_lines', 'bank_statements', 'branches', 'business_invitations', 'business_terms_acceptances',
   'business_users', 'businesses', 'contacts', 'currencies', 'depreciation_schedules', 'departments',
   'employees', 'exchange_rates', 'expense_lines', 'expense_payments', 'expenses', 'expenses_lines',
   'fixed_assets', 'fx_revaluations', 'inventory_balances', 'inventory_locations', 'invoice_lines',
   'invoice_payments', 'invoices', 'journal_entries', 'journal_lines', 'loan_repayments', 'loans',
   'partner_admins', 'partner_clients', 'partner_feature_flags', 'partner_invoices', 'partners',
+  'pay_components', 'pay_run_component_details', 'pay_run_lines', 'pay_runs',
   'paye_bands', 'payroll_employee_lines', 'payroll_runs', 'periods', 'pos_cash_movements', 'pos_settings', 'pos_shifts', 'products', 'share_transactions',
   'shares', 'stock_movements', 'stock_transfer_lines', 'stock_transfers', 'subscription_payments',
   'tax_alerts', 'tax_configurations', 'tax_payments', 'tax_returns', 'user_profiles', 'webhook_deliveries',
@@ -470,11 +471,16 @@ export class DemoQueryBuilder implements PromiseLike<DemoQueryResult>, RelationR
     return isDemoView(this.tableName) || KNOWN_VIEWS.includes(this.tableName);
   }
 
-  private resolveRelation(row: DemoRow, resource: string, alias?: string): ResolvedRelation | null {
+  private resolveRelation(
+    row: DemoRow,
+    resource: string,
+    alias?: string,
+    parentTable: string = this.tableName,
+  ): ResolvedRelation | null {
     const table = resolveRelation(resource);
     if (!table) return null;
     const singularChild = singularize(table);
-    const singularParent = singularize(this.tableName);
+    const singularParent = singularize(parentTable);
 
     // Many-to-one: the parent carries the FK. Prefer an alias-derived column
     // (`supplier:contacts(…)` → supplier_id) before the table-derived one
@@ -547,20 +553,26 @@ export class DemoQueryBuilder implements PromiseLike<DemoQueryResult>, RelationR
   }
 
   private serialize(row: DemoRow): DemoRow {
-    const star = this.selectNodes.some((n) => n.column === '*');
+    return this.projectRow(this.tableName, row, this.selectNodes);
+  }
+
+  private projectRow(tableName: string, row: DemoRow, nodes: SelectNode[]): DemoRow {
+    const star = nodes.some((n) => n.column === '*');
     const out: DemoRow = star ? { ...row } : {};
 
-    for (const node of this.selectNodes) {
+    for (const node of nodes) {
       if (node.column === '*') continue;
       if (node.embed) {
-        const resolved = this.resolveRelation(row, node.embed, node.key);
+        const resolved = this.resolveRelation(row, node.embed, node.key, tableName);
         if (!resolved) {
           // Unresolvable embed: behave like PostgREST with an empty relation.
           out[node.key!] = null;
           continue;
         }
-        const children = this.embedChildren(row, node, resolved);
-        const projected = children.map((child) => projectChild(child, node.children ?? []));
+        const children = tableName === this.tableName
+          ? this.embedChildren(row, node, resolved)
+          : this.relatedRows(row, resolved);
+        const projected = children.map((child) => this.projectRow(resolved.table, child, node.children ?? []));
         out[node.key!] = resolved.many ? projected : (projected[0] ?? null);
         continue;
       }
@@ -734,16 +746,6 @@ export class DemoQueryBuilder implements PromiseLike<DemoQueryResult>, RelationR
 
 function finish(data: DemoRow[] | DemoRow | null, err: DemoQueryError | null, count: number | null): DemoQueryResult {
   return { data, error: err, count, status: err ? 400 : 200, statusText: err ? 'Bad Request' : 'OK' };
-}
-
-function projectChild(child: DemoRow, nodes: SelectNode[]): DemoRow {
-  const star = nodes.some((n) => n.column === '*');
-  const out: DemoRow = star ? { ...child } : {};
-  for (const node of nodes) {
-    if (node.column === '*') continue;
-    if (node.column) out[node.key!] = child[node.column] ?? null;
-  }
-  return out;
 }
 
 /** Column defaults that Postgres would fill in, so inserted rows look complete. */

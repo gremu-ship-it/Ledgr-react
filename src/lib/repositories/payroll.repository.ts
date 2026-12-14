@@ -476,6 +476,23 @@ export class PayrollRepository {
     return asRow(data);
   }
 
+  /**
+   * One pay run with the cost-centre attribution the cost centre report rolls
+   * up: each line's employee, that employee's branch and department, and the
+   * component details the pension split is read from. Same shape as
+   * `getPayRun`, with the branch/department embeds the report needs. The
+   * narrow QueryBuilder has no `.in`/`.neq`, so the page filters to posted
+   * runs and included lines in JavaScript.
+   */
+  async getCostCentreReport(businessId: string, payRunId: string): Promise<Record<string, unknown>> {
+    const { data, error } = await this.client.from('pay_runs')
+      .select('*, lines:pay_run_lines(*, employee:employees(*, branch:branches(name, code), department:departments(name, cost_centre, code)), components:pay_run_component_details(*, pay_component:pay_components(*)))')
+      .eq('business_id', businessId).eq('id', payRunId).maybeSingle();
+    throwIfError('pay_runs', error);
+    if (!data) throw new NotFoundError('pay_runs', payRunId);
+    return asRow(data);
+  }
+
   async getPayRunByPeriod(
     businessId: string,
     periodStart: string,

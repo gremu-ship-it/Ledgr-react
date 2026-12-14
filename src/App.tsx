@@ -199,6 +199,7 @@ const PayRunListPage = lazyPage(() => import('@/pages/payroll/PayRunListPage'), 
 const PayRunNewPage = lazyPage(() => import('@/pages/payroll/PayRunNewPage'), 'PayRunNewPage');
 const PayRunDetailPage = lazyPage(() => import('@/pages/payroll/PayRunDetailPage'), 'PayRunDetailPage');
 const LeaveRequestsPage = lazyPage(() => import('@/pages/payroll/LeaveRequestsPage'), 'LeaveRequestsPage');
+const CostCentreReportPage = lazyPage(() => import('@/pages/payroll/CostCentreReportPage'), 'CostCentreReportPage');
 const ContactsPage = lazyPage(() => import('@/pages/ContactsPage'), 'ContactsPage');
 const ProductsPage = lazyPage(() => import('@/pages/ProductsPage'), 'ProductsPage');
 const AccountsPage = lazyPage(() => import('@/pages/AccountsPage'), 'AccountsPage');
@@ -1114,6 +1115,11 @@ function App() {
                   <Route path="/payroll/leave" element={
                     <PartnerPlanGate featureKey="payroll" capability="accounting_organisation" featureName={t('payroll.leaveRequests')}>
                       <SectionErrorBoundary sectionName="Payroll leave requests" fallbackHeight="360px"><LeaveRequestsPage /></SectionErrorBoundary>
+                    </PartnerPlanGate>
+                  } />
+                  <Route path="/payroll/cost-centres" element={
+                    <PartnerPlanGate featureKey="payroll" capability="accounting_organisation" featureName={t('payroll.costCentreReport')}>
+                      <SectionErrorBoundary sectionName="Payroll cost centre report" fallbackHeight="360px"><CostCentreReportPage /></SectionErrorBoundary>
                     </PartnerPlanGate>
                   } />
                   <Route
