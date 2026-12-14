@@ -6,6 +6,24 @@ settle it. Newest first.
 
 ---
 
+## B-14 — Per-period / multi-run view on the cost-centre payroll report
+
+**Status:** proposed · **Found:** 2026-12-06 · **Severity:** low
+**Follows:** B-09 (`CostCentreReportPage.tsx`, PR #451).
+
+**What is missing:** `CostCentreReportPage` lets a user pick one posted pay run
+at a time and reports gross pay, employer cost, PAYE, pension, total deductions,
+and net pay for that single run. There is no date-range or multi-period selector
+to aggregate cost centres across a quarter or fiscal year, nor a side-by-side
+period comparison.
+
+**What it would take:** add a period/date-range mode alongside single-run
+selection in `CostCentreReportPage` that fetches all posted `pay_runs` in the
+selected range, sums `pay_run_lines` and `pay_run_component_details` across those
+runs (with `fetchAllRows` paging), and exports the multi-period totals to CSV.
+
+---
+
 ## B-13 — Other screens log raw PostgREST errors whose `details` can carry row contents
 
 **Status:** proposed · **Found:** 2026-12-15 · **Severity:** medium (row values reach error tracking)

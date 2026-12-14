@@ -1,13 +1,14 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ChartPie, RefreshCw } from 'lucide-react';
+import { ChartPie, Lock, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { TableSkeleton } from '@/components/ui/Skeleton';
 import { ReportExportButtons } from '@/components/reports/ReportExportButtons';
 import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
+import { usePermissions } from '@/hooks/usePermissions';
 import { downloadFile, generateCSV, reportFilename } from '@/lib/reports/export';
 import { printElementRef } from '@/services/reportPrintService';
 import {
@@ -35,6 +36,7 @@ function periodLabel(periodStart: unknown, periodEnd: unknown): string {
 
 export function CostCentreReportPage() {
   const { t, i18n } = useTranslation();
+  const { canViewPayroll } = usePermissions();
   const currentBusiness = useAppStore((state) => state.currentBusiness);
   const businessId = currentBusiness?.business?.id ?? '';
   const currency = currentBusiness?.business?.base_currency ?? 'MWK';
@@ -48,7 +50,7 @@ export function CostCentreReportPage() {
 
   const runsQuery = useQuery({
     queryKey: ['payroll-cost-centre-runs', businessId],
-    enabled: Boolean(businessId),
+    enabled: Boolean(businessId) && canViewPayroll,
     queryFn: () => repos.payrollFullCycle.getPayRuns(businessId, { status: 'posted', page: 1, pageSize: 100 }),
   });
   const runs = Array.isArray(runsQuery.data?.rows) ? runsQuery.data.rows : [];
@@ -59,9 +61,9 @@ export function CostCentreReportPage() {
   const selectedRun = runs.find((run) => text(run.id) === selectedRunId) ?? null;
 
   const reportQuery = useQuery({
-    queryKey: ['payroll-cost-centre-report', businessId, selectedRunId],
-    enabled: Boolean(businessId && selectedRunId),
-    queryFn: () => repos.payrollFullCycle.getCostCentreReport(businessId, selectedRunId),
+    queryKey: ['payroll-cost-centre-report', businessId, selectedRunId, branchBoundId],
+    enabled: Boolean(businessId && selectedRunId) && canViewPayroll,
+    queryFn: () => repos.payrollFullCycle.getCostCentreReport(businessId, selectedRunId, { branchId: branchBoundId }),
   });
   const run = reportQuery.data ? asRow(reportQuery.data) : null;
 
@@ -85,6 +87,8 @@ export function CostCentreReportPage() {
       t('payroll.grossPay'),
       t('payroll.payeDeductions'),
       t('payroll.pensionDeductions'),
+      t('payroll.employerPension'),
+      t('payroll.employerCost'),
       t('payroll.totalDeductions'),
       t('payroll.netPay'),
       t('payroll.shareOfPayroll'),
@@ -98,6 +102,8 @@ export function CostCentreReportPage() {
       row.gross,
       row.paye,
       row.pension,
+      row.employerPension,
+      row.employerCost,
       row.totalDeductions,
       row.net,
       row.share,
@@ -111,6 +117,8 @@ export function CostCentreReportPage() {
       totals.gross,
       totals.paye,
       totals.pension,
+      totals.employerPension,
+      totals.employerCost,
       totals.totalDeductions,
       totals.net,
       totals.gross ? 100 : null,
@@ -133,6 +141,19 @@ export function CostCentreReportPage() {
     setBranchFilter(ALL_FILTER);
     setDepartmentFilter(ALL_FILTER);
   };
+
+  if (!canViewPayroll) {
+    return (
+      <main className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+        <EmptyState
+          icon={Lock}
+          title={t('payroll.costCentreAccessDeniedTitle')}
+          description={t('payroll.costCentreAccessDeniedBody')}
+          variant="finance"
+        />
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
@@ -246,7 +267,7 @@ export function CostCentreReportPage() {
         />
       ) : (
         <div ref={reportContentRef} className="space-y-6">
-          <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label={t('payroll.costCentreReport')}>
+          <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" aria-label={t('payroll.costCentreReport')}>
             <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
               <p className="text-xs font-medium text-gray-500">{t('payroll.unitsInScope')}</p>
               <p className="mt-2 text-xl font-semibold tabular-nums text-gray-900">{unitsInScope}</p>
@@ -254,6 +275,10 @@ export function CostCentreReportPage() {
             <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
               <p className="text-xs font-medium text-gray-500">{t('payroll.totalGross')}</p>
               <p className="mt-2 text-xl font-semibold tabular-nums text-gray-900">{formatPayRunMoney(totals.gross, currency, i18n.language)}</p>
+            </div>
+            <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+              <p className="text-xs font-medium text-gray-500">{t('payroll.totalEmployerCost')}</p>
+              <p className="mt-2 text-xl font-semibold tabular-nums text-gray-900">{formatPayRunMoney(totals.employerCost, currency, i18n.language)}</p>
             </div>
             <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
               <p className="text-xs font-medium text-gray-500">{t('payroll.totalDeductions')}</p>
@@ -264,6 +289,12 @@ export function CostCentreReportPage() {
               <p className="mt-2 text-xl font-semibold tabular-nums text-gray-900">{formatPayRunMoney(totals.net, currency, i18n.language)}</p>
             </div>
           </section>
+
+          {totals.pensionEstimated && (
+            <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              {t('payroll.pensionEstimatedNotice')}
+            </p>
+          )}
 
           <section className="space-y-3" aria-labelledby="cost-centre-by-branch-heading">
             <h2 id="cost-centre-by-branch-heading" className="text-lg font-semibold text-gray-900">
@@ -278,6 +309,7 @@ export function CostCentreReportPage() {
                       <th scope="col" className="px-4 py-3">{t('payroll.costCentres')}</th>
                       <th scope="col" className="px-4 py-3">{t('payroll.headcount')}</th>
                       <th scope="col" className="px-4 py-3">{t('payroll.grossPay')}</th>
+                      <th scope="col" className="px-4 py-3">{t('payroll.employerCost')}</th>
                       <th scope="col" className="px-4 py-3">{t('payroll.payeAmount')}</th>
                       <th scope="col" className="px-4 py-3">{t('payroll.pension')}</th>
                       <th scope="col" className="px-4 py-3">{t('payroll.netPayable')}</th>
@@ -294,8 +326,19 @@ export function CostCentreReportPage() {
                         <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700">{row.costCentres}</td>
                         <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700">{row.headcount}</td>
                         <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700">{formatPayRunMoney(row.gross, currency, i18n.language)}</td>
+                        <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700">{formatPayRunMoney(row.employerCost, currency, i18n.language)}</td>
                         <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700">{formatPayRunMoney(row.paye, currency, i18n.language)}</td>
-                        <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700">{formatPayRunMoney(row.pension, currency, i18n.language)}</td>
+                        <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700">
+                          {formatPayRunMoney(row.pension, currency, i18n.language)}
+                          {row.pensionEstimated ? (
+                            <span
+                              title={t('payroll.pensionEstimatedHint')}
+                              className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800"
+                            >
+                              ({t('payroll.estimatedShort')})
+                            </span>
+                          ) : null}
+                        </td>
                         <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums text-gray-900">{formatPayRunMoney(row.net, currency, i18n.language)}</td>
                         <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700">{formatShare(row.share)}</td>
                       </tr>
@@ -307,8 +350,19 @@ export function CostCentreReportPage() {
                       <td className="px-4 py-3 tabular-nums">{branchRows.reduce((sum, row) => sum + row.costCentres, 0)}</td>
                       <td className="px-4 py-3 tabular-nums">{totals.headcount}</td>
                       <td className="px-4 py-3 tabular-nums">{formatPayRunMoney(totals.gross, currency, i18n.language)}</td>
+                      <td className="px-4 py-3 tabular-nums">{formatPayRunMoney(totals.employerCost, currency, i18n.language)}</td>
                       <td className="px-4 py-3 tabular-nums">{formatPayRunMoney(totals.paye, currency, i18n.language)}</td>
-                      <td className="px-4 py-3 tabular-nums">{formatPayRunMoney(totals.pension, currency, i18n.language)}</td>
+                      <td className="px-4 py-3 tabular-nums">
+                        {formatPayRunMoney(totals.pension, currency, i18n.language)}
+                        {totals.pensionEstimated ? (
+                          <span
+                            title={t('payroll.pensionEstimatedHint')}
+                            className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800"
+                          >
+                            ({t('payroll.estimatedShort')})
+                          </span>
+                        ) : null}
+                      </td>
                       <td className="px-4 py-3 tabular-nums">{formatPayRunMoney(totals.net, currency, i18n.language)}</td>
                       <td className="px-4 py-3 tabular-nums">{formatShare(totals.gross ? 100 : null)}</td>
                     </tr>
@@ -332,6 +386,7 @@ export function CostCentreReportPage() {
                       <th scope="col" className="px-4 py-3">{t('payroll.branch')}</th>
                       <th scope="col" className="px-4 py-3">{t('payroll.headcount')}</th>
                       <th scope="col" className="px-4 py-3">{t('payroll.grossPay')}</th>
+                      <th scope="col" className="px-4 py-3">{t('payroll.employerCost')}</th>
                       <th scope="col" className="px-4 py-3">{t('payroll.totalDeductions')}</th>
                       <th scope="col" className="px-4 py-3">{t('payroll.netPay')}</th>
                       <th scope="col" className="px-4 py-3">{t('payroll.averagePay')}</th>
@@ -353,6 +408,7 @@ export function CostCentreReportPage() {
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700">{row.headcount}</td>
                         <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700">{formatPayRunMoney(row.gross, currency, i18n.language)}</td>
+                        <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700">{formatPayRunMoney(row.employerCost, currency, i18n.language)}</td>
                         <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700">{formatPayRunMoney(row.totalDeductions, currency, i18n.language)}</td>
                         <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums text-gray-900">{formatPayRunMoney(row.net, currency, i18n.language)}</td>
                         <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700">
@@ -369,6 +425,7 @@ export function CostCentreReportPage() {
                       <td className="px-4 py-3" />
                       <td className="px-4 py-3 tabular-nums">{totals.headcount}</td>
                       <td className="px-4 py-3 tabular-nums">{formatPayRunMoney(totals.gross, currency, i18n.language)}</td>
+                      <td className="px-4 py-3 tabular-nums">{formatPayRunMoney(totals.employerCost, currency, i18n.language)}</td>
                       <td className="px-4 py-3 tabular-nums">{formatPayRunMoney(totals.totalDeductions, currency, i18n.language)}</td>
                       <td className="px-4 py-3 tabular-nums">{formatPayRunMoney(totals.net, currency, i18n.language)}</td>
                       <td className="px-4 py-3 tabular-nums">

@@ -34,6 +34,9 @@ export interface CostCentreLine {
   gross: number;
   paye: number;
   pension: number;
+  pensionEstimated: boolean;
+  employerPension: number;
+  employerCost: number;
   totalDeductions: number;
   net: number;
 }
@@ -48,6 +51,9 @@ export interface BranchCostCentreRow {
   gross: number;
   paye: number;
   pension: number;
+  pensionEstimated: boolean;
+  employerPension: number;
+  employerCost: number;
   net: number;
   /** Share of the in-scope gross, percent. Null when there is no gross. */
   share: number | null;
@@ -65,6 +71,9 @@ export interface DepartmentCostCentreRow {
   gross: number;
   paye: number;
   pension: number;
+  pensionEstimated: boolean;
+  employerPension: number;
+  employerCost: number;
   totalDeductions: number;
   net: number;
   /** Gross per head. Null when the row has no staff. */
@@ -78,6 +87,9 @@ export interface CostCentreTotals {
   gross: number;
   paye: number;
   pension: number;
+  pensionEstimated: boolean;
+  employerPension: number;
+  employerCost: number;
   totalDeductions: number;
   net: number;
 }
@@ -112,19 +124,28 @@ export interface CostCentreReportOptions {
 }
 
 /**
- * The employee pension on one line. Read from the `PENSION_EE` component
- * detail when details exist; otherwise the standard catalogue deducts only
- * PAYE and the employee pension, so the remainder of the line's deductions
- * is the pension. Either way the report's columns tie back to the line.
+ * Employee and employer pension on one line. Read from `PENSION_EE` and
+ * `PENSION_ER` component details when details exist; otherwise the standard
+ * catalogue deducts only PAYE and the employee pension, so the remainder of
+ * the line's deductions is an estimate of employee pension (`pensionEstimated`).
  */
-function pensionForLine(line: Row, totalDeductions: number, paye: number): number {
+function pensionForLine(
+  line: Row,
+  totalDeductions: number,
+  paye: number,
+): { pension: number; employerPension: number; pensionEstimated: boolean } {
   const components = asRows(line.components);
   if (components.length > 0) {
-    return components
+    const pension = components
       .filter((component) => text(asRow(component.pay_component).code) === 'PENSION_EE')
       .reduce((sum, component) => sum + numeric(component.amount), 0);
+    const employerPension = components
+      .filter((component) => text(asRow(component.pay_component).code) === 'PENSION_ER')
+      .reduce((sum, component) => sum + numeric(component.amount), 0);
+    return { pension, employerPension, pensionEstimated: false };
   }
-  return Math.max(0, totalDeductions - paye);
+  const estimated = Math.max(0, totalDeductions - paye);
+  return { pension: estimated, employerPension: 0, pensionEstimated: estimated > 0 };
 }
 
 /** Normalise one raw `pay_run_lines` row; excluded lines are not reported. */
@@ -138,6 +159,7 @@ function toCostCentreLine(line: Row): CostCentreLine | null {
   const gross = numeric(line.gross_pay);
   const paye = numeric(line.paye_amount);
   const totalDeductions = numeric(line.total_deductions);
+  const { pension, employerPension, pensionEstimated } = pensionForLine(line, totalDeductions, paye);
   return {
     id: text(line.id),
     employeeId: text(line.employee_id) || text(employee.id),
@@ -150,7 +172,10 @@ function toCostCentreLine(line: Row): CostCentreLine | null {
     costCentre: departmentId ? text(department.cost_centre) || null : null,
     gross,
     paye,
-    pension: pensionForLine(line, totalDeductions, paye),
+    pension,
+    pensionEstimated,
+    employerPension,
+    employerCost: gross + employerPension,
     totalDeductions,
     net: numeric(line.net_pay),
   };
@@ -169,7 +194,10 @@ function applyBranchBound(lines: CostCentreLine[], branchBoundId?: string | null
   return lines.filter((line) => line.branchId === branchBoundId);
 }
 
-function sum(lines: CostCentreLine[], field: 'gross' | 'paye' | 'pension' | 'totalDeductions' | 'net'): number {
+function sum(
+  lines: CostCentreLine[],
+  field: 'gross' | 'paye' | 'pension' | 'employerPension' | 'employerCost' | 'totalDeductions' | 'net',
+): number {
   return lines.reduce((total, line) => total + line[field], 0);
 }
 
@@ -179,6 +207,9 @@ function totalsFor(lines: CostCentreLine[]): CostCentreTotals {
     gross: sum(lines, 'gross'),
     paye: sum(lines, 'paye'),
     pension: sum(lines, 'pension'),
+    pensionEstimated: lines.some((line) => line.pensionEstimated),
+    employerPension: sum(lines, 'employerPension'),
+    employerCost: sum(lines, 'employerCost'),
     totalDeductions: sum(lines, 'totalDeductions'),
     net: sum(lines, 'net'),
   };
@@ -258,6 +289,9 @@ export function buildCostCentreReport(
         gross,
         paye: sum(group, 'paye'),
         pension: sum(group, 'pension'),
+        pensionEstimated: group.some((line) => line.pensionEstimated),
+        employerPension: sum(group, 'employerPension'),
+        employerCost: sum(group, 'employerCost'),
         net: sum(group, 'net'),
         share: totalGross ? (gross / totalGross) * 100 : null,
       };
@@ -284,6 +318,9 @@ export function buildCostCentreReport(
         gross,
         paye: sum(group, 'paye'),
         pension: sum(group, 'pension'),
+        pensionEstimated: group.some((line) => line.pensionEstimated),
+        employerPension: sum(group, 'employerPension'),
+        employerCost: sum(group, 'employerCost'),
         totalDeductions: sum(group, 'totalDeductions'),
         net: sum(group, 'net'),
         averagePay: group.length ? gross / group.length : null,

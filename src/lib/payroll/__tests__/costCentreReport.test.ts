@@ -28,6 +28,7 @@ const sampleRun = {
       components: [
         { amount: 500000, is_earning: true, pay_component: { code: 'BASIC' } },
         { amount: 25000, is_earning: false, pay_component: { code: 'PENSION_EE' } },
+        { amount: 50000, is_earning: true, pay_component: { code: 'PENSION_ER' } },
       ],
     },
     {
@@ -64,6 +65,7 @@ const sampleRun = {
       },
       components: [
         { amount: 10000, is_earning: false, pay_component: { code: 'PENSION_EE' } },
+        { amount: 20000, is_earning: true, pay_component: { code: 'PENSION_ER' } },
       ],
     },
     {
@@ -81,7 +83,7 @@ const sampleRun = {
 };
 
 describe('buildCostCentreReport', () => {
-  it('rolls up included lines by branch and department, keeping unassigned rows', () => {
+  it('rolls up included lines by branch and department, keeping unassigned rows and flagging estimated pension', () => {
     const report = buildCostCentreReport(sampleRun);
 
     expect(report.totals).toEqual({
@@ -89,6 +91,9 @@ describe('buildCostCentreReport', () => {
       gross: 1000000,
       paye: 165000,
       pension: 50000,
+      pensionEstimated: true,
+      employerPension: 70000,
+      employerCost: 1070000,
       totalDeductions: 215000,
       net: 785000,
     });
@@ -104,6 +109,9 @@ describe('buildCostCentreReport', () => {
         gross: 800000,
         paye: 145000,
         pension: 40000,
+        pensionEstimated: true,
+        employerPension: 50000,
+        employerCost: 850000,
         net: 615000,
         share: 80,
       },
@@ -116,15 +124,25 @@ describe('buildCostCentreReport', () => {
         gross: 200000,
         paye: 20000,
         pension: 10000,
+        pensionEstimated: false,
+        employerPension: 20000,
+        employerCost: 220000,
         net: 170000,
         share: 20,
       },
     ]);
 
-    expect(report.departmentRows.map((row) => [row.costCentre, row.departmentId, row.gross, row.averagePay])).toEqual([
-      ['CC-100', 'dept-sales', 500000, 500000],
-      [null, UNASSIGNED_DEPARTMENT_ID, 300000, 300000],
-      ['CC-200', 'dept-ops', 200000, 200000],
+    expect(report.departmentRows.map((row) => [
+      row.costCentre,
+      row.departmentId,
+      row.gross,
+      row.employerCost,
+      row.averagePay,
+      row.pensionEstimated,
+    ])).toEqual([
+      ['CC-100', 'dept-sales', 500000, 550000, 500000, false],
+      [null, UNASSIGNED_DEPARTMENT_ID, 300000, 300000, 300000, true],
+      ['CC-200', 'dept-ops', 200000, 220000, 200000, false],
     ]);
   });
 
@@ -132,6 +150,7 @@ describe('buildCostCentreReport', () => {
     const unassignedOnly = buildCostCentreReport(sampleRun, { departmentFilter: UNASSIGNED_FILTER });
     expect(unassignedOnly.totals.headcount).toBe(1);
     expect(unassignedOnly.totals.gross).toBe(300000);
+    expect(unassignedOnly.totals.pensionEstimated).toBe(true);
 
     const branchScoped = buildCostCentreReport(sampleRun, { branchBoundId: 'branch-bt' });
     expect(branchScoped.totals).toEqual({
@@ -139,6 +158,9 @@ describe('buildCostCentreReport', () => {
       gross: 200000,
       paye: 20000,
       pension: 10000,
+      pensionEstimated: false,
+      employerPension: 20000,
+      employerCost: 220000,
       totalDeductions: 30000,
       net: 170000,
     });
@@ -173,5 +195,7 @@ describe('buildCostCentreReport', () => {
     const report = buildCostCentreReport(noBranch);
     expect(report.branchRows[0].branchId).toBe(UNASSIGNED_BRANCH_ID);
     expect(report.departmentRows[0].departmentId).toBe(UNASSIGNED_DEPARTMENT_ID);
+    expect(report.totals.pensionEstimated).toBe(false);
+    expect(report.totals.employerCost).toBe(100000);
   });
 });

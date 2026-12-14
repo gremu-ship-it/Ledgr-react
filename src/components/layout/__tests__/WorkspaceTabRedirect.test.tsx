@@ -28,6 +28,8 @@ function renderAt(url: string) {
         />
         <Route path="/payroll/leave" element={<LocationProbe />} />
         <Route path="/payroll/pay-runs" element={<LocationProbe />} />
+        <Route path="/payroll/cost-centres" element={<LocationProbe />} />
+        <Route path="/payroll/employees" element={<LocationProbe />} />
         <Route path="/cash-deposits" element={<LocationProbe />} />
         <Route path="/bank-reconciliation/accounts" element={<LocationProbe />} />
       </Routes>
@@ -46,6 +48,11 @@ describe('WorkspaceTabRedirect', () => {
   it('resolves the pay-runs tab to the canonical Pay Runs screen', () => {
     renderAt('/payroll?tab=payruns');
     expect(screen.getByTestId('location').textContent).toBe('/payroll/pay-runs');
+  });
+
+  it('resolves the cost-centres tab to the Cost Centre report instead of Employees', () => {
+    renderAt('/payroll?tab=cost-centres');
+    expect(screen.getByTestId('location').textContent).toBe('/payroll/cost-centres');
   });
 
   it('resolves a banking tab and keeps the plain alias fallback', () => {

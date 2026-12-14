@@ -296,10 +296,20 @@ describe('demo writes through the real service layer', () => {
     const report = buildCostCentreReport(rawRun);
 
     expect(report.totals.headcount).toBe(3);
+    expect(report.totals.employerPension).toBeGreaterThan(0);
+    expect(report.totals.employerCost).toBeCloseTo(report.totals.gross + report.totals.employerPension, 2);
+    expect(report.totals.pensionEstimated).toBe(false);
     expect(report.branchRows).toHaveLength(1);
     expect(report.branchRows[0].branchCode).toBe('LGW');
     expect(report.departmentRows).toHaveLength(3);
     expect(report.departmentRows.map((d) => d.costCentre).sort()).toEqual(['CC-100', 'CC-200', 'CC-300']);
+
+    const wrongBranchRun = await repos.payrollFullCycle.getCostCentreReport(
+      DEMO_BUSINESS_ID,
+      String(runs.rows[0].id),
+      { branchId: '00000000-0000-4000-8000-000000000000' },
+    );
+    expect(buildCostCentreReport(wrongBranchRun).totals.headcount).toBe(0);
   });
 
   it('fails loudly, not silently, on operations the demo cannot perform', async () => {
