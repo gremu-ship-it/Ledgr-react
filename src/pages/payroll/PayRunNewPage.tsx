@@ -9,7 +9,7 @@ import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
 import { asRows, formatDate, numeric, text } from './employeeUtils';
 import { PayRunLinesTable, PayRunSummaryCards } from './payRunComponents';
-import { formatPayRunMoney, payRunErrorTranslation, payRunPostingErrorTranslation } from './payRunUtils';
+import { formatPayRunMoney, reportPayRunError } from './payRunUtils';
 
 type Row = Record<string, unknown>;
 type Step = 1 | 2 | 3;
@@ -74,6 +74,7 @@ export function PayRunNewPage() {
       void queryClient.invalidateQueries({ queryKey: ['payroll-pay-runs', businessId] });
     },
     onError: (error) => {
+      const translated = reportPayRunError('calculate', error);
       const message = error instanceof Error ? error.message : String(error ?? '');
       if (/no branch assigned|Assign a branch to every employee/i.test(message)) {
         const names = missingBranch.map((employee) => employee.name).filter(Boolean).join(', ');
@@ -82,7 +83,6 @@ export function PayRunNewPage() {
           : t('payroll.calculateBlockedNoBranch'));
         return;
       }
-      const translated = payRunErrorTranslation('calculate', error);
       setFormError(t(translated.key, translated.values));
     },
   });
@@ -97,7 +97,7 @@ export function PayRunNewPage() {
       void queryClient.invalidateQueries({ queryKey: ['payroll-pay-run', businessId, text(run?.id)] });
     },
     onError: (error) => {
-      const translated = payRunErrorTranslation('approve', error);
+      const translated = reportPayRunError('approve', error);
       setFormError(t(translated.key, translated.values));
     },
   });
@@ -129,7 +129,7 @@ export function PayRunNewPage() {
       void queryClient.invalidateQueries({ queryKey: ['payroll-pay-run', businessId, text(updated.id)] });
     },
     onError: (error) => {
-      const translated = payRunPostingErrorTranslation(error);
+      const translated = reportPayRunError('post', error);
       setPostError(t(translated.key, translated.values));
     },
   });

@@ -1,5 +1,8 @@
 import { numeric } from './employeeUtils';
-import { operatorMessage } from '@/dal/errors/RepositoryError';
+import { operatorMessage, referenceCodeFor } from '@/dal/errors/RepositoryError';
+import { createLogger } from '@/lib/logger';
+
+const log = createLogger('PayRunCommands');
 
 export function formatPayPeriod(value: unknown, locale: string): string {
   if (!value) return '—';
@@ -88,4 +91,56 @@ export function payRunErrorTranslation(
 /** Posting keeps its previous entry point for the screens and tests that call it. */
 export function payRunPostingErrorTranslation(error: unknown): { key: string; values?: Record<string, string> } {
   return payRunErrorTranslation('post', error);
+}
+
+/**
+ * The raw database fields behind a failure, walked down the cause chain so the
+ * wrapper a repository throws does not hide the PostgREST payload underneath.
+ * These fields are for error tracking only — they may carry column names, and
+ * a constraint's details can carry the whole failing row — so they never join
+ * the sentence shown to the operator.
+ */
+function rawErrorDetail(error: unknown): {
+  code: string | null;
+  message: string | null;
+  details: string | null;
+  hint: string | null;
+} {
+  const detail = { code: null as string | null, message: null as string | null, details: null as string | null, hint: null as string | null };
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && !seen.has(current)) {
+    seen.add(current);
+    if (typeof current !== 'object') break;
+    const candidate = current as { code?: unknown; message?: unknown; details?: unknown; hint?: unknown; cause?: unknown };
+    if (typeof candidate.code === 'string') detail.code = candidate.code;
+    if (typeof candidate.message === 'string') detail.message = candidate.message;
+    if (typeof candidate.details === 'string') detail.details = candidate.details;
+    if (typeof candidate.hint === 'string') detail.hint = candidate.hint;
+    current = candidate.cause;
+  }
+  return detail;
+}
+
+/**
+ * Translate a failed pay-run command for the screen AND report it to error
+ * tracking. The reference logged is the same string the translation carries,
+ * so the code the operator quotes is the code the tracker holds.
+ */
+export function reportPayRunError(
+  command: PayRunCommand,
+  error: unknown,
+): { key: string; values?: Record<string, string> } {
+  const translated = payRunErrorTranslation(command, error);
+  const reference = translated.values?.reference ?? referenceCodeFor(error);
+  const raw = rawErrorDetail(error);
+  log.error(`Pay run ${command} failed (reference ${reference})`, {
+    command,
+    reference,
+    code: raw.code,
+    message: raw.message,
+    details: raw.details,
+    hint: raw.hint,
+  });
+  return translated;
 }
