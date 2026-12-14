@@ -134,7 +134,6 @@ declare
   v_user uuid := auth.uid();
   v_doc record;
   v_row record;
-  v_ttl integer;
 begin
   if v_user is null then
     raise exception 'You must be signed in.' using errcode = '42501';
@@ -158,11 +157,8 @@ begin
   if not found then
     raise exception 'Approval documents must belong to the caller organisation.' using errcode = '22023';
   end if;
-  -- 30 minutes maximum, 15 by default. Refused, not clamped: see
-  -- _ledgr_approval_ttl_minutes and this migration's header.
-  v_ttl := public._ledgr_approval_ttl_minutes(p_ttl_minutes);
   insert into public.pos_approvals (business_id, action, document_id, amount, requested_by, expires_at)
-  values (p_business_id, p_action, p_document_id, p_amount, v_user, now() + (v_ttl || ' minutes')::interval)
+  values (p_business_id, p_action, p_document_id, p_amount, v_user, now() + (public._ledgr_approval_ttl_minutes(p_ttl_minutes) || ' minutes')::interval)
   returning id, token, action, document_id, amount, expires_at, created_at into v_row;
   return jsonb_build_object('id', v_row.id, 'token', v_row.token, 'action', v_row.action,
     'document_id', v_row.document_id, 'amount', v_row.amount, 'expires_at', v_row.expires_at,
@@ -187,7 +183,6 @@ as $fn$
 declare
   v_user uuid := auth.uid();
   v_row public.pos_price_overrides%rowtype;
-  v_ttl integer;
 begin
   if v_user is null then raise exception 'You must be signed in.' using errcode = '42501'; end if;
   if p_business_id is null or not public.can_operate_pos(p_business_id) then
@@ -203,15 +198,13 @@ begin
   if p_kind = 'discount' and (p_max_discount_percent is null or p_max_discount_percent <= 0 or p_max_discount_percent > 100) then
     raise exception 'A discount override needs a percentage between 0 and 100.' using errcode = '22023';
   end if;
-  -- 30 minutes maximum, 15 by default. Refused, not clamped.
-  v_ttl := public._ledgr_approval_ttl_minutes(p_ttl_minutes);
   insert into public.pos_price_overrides (business_id, kind, product_id, unit_price, max_discount_percent,
       reason, requested_by, expires_at)
   values (p_business_id, p_kind, case when p_kind = 'price' then p_product_id end,
       case when p_kind = 'price' then round(p_unit_price, 2) end,
       case when p_kind = 'discount' then p_max_discount_percent end,
       nullif(btrim(coalesce(p_reason, '')), ''), v_user,
-      now() + (v_ttl || ' minutes')::interval)
+      now() + (public._ledgr_approval_ttl_minutes(p_ttl_minutes) || ' minutes')::interval)
   returning * into v_row;
   return jsonb_build_object('id', v_row.id, 'token', v_row.token, 'kind', v_row.kind,
     'product_id', v_row.product_id, 'unit_price', v_row.unit_price,
