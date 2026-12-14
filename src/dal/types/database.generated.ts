@@ -14698,6 +14698,10 @@ export type Database = {
         Args: { p_business_id: string }
         Returns: undefined
       }
+      _ledgr_audit_append: {
+        Args: { p_business_id: string; p_user_id: string; p_user_email: string; p_event_type: string; p_resource_type: string; p_resource_id: string; p_resource_ref: string; p_old_values: Json; p_new_values: Json; p_notes: string | null; p_ip: string; p_occurred_at: string }
+        Returns: string
+      }
       _ledgr_audit_export_digest: {
         Args: { p_input: string | null }
         Returns: string
@@ -14837,6 +14841,10 @@ export type Database = {
       _ledgr_pos_actor_name: {
         Args: { p_uid: string }
         Returns: string
+      }
+      _ledgr_pos_audit_entry: {
+        Args: { p_business_id: string; p_event_type: string | null; p_resource_id: string | null; p_resource_ref: string; p_new_values: Json; p_notes: string | null }
+        Returns: undefined
       }
       _ledgr_pos_discount_cap: {
         Args: { p_business_id: string; p_user: string }
