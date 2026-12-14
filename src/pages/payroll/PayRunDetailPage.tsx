@@ -11,7 +11,7 @@ import { printElementRef } from '@/services/reportPrintService';
 import { useAppStore } from '@/store/useAppStore';
 import { asRow, asRows, employeeDisplayName, formatDate, numeric, text } from './employeeUtils';
 import { PayRunLinesTable, PayRunStatusBadge, PayRunSummaryCards } from './payRunComponents';
-import { formatPayPeriod, formatPayRunMoney, payRunErrorTranslation, payRunPostingErrorTranslation } from './payRunUtils';
+import { formatPayPeriod, formatPayRunMoney, reportPayRunError } from './payRunUtils';
 
 type Row = Record<string, unknown>;
 
@@ -38,6 +38,8 @@ export function PayRunDetailPage() {
   const [postSuccess, setPostSuccess] = useState<{ entryId: string; entryNumber: string } | null>(null);
   const [postErrorMessage, setPostErrorMessage] = useState('');
   const [reversalEntryId, setReversalEntryId] = useState('');
+  const [recalculateError, setRecalculateError] = useState<{ key: string; values?: Record<string, string> } | null>(null);
+  const [approveError, setApproveError] = useState<{ key: string; values?: Record<string, string> } | null>(null);
 
   const payRunQuery = useQuery({
     queryKey: ['payroll-pay-run', businessId, id],
@@ -57,16 +59,24 @@ export function PayRunDetailPage() {
       text(run?.pay_date),
     ),
     onSuccess: () => {
+      setRecalculateError(null);
       void queryClient.invalidateQueries({ queryKey: ['payroll-pay-run', businessId, id] });
       void queryClient.invalidateQueries({ queryKey: ['payroll-pay-runs', businessId] });
+    },
+    onError: (error) => {
+      setRecalculateError(reportPayRunError('calculate', error));
     },
   });
 
   const approveMutation = useMutation({
     mutationFn: () => repos.payrollFullCycle.approvePayRun(businessId, id),
     onSuccess: () => {
+      setApproveError(null);
       void queryClient.invalidateQueries({ queryKey: ['payroll-pay-run', businessId, id] });
       void queryClient.invalidateQueries({ queryKey: ['payroll-pay-runs', businessId] });
+    },
+    onError: (error) => {
+      setApproveError(reportPayRunError('approve', error));
     },
   });
 
@@ -90,7 +100,7 @@ export function PayRunDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ['payroll-pay-runs', businessId] });
     },
     onError: (error) => {
-      const translated = payRunPostingErrorTranslation(error);
+      const translated = reportPayRunError('post', error);
       setPostErrorMessage(t(translated.key, translated.values));
     },
   });
@@ -106,20 +116,14 @@ export function PayRunDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ['payroll-pay-runs', businessId] });
     },
     onError: (error) => {
-      const translated = reversalUnavailable(error)
-        ? { key: 'payroll.reverseNotAvailable' }
-        : payRunErrorTranslation('reverse', error);
-      setReverseFeedback({ kind: 'warning', message: t(translated.key, translated.values) });
+      const translated = reportPayRunError('reverse', error);
+      // A missing RPC is still reported above, but the operator gets the
+      // support sentence rather than a reference to quote.
+      const shown = reversalUnavailable(error) ? { key: 'payroll.reverseNotAvailable' } : translated;
+      setReverseFeedback({ kind: 'warning', message: t(shown.key, shown.values) });
       setConfirmReverse(false);
     },
   });
-
-  const recalculateError = recalculateMutation.isError
-    ? payRunErrorTranslation('calculate', recalculateMutation.error)
-    : null;
-  const approveError = approveMutation.isError
-    ? payRunErrorTranslation('approve', approveMutation.error)
-    : null;
 
   const reversalEntry = reversalEntryId
     || text(run?.reversal_journal_entry_id ?? run?.reversal_entry_id ?? run?.reversalJournalEntryId);

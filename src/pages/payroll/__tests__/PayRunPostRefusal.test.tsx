@@ -28,6 +28,14 @@ import { PayRunDetailPage } from '@/pages/payroll/PayRunDetailPage';
 import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
 
+const logged: Array<{ level: string; message: string; meta?: Record<string, unknown> }> = [];
+vi.mock('@/lib/logger', () => ({
+  createLogger: () => ({
+    error: (message: string, meta?: Record<string, unknown>) => { logged.push({ level: 'error', message, meta }); },
+    warn: () => {}, info: () => {}, debug: () => {}, fatal: () => {},
+  }),
+}));
+
 const translated: Array<{ key: string; values?: Record<string, unknown> }> = [];
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -63,6 +71,7 @@ const approvedRun = {
 
 beforeEach(() => {
   translated.length = 0;
+  logged.length = 0;
   useAppStore.setState({
     currentBusiness: { role: 'owner', branch_id: null, business: { id: businessId, name: 'Demo', base_currency: 'MWK' } },
   } as never);
@@ -453,5 +462,158 @@ describe('reverse names a refusal and keeps constraint text out of the alert', (
 
     expect(alert.textContent).toMatch(/payroll\.reverseFailedWithReference\|[A-Z0-9]{4,8}/);
     for (const leaked of ['null value', 'reversal_entry_id', 'Failing row contains']) expect(alert.textContent).not.toContain(leaked);
+  });
+});
+
+describe('every pay-run failure is reported to error tracking with the reference the operator sees', () => {
+  it('logs the displayed reference with the command and the raw PostgREST fields', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(
+        new Error('column "created_by" is of type uuid but expression is of type text'),
+        {
+          code: '42804',
+          details: 'Failing row contains (a1b2c3, 2026-11-30, 6390000, null).',
+          hint: 'column created_by has type uuid',
+        },
+      ),
+    );
+
+    const alert = await post();
+
+    const displayed = alert.textContent?.split('|')[1];
+    expect(displayed).toMatch(/^[A-Z0-9]{4,8}$/);
+    const entry = logged.find((item) => item.meta?.reference);
+    expect(entry).toBeTruthy();
+    expect(entry!.meta?.reference).toBe(displayed);
+    expect(entry!.message).toContain(String(displayed));
+    expect(entry!.meta?.command).toBe('post');
+    expect(entry!.meta?.code).toBe('42804');
+    expect(entry!.meta?.message).toContain('created_by');
+    expect(entry!.meta?.details).toBe('Failing row contains (…).');
+    for (const value of ['a1b2c3', '2026-11-30', '6390000', 'null']) expect(entry!.meta?.details).not.toContain(value);
+    expect(entry!.meta?.hint).toBe('column created_by has type uuid');
+  });
+
+  it('logs calculate, approve and reverse failures with their command named', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'approvePayRun').mockRejectedValue(
+      Object.assign(new Error('duplicate key value violates unique constraint "pay_runs_approval_key"'), {
+        code: '23505',
+        details: 'Key (business_id, pay_run_id)=(d38e4ce8, run-1) already exists.',
+      }),
+    );
+
+    renderWith();
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.calculatePayRun/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.confirmAndApprove/ }));
+    const alert = await screen.findByRole('alert');
+
+    const displayed = alert.textContent?.split('|')[1];
+    const entry = logged.find((item) => item.meta?.command === 'approve');
+    expect(entry).toBeTruthy();
+    expect(entry!.meta?.reference).toBe(displayed);
+    expect(entry!.meta?.code).toBe('23505');
+    expect(entry!.meta?.details).toBe('Key (business_id, pay_run_id)=(…) already exists.');
+    for (const value of ['d38e4ce8', 'run-1']) expect(entry!.meta?.details).not.toContain(value);
+  });
+
+  it('logs a refusal with its raw fields while the screen shows only the sentence', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(new Error('Only approved pay runs can be posted.'), {
+        code: '55000',
+        details: 'Failing row contains (run-1, draft).',
+        hint: 'pay_runs_status_check',
+      }),
+    );
+
+    const alert = await post();
+
+    expect(alert.textContent).toBe('payroll.postRefused|Only approved pay runs can be posted.');
+    const entry = logged.find((item) => item.meta?.command === 'post');
+    expect(entry).toBeTruthy();
+    expect(entry!.meta?.reference).toMatch(/^[A-Z0-9]{4,8}$/);
+    expect(entry!.meta?.code).toBe('55000');
+    expect(entry!.meta?.details).toBe('Failing row contains (…).');
+    expect(entry!.meta?.details).not.toContain('run-1');
+    expect(entry!.meta?.details).not.toContain('draft');
+    expect(entry!.meta?.hint).toBe('pay_runs_status_check');
+  });
+});
+
+describe('a refusal carrying PostgREST details and hint shows the message only', () => {
+  const refusals: Array<{ code: string; message: string }> = [
+    { code: 'P0001', message: 'The payroll journal would be out of balance by 500.00 MWK.' },
+    { code: '22023', message: 'The pay date 2026-11-30 falls in a closed accounting period (November 2026).' },
+    { code: '55000', message: 'Only approved pay runs can be posted.' },
+  ];
+
+  for (const { code, message } of refusals) {
+    it(`shows only the server message for a ${code} refusal, never details, hint, a failing row or a column or constraint name`, async () => {
+      vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+        Object.assign(new Error(message), {
+          code,
+          details: 'Failing row contains (a1b2c3, 2026-11-30, 6390000, null).',
+          hint: 'column branch_id violates constraint pay_runs_branch_fkey',
+        }),
+      );
+
+      const alert = await post();
+
+      expect(alert.textContent).toBe(`payroll.postRefused|${message}`);
+      for (const leaked of [
+        'Failing row contains', 'a1b2c3', '6390000', 'details', 'hint',
+        'branch_id', 'constraint', 'pay_runs_branch_fkey', 'column',
+      ]) {
+        expect(alert.textContent).not.toContain(leaked);
+      }
+    });
+  }
+});
+
+describe('the logged details keep names and drop row values', () => {
+  it('masks the failing row of a 23502 while keeping the column name', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(new Error('null value in column "branch_id" violates not-null constraint'), {
+        code: '23502',
+        details: 'Failing row contains (a1b2c3-4444, 2026-11-30, 6390000, Jane Banda, null).',
+        hint: 'column branch_id',
+      }),
+    );
+
+    const alert = await post();
+    const displayed = alert.textContent?.split('|')[1];
+    const entry = logged.find((item) => item.meta?.command === 'post');
+
+    expect(displayed).toMatch(/^[A-Z0-9]{4,8}$/);
+    expect(entry!.meta?.reference).toBe(displayed);
+    expect(entry!.meta?.code).toBe('23502');
+    expect(entry!.meta?.message).toBe('null value in column "branch_id" violates not-null constraint');
+    expect(entry!.meta?.details).toBe('Failing row contains (…).');
+    for (const value of ['a1b2c3-4444', '2026-11-30', '6390000', 'Jane Banda']) {
+      expect(JSON.stringify(entry!.meta)).not.toContain(value);
+    }
+  });
+
+  it('masks the key values of a 23505 while keeping the key columns', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(
+        new Error('duplicate key value violates unique constraint "journal_entries_business_entry_number_key"'),
+        {
+          code: '23505',
+          details: 'Key (business_id, entry_number)=(d38e4ce8-324b, JE-000123) already exists.',
+          hint: 'journal_entries_business_entry_number_key',
+        },
+      ),
+    );
+
+    const alert = await post();
+    const displayed = alert.textContent?.split('|')[1];
+    const entry = logged.find((item) => item.meta?.command === 'post');
+
+    expect(entry!.meta?.reference).toBe(displayed);
+    expect(entry!.meta?.details).toBe('Key (business_id, entry_number)=(…) already exists.');
+    expect(entry!.meta?.hint).toBe('journal_entries_business_entry_number_key');
+    for (const value of ['d38e4ce8-324b', 'JE-000123']) {
+      expect(JSON.stringify(entry!.meta)).not.toContain(value);
+    }
   });
 });
