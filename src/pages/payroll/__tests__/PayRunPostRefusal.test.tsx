@@ -280,3 +280,178 @@ describe('the pay-run detail screen follows the same rule', () => {
     expect(alert.textContent).toContain('Only approved pay runs can be posted.');
   });
 });
+
+/**
+ * Recalculate, approve and reverse follow the same two outcomes as posting.
+ * Each is its own button and its own sentence, so each is driven through the
+ * screen the operator actually presses.
+ */
+function renderDetail() {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/payroll/pay-runs/run-1']}>
+        <Routes><Route path="/payroll/pay-runs/:id" element={<PayRunDetailPage />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe('the detail page keeps unexpected errors generic with a reference', () => {
+  it('shows the reference for a column mismatch when posting, not the column', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'getPayRun').mockResolvedValue(approvedRun as never);
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(new Error('column "created_by" is of type uuid but expression is of type text'), { code: '42804' }),
+    );
+
+    renderDetail();
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.postPayRun/ }));
+    const alert = await screen.findByRole('alert');
+
+    expect(alert.textContent).toMatch(/payroll\.postFailedWithReference\|[A-Z0-9]{4,8}/);
+    for (const leaked of ['created_by', 'uuid', '42804']) expect(alert.textContent).not.toContain(leaked);
+  });
+});
+
+describe('recalculate names a refusal and keeps constraint text out of the alert', () => {
+  it('shows a 55000 refusal from calculate_pay_run as the server wrote it', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'getPayRun').mockResolvedValue({ ...approvedRun, status: 'calculated' } as never);
+    vi.spyOn(repos.payrollFullCycle, 'calculatePayRun').mockRejectedValue(
+      Object.assign(new Error('Only a draft or calculated pay run can be recalculated.'), { code: '55000' }),
+    );
+
+    renderWith();
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.calculatePayRun/ }));
+    const alert = await screen.findByRole('alert');
+
+    expect(alert.textContent).toBe('payroll.calculateRefused|Only a draft or calculated pay run can be recalculated.');
+  });
+
+  it('keeps the generic text and a reference when calculate fails unexpectedly', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'calculatePayRun').mockRejectedValue(
+      Object.assign(new Error('null value in column "branch_id" violates not-null constraint'), {
+        code: '23502',
+        details: 'Failing row contains (a1b2c3, 2026-11-30, 6390000, null).',
+      }),
+    );
+
+    renderWith();
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.calculatePayRun/ }));
+    const alert = await screen.findByRole('alert');
+
+    expect(alert.textContent).toMatch(/payroll\.calculateFailedWithReference\|[A-Z0-9]{4,8}/);
+    for (const leaked of ['null value', 'branch_id', 'Failing row contains']) expect(alert.textContent).not.toContain(leaked);
+  });
+
+  it('shows a refusal from the detail page recalculate button as written', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'getPayRun').mockResolvedValue({ ...approvedRun, status: 'calculated' } as never);
+    vi.spyOn(repos.payrollFullCycle, 'calculatePayRun').mockRejectedValue(
+      Object.assign(new Error('No PAYE tax bands are configured for fiscal year 2027.'), { code: 'P0001' }),
+    );
+
+    renderDetail();
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.recalculatePayRun/ }));
+    const alert = await screen.findByRole('alert');
+
+    expect(alert.textContent).toBe('payroll.postNoTaxBands');
+    expect(translated).toContainEqual({ key: 'payroll.postNoTaxBands', values: { year: '2027' } });
+  });
+
+  it('keeps the detail page recalculate failure generic with a reference', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'getPayRun').mockResolvedValue({ ...approvedRun, status: 'calculated' } as never);
+    vi.spyOn(repos.payrollFullCycle, 'calculatePayRun').mockRejectedValue(
+      Object.assign(new Error('invalid input syntax for type uuid: "abc"'), { code: '22P02' }),
+    );
+
+    renderDetail();
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.recalculatePayRun/ }));
+    const alert = await screen.findByRole('alert');
+
+    expect(alert.textContent).toMatch(/payroll\.calculateFailedWithReference\|[A-Z0-9]{4,8}/);
+    expect(alert.textContent).not.toContain('invalid input syntax');
+  });
+});
+
+describe('approve names a refusal and keeps constraint text out of the alert', () => {
+  it('shows a refusal from approve as written', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'approvePayRun').mockRejectedValue(
+      Object.assign(new Error('Only a calculated pay run can be approved.'), { code: '55000' }),
+    );
+
+    renderWith();
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.calculatePayRun/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.confirmAndApprove/ }));
+    const alert = await screen.findByRole('alert');
+
+    expect(alert.textContent).toBe('payroll.approveRefused|Only a calculated pay run can be approved.');
+  });
+
+  it('keeps the generic text and a reference when approve fails unexpectedly', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'approvePayRun').mockRejectedValue(
+      Object.assign(new Error('duplicate key value violates unique constraint "pay_runs_approval_key"'), {
+        code: '23505',
+        details: 'Key (business_id, pay_run_id)=(d38e4ce8, run-1) already exists.',
+      }),
+    );
+
+    renderWith();
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.calculatePayRun/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.confirmAndApprove/ }));
+    const alert = await screen.findByRole('alert');
+
+    expect(alert.textContent).toMatch(/payroll\.approveFailedWithReference\|[A-Z0-9]{4,8}/);
+    for (const leaked of ['duplicate key', 'pay_runs_approval_key', 'd38e4ce8']) expect(alert.textContent).not.toContain(leaked);
+  });
+
+  it('keeps the detail page approve failure generic with a reference', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'getPayRun').mockResolvedValue({ ...approvedRun, status: 'calculated' } as never);
+    vi.spyOn(repos.payrollFullCycle, 'approvePayRun').mockRejectedValue(
+      Object.assign(new Error('permission denied for table pay_runs'), { code: '42501' }),
+    );
+
+    renderDetail();
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.approvePayRun/ }));
+    const alert = await screen.findByRole('alert');
+
+    expect(alert.textContent).toMatch(/payroll\.approveFailedWithReference\|[A-Z0-9]{4,8}/);
+    expect(alert.textContent).not.toContain('permission denied');
+  });
+});
+
+describe('reverse names a refusal and keeps constraint text out of the alert', () => {
+  const postedRun = { ...approvedRun, status: 'posted', journal_entry_id: 'journal-1' };
+
+  const confirmReverse = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.reversePayRun/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.confirmReverse/ }));
+  };
+
+  it('shows a 55000 refusal from reverse_pay_run as the server wrote it', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'getPayRun').mockResolvedValue(postedRun as never);
+    vi.spyOn(repos.payrollFullCycle, 'reversePayRun').mockRejectedValue(
+      Object.assign(new Error('This pay run has already been reversed.'), { code: '55000' }),
+    );
+
+    renderDetail();
+    await confirmReverse();
+    const alert = await screen.findByRole('alert');
+
+    expect(alert.textContent).toBe('payroll.reverseRefused|This pay run has already been reversed.');
+  });
+
+  it('keeps the generic text and a reference when reverse fails unexpectedly', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'getPayRun').mockResolvedValue(postedRun as never);
+    vi.spyOn(repos.payrollFullCycle, 'reversePayRun').mockRejectedValue(
+      Object.assign(new Error('null value in column "reversal_entry_id" violates not-null constraint'), {
+        code: '23502',
+        details: 'Failing row contains (a1b2c3, 2026-11-30, 6390000, null).',
+      }),
+    );
+
+    renderDetail();
+    await confirmReverse();
+    const alert = await screen.findByRole('alert');
+
+    expect(alert.textContent).toMatch(/payroll\.reverseFailedWithReference\|[A-Z0-9]{4,8}/);
+    for (const leaked of ['null value', 'reversal_entry_id', 'Failing row contains']) expect(alert.textContent).not.toContain(leaked);
+  });
+});
