@@ -11,7 +11,7 @@ import { printElementRef } from '@/services/reportPrintService';
 import { useAppStore } from '@/store/useAppStore';
 import { asRow, asRows, employeeDisplayName, formatDate, numeric, text } from './employeeUtils';
 import { PayRunLinesTable, PayRunStatusBadge, PayRunSummaryCards } from './payRunComponents';
-import { formatPayPeriod, formatPayRunMoney, payRunPostingErrorTranslation } from './payRunUtils';
+import { formatPayPeriod, formatPayRunMoney, payRunErrorTranslation, payRunPostingErrorTranslation } from './payRunUtils';
 
 type Row = Record<string, unknown>;
 
@@ -34,7 +34,7 @@ export function PayRunDetailPage() {
   const currency = currentBusiness?.business?.base_currency ?? 'MWK';
   const [confirmReverse, setConfirmReverse] = useState(false);
   const [selectedJournalEntryId, setSelectedJournalEntryId] = useState<string | null>(null);
-  const [reverseFeedback, setReverseFeedback] = useState('');
+  const [reverseFeedback, setReverseFeedback] = useState<{ kind: 'success' | 'warning'; message: string } | null>(null);
   const [postSuccess, setPostSuccess] = useState<{ entryId: string; entryNumber: string } | null>(null);
   const [postErrorMessage, setPostErrorMessage] = useState('');
   const [reversalEntryId, setReversalEntryId] = useState('');
@@ -100,23 +100,33 @@ export function PayRunDetailPage() {
     onSuccess: (result) => {
       const entryId = text(result.reversalJournalEntryId ?? result.reversal_journal_entry_id ?? result.journalEntryId);
       setReversalEntryId(entryId);
-      setReverseFeedback(t('payroll.reverseSuccess'));
+      setReverseFeedback({ kind: 'success', message: t('payroll.reverseSuccess') });
       setConfirmReverse(false);
       void queryClient.invalidateQueries({ queryKey: ['payroll-pay-run', businessId, id] });
       void queryClient.invalidateQueries({ queryKey: ['payroll-pay-runs', businessId] });
     },
     onError: (error) => {
-      setReverseFeedback(t(reversalUnavailable(error) ? 'payroll.reverseNotAvailable' : 'payroll.reverseFailed'));
+      const translated = reversalUnavailable(error)
+        ? { key: 'payroll.reverseNotAvailable' }
+        : payRunErrorTranslation('reverse', error);
+      setReverseFeedback({ kind: 'warning', message: t(translated.key, translated.values) });
       setConfirmReverse(false);
     },
   });
+
+  const recalculateError = recalculateMutation.isError
+    ? payRunErrorTranslation('calculate', recalculateMutation.error)
+    : null;
+  const approveError = approveMutation.isError
+    ? payRunErrorTranslation('approve', approveMutation.error)
+    : null;
 
   const reversalEntry = reversalEntryId
     || text(run?.reversal_journal_entry_id ?? run?.reversal_entry_id ?? run?.reversalJournalEntryId);
   const originalJournalId = text(run?.journal_entry_id);
   const showReversalEntry = () => {
     if (reversalEntry) setSelectedJournalEntryId(reversalEntry);
-    else setReverseFeedback(t('payroll.reversalEntryUnavailable'));
+    else setReverseFeedback({ kind: 'warning', message: t('payroll.reversalEntryUnavailable') });
   };
 
   if (payRunQuery.isPending) {
@@ -184,7 +194,7 @@ export function PayRunDetailPage() {
             {status === 'posted' && (
               <>
                 {originalJournalId && <Button variant="secondary" onClick={() => setSelectedJournalEntryId(originalJournalId)}>{t('payroll.viewJournalEntry')}</Button>}
-                <Button variant="destructive" onClick={() => { setReverseFeedback(''); setConfirmReverse(true); }}>
+                <Button variant="destructive" onClick={() => { setReverseFeedback(null); setConfirmReverse(true); }}>
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />{t('payroll.reversePayRun')}
                 </Button>
               </>
@@ -196,8 +206,8 @@ export function PayRunDetailPage() {
         </header>
 
         {status === 'draft' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{t('payroll.approveRequiresCalculation')}</p>}
-        {recalculateMutation.isError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{t('payroll.calculateFailed')}</p>}
-        {approveMutation.isError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{t('payroll.approveFailed')}</p>}
+        {recalculateError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{t(recalculateError.key, recalculateError.values)}</p>}
+        {approveError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{t(approveError.key, approveError.values)}</p>}
         {postMutation.isError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{postErrorMessage || t('payroll.postFailed')}</p>}
         {postSuccess && (
           <div role="status" className="rounded-lg bg-emerald-50 p-4 text-sm text-emerald-900">
@@ -206,7 +216,7 @@ export function PayRunDetailPage() {
             {postSuccess.entryId && <Button variant="secondary" size="sm" className="mt-3" onClick={() => setSelectedJournalEntryId(postSuccess.entryId)}>{t('payroll.viewJournalEntry')}</Button>}
           </div>
         )}
-        {reverseFeedback && <p role="status" className={`rounded-lg p-3 text-sm ${reverseFeedback === t('payroll.reverseSuccess') ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>{reverseFeedback}</p>}
+        {reverseFeedback && <p role={reverseFeedback.kind === 'warning' ? 'alert' : 'status'} className={`rounded-lg p-3 text-sm ${reverseFeedback.kind === 'success' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>{reverseFeedback.message}</p>}
 
         <PayRunSummaryCards payRun={run} currency={currency} locale={i18n.language} />
         <section className="space-y-3">

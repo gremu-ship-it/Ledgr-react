@@ -9,7 +9,7 @@ import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
 import { asRows, formatDate, numeric, text } from './employeeUtils';
 import { PayRunLinesTable, PayRunSummaryCards } from './payRunComponents';
-import { formatPayRunMoney, payRunPostingErrorTranslation } from './payRunUtils';
+import { formatPayRunMoney, payRunErrorTranslation, payRunPostingErrorTranslation } from './payRunUtils';
 
 type Row = Record<string, unknown>;
 type Step = 1 | 2 | 3;
@@ -82,7 +82,8 @@ export function PayRunNewPage() {
           : t('payroll.calculateBlockedNoBranch'));
         return;
       }
-      setFormError(t('payroll.calculateFailed'));
+      const translated = payRunErrorTranslation('calculate', error);
+      setFormError(t(translated.key, translated.values));
     },
   });
 
@@ -95,7 +96,10 @@ export function PayRunNewPage() {
       void queryClient.invalidateQueries({ queryKey: ['payroll-pay-runs', businessId] });
       void queryClient.invalidateQueries({ queryKey: ['payroll-pay-run', businessId, text(run?.id)] });
     },
-    onError: () => setFormError(t('payroll.approveFailed')),
+    onError: (error) => {
+      const translated = payRunErrorTranslation('approve', error);
+      setFormError(t(translated.key, translated.values));
+    },
   });
 
   const postMutation = useMutation({

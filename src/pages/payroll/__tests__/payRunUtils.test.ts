@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatPayPeriod, formatPayRunMoney, payRunPostingErrorTranslation } from '../payRunUtils';
+import { formatPayPeriod, formatPayRunMoney, payRunErrorTranslation, payRunPostingErrorTranslation } from '../payRunUtils';
 
 describe('pay-run presentation helpers', () => {
   it('formats pay amounts in the business currency with exactly two decimals', () => {
@@ -19,5 +19,19 @@ describe('pay-run presentation helpers', () => {
       .toEqual({ key: 'payroll.postInvalidComponentAccount', values: { component: 'BONUS' } });
     expect(payRunPostingErrorTranslation(new Error('No PAYE tax bands are configured for fiscal year 2026.')))
       .toEqual({ key: 'payroll.postNoTaxBands', values: { year: '2026' } });
+  });
+
+  it('applies the two outcomes to calculate, approve and reverse with their own sentences', () => {
+    expect(payRunErrorTranslation('calculate', Object.assign(new Error('No PAYE tax bands are configured for fiscal year 2027.'), { code: 'P0001' })))
+      .toEqual({ key: 'payroll.postNoTaxBands', values: { year: '2027' } });
+    expect(payRunErrorTranslation('calculate', Object.assign(new Error('Only a draft or calculated pay run can be recalculated.'), { code: '55000' })))
+      .toEqual({ key: 'payroll.calculateRefused', values: { reason: 'Only a draft or calculated pay run can be recalculated.' } });
+    expect(payRunErrorTranslation('approve', Object.assign(new Error('Only a calculated pay run can be approved.'), { code: '55000' })))
+      .toEqual({ key: 'payroll.approveRefused', values: { reason: 'Only a calculated pay run can be approved.' } });
+    expect(payRunErrorTranslation('reverse', Object.assign(new Error('Only posted pay runs can be reversed.'), { code: '55000' })))
+      .toEqual({ key: 'payroll.reverseRefused', values: { reason: 'Only posted pay runs can be reversed.' } });
+    const unexpected = payRunErrorTranslation('reverse', Object.assign(new Error('column "x" does not exist'), { code: '42703' }));
+    expect(unexpected.key).toBe('payroll.reverseFailedWithReference');
+    expect(unexpected.values?.reference).toMatch(/^[A-Z0-9]{4,8}$/);
   });
 });
