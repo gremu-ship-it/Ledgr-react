@@ -291,6 +291,31 @@ jobs:
             exit 1
           fi
 
+      # 20270227000000: post_pos_sale writes its own pos_sale audit entry, so
+      # audit_log.resource_id is written inside the sale command. Both profiles:
+      # the column is uuid on production and text in the repository.
+      - name: The pos_sale audit entry, in production's shape
+        run: |
+          set +e
+          node tests/release/legacy-database-runner.mjs pos_sale_audit_inside_command.test.js
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=pos_sale audit entry::post_pos_sale did not write its audit entry, or the entry is not chained"
+            exit 1
+          fi
+
+      - name: The pos_sale audit entry, in the repository-shape profile
+        run: |
+          set +e
+          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs pos_sale_audit_inside_command.test.js
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=pos_sale audit entry in the repository shape::the entry write fails when resource_id is text"
+            exit 1
+          fi
+
       # 20270221000000: the Audit Log Action filter's event-type list. Run in
       # both profiles because the function reads audit_log through the caller's
       # own privileges and RLS.

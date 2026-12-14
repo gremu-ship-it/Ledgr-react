@@ -208,6 +208,23 @@ describe('commitPosSaleDocuments — server-side posting', () => {
     expect(result.warnings).toEqual([]);
   });
 
+  it('makes no separate client pos_sale audit call on the RPC path', async () => {
+    // The pos_sale audit entry is written server-side by post_pos_sale itself,
+    // inside the sale's transaction (migration 20270227000000). If this path
+    // also called log_manual_audit_event with p_event_type 'pos_sale', the
+    // sale would get TWO entries. Assert it makes exactly one rpc call -- the
+    // plan-gated sale -- and no audit call.
+    const rpc = vi.spyOn(realSupabase, 'rpc').mockResolvedValue(postedPosSale() as never);
+
+    await commitPosSaleDocuments(queuePayload(), { businessId: 'biz-1', clientKey: 'queue-key-1' });
+
+    const names = rpc.mock.calls.map(([name]) => name);
+    expect(names.filter((n) => n === 'post_pos_sale_plan_gated')).toHaveLength(1);
+    expect(names).not.toContain('log_manual_audit_event');
+    const auditCalls = rpc.mock.calls.filter(([, args]) => (args as { p_event_type?: string } | undefined)?.p_event_type === 'pos_sale');
+    expect(auditCalls).toHaveLength(0);
+  });
+
   it('fails closed when the plan-gated migration is missing instead of using an ungated write path', async () => {
     const rpc = vi
       .spyOn(realSupabase, 'rpc')

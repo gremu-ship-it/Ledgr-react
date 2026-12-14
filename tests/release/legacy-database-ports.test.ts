@@ -275,6 +275,12 @@ const contracts: Contract[] = [
     passMarker: 'RESULT production shape: 24 passed, 0 failed',
   },
   {
+    name: 'pos_sale_audit_inside_command.test.js',
+    id: 'LEGACY.PORT.POS-SALE-AUDIT-INSIDE-COMMAND',
+    expected: 'post_pos_sale writes its own pos_sale audit entry inside the sale transaction. A completed sale produces exactly one pos_sale row naming the invoice the command created and the number it reserved, resource_type invoices, the actor the cashier who posted, hash-chained to the row that actually preceded it; a replay appends no second entry; a rolled-back sale leaves none; an audit failure rolls the whole sale back (no invoice, line, stock movement or journal entry); four concurrent sales write four audit rows in one unbroken business-wide chain; a cashier posts it through post_pos_sale_plan_gated under the 15-role can_write_business_data body, and still cannot write a non-till audit event. _ledgr_pos_audit_entry and _ledgr_audit_append are definer-owned and not executable by authenticated or anon.',
+    passMarker: 'POS SALE AUDIT TESTS COMPLETE: 39 passed, 0 failed',
+  },
+  {
     name: 'view_reconstruction.test.js',
     id: 'LEGACY.PORT.VIEW-RECONSTRUCTION',
     expected: 'The reconstructed views behave: v_ar_ageing returns exactly the one open invoice in the 31-60 bucket with its contact and amount due (fixture dates are clock-relative, so the bucket cannot age out), the paid and draft invoices stay excluded, and v_reorder_alerts reports only products at or below their reorder level.',

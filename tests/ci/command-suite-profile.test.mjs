@@ -58,6 +58,10 @@ const COMMAND_SUITES = [
   // 20270223000000 and 20270224000000: the till under production's 15-role
   // body, in both column shapes.
   'pos_under_fifteen_role_body.test.js',
+  // 20270227000000 writes audit_log.resource_id from post_pos_sale. The column
+  // is uuid on production and text in the repository, so the write and the
+  // chain recomputation must be proved in both shapes.
+  'pos_sale_audit_inside_command.test.js',
 ];
 
 const suite = (name) => readFileSync(join(databaseDir, name), 'utf8');

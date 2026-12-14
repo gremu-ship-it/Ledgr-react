@@ -217,6 +217,11 @@ describe('manufacturing foundation migration contract', () => {
       // functions, through one shared policy function. A request above the
       // ceiling is refused (22023), not silently clamped.
       '20270226000000',
+      // POS sale audit: post_pos_sale writes its own hash-chained pos_sale
+      // entry inside the sale's transaction, through a shared chain-and-insert
+      // tail used by log_manual_audit_event too. Production holds 7 POS
+      // invoices and 0 pos_sale entries.
+      '20270227000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

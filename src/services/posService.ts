@@ -902,6 +902,11 @@ async function commitPosSaleDocumentsLegacy(
   }
 
   // 9. Audit trail (best-effort; never blocks the sale).
+  //
+  // This path is the legacy local materialiser only -- the RPC path returns
+  // from commitPosSaleDocuments before reaching here. The RPC path's pos_sale
+  // entry is written server-side by post_pos_sale itself, inside the sale's
+  // transaction (migration 20270227000000): exactly one entry, never two.
   await retryNonCritical(
     () => logPosSaleAudit(businessId, payload, createdInvoice),
     { module: 'PosService', operation: 'pos_audit_log', businessId },
