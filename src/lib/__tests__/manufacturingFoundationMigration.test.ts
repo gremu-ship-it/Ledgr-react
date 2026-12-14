@@ -208,6 +208,11 @@ describe('manufacturing foundation migration contract', () => {
       // can_write_business_data moves to production's 15 roles; the POS paths
       // that depended on it are re-gated on the till / the manager tier.
       '20270224000000',
+      // audit_log: the write door closed in the repository (insert policy with
+      // check (false), authenticated's write grants revoked), the redundant
+      // audit_log_select dropped, and export_audit_log added so an export can
+      // return every matching row with a true count and a checksum.
+      '20270225000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

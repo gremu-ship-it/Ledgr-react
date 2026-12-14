@@ -12,8 +12,8 @@
     "should have been a new migration instead. See",
     "tests/database/migration_immutability.test.js."
   ],
-  "productionHead": "20270217000000",
-  "generatedFrom": "main @ f7c1f86 (production head 20270217000000)",
+  "productionHead": "20270224000000",
+  "generatedFrom": "main @ 49ce903 (production head 20270224000000, recorded from supabase_migrations.schema_migrations)",
   "migrations": [
     {
       "file": "20250101000000_base_schema.sql",
@@ -1074,6 +1074,30 @@
     {
       "file": "20270217000000_fix_post_pay_run_min_uuid.sql",
       "sha256": "96eb3bbc2a9b646d8bc175d2e992732464025335b5998585acbdca83d112fc78"
+    },
+    {
+      "file": "20270218000000_fix_post_pay_run_actor_uuid.sql",
+      "sha256": "29c22e5803f932b8d1fdab4e7f744e5c91a3dd9249b2bd22b085d465b6f90030"
+    },
+    {
+      "file": "20270219000000_one_log_manual_audit_event.sql",
+      "sha256": "ab5377fecf494f36d57d4533a9b9ea9dbdfbc8d1aa6debbb19d1963380b09020"
+    },
+    {
+      "file": "20270220000000_pin_log_employee_audit_event_body.sql",
+      "sha256": "da6d547cf60eed2ea1f507dc373b799efd701214d881cb0a70e5e8672e2a3619"
+    },
+    {
+      "file": "20270221000000_list_audit_event_types_rpc.sql",
+      "sha256": "15b8955137c5abfb5aafdf68d35b7f00921edd7b4a8476cdd3eb750b931561d3"
+    },
+    {
+      "file": "20270223000000_pos_reserves_its_own_document_number.sql",
+      "sha256": "2eae9fbf51e137adb052886f84bbaed99132ab2f2272e54eaf427b2411dc9d47"
+    },
+    {
+      "file": "20270224000000_cwbd_to_production_fifteen_roles.sql",
+      "sha256": "153f9a9f7c280244e7d25dc243e6e40d1ad5c710af0a1c2571fbe1a3836fc996"
     }
   ]
 }
