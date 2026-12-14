@@ -6,6 +6,32 @@ settle it. Newest first.
 
 ---
 
+## B-13 — Other screens log raw PostgREST errors whose `details` can carry row contents
+
+**Status:** proposed · **Found:** 2026-12-15 · **Severity:** medium (row values reach error tracking)
+
+The central logger (`src/lib/logger.ts`) writes to the console and, for `error`/`fatal`,
+to Sentry via `captureException` / `captureMessage`. Sentry initialisation in
+`src/main.tsx` sets `sendDefaultPii: false` and a `beforeSend` that strips request
+cookies and `event.extra` — but `beforeSend` does not scrub `exception.values[].value`,
+so whatever an `Error`'s message carries still reaches Sentry. There is no field-level
+redaction in the logger itself.
+
+Several screens pass a raw error (or its `.message`) to `log.error` / `log.warn`, which means
+a PostgREST constraint error's `details` text can reach error tracking: `toRepositoryError`
+concatenates `details` into every `ValidationError` message for 23505/23503/23514
+(`RepositoryError.ts:126-127`), and screens log those errors whole (e.g. `ExpensesPage.tsx`,
+`IncomePage.tsx`, `QuickExpenseMobile.tsx`, `QuickIncomeMobile.tsx`, `JournalRepository.ts`).
+The pay-run path was just hardened (`payRunUtils.ts` `safeErrorDetails` masks
+`Failing row contains (…)` and `Key (…)=(…)` values before logging) — that masking should
+be shared, or applied at the logger/Sentry boundary, so every screen gets it.
+
+**What it would take:** a single scrub in the logger (or `beforeSend`) that masks `details`
+payloads and row-shaped text, applied to any `error` passed through, plus a test that a
+23502/23505 logged from any caller never contains the failing row's values. Found while adding the masked `details` payload to the pay-run path (PR #450).
+
+---
+
 ## B-09 — Cost-centre payroll report with CSV export
 
 **Status:** proposed · **Found:** 2026-12-06 · **Severity:** medium
