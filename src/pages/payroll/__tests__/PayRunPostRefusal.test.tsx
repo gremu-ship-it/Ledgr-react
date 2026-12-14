@@ -489,7 +489,8 @@ describe('every pay-run failure is reported to error tracking with the reference
     expect(entry!.meta?.command).toBe('post');
     expect(entry!.meta?.code).toBe('42804');
     expect(entry!.meta?.message).toContain('created_by');
-    expect(entry!.meta?.details).toBe('Failing row contains (a1b2c3, 2026-11-30, 6390000, null).');
+    expect(entry!.meta?.details).toBe('Failing row contains (…).');
+    for (const value of ['a1b2c3', '2026-11-30', '6390000', 'null']) expect(entry!.meta?.details).not.toContain(value);
     expect(entry!.meta?.hint).toBe('column created_by has type uuid');
   });
 
@@ -511,7 +512,8 @@ describe('every pay-run failure is reported to error tracking with the reference
     expect(entry).toBeTruthy();
     expect(entry!.meta?.reference).toBe(displayed);
     expect(entry!.meta?.code).toBe('23505');
-    expect(entry!.meta?.details).toBe('Key (business_id, pay_run_id)=(d38e4ce8, run-1) already exists.');
+    expect(entry!.meta?.details).toBe('Key (business_id, pay_run_id)=(…) already exists.');
+    for (const value of ['d38e4ce8', 'run-1']) expect(entry!.meta?.details).not.toContain(value);
   });
 
   it('logs a refusal with its raw fields while the screen shows only the sentence', async () => {
@@ -530,7 +532,9 @@ describe('every pay-run failure is reported to error tracking with the reference
     expect(entry).toBeTruthy();
     expect(entry!.meta?.reference).toMatch(/^[A-Z0-9]{4,8}$/);
     expect(entry!.meta?.code).toBe('55000');
-    expect(entry!.meta?.details).toBe('Failing row contains (run-1, draft).');
+    expect(entry!.meta?.details).toBe('Failing row contains (…).');
+    expect(entry!.meta?.details).not.toContain('run-1');
+    expect(entry!.meta?.details).not.toContain('draft');
     expect(entry!.meta?.hint).toBe('pay_runs_status_check');
   });
 });
@@ -563,4 +567,53 @@ describe('a refusal carrying PostgREST details and hint shows the message only',
       }
     });
   }
+});
+
+describe('the logged details keep names and drop row values', () => {
+  it('masks the failing row of a 23502 while keeping the column name', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(new Error('null value in column "branch_id" violates not-null constraint'), {
+        code: '23502',
+        details: 'Failing row contains (a1b2c3-4444, 2026-11-30, 6390000, Jane Banda, null).',
+        hint: 'column branch_id',
+      }),
+    );
+
+    const alert = await post();
+    const displayed = alert.textContent?.split('|')[1];
+    const entry = logged.find((item) => item.meta?.command === 'post');
+
+    expect(displayed).toMatch(/^[A-Z0-9]{4,8}$/);
+    expect(entry!.meta?.reference).toBe(displayed);
+    expect(entry!.meta?.code).toBe('23502');
+    expect(entry!.meta?.message).toBe('null value in column "branch_id" violates not-null constraint');
+    expect(entry!.meta?.details).toBe('Failing row contains (…).');
+    for (const value of ['a1b2c3-4444', '2026-11-30', '6390000', 'Jane Banda']) {
+      expect(JSON.stringify(entry!.meta)).not.toContain(value);
+    }
+  });
+
+  it('masks the key values of a 23505 while keeping the key columns', async () => {
+    vi.spyOn(repos.payrollFullCycle, 'postPayRun').mockRejectedValue(
+      Object.assign(
+        new Error('duplicate key value violates unique constraint "journal_entries_business_entry_number_key"'),
+        {
+          code: '23505',
+          details: 'Key (business_id, entry_number)=(d38e4ce8-324b, JE-000123) already exists.',
+          hint: 'journal_entries_business_entry_number_key',
+        },
+      ),
+    );
+
+    const alert = await post();
+    const displayed = alert.textContent?.split('|')[1];
+    const entry = logged.find((item) => item.meta?.command === 'post');
+
+    expect(entry!.meta?.reference).toBe(displayed);
+    expect(entry!.meta?.details).toBe('Key (business_id, entry_number)=(…) already exists.');
+    expect(entry!.meta?.hint).toBe('journal_entries_business_entry_number_key');
+    for (const value of ['d38e4ce8-324b', 'JE-000123']) {
+      expect(JSON.stringify(entry!.meta)).not.toContain(value);
+    }
+  });
 });

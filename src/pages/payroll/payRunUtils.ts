@@ -94,11 +94,59 @@ export function payRunPostingErrorTranslation(error: unknown): { key: string; va
 }
 
 /**
+ * Mask the values inside one parenthesised group — `(a, b, c)` becomes `(…)` —
+ * handling nested parentheses so a value that contains one cannot leak the
+ * rest of the string. The group's opening bracket is at `open`.
+ */
+function maskParenthesised(text: string, open: number): string {
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === '(') depth += 1;
+    else if (text[i] === ')') {
+      depth -= 1;
+      if (depth === 0) {
+        if (i === open + 2 && text[open + 1] === '…') return text;
+        return `${text.slice(0, open)}(…)${text.slice(i + 1)}`;
+      }
+    }
+  }
+  return text.slice(0, open) + '(…)';
+}
+
+/**
+ * Details for the log, minus any row contents. PostgREST's details carry the
+ * constraint or column names (which are useful) alongside the failing row's
+ * values (`Failing row contains (…)`, `Key (col)=(value)`), which must never
+ * leave the database. Names stay; values are masked.
+ */
+export function safeErrorDetails(details: string | null): string | null {
+  if (!details) return details;
+  let out = details;
+  for (let guard = 0; guard < 10; guard += 1) {
+    const match = /Failing row contains\s*\(/i.exec(out);
+    if (!match) break;
+    const masked = maskParenthesised(out, match.index + match[0].length - 1);
+    if (masked === out) break;
+    out = masked;
+  }
+  for (let guard = 0; guard < 10; guard += 1) {
+    // Keep the column list in `Key (col1, col2)=`; mask the values after `=`.
+    const match = /Key\s*\([^)]*\)\s*=\s*\(/i.exec(out);
+    if (!match) break;
+    const masked = maskParenthesised(out, match.index + match[0].length - 1);
+    if (masked === out) break;
+    out = masked;
+  }
+  return out;
+}
+
+/**
  * The raw database fields behind a failure, walked down the cause chain so the
  * wrapper a repository throws does not hide the PostgREST payload underneath.
  * These fields are for error tracking only — they may carry column names, and
  * a constraint's details can carry the whole failing row — so they never join
- * the sentence shown to the operator.
+ * the sentence shown to the operator, and row values are stripped even from
+ * the log.
  */
 function rawErrorDetail(error: unknown): {
   code: string | null;
@@ -139,7 +187,7 @@ export function reportPayRunError(
     reference,
     code: raw.code,
     message: raw.message,
-    details: raw.details,
+    details: safeErrorDetails(raw.details),
     hint: raw.hint,
   });
   return translated;
