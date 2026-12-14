@@ -12,7 +12,7 @@
     "should have been a new migration instead. See",
     "tests/database/migration_immutability.test.js."
   ],
-  "productionHead": "20270225000000",
+  "productionHead": "20270226000000",
   "generatedFrom": "main @ d9103b2 (production head 20270225000000, recorded from supabase_migrations.schema_migrations)",
   "migrations": [
     {
@@ -1102,6 +1102,10 @@
     {
       "file": "20270225000000_audit_log_write_lockdown_and_export.sql",
       "sha256": "e6eb9c316a4162556b4755e1ba74c563081b3a10b3115fc3b424b6b930f53f9c"
+    },
+    {
+      "file": "20270226000000_approval_token_cap_thirty_minutes.sql",
+      "sha256": "6c8a6242e69d9bbb5443af4bb645f12cb2b2866a77986797e9da2481f4cf5e35"
     }
   ]
 }
