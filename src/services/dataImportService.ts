@@ -911,6 +911,7 @@ export async function importEmployees(
   }
 
   const toInsert: Record<string, unknown>[] = [];
+  const seenEmployeeNumbers = new Set<string>();
   const today = new Date().toISOString().slice(0, 10);
 
   for (const row of rows) {
@@ -993,9 +994,20 @@ export async function importEmployees(
       ? crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase()
       : `${Date.now().toString().slice(-4)}${row.rowNumber}`;
 
-    const empNumber =
-      row.data['employee_number']?.trim() ||
-      `EMP-${randomSuffix}`;
+    const suppliedNumber = row.data['employee_number']?.trim();
+    const empNumber = suppliedNumber || `EMP-${randomSuffix}`;
+    if (suppliedNumber) {
+      const normalizedNumber = suppliedNumber.toLowerCase();
+      if (seenEmployeeNumbers.has(normalizedNumber)) {
+        results.failed++;
+        results.errors.push({
+          row: row.rowNumber,
+          message: `Duplicate employee number "${suppliedNumber}" in import file`,
+        });
+        continue;
+      }
+      seenEmployeeNumbers.add(normalizedNumber);
+    }
 
     toInsert.push({
       business_id: businessId,
@@ -1031,11 +1043,12 @@ export async function importEmployees(
       .select('id');
 
     if (error) {
-      return {
-        success: 0,
-        failed: toInsert.length,
-        errors: [{ row: 0, message: error.message }],
-      };
+      const message = (error as { code?: string }).code === '23505'
+        ? 'One or more employee numbers already exist in this business.'
+        : error.message;
+      results.failed += toInsert.length;
+      results.errors.push({ row: 0, message });
+      return results;
     }
 
     results.success = data?.length || 0;

@@ -51,6 +51,7 @@ describe('PayrollRepository', () => {
     const result = await repository.getEmployees('business-1', { search: 'Janet Doe,%', status: 'active', page: 2, pageSize: 25 });
 
     expect(client.from).toHaveBeenCalledWith('employees');
+    expect(query.select).toHaveBeenCalledWith('*, branch:branches(id, name), contracts:employee_contracts(*)', { count: 'exact' });
     expect(query.eq).toHaveBeenCalledWith('status', 'active');
     expect(query.or).toHaveBeenCalledWith('first_name.ilike.%Janet Doe%,last_name.ilike.%Janet Doe%,employee_number.ilike.%Janet Doe%,and(first_name.ilike.%Janet%,last_name.ilike.%Doe%),and(first_name.ilike.%Doe%,last_name.ilike.%Janet%)');
     expect(query.range).toHaveBeenCalledWith(25, 49);
@@ -251,5 +252,105 @@ describe('PayrollRepository', () => {
     expect(calls['employees.update']).toEqual([
       expect.objectContaining({ branch_id: 'branch-ho', department_id: 'dept-fin' }),
     ]);
+  });
+
+  it('getEmployee joins branch:branches(id, name)', async () => {
+    const query = {
+      select: vi.fn(function (this: unknown) { return this; }),
+      eq: vi.fn(function (this: unknown) { return this; }),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'employee-1', branch: { id: 'branch-ho', name: 'Head Office' } }, error: null }),
+    };
+    const client = { from: vi.fn(() => query) } as unknown as SupabaseClient<Database>;
+    const repository = new PayrollRepository(client);
+
+    const employee = await repository.getEmployee('business-1', 'employee-1');
+    expect(query.select).toHaveBeenCalledWith(
+      '*, branch:branches(id, name), contracts:employee_contracts(*), components:employee_pay_components(*, pay_component:pay_components(*))',
+    );
+    expect(employee.branch).toEqual({ id: 'branch-ho', name: 'Head Office' });
+  });
+
+  it('createEmployee keeps a trimmed supplied employee_number and translates 23505 into a plain refusal', async () => {
+    const { client, calls } = attributionClient();
+    const repository = new PayrollRepository(client);
+
+    await repository.createEmployee('business-1', {
+      first_name: 'Page', last_name: 'Created', gross_salary: 900000,
+      branch_id: 'branch-ho', employee_number: '  EMP-099  ',
+    });
+
+    expect(calls['employees.insert']).toEqual([
+      expect.objectContaining({ employee_number: 'EMP-099' }),
+    ]);
+
+    const dupClient = {
+      from: vi.fn((table: string) => {
+        if (table === 'branches') {
+          const branchQuery: Record<string, unknown> = {
+            select: () => branchQuery,
+            eq: () => branchQuery,
+            is: () => branchQuery,
+            maybeSingle: async () => ({ data: { id: 'branch-ho' }, error: null }),
+            then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: null, error: null, count: 1 }).then(resolve),
+          };
+          return branchQuery;
+        }
+        if (table === 'businesses') {
+          return {
+            select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { base_currency: 'MWK' }, error: null }) }) }),
+          };
+        }
+        return {
+          insert: () => ({
+            select: () => ({
+              single: async () => ({
+                data: null,
+                error: { code: '23505', message: 'duplicate key value violates unique constraint "employees_business_id_employee_number_key"' },
+              }),
+            }),
+          }),
+        };
+      }),
+    } as unknown as SupabaseClient<Database>;
+    const dupRepo = new PayrollRepository(dupClient);
+
+    await expect(dupRepo.createEmployee('business-1', {
+      first_name: 'Page', last_name: 'Created', gross_salary: 900000,
+      branch_id: 'branch-ho', employee_number: 'EMP-099',
+    })).rejects.toThrow('An employee with this employee number already exists in this business.');
+  });
+
+  it('updateEmployee writes trimmed employee_number, rejects blank, and translates 23505 into a plain refusal', async () => {
+    const { client, calls } = attributionClient();
+    const repository = new PayrollRepository(client);
+
+    await repository.updateEmployee('business-1', 'employee-1', { employee_number: '  EMP-200  ' });
+    expect(calls['employees.update']).toEqual([
+      expect.objectContaining({ employee_number: 'EMP-200' }),
+    ]);
+
+    await expect(repository.updateEmployee('business-1', 'employee-1', { employee_number: '   ' }))
+      .rejects.toThrow('Employee number cannot be blank.');
+
+    const dupUpdateClient = {
+      from: vi.fn(() => ({
+        update: () => ({
+          eq: () => ({
+            eq: () => ({
+              select: () => ({
+                maybeSingle: async () => ({
+                  data: null,
+                  error: { code: '23505', message: 'duplicate key value violates unique constraint "employees_business_id_employee_number_key"' },
+                }),
+              }),
+            }),
+          }),
+        }),
+      })),
+    } as unknown as SupabaseClient<Database>;
+    const dupUpdateRepo = new PayrollRepository(dupUpdateClient);
+
+    await expect(dupUpdateRepo.updateEmployee('business-1', 'employee-1', { employee_number: 'EMP-001' }))
+      .rejects.toThrow('An employee with this employee number already exists in this business.');
   });
 });

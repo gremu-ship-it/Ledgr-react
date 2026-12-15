@@ -40,6 +40,12 @@ export function EmployeeListPage() {
       pageSize: PAGE_SIZE,
     }),
   });
+  const branchesQuery = useQuery({
+    queryKey: ['branches', businessId],
+    enabled: Boolean(businessId),
+    queryFn: () => repos.branch.findActive(businessId),
+  });
+  const hasBranches = Array.isArray(branchesQuery.data) && branchesQuery.data.length > 0;
 
   const rows = Array.isArray(employeesQuery.data?.rows) ? employeesQuery.data.rows : [];
   const totalPages = Math.max(1, Math.ceil((employeesQuery.data?.count ?? 0) / PAGE_SIZE));
@@ -141,12 +147,15 @@ export function EmployeeListPage() {
                       <td className="whitespace-nowrap px-4 py-3.5">
                         {employee.branch_id
                           ? <span className="text-gray-700">{text((employee.branch as { name?: unknown } | undefined)?.name, '—')}</span>
-                          : (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">
-                              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                              {t('payroll.noBranchPayrollBlock')}
-                            </span>
-                          )}
+                          : hasBranches ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-gray-500">—</span>
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">
+                                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                {t('payroll.noBranchPayrollBlock')}
+                              </span>
+                            </div>
+                          ) : <span className="text-gray-500">—</span>}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5 text-gray-700">{text(employee.department, '—')}</td>
                       <td className="whitespace-nowrap px-4 py-3.5 text-gray-700">{text(employee.job_title, '—')}</td>

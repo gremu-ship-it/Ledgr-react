@@ -7,6 +7,7 @@ import { EmployeeListPage } from '@/pages/payroll/EmployeeListPage';
 import { EmployeeNewPage } from '@/pages/payroll/EmployeeNewPage';
 import { EmployeeDetailPage } from '@/pages/payroll/EmployeeDetailPage';
 import { PayRunNewPage } from '@/pages/payroll/PayRunNewPage';
+import { PayrollRepository } from '@/lib/repositories/payroll.repository';
 import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
 
@@ -195,6 +196,115 @@ describe('CORE-010 — branch and department on the employee pages', () => {
     expect(screen.getByText('Head Office')).toBeTruthy();
     // The flag the owner asked for, in plain words.
     expect(screen.getByText('payroll.noBranchPayrollBlock')).toBeTruthy();
+  });
+
+  it('exercises the real repository query so employees with a branch show its name, without show dash + flag, and zero-branch businesses show dashes with no error', async () => {
+    const rawEmployees = [
+      { id: 'employee-1', first_name: 'Aisha', last_name: 'Banda', employee_number: 'EMP-001', status: 'active', branch_id: 'branch-ho', gross_salary: 180000 },
+      { id: 'employee-2', first_name: 'Peter', last_name: 'Phiri', employee_number: 'EMP-002', status: 'active', branch_id: null, gross_salary: 220000 },
+    ];
+    const branchDirectory = new Map([['branch-ho', { id: 'branch-ho', name: 'Head Office' }]]);
+
+    let capturedSelect = '';
+    const fakeClient = {
+      from: (table: string) => {
+        if (table !== 'employees') throw new Error(`unexpected table ${table}`);
+        const chain: Record<string, unknown> = {
+          select: (columns: string) => {
+            capturedSelect = columns;
+            return chain;
+          },
+          eq: () => chain,
+          or: () => chain,
+          order: () => chain,
+          range: async () => ({
+            data: rawEmployees.map((emp) => ({
+              ...emp,
+              // Only hydrate `branch` when the repository query actually selects it.
+              ...(capturedSelect.includes('branch:branches(')
+                ? { branch: emp.branch_id ? (branchDirectory.get(emp.branch_id) ?? null) : null }
+                : {}),
+            })),
+            error: null,
+            count: rawEmployees.length,
+          }),
+        };
+        return chain;
+      },
+    };
+    const realRepo = new PayrollRepository(fakeClient as never);
+    vi.spyOn(repos.payrollFullCycle, 'getEmployees').mockImplementation((...args) => realRepo.getEmployees(...args));
+
+    const { unmount } = renderWith(<EmployeeListPage />);
+
+    expect(await screen.findByText('Aisha Banda')).toBeTruthy();
+    expect(screen.getByText('Head Office')).toBeTruthy();
+    expect(screen.queryByText('branch-ho')).toBeNull();
+    // Employee without a branch shows the dash and the payroll-block flag.
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0);
+    expect(screen.getByText('payroll.noBranchPayrollBlock')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    unmount();
+
+    // A business with zero branches: employees show dashes with no flag and no error.
+    vi.spyOn(repos.branch, 'findActive').mockResolvedValue([] as never);
+    rawEmployees[0].branch_id = null as never;
+    renderWith(<EmployeeListPage />);
+
+    expect(await screen.findByText('Aisha Banda')).toBeTruthy();
+    expect(screen.queryByText('payroll.noBranchPayrollBlock')).toBeNull();
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows the branch on the employee detail overview and supports optional/editable employee numbers with plain duplicate refusal', async () => {
+    const createEmployee = vi.spyOn(repos.payrollFullCycle, 'createEmployee')
+      .mockRejectedValueOnce(Object.assign(new Error('duplicate'), { cause: { code: '23505' } }))
+      .mockResolvedValueOnce({ id: 'employee-new' });
+
+    const { unmount } = renderWith(<EmployeeNewPage />, '/payroll/employees/new');
+    fireEvent.change(await screen.findByLabelText(/payroll.firstName/), { target: { value: 'Grace' } });
+    fireEvent.change(screen.getByLabelText(/payroll.lastName/), { target: { value: 'Moyo' } });
+    fireEvent.change(screen.getByLabelText(/payroll.employeeNumber/), { target: { value: '  EMP-099  ' } });
+    fireEvent.change(screen.getByLabelText(/payroll.grossSalary/), { target: { value: '250000' } });
+    fireEvent.change(await screen.findByLabelText('payroll.branch'), { target: { value: 'branch-a49' } });
+    fireEvent.click(screen.getByRole('button', { name: 'payroll.saveEmployee' }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe('payroll.employeeNumberDuplicate');
+    expect(createEmployee).toHaveBeenCalledWith(businessId, expect.objectContaining({ employee_number: 'EMP-099' }));
+
+    fireEvent.change(screen.getByLabelText(/payroll.employeeNumber/), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'payroll.saveEmployee' }));
+    await waitFor(() => expect(createEmployee).toHaveBeenLastCalledWith(businessId, expect.objectContaining({ employee_number: undefined })));
+    unmount();
+
+    vi.spyOn(repos.payrollFullCycle, 'getEmployee').mockResolvedValue({
+      id: 'employee-1', first_name: 'Ada', last_name: 'Lovelace', employee_number: 'EMP-001',
+      status: 'active', gross_salary: 300000, pay_frequency: 'monthly', hire_date: '2024-03-01',
+      branch_id: 'branch-ho', branch: { id: 'branch-ho', name: 'Head Office' },
+      department_id: 'dept-fin', contracts: [], components: [],
+    });
+    vi.spyOn(repos.payrollFullCycle, 'getPayComponents').mockResolvedValue([] as never);
+    vi.spyOn(repos.payrollFullCycle, 'getLeaveBalances').mockResolvedValue([] as never);
+    const updateEmployee = vi.spyOn(repos.payrollFullCycle, 'updateEmployee')
+      .mockRejectedValueOnce(Object.assign(new Error('duplicate'), { cause: { code: '23505' } }))
+      .mockResolvedValueOnce({});
+
+    renderAt('/payroll/employees/employee-1');
+    expect(await screen.findByText('Head Office')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /payroll.editEmployee/ }));
+    const numInput = await screen.findByLabelText(/payroll.employeeNumber/) as HTMLInputElement;
+    expect(numInput.value).toBe('EMP-001');
+    fireEvent.change(numInput, { target: { value: 'EMP-002' } });
+    fireEvent.click(screen.getByRole('button', { name: /payroll.saveChanges/ }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe('payroll.employeeNumberDuplicate');
+    expect(updateEmployee).toHaveBeenCalledWith(businessId, 'employee-1', expect.objectContaining({ employee_number: 'EMP-002' }));
+
+    fireEvent.change(screen.getByLabelText(/payroll.employeeNumber/), { target: { value: '  EMP-105  ' } });
+    fireEvent.click(screen.getByRole('button', { name: /payroll.saveChanges/ }));
+    await waitFor(() => expect(updateEmployee).toHaveBeenLastCalledWith(businessId, 'employee-1', expect.objectContaining({ employee_number: 'EMP-105' })));
   });
 });
 

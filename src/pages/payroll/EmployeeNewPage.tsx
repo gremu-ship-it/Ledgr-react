@@ -11,6 +11,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { databaseErrorCode, text, todayDate } from './employeeUtils';
 
 interface EmployeeForm {
+  employee_number: string;
   first_name: string;
   last_name: string;
   national_id: string;
@@ -33,6 +34,7 @@ interface EmployeeForm {
 }
 
 const initialForm: EmployeeForm = {
+  employee_number: '',
   first_name: '', last_name: '', national_id: '', tax_id: '', email: '', phone: '',
   department: '', job_title: '', hire_date: todayDate(), termination_date: '',
   employment_type: 'permanent', pay_frequency: 'monthly', gross_salary: '', status: 'active',
@@ -49,9 +51,11 @@ interface FieldProps {
   min?: string;
   step?: string;
   autoComplete?: string;
+  placeholder?: string;
+  hint?: string;
 }
 
-function TextField({ label, value, onChange, required, type = 'text', min, step, autoComplete }: FieldProps) {
+function TextField({ label, value, onChange, required, type = 'text', min, step, autoComplete, placeholder, hint }: FieldProps) {
   return (
     <label className="block space-y-1.5">
       <span className="text-sm font-medium text-gray-700">{label}{required && <span className="ml-1 text-red-600" aria-hidden="true">*</span>}</span>
@@ -62,9 +66,11 @@ function TextField({ label, value, onChange, required, type = 'text', min, step,
         min={min}
         step={step}
         autoComplete={autoComplete}
+        placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
         className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
       />
+      {hint && <span className="block text-xs text-gray-500">{hint}</span>}
     </label>
   );
 }
@@ -107,6 +113,7 @@ export function EmployeeNewPage() {
   const createMutation = useMutation({
     mutationFn: () => repos.payrollFullCycle.createEmployee(businessId, {
       ...form,
+      employee_number: form.employee_number.trim() || undefined,
       gross_salary: Number(form.gross_salary),
       currency,
       // Employable ONLY at status 'active'. 'suspended' once meant is_active
@@ -130,7 +137,7 @@ export function EmployeeNewPage() {
   const saveErrorKey = saveErrorCode === '42501'
     ? 'payroll.employeeSavePermissionDenied'
     : saveErrorCode === '23505'
-      ? 'payroll.employeeSaveDuplicate'
+      ? 'payroll.employeeNumberDuplicate'
       : saveErrorCode === '23502' || saveErrorCode === '23514' || saveErrorCode === '22P02'
         ? 'payroll.employeeSaveInvalidData'
         : 'payroll.employeeSaveFailedWithCode';
@@ -202,6 +209,13 @@ export function EmployeeNewPage() {
             <p className="mt-1 text-sm text-gray-500">{t('payroll.employmentDetailsDescription')}</p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
+            <TextField
+              label={t('payroll.employeeNumber')}
+              value={form.employee_number}
+              placeholder={t('payroll.employeeNumberPlaceholder')}
+              hint={t('payroll.employeeNumberOptionalHint')}
+              onChange={(value) => update('employee_number', value)}
+            />
             <TextField label={t('payroll.department')} value={form.department} onChange={(value) => update('department', value)} />
             <TextField label={t('payroll.jobTitle')} value={form.job_title} onChange={(value) => update('job_title', value)} />
             <TextField label={t('payroll.hireDate')} value={form.hire_date} required type="date" onChange={(value) => update('hire_date', value)} />
