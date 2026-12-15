@@ -63,7 +63,11 @@ describe('payroll English translations', () => {
     expect(screen.getAllByRole('columnheader').map((header) => header.textContent?.trim())).toEqual([
       'Employee', 'Branch', 'Department', 'Job Title', 'Hire Date', 'Gross Salary', 'Status',
     ]);
-    expect(screen.getByRole('combobox').textContent).toContain('All Statuses');
+    expect(screen.getByRole('combobox', { name: 'Branch' }).textContent).toContain('All branches');
+    expect(screen.getByRole('combobox', { name: 'Branch' }).textContent).toContain('Unassigned Branch');
+    expect(screen.getByRole('combobox', { name: 'Department' }).textContent).toContain('All departments');
+    expect(screen.getByRole('combobox', { name: 'Department' }).textContent).toContain('Unassigned Department');
+    expect(screen.getByRole('combobox', { name: 'Status' }).textContent).toContain('All Statuses');
   });
 
   it('resolves the payroll navigation label and legacy uppercase fallbacks', () => {

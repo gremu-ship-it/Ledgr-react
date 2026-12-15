@@ -16,6 +16,8 @@ export interface PayrollPage<T> {
 export interface EmployeeFilters {
   status?: EmployeeStatus;
   department?: string;
+  branchId?: string;
+  departmentId?: string;
   search?: string;
   page?: number;
   pageSize?: number;
@@ -135,9 +137,13 @@ export class PayrollRepository {
 
   async getEmployees(businessId: string, filters: EmployeeFilters = {}): Promise<PayrollPage<Record<string, unknown>>> {
     const page = pagination(filters.page, filters.pageSize);
-    let query = this.client.from('employees').select('*, branch:branches(id, name), contracts:employee_contracts(*)', { count: 'exact' }).eq('business_id', businessId);
+    let query = this.client.from('employees').select('*, branch:branches(id, name), department_rel:departments(id, name, cost_centre), contracts:employee_contracts(*)', { count: 'exact' }).eq('business_id', businessId);
     if (filters.status) query = query.eq('status', filters.status);
     if (filters.department) query = query.eq('department', filters.department);
+    if (filters.branchId === 'unassigned') query = query.is('branch_id', null);
+    else if (filters.branchId) query = query.eq('branch_id', filters.branchId);
+    if (filters.departmentId === 'unassigned') query = query.is('department_id', null);
+    else if (filters.departmentId) query = query.eq('department_id', filters.departmentId);
     const search = filters.search?.trim().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').slice(0, 80);
     if (search) {
       const searchFilters = [

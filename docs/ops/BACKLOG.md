@@ -113,7 +113,7 @@ existed; the tab can be rebuilt rather than resurrected.
 
 ## B-10 — Branch and department filters on the employee list
 
-**Status:** proposed · **Found:** 2026-12-06 · **Severity:** low
+**Status:** done · **Found:** 2026-12-06 · **Severity:** low
 **Lost with:** `PayrollPage.tsx` (`EmployeesTab`), removed in #436.
 
 **What it did:** filtered the employee directory by branch and by department,

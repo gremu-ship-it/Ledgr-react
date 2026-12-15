@@ -41,6 +41,7 @@ describe('PayrollRepository', () => {
     const query = {
       select: vi.fn(function (this: unknown) { return this; }),
       eq: vi.fn(function (this: unknown) { return this; }),
+      is: vi.fn(function (this: unknown) { return this; }),
       or: vi.fn(function (this: unknown) { return this; }),
       order: vi.fn(function (this: unknown) { return this; }),
       range: vi.fn().mockResolvedValue({ data: [{ id: 'employee-1' }], error: null, count: 1 }),
@@ -48,14 +49,27 @@ describe('PayrollRepository', () => {
     const client = { from: vi.fn(() => query) } as unknown as SupabaseClient<Database>;
     const repository = new PayrollRepository(client);
 
-    const result = await repository.getEmployees('business-1', { search: 'Janet Doe,%', status: 'active', page: 2, pageSize: 25 });
+    const result = await repository.getEmployees('business-1', {
+      search: 'Janet Doe,%',
+      status: 'active',
+      branchId: 'branch-1',
+      departmentId: 'unassigned',
+      page: 2,
+      pageSize: 25,
+    });
 
     expect(client.from).toHaveBeenCalledWith('employees');
-    expect(query.select).toHaveBeenCalledWith('*, branch:branches(id, name), contracts:employee_contracts(*)', { count: 'exact' });
+    expect(query.select).toHaveBeenCalledWith('*, branch:branches(id, name), department_rel:departments(id, name, cost_centre), contracts:employee_contracts(*)', { count: 'exact' });
     expect(query.eq).toHaveBeenCalledWith('status', 'active');
+    expect(query.eq).toHaveBeenCalledWith('branch_id', 'branch-1');
+    expect(query.is).toHaveBeenCalledWith('department_id', null);
     expect(query.or).toHaveBeenCalledWith('first_name.ilike.%Janet Doe%,last_name.ilike.%Janet Doe%,employee_number.ilike.%Janet Doe%,and(first_name.ilike.%Janet%,last_name.ilike.%Doe%),and(first_name.ilike.%Doe%,last_name.ilike.%Janet%)');
     expect(query.range).toHaveBeenCalledWith(25, 49);
     expect(result).toMatchObject({ count: 1, page: 2, pageSize: 25, rows: [{ id: 'employee-1' }] });
+
+    await repository.getEmployees('business-1', { branchId: 'unassigned', departmentId: 'dept-1' });
+    expect(query.is).toHaveBeenCalledWith('branch_id', null);
+    expect(query.eq).toHaveBeenCalledWith('department_id', 'dept-1');
   });
 
   it('adds employee pay-component overrides through the injected client', async () => {

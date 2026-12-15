@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { EmployeeListPage } from '@/pages/payroll/EmployeeListPage';
@@ -255,6 +255,88 @@ describe('CORE-010 — branch and department on the employee pages', () => {
     expect(screen.queryByText('payroll.noBranchPayrollBlock')).toBeNull();
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('filters the employee list by branch, department, and unassigned views with a filtered-view label and reset (B-10)', async () => {
+    const rawEmployees = [
+      { id: 'employee-1', first_name: 'Aisha', last_name: 'Banda', employee_number: 'EMP-001', status: 'active', branch_id: 'branch-ho', department_id: 'dept-fin', gross_salary: 180000 },
+      { id: 'employee-2', first_name: 'Peter', last_name: 'Phiri', employee_number: 'EMP-002', status: 'active', branch_id: null, department_id: null, gross_salary: 220000 },
+      { id: 'employee-3', first_name: 'Chisomo', last_name: 'Mwale', employee_number: 'EMP-003', status: 'active', branch_id: 'branch-a49', department_id: 'dept-sales', gross_salary: 240000 },
+    ];
+    const branchDirectory = new Map([
+      ['branch-ho', { id: 'branch-ho', name: 'Head Office' }],
+      ['branch-a49', { id: 'branch-a49', name: 'Area 49' }],
+    ]);
+    const departmentDirectory = new Map([
+      ['dept-fin', { id: 'dept-fin', name: 'Finance', cost_centre: 'FIN-01' }],
+      ['dept-sales', { id: 'dept-sales', name: 'Sales & Marketing', cost_centre: 'SLS-01' }],
+    ]);
+
+    const fakeClient = {
+      from: (table: string) => {
+        if (table !== 'employees') throw new Error(`unexpected table ${table}`);
+        const filters: Array<(row: Record<string, unknown>) => boolean> = [];
+        const chain: Record<string, unknown> = {
+          select: () => chain,
+          eq: (col: string, val: unknown) => {
+            if (col !== 'business_id') filters.push((row) => row[col] === val);
+            return chain;
+          },
+          is: (col: string, val: unknown) => {
+            filters.push((row) => row[col] === val);
+            return chain;
+          },
+          or: () => chain,
+          order: () => chain,
+          range: async () => {
+            const matched = rawEmployees
+              .filter((emp) => filters.every((fn) => fn(emp)))
+              .map((emp) => ({
+                ...emp,
+                branch: emp.branch_id ? (branchDirectory.get(emp.branch_id) ?? null) : null,
+                department_rel: emp.department_id ? (departmentDirectory.get(emp.department_id) ?? null) : null,
+              }));
+            return { data: matched, error: null, count: matched.length };
+          },
+        };
+        return chain;
+      },
+    };
+    const realRepo = new PayrollRepository(fakeClient as never);
+    vi.spyOn(repos.payrollFullCycle, 'getEmployees').mockImplementation((...args) => realRepo.getEmployees(...args));
+
+    renderWith(<EmployeeListPage />);
+
+    expect(await screen.findByText('Aisha Banda')).toBeTruthy();
+    expect(screen.getByText('Peter Phiri')).toBeTruthy();
+    expect(screen.getByText('Chisomo Mwale')).toBeTruthy();
+    expect(within(screen.getByRole('table')).getByText('Finance')).toBeTruthy();
+    expect(screen.queryByText('payroll.filteredView')).toBeNull();
+
+    // Filter to Unassigned Branch -> isolates employees missing a branch.
+    fireEvent.change(screen.getByLabelText('payroll.branch'), { target: { value: 'unassigned' } });
+    expect(await screen.findByText('Peter Phiri')).toBeTruthy();
+    expect(screen.queryByText('Aisha Banda')).toBeNull();
+    expect(screen.queryByText('Chisomo Mwale')).toBeNull();
+    expect(screen.getByText('payroll.filteredView')).toBeTruthy();
+
+    // Reset filters -> restores the full directory.
+    fireEvent.click(screen.getByRole('button', { name: /payroll.resetFilters/ }));
+    expect(await screen.findByText('Aisha Banda')).toBeTruthy();
+    expect(screen.getByText('Chisomo Mwale')).toBeTruthy();
+    expect(screen.queryByText('payroll.filteredView')).toBeNull();
+
+    // Filter by specific department -> narrows to that department.
+    fireEvent.change(screen.getByLabelText('payroll.department'), { target: { value: 'dept-sales' } });
+    expect(await screen.findByText('Chisomo Mwale')).toBeTruthy();
+    expect(screen.queryByText('Aisha Banda')).toBeNull();
+    expect(screen.queryByText('Peter Phiri')).toBeNull();
+    expect(screen.getByText('payroll.filteredView')).toBeTruthy();
+
+    // Filter to Unassigned Department -> narrows to employees with no department_id.
+    fireEvent.change(screen.getByLabelText('payroll.department'), { target: { value: 'unassigned' } });
+    expect(await screen.findByText('Peter Phiri')).toBeTruthy();
+    expect(screen.queryByText('Chisomo Mwale')).toBeNull();
   });
 
   it('shows the branch on the employee detail overview and supports optional/editable employee numbers with plain duplicate refusal', async () => {
