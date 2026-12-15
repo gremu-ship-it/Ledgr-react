@@ -222,6 +222,12 @@ describe('manufacturing foundation migration contract', () => {
       // tail used by log_manual_audit_event too. Production holds 7 POS
       // invoices and 0 pos_sale entries.
       '20270227000000',
+      // B-15: branch-bound payroll_manager isolation at the RLS boundary. The
+      // payroll tier predicates gain a branch predicate derived through four
+      // security-definer helpers; org-wide roles and branchless managers keep
+      // organisation-wide scope; legacy payroll tables and paye_bands move to
+      // authenticated-only policy roles.
+      '20270228000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

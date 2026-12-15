@@ -27,41 +27,57 @@ into `getEmployees`. `owner`, `admin`, `accountant`, and unbounded
 
 ## B-15 — Branch-bound `payroll_manager` RLS across payroll tables (`can_view_payroll`)
 
-**Status:** proposed · **Found:** 2026-12-06 · **Severity:** medium (P2 — owner decision required, no fix in PR #451)
+**Status:** done · **Found:** 2026-12-06 · **Severity:** medium (P2 — owner decision required, no fix in PR #451)
 **Observed in:** `supabase/migrations/20261208000001_payroll_permission_tiers.sql` and `supabase/migrations/20260728000009_role_aware_user_has_role.sql`.
+**Resolved in:** `supabase/migrations/20270228000000_employee_branch_isolation_rls.sql` (evidence: `tests/release/payroll-rls.test.ts` PAYROLL.RLS.BRANCH-* records and the static contract `src/lib/__tests__/payrollBranchIsolationMigration.test.ts`).
 
-**What happens:** The `SELECT` policies on `pay_runs`, `pay_run_lines`,
-`pay_run_component_details`, and `employees` rely solely on
+**What happened:** The `SELECT` policies on `pay_runs`, `pay_run_lines`,
+`pay_run_component_details`, and `employees` relied solely on
 `public.can_view_payroll(business_id)`, which checks `role IN ('owner', 'admin',
 'accountant', 'payroll_manager')` and `is_active = true` without checking
 `business_users.branch_id`. Unlike `branches` and `departments` (which enforce
-`can_access_branch`), a branch-bound `payroll_manager` can read rows belonging
-to other branches across those four payroll tables at the RLS layer.
+`can_access_branch`), a branch-bound `payroll_manager` could read rows belonging
+to other branches across those payroll tables at the RLS layer.
 (`CostCentreReportPage` pushes the branch filter in its query for a branch-bound
 `payroll_manager`, so other branches' lines do not reach that screen, but RLS
-itself does not yet enforce it across payroll tables.)
+itself did not enforce it.)
 
-**Proposed rule for owner decision:** Enforce branch isolation in RLS so that
-a `payroll_manager` with a non-null `business_users.branch_id` reads (and
-operates on) only employees, `pay_run_lines`, `pay_run_component_details`, and
-branch-relevant `pay_runs` data for that assigned branch, while `owner`,
-`admin`, and `accountant` remain organisation-wide even if `branch_id` is set.
-(Pay-run creation/calculation/posting semantics for single-branch
-`payroll_manager` users—e.g. whether a branch-bound `payroll_manager` can run a
-whole-organisation pay run or only branch-scoped runs—must also be settled
-alongside the RLS rule.)
+**Resolution:** `20270228000000_employee_branch_isolation_rls.sql` composes the
+existing DEC-03 predicate `public.can_access_branch(business_id, branch_id)`
+with the payroll tier on every branch-attributed table, through four new
+STABLE SECURITY DEFINER helpers (`can_access_payroll_employee`,
+`can_access_payroll_line`, `can_access_payroll_run`,
+`can_access_payroll_legacy_run`) that derive the branch from the owning
+employee (`employees` uses the column directly; `pay_run_component_details`
+goes through `pay_run_lines`; the `pay_runs` and `payroll_runs` headers are
+branch-relevant when at least one line belongs to the caller's branch, or when
+they have no lines yet — the line-less clause is what keeps
+`INSERT ... RETURNING` working for a draft run). All twelve branch-attributed
+tables get four `TO authenticated` policies (`{table}_payroll_read/insert/
+update/delete`); the SELECT/INSERT/UPDATE predicates AND the payroll tier with
+the branch predicate, the DELETE stays `can_admin_business_data`. Line writes
+also require the header to be branch-relevant, so a bound manager cannot graft
+their employee onto another branch's run. `pay_components`, `tax_bands` and
+`leave_types` have no branch dimension and keep the business-wide tier; the
+four legacy tables (`employee_allowances`, `employee_deductions`, `payroll_runs`,
+`payroll_employee_lines`) and `paye_bands` move from `{public}`-role policies to
+`{authenticated}` with their predicates unchanged. Table privileges are aligned
+across all sixteen tables (`authenticated` S/I/U/D, `anon`/PUBLIC nothing,
+`service_role` ALL), which is also what first makes the legacy tables
+exercisable in the repository replay. Behaviour by role: `owner`, `admin` and
+`accountant` remain org-wide even with a `branch_id` (DEC-03); a `payroll_manager`
+with `branch_id IS NULL` keeps legacy org-wide scope; a branch-bound
+`payroll_manager` reaches only rows attributed to that branch and never an
+unassigned (`branch_id IS NULL`) row.
 
-**Other payroll pages affected:**
-- `EmployeeListPage.tsx` (`/payroll/employees`) — lists `employees` (already scopes branch filter and query to `currentBusiness.branch_id` for a branch-bound `payroll_manager`)
-- `EmployeeNewPage.tsx` (`/payroll/employees/new`) — creates `employees` (already locks branch selector when `currentBusiness.branch_id` is set)
-- `EmployeeDetailPage.tsx` (`/payroll/employees/:id`) — reads/updates `employees`, `employee_contracts`, `employee_pay_components` (already locks branch selector)
-- `PayRunListPage.tsx` (`/payroll/pay-runs`) — lists `pay_runs` (and historical `payroll_runs`)
-- `PayRunNewPage.tsx` (`/payroll/pay-runs/new`) — reads `employees` missing branches (`getEmployeesMissingBranch`) and triggers `calculate_pay_run`
-- `PayRunDetailPage.tsx` (`/payroll/pay-runs/:id`) — reads `pay_runs`, `pay_run_lines`, `pay_run_component_details`, and `employees` (payslips, posting, reversal, journal modal)
-- `LeaveRequestsPage.tsx` (`/payroll/leave`) — reads `leave_requests`, `leave_balances`, and `employees`
-*(Note: `TaxConfigPage.tsx` `/payroll/tax-config` only manages business-wide `tax_bands`.)*
-
----
+**RPC gates deliberately unchanged:** `calculate_pay_run`, `post_pay_run` and
+`reverse_pay_run` (and the leave RPCs) keep their existing
+`can_write_business_data` gate, which excludes `payroll_manager`. No
+branch-scoped pay-run command was introduced: a `payroll_manager` — branch-bound
+or not — does not create, calculate, post or reverse pay runs; the one direct
+write the UI performs (approving a calculated run, a `pay_runs` UPDATE) is
+limited by the UPDATE policy to runs that already include a line from the
+manager's branch.
 
 ## B-14 — Per-period / multi-run view on the cost-centre payroll report
 

@@ -15122,6 +15122,22 @@ export type Database = {
         Args: { p_uid: string; p_partner_id: string; p_business_id: string }
         Returns: boolean
       }
+      can_access_payroll_employee: {
+        Args: { p_business_id: string; p_employee_id: string }
+        Returns: boolean
+      }
+      can_access_payroll_legacy_run: {
+        Args: { p_business_id: string; p_payroll_run_id: string }
+        Returns: boolean
+      }
+      can_access_payroll_line: {
+        Args: { p_business_id: string; p_pay_run_line_id: string }
+        Returns: boolean
+      }
+      can_access_payroll_run: {
+        Args: { p_business_id: string; p_pay_run_id: string }
+        Returns: boolean
+      }
       can_admin_business_data: {
         Args: { p_business_id: string }
         Returns: boolean
