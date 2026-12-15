@@ -208,6 +208,7 @@ describe('Healthcare navigation & workspace architecture', () => {
         { key: 'payroll_employees', path: '/payroll' },
         { key: 'payroll_payruns', path: '/payroll?tab=payruns' },
         { key: 'payroll_leave', path: '/payroll?tab=leave' },
+        { key: 'payroll_costcentres', path: '/payroll?tab=cost-centres' },
       ],
     });
     expect(byKey('banking_pos_clearing')?.children?.map((child) => child.path)).toEqual([
@@ -237,10 +238,10 @@ describe('Healthcare navigation & workspace architecture', () => {
     }
 
     const subKeys = allItems(nav).filter((item) => item.labelKey.startsWith('nav.sub.')).map((item) => item.key);
-    expect(new Set(subKeys).size).toBe(24);
+    expect(new Set(subKeys).size).toBe(25);
     expect(subKeys).toEqual(expect.arrayContaining([
       'patient_invoices', 'pos_terminal', 'cash_drawer_shifts',
-      'payroll_employees', 'payroll_payruns', 'payroll_leave',
+      'payroll_employees', 'payroll_payruns', 'payroll_leave', 'payroll_costcentres',
       'banking_accounts', 'banking_statements', 'banking_reconciliation',
       'banking_deposits', 'banking_exchange_rates',
       'gl_accounts', 'gl_journals', 'gl_periods',
@@ -286,7 +287,7 @@ describe('Healthcare navigation & workspace architecture', () => {
       subscriptionPlan: 'pro',
       operatingModels: ['PRODUCT_SALES'],
     });
-    expect(itemByKey(nav, 'payroll')?.children).toHaveLength(3);
+    expect(itemByKey(nav, 'payroll')?.children).toHaveLength(4);
     expect(itemByKey(nav, 'banking')?.children).toHaveLength(5);
     expect(itemByKey(nav, 'accounting')?.children).toHaveLength(3);
     expect(itemByKey(nav, 'taxation')?.children).toHaveLength(3);

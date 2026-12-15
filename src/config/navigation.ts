@@ -91,6 +91,7 @@ function payrollChildren(): NavSubItem[] {
     subItem('payroll_employees', 'nav.sub.payroll_employees', 'Employees', '/payroll', 'Users'),
     subItem('payroll_payruns', 'nav.sub.payroll_payruns', 'Pay Runs', '/payroll?tab=payruns', 'UserCheck'),
     subItem('payroll_leave', 'nav.sub.payroll_leave', 'Leave Requests', '/payroll?tab=leave', 'CalendarDays'),
+    subItem('payroll_costcentres', 'nav.sub.payroll_costcentres', 'Cost Centres', '/payroll?tab=cost-centres', 'ChartPie'),
   ];
 }
 
@@ -391,6 +392,7 @@ const NAVIGATION_TARGETS: Readonly<Record<string, string>> = {
   '/payroll': '/payroll/employees',
   '/payroll?tab=payruns': '/payroll/pay-runs',
   '/payroll?tab=leave': '/payroll/leave',
+  '/payroll?tab=cost-centres': '/payroll/cost-centres',
   '/banking': '/bank-reconciliation/accounts',
   '/banking?tab=statements': '/bank-reconciliation/statements',
   '/banking?tab=reconcile': '/bank-reconciliation/reconcile',

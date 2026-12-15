@@ -11,6 +11,7 @@ import {
   Landmark,
   Coins,
   CalendarDays,
+  ChartPie,
   BarChart2,
   Scale,
   TrendingUp,
@@ -133,6 +134,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       { labelKey: 'payroll.employees', path: '/payroll/employees', icon: Users, partnerFeature: 'payroll', minPlan: 'starter' },
       { labelKey: 'payroll.payRuns', path: '/payroll/pay-runs', icon: Coins, partnerFeature: 'payroll', minPlan: 'growth', requiresCapability: 'accounting_organisation' },
       { labelKey: 'payroll.leave', path: '/payroll/leave', icon: CalendarDays, partnerFeature: 'payroll', minPlan: 'growth', requiresCapability: 'accounting_organisation' },
+      { labelKey: 'payroll.costCentres', path: '/payroll/cost-centres', icon: ChartPie, partnerFeature: 'payroll', minPlan: 'growth', requiresCapability: 'accounting_organisation' },
     ],
   },
   {

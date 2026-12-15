@@ -95,13 +95,19 @@ describe('Role-Based Access Control (RBAC)', () => {
 
   describe('Payroll route restrictions', () => {
     it('blocks the payroll route and its subroutes for restricted roles', () => {
-      const restrictedRoles = ['board_member', 'auditor', 'viewer', 'branch_manager'];
-      const payrollPaths = ['/payroll', '/payroll/employees', '/payroll/leave'];
+      const restrictedRoles = ['board_member', 'auditor', 'viewer', 'branch_manager', 'supervisor'];
+      const payrollPaths = ['/payroll', '/payroll/employees', '/payroll/leave', '/payroll/cost-centres'];
 
       for (const role of restrictedRoles) {
         for (const path of payrollPaths) {
-          expect(isPathAllowedForRole(role, path)).toBe(false);
+          expect(isPathAllowedForRole(role, path), `${role} -> ${path}`).toBe(false);
         }
+      }
+    });
+
+    it('allows payroll view roles to open /payroll/cost-centres', () => {
+      for (const role of ['owner', 'admin', 'accountant', 'payroll_manager']) {
+        expect(isPathAllowedForRole(role, '/payroll/cost-centres'), `${role} -> /payroll/cost-centres`).toBe(true);
       }
     });
 
@@ -111,6 +117,25 @@ describe('Role-Based Access Control (RBAC)', () => {
   });
 
   describe('Supervisor & Auditor restrictions', () => {
+    it('denies supervisor on every payroll route', () => {
+      const everyPayrollRoute = [
+        '/payroll',
+        '/payroll/employees',
+        '/payroll/employees/new',
+        '/payroll/employees/emp-1',
+        '/payroll/pay-runs',
+        '/payroll/pay-runs/new',
+        '/payroll/pay-runs/run-1',
+        '/payroll/leave',
+        '/payroll/cost-centres',
+        '/payroll/tax-config',
+      ];
+      for (const path of everyPayrollRoute) {
+        expect(isPathAllowedForRole('supervisor', path), `supervisor -> ${path}`).toBe(false);
+        expect(isPathAllowedForRole('supervisor', path, 'clinician'), `supervisor/clinician -> ${path}`).toBe(false);
+      }
+    });
+
     it('blocks payroll for supervisors, auditors, and viewers', () => {
       expect(isPathAllowedForRole('supervisor', '/payroll')).toBe(false);
       expect(isPathAllowedForRole('supervisor', '/reports')).toBe(false);

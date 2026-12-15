@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/dal/types/database';
 import { toRepositoryError, NotFoundError, ValidationError } from '@/dal/errors/RepositoryError';
+import { fetchAllRows } from '@/lib/paginateQuery';
 
 export type PayrollFullCycleStatus = 'draft' | 'calculated' | 'approved' | 'posted' | 'reversed';
 export type EmployeeStatus = 'active' | 'on_leave' | 'terminated' | 'suspended';
@@ -474,6 +475,86 @@ export class PayrollRepository {
     throwIfError('pay_runs', error);
     if (!data) throw new NotFoundError('pay_runs', payRunId);
     return asRow(data);
+  }
+
+  /**
+   * One pay run with the cost-centre attribution the cost centre report rolls
+   * up: each line's employee, that employee's branch and department, and the
+   * component details the pension split is read from.
+   *
+   * `pay_run_lines` and `pay_run_component_details` are fetched via
+   * `fetchAllRows` so runs with >1,000 lines or >1,000 component detail rows
+   * are never silently truncated by PostgREST's 1,000-row cap.
+   *
+   * When `branchId` is provided (for a branch-bound user), both queries push
+   * the branch filter server-side through the `!inner` employee join so rows
+   * from other branches never reach the browser.
+   */
+  async getCostCentreReport(
+    businessId: string,
+    payRunId: string,
+    options: { branchId?: string | null } = {},
+  ): Promise<Record<string, unknown>> {
+    const { data: run, error: runError } = await this.client.from('pay_runs')
+      .select('*')
+      .eq('business_id', businessId)
+      .eq('id', payRunId)
+      .maybeSingle();
+    throwIfError('pay_runs', runError);
+    if (!run) throw new NotFoundError('pay_runs', payRunId);
+
+    const branchId = options.branchId ?? null;
+    let linesQuery = this.client.from('pay_run_lines')
+      .select('*, employee:employees!inner(*, branch:branches(name, code), department:departments(name, cost_centre, code))')
+      .eq('business_id', businessId)
+      .eq('pay_run_id', payRunId);
+    if (branchId) {
+      linesQuery = linesQuery.eq('employees.branch_id', branchId);
+    }
+
+    let detailsQuery = this.client.from('pay_run_component_details')
+      .select('*, pay_component:pay_components(*), pay_run_lines!inner(pay_run_id, employees!inner(branch_id))')
+      .eq('business_id', businessId)
+      .eq('pay_run_lines.pay_run_id', payRunId);
+    if (branchId) {
+      detailsQuery = detailsQuery.eq('pay_run_lines.employees.branch_id', branchId);
+    }
+
+    let rawLines: Record<string, unknown>[];
+    try {
+      rawLines = await fetchAllRows<Record<string, unknown>>(linesQuery);
+    } catch (err) {
+      throw toRepositoryError('pay_run_lines', err);
+    }
+
+    let rawDetails: Record<string, unknown>[];
+    try {
+      rawDetails = await fetchAllRows<Record<string, unknown>>(detailsQuery);
+    } catch (err) {
+      throw toRepositoryError('pay_run_component_details', err);
+    }
+
+    const detailsByLineId = new Map<string, Record<string, unknown>[]>();
+    for (const detail of rawDetails) {
+      const lineId = typeof detail.pay_run_line_id === 'string' ? detail.pay_run_line_id : '';
+      if (!lineId) continue;
+      const list = detailsByLineId.get(lineId);
+      if (list) list.push(detail);
+      else detailsByLineId.set(lineId, [detail]);
+    }
+
+    const lines = rawLines.map((line) => {
+      const lineId = typeof line.id === 'string' ? line.id : '';
+      return {
+        ...line,
+        components: detailsByLineId.get(lineId) ?? [],
+      };
+    });
+
+    return {
+      ...asRow(run),
+      lines,
+    };
   }
 
   async getPayRunByPeriod(

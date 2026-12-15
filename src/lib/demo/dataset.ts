@@ -1680,6 +1680,108 @@ function seedPayroll(b: DatasetBuilder, anchor: Date): void {
     }
     b.tables.payroll_runs!.find((r) => r.id === runId)!.journal_entry_id = entry.id;
   });
+
+  // Full-cycle pay runs for the two most recent closed months so the cost
+  // centre report works in demo mode without touching the legacy runs above.
+  const payComponents = [
+    { key: 'BASIC', name: 'Basic Salary', component_type: 'earning', calculation_basis: 'fixed', is_taxable: true, is_statutory: false, gl: '6110', sort_order: 1 },
+    { key: 'PAYE', name: 'PAYE Income Tax', component_type: 'deduction', calculation_basis: 'tax_table', is_taxable: false, is_statutory: true, gl: '2122', sort_order: 2 },
+    { key: 'PENSION_EE', name: 'Employee Pension', component_type: 'deduction', calculation_basis: 'percentage_of_gross', is_taxable: false, is_statutory: true, gl: '2132', sort_order: 3 },
+    { key: 'PENSION_ER', name: 'Employer Pension', component_type: 'earning', calculation_basis: 'percentage_of_gross', is_taxable: false, is_statutory: true, gl: '6112', sort_order: 4 },
+  ] as const;
+
+  const componentIds = new Map<string, string>();
+  for (const c of payComponents) {
+    const componentId = demoUuid('pay_component', c.key);
+    componentIds.set(c.key, componentId);
+    b.add('pay_components', {
+      id: componentId,
+      business_id: DEMO_BUSINESS_ID,
+      code: c.key,
+      name: c.name,
+      component_type: c.component_type,
+      calculation_basis: c.calculation_basis,
+      default_amount: 0,
+      default_rate: c.key === 'PENSION_EE' ? PENSION_EMPLOYEE_RATE : c.key === 'PENSION_ER' ? PENSION_EMPLOYER_RATE : 0,
+      is_taxable: c.is_taxable,
+      is_statutory: c.is_statutory,
+      gl_account_id: b.acct(c.gl),
+      sort_order: c.sort_order,
+      is_active: true,
+      created_at: toTs(addMonths(anchor, -12)),
+      updated_at: toTs(anchor),
+    });
+  }
+
+  const totalGross = money(employees.reduce((s, e) => s + e.gross, 0));
+  const totalDeductions = money(employees.reduce((s, e) => s + e.paye + e.pensionEmployee, 0));
+  const totalNet = money(employees.reduce((s, e) => s + e.net, 0));
+  const totalEmployerCost = money(totalGross + employees.reduce((s, e) => s + e.pensionEmployer, 0));
+
+  for (const offset of [2, 1]) {
+    const periodDate = addMonths(anchor, -offset);
+    const periodStart = new Date(periodDate.getFullYear(), periodDate.getMonth(), 1);
+    const periodEnd = lastDayOfMonth(periodStart);
+    const legacyRun = b.tables.payroll_runs?.find((r) => r.id === demoUuid('payroll_run', offset));
+    const payRunId = demoUuid('pay_run', offset);
+
+    b.add('pay_runs', {
+      id: payRunId,
+      business_id: DEMO_BUSINESS_ID,
+      period_start: toDateStr(periodStart),
+      period_end: toDateStr(periodEnd),
+      pay_date: toDateStr(periodEnd),
+      status: 'posted',
+      total_gross: totalGross,
+      total_deductions: totalDeductions,
+      total_net: totalNet,
+      total_employer_cost: totalEmployerCost,
+      employee_count: employees.length,
+      journal_entry_id: legacyRun?.journal_entry_id ?? null,
+      calculated_by: DEMO_USER_ID,
+      approved_by: DEMO_USER_ID,
+      posted_by: DEMO_USER_ID,
+      calculated_at: toTs(periodEnd),
+      approved_at: toTs(periodEnd),
+      posted_at: toTs(periodEnd),
+      created_at: toTs(periodEnd),
+      updated_at: toTs(periodEnd),
+    });
+
+    employees.forEach((e, i) => {
+      const lineId = demoUuid('pay_run_line', `${offset}:${i}`);
+      b.add('pay_run_lines', {
+        id: lineId,
+        business_id: DEMO_BUSINESS_ID,
+        pay_run_id: payRunId,
+        employee_id: e.id,
+        gross_pay: e.gross,
+        taxable_pay: e.gross,
+        total_deductions: money(e.paye + e.pensionEmployee),
+        net_pay: e.net,
+        paye_amount: e.paye,
+        days_worked: 22,
+        status: 'included',
+      });
+
+      const details: [string, number, boolean][] = [
+        ['BASIC', e.gross, true],
+        ['PAYE', e.paye, false],
+        ['PENSION_EE', e.pensionEmployee, false],
+        ['PENSION_ER', e.pensionEmployer, false],
+      ];
+      for (const [code, amount, isEarning] of details) {
+        b.add('pay_run_component_details', {
+          id: demoUuid('pay_run_component_detail', `${offset}:${i}:${code}`),
+          business_id: DEMO_BUSINESS_ID,
+          pay_run_line_id: lineId,
+          pay_component_id: componentIds.get(code)!,
+          amount,
+          is_earning: isEarning,
+        });
+      }
+    });
+  }
 }
 
 /** Straight-line depreciation for the last three closed months. */

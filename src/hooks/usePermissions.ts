@@ -625,7 +625,7 @@ export function isPathAllowedForRole(
       return path.startsWith('/construction') || ['/products', '/warehouse', '/transfers'].includes(path);
 
     case 'supervisor':
-      if (path === '/payroll' || path === '/cash-forecast' || path === '/reports' || path.startsWith('/reports/')) return false;
+      if (isPayrollRoute || path === '/cash-forecast' || path === '/reports' || path.startsWith('/reports/')) return false;
       return true;
 
     case 'auditor':

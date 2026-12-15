@@ -6,6 +6,62 @@ settle it. Newest first.
 
 ---
 
+## B-15 — Branch-bound `payroll_manager` RLS across payroll tables (`can_view_payroll`)
+
+**Status:** proposed · **Found:** 2026-12-06 · **Severity:** medium (P2 — owner decision required, no fix in PR #451)
+**Observed in:** `supabase/migrations/20261208000001_payroll_permission_tiers.sql` and `supabase/migrations/20260728000009_role_aware_user_has_role.sql`.
+
+**What happens:** The `SELECT` policies on `pay_runs`, `pay_run_lines`,
+`pay_run_component_details`, and `employees` rely solely on
+`public.can_view_payroll(business_id)`, which checks `role IN ('owner', 'admin',
+'accountant', 'payroll_manager')` and `is_active = true` without checking
+`business_users.branch_id`. Unlike `branches` and `departments` (which enforce
+`can_access_branch`), a branch-bound `payroll_manager` can read rows belonging
+to other branches across those four payroll tables at the RLS layer.
+(`CostCentreReportPage` pushes the branch filter in its query for a branch-bound
+`payroll_manager`, so other branches' lines do not reach that screen, but RLS
+itself does not yet enforce it across payroll tables.)
+
+**Proposed rule for owner decision:** Enforce branch isolation in RLS so that
+a `payroll_manager` with a non-null `business_users.branch_id` reads (and
+operates on) only employees, `pay_run_lines`, `pay_run_component_details`, and
+branch-relevant `pay_runs` data for that assigned branch, while `owner`,
+`admin`, and `accountant` remain organisation-wide even if `branch_id` is set.
+(Pay-run creation/calculation/posting semantics for single-branch
+`payroll_manager` users—e.g. whether a branch-bound `payroll_manager` can run a
+whole-organisation pay run or only branch-scoped runs—must also be settled
+alongside the RLS rule.)
+
+**Other payroll pages affected:**
+- `EmployeeListPage.tsx` (`/payroll/employees`) — lists `employees`
+- `EmployeeNewPage.tsx` (`/payroll/employees/new`) — creates `employees` (already locks branch selector when `currentBusiness.branch_id` is set)
+- `EmployeeDetailPage.tsx` (`/payroll/employees/:id`) — reads/updates `employees`, `employee_contracts`, `employee_pay_components` (already locks branch selector)
+- `PayRunListPage.tsx` (`/payroll/pay-runs`) — lists `pay_runs` (and historical `payroll_runs`)
+- `PayRunNewPage.tsx` (`/payroll/pay-runs/new`) — reads `employees` missing branches (`getEmployeesMissingBranch`) and triggers `calculate_pay_run`
+- `PayRunDetailPage.tsx` (`/payroll/pay-runs/:id`) — reads `pay_runs`, `pay_run_lines`, `pay_run_component_details`, and `employees` (payslips, posting, reversal, journal modal)
+- `LeaveRequestsPage.tsx` (`/payroll/leave`) — reads `leave_requests`, `leave_balances`, and `employees`
+*(Note: `TaxConfigPage.tsx` `/payroll/tax-config` only manages business-wide `tax_bands`.)*
+
+---
+
+## B-14 — Per-period / multi-run view on the cost-centre payroll report
+
+**Status:** proposed · **Found:** 2026-12-06 · **Severity:** low
+**Follows:** B-09 (`CostCentreReportPage.tsx`, PR #451).
+
+**What is missing:** `CostCentreReportPage` lets a user pick one posted pay run
+at a time and reports gross pay, employer cost, PAYE, pension, total deductions,
+and net pay for that single run. There is no date-range or multi-period selector
+to aggregate cost centres across a quarter or fiscal year, nor a side-by-side
+period comparison.
+
+**What it would take:** add a period/date-range mode alongside single-run
+selection in `CostCentreReportPage` that fetches all posted `pay_runs` in the
+selected range, sums `pay_run_lines` and `pay_run_component_details` across those
+runs (with `fetchAllRows` paging), and exports the multi-period totals to CSV.
+
+---
+
 ## B-13 — Other screens log raw PostgREST errors whose `details` can carry row contents
 
 **Status:** proposed · **Found:** 2026-12-15 · **Severity:** medium (row values reach error tracking)
@@ -34,7 +90,7 @@ payloads and row-shaped text, applied to any `error` passed through, plus a test
 
 ## B-09 — Cost-centre payroll report with CSV export
 
-**Status:** proposed · **Found:** 2026-12-06 · **Severity:** medium
+**Status:** done · **Found:** 2026-12-06 · **Severity:** medium
 **Lost with:** `PayrollPage.tsx` (`CostCentersTab`), removed in #436 as unreachable.
 
 **What it did:** a per-branch/per-department payroll report over a chosen pay run

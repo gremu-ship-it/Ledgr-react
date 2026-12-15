@@ -155,6 +155,19 @@ describe('healthcare sidebar', () => {
     expect(screen.getByRole('link', { name: 'nav.sub.payroll_payruns' }).getAttribute('aria-current')).toBeNull();
   });
 
+  it('renders a single Cost Centres menu entry active on both the tab link and canonical route', () => {
+    renderSidebar(['/payroll?tab=cost-centres']);
+    const links = screen.getAllByRole('link', { name: 'nav.sub.payroll_costcentres' });
+    expect(links).toHaveLength(1);
+    expect(links[0].getAttribute('href')).toBe('/payroll?tab=cost-centres');
+    expect(links[0].getAttribute('aria-current')).toBe('page');
+
+    cleanup();
+    renderSidebar(['/payroll/cost-centres']);
+    const canonicalLink = screen.getByRole('link', { name: 'nav.sub.payroll_costcentres' });
+    expect(canonicalLink.getAttribute('aria-current')).toBe('page');
+  });
+
   it('highlights the exact report tab under Financial & Clinic Reports', () => {
     renderSidebar(['/reports?tab=pnl']);
 
