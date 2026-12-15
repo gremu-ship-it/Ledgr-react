@@ -261,4 +261,66 @@ describe('Bulk Employee Import with branch_code and cost_centre_code', () => {
     expect(result.failed).toBe(1);
     expect(result.errors[0].message).toContain('Branch code or name "NON_EXISTENT_BRANCH" not found');
   });
+
+  it('requires a branch when the business has branches and restricts branch-bound payroll managers to their assigned branch', async () => {
+    const insertedRows: Record<string, unknown>[] = [];
+    vi.mocked(supabase.from).mockImplementation((table: string) => {
+      if (table === 'branches') {
+        return {
+          select: () => ({
+            eq: () => ({
+              is: async () => ({
+                data: [
+                  { id: 'b-hq', code: 'HQ', name: 'Headquarters' },
+                  { id: 'b-blz', code: 'BLZ', name: 'Blantyre' },
+                ],
+                error: null,
+              }),
+            }),
+          }),
+        } as never;
+      }
+      if (table === 'departments') {
+        return {
+          select: () => ({
+            eq: () => ({
+              is: async () => ({
+                data: [{ id: 'd-fin', code: 'FIN', cost_centre: 'FIN-01', name: 'Finance', branch_id: null }],
+                error: null,
+              }),
+            }),
+          }),
+        } as never;
+      }
+      if (table === 'employees') {
+        return {
+          insert: (records: unknown[]) => {
+            insertedRows.push(...(records as Record<string, unknown>[]));
+            return { select: async () => ({ data: [{ id: 'emp-1' }], error: null }) };
+          },
+        } as never;
+      }
+      return {} as never;
+    });
+
+    const missingBranch = await importEmployees('biz-1', [
+      { rowNumber: 2, data: { first_name: 'No', last_name: 'Branch', gross_salary: '100000' }, errors: [], warnings: [], isValid: true },
+    ]);
+    expect(missingBranch.success).toBe(0);
+    expect(missingBranch.failed).toBe(1);
+    expect(missingBranch.errors[0].message).toContain('Assign a branch before importing');
+
+    const boundResult = await importEmployees('biz-1', [
+      { rowNumber: 2, data: { first_name: 'Other', last_name: 'Branch', branch_code: 'BLZ', gross_salary: '100000' }, errors: [], warnings: [], isValid: true },
+      { rowNumber: 3, data: { first_name: 'Allowed', last_name: 'User', cost_centre_code: 'FIN-01', gross_salary: '120000' }, errors: [], warnings: [], isValid: true },
+    ], { lockedBranchId: 'b-hq' });
+
+    expect(boundResult.success).toBe(1);
+    expect(boundResult.failed).toBe(1);
+    expect(boundResult.errors[0].message).toContain('assigned branch');
+    expect(insertedRows).toHaveLength(1);
+    expect(insertedRows[0].branch_id).toBe('b-hq');
+    expect(insertedRows[0].department_id).toBe('d-fin');
+    expect(insertedRows[0].department).toBe('Finance');
+  });
 });

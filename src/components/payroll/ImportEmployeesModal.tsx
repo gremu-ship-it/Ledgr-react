@@ -16,11 +16,12 @@ import {
 
 interface ImportEmployeesModalProps {
   businessId: string;
+  lockedBranchId?: string | null;
   onClose: () => void;
   onSuccess: () => void;
 }
 
-export function ImportEmployeesModal({ businessId, onClose, onSuccess }: ImportEmployeesModalProps) {
+export function ImportEmployeesModal({ businessId, lockedBranchId, onClose, onSuccess }: ImportEmployeesModalProps) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [isParsing, setIsParsing] = useState(false);
@@ -41,17 +42,24 @@ export function ImportEmployeesModal({ businessId, onClose, onSuccess }: ImportE
     enabled: Boolean(businessId),
   });
 
+  const visibleBranches = lockedBranchId
+    ? branches.filter((b) => b.id === lockedBranchId)
+    : branches;
+
   const branchCodeSet = new Set(
-    branches.map((b) => (b.code || '').trim().toLowerCase()).filter(Boolean),
+    visibleBranches.map((b) => (b.code || '').trim().toLowerCase()).filter(Boolean),
   );
   const branchNameSet = new Set(
-    branches.map((b) => b.name.trim().toLowerCase()).filter(Boolean),
+    visibleBranches.map((b) => b.name.trim().toLowerCase()).filter(Boolean),
   );
   const deptCostCentreSet = new Set(
     departments.map((d) => (d.cost_centre || '').trim().toLowerCase()).filter(Boolean),
   );
   const deptCodeSet = new Set(
     departments.map((d) => (d.code || '').trim().toLowerCase()).filter(Boolean),
+  );
+  const deptNameSet = new Set(
+    departments.map((d) => d.name.trim().toLowerCase()).filter(Boolean),
   );
 
   async function handleFileChange(selectedFile: File) {
@@ -78,11 +86,11 @@ export function ImportEmployeesModal({ businessId, onClose, onSuccess }: ImportE
     setIsImporting(true);
     setError(null);
     try {
-      const result = await importEmployees(businessId, preview.rows);
+      const result = await importEmployees(businessId, preview.rows, { lockedBranchId });
       setImportResult(result);
       if (result.success > 0) {
+        onSuccess();
         setTimeout(() => {
-          onSuccess();
           onClose();
         }, 1800);
       }
@@ -101,7 +109,7 @@ export function ImportEmployeesModal({ businessId, onClose, onSuccess }: ImportE
             <Users className="h-5 w-5 text-brand-500" />
             <h2 className="text-base font-semibold text-gray-900">Bulk Import Employees</h2>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors">
+          <button onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-600 transition-colors">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -152,10 +160,10 @@ export function ImportEmployeesModal({ businessId, onClose, onSuccess }: ImportE
                 columns in your CSV to automatically assign employees to their cost centers.
               </p>
               <div className="mt-2.5 flex flex-wrap gap-2 text-xs">
-                {branches.length > 0 && (
+                {visibleBranches.length > 0 && (
                   <span>
                     Available Branches:{' '}
-                    {branches.map((b) => b.code ? `${b.name} (${b.code})` : b.name).join(', ')}
+                    {visibleBranches.map((b) => b.code ? `${b.name} (${b.code})` : b.name).join(', ')}
                   </span>
                 )}
               </div>
@@ -249,7 +257,7 @@ export function ImportEmployeesModal({ businessId, onClose, onSuccess }: ImportE
                     ).trim().toLowerCase();
 
                     const branchMatched = !bKey || branchCodeSet.has(bKey) || branchNameSet.has(bKey);
-                    const ccMatched = !ccKey || deptCostCentreSet.has(ccKey) || deptCodeSet.has(ccKey);
+                    const ccMatched = !ccKey || deptCostCentreSet.has(ccKey) || deptCodeSet.has(ccKey) || deptNameSet.has(ccKey);
 
                     return (
                       <tr key={r.rowNumber} className={!r.isValid ? 'bg-red-50/50' : ''}>

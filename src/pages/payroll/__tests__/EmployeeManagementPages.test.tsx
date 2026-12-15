@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { EmployeeListPage } from '@/pages/payroll/EmployeeListPage';
 import { EmployeeNewPage } from '@/pages/payroll/EmployeeNewPage';
 import { EmployeeDetailPage } from '@/pages/payroll/EmployeeDetailPage';
 import { repos } from '@/lib/repositories';
+import * as dataImportService from '@/services/dataImportService';
 import { useAppStore } from '@/store/useAppStore';
 
 vi.mock('react-i18next', () => ({
@@ -141,5 +142,99 @@ describe('employee management pages', () => {
     expect(screen.getByText('14 payroll.days')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /payroll.accrueLeave/ }));
     await waitFor(() => expect(accrueLeave).toHaveBeenCalledWith('business-1', new Date().getFullYear(), new Date().getMonth() + 1));
+  });
+
+  it('wires Bulk Import Employees modal from the employee directory header and empty state with branch and department columns', async () => {
+    const getEmployees = vi.spyOn(repos.payrollFullCycle, 'getEmployees')
+      .mockResolvedValueOnce({ rows: [], count: 0, page: 1, pageSize: 25 })
+      .mockResolvedValue({
+        rows: [{
+          id: 'employee-imported',
+          first_name: 'Chisomo',
+          last_name: 'Mwale',
+          employee_number: 'EMP-050',
+          status: 'active',
+          branch_id: 'branch-ho',
+          branch: { name: 'Head Office' },
+          department_id: 'dept-fin',
+          department_rel: { name: 'Finance' },
+          gross_salary: 350000,
+          hire_date: '2026-12-01',
+        }],
+        count: 1,
+        page: 1,
+        pageSize: 25,
+      });
+    vi.spyOn(repos.branch, 'findActive').mockResolvedValue([
+      { id: 'branch-ho', name: 'Head Office', code: 'HQ' } as never,
+    ]);
+    vi.spyOn(repos.department, 'findActive').mockResolvedValue([
+      { id: 'dept-fin', name: 'Finance', code: 'FIN', cost_centre: 'FIN-01' } as never,
+    ]);
+    vi.spyOn(dataImportService, 'parseCSVFile').mockResolvedValue({
+      totalRows: 1,
+      validRows: 1,
+      invalidRows: 0,
+      headers: ['first_name', 'last_name', 'employee_number', 'branch_code', 'cost_centre_code', 'gross_salary'],
+      rows: [{
+        rowNumber: 2,
+        data: {
+          first_name: 'Chisomo',
+          last_name: 'Mwale',
+          employee_number: 'EMP-050',
+          branch_code: 'HQ',
+          cost_centre_code: 'FIN-01',
+          gross_salary: '350000',
+        },
+        errors: [],
+        warnings: [],
+        isValid: true,
+      }],
+    });
+    const importSpy = vi.spyOn(dataImportService, 'importEmployees').mockResolvedValue({
+      success: 1,
+      failed: 0,
+      errors: [],
+    });
+
+    const { container } = renderPage(<EmployeeListPage />);
+    expect(await screen.findByText('payroll.noEmployeesYet')).toBeTruthy();
+
+    const importButtons = screen.getAllByRole('button', { name: 'payroll.importCsv' });
+    expect(importButtons.length).toBeGreaterThanOrEqual(2);
+    fireEvent.click(importButtons[1]);
+
+    expect(await screen.findByRole('heading', { name: 'Bulk Import Employees' })).toBeTruthy();
+    expect(screen.getByText(/Available Branches:.*Head Office \(HQ\)/)).toBeTruthy();
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const csvFile = new File(
+      ['first_name,last_name,employee_number,branch_code,cost_centre_code,gross_salary\nChisomo,Mwale,EMP-050,HQ,FIN-01,350000\n'],
+      'employees.csv',
+      { type: 'text/csv' },
+    );
+    fireEvent.change(fileInput, { target: { files: [csvFile] } });
+
+    expect(await screen.findByText('Branch Code')).toBeTruthy();
+    expect(screen.getByText('Cost Centre Code')).toBeTruthy();
+    expect(screen.getByText('Chisomo Mwale')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Import 1 Employees/ }));
+
+    await waitFor(() => expect(importSpy).toHaveBeenCalledWith(
+      'business-1',
+      expect.arrayContaining([
+        expect.objectContaining({
+          data: expect.objectContaining({ branch_code: 'HQ', cost_centre_code: 'FIN-01' }),
+        }),
+      ]),
+      { lockedBranchId: null },
+    ));
+    await waitFor(() => expect(getEmployees).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('Chisomo Mwale')).toBeTruthy();
+    expect(within(table).getByText('Head Office')).toBeTruthy();
+    expect(within(table).getByText('Finance')).toBeTruthy();
   });
 });

@@ -859,9 +859,11 @@ export async function importFixedAssets(
 
 export async function importEmployees(
   businessId: string,
-  rows: ParsedRow[]
+  rows: ParsedRow[],
+  options?: { lockedBranchId?: string | null },
 ): Promise<ImportResult> {
   const results: ImportResult = { success: 0, failed: 0, errors: [] };
+  const lockedBranchId = options?.lockedBranchId ?? null;
 
   // Fetch branches for this business to resolve branch_code
   const { data: branches, error: branchErr } = await supabase
@@ -973,6 +975,32 @@ export async function importEmployees(
       }
     }
 
+    if (lockedBranchId) {
+      if (branchId && branchId !== lockedBranchId) {
+        results.failed++;
+        results.errors.push({
+          row: row.rowNumber,
+          message: 'You can only import employees into your assigned branch.',
+        });
+        continue;
+      }
+      branchId = lockedBranchId;
+    }
+
+    // Enforce CORE-010: once a business has branches, payroll cannot include an employee without one.
+    if ((branches || []).length > 0 && !branchId) {
+      results.failed++;
+      results.errors.push({
+        row: row.rowNumber,
+        message: 'Assign a branch before importing: this business has branches, and payroll cannot include an employee without one.',
+      });
+      continue;
+    }
+
+    const matchedDept = departmentId
+      ? (departments || []).find((d) => d.id === departmentId)
+      : undefined;
+
     const rawSalary = row.data['gross_salary'] || row.data['basic_salary'] || row.data['salary'] || '0';
     const salary = parseFloat(rawSalary);
 
@@ -1031,6 +1059,7 @@ export async function importEmployees(
       tpin: (row.data['tpin'] || '').trim() || null,
       branch_id: branchId,
       department_id: departmentId,
+      department: (row.data['department'] || '').trim() || matchedDept?.name || null,
       tax_exempt: row.data['tax_exempt']?.toLowerCase() === 'true',
       is_active: row.data['is_active'] === undefined ? true : row.data['is_active'].toLowerCase() !== 'false',
     });
