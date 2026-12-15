@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { TableSkeleton } from '@/components/ui/Skeleton';
 import { repos } from '@/lib/repositories';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
 import { formatDate, formatMoney, employeeDisplayName, text } from './employeeUtils';
 
@@ -23,22 +24,29 @@ const statusStyles: Record<Exclude<StatusFilter, ''>, string> = {
 export function EmployeeListPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const { role } = usePermissions();
   const currentBusiness = useAppStore((state) => state.currentBusiness);
   const businessId = currentBusiness?.business?.id ?? '';
   const currency = currentBusiness?.business?.base_currency ?? 'MWK';
+  // Only roles the database treats as branch-bound (`payroll_manager` with an
+  // assigned branch) are scoped to one branch; owner/admin/accountant stay
+  // organisation-wide even when `business_users.branch_id` is populated.
+  const branchBoundId = role === 'payroll_manager' ? (currentBusiness?.branch_id ?? null) : null;
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<StatusFilter>('');
   const [branchId, setBranchId] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [page, setPage] = useState(1);
 
+  const effectiveBranchId = branchBoundId ?? (branchId || undefined);
+
   const employeesQuery = useQuery({
-    queryKey: ['payroll-employees', businessId, { search, status, branchId, departmentId, page, pageSize: PAGE_SIZE }],
+    queryKey: ['payroll-employees', businessId, { search, status, branchId: effectiveBranchId ?? '', departmentId, page, pageSize: PAGE_SIZE }],
     enabled: Boolean(businessId),
     queryFn: () => repos.payrollFullCycle.getEmployees(businessId, {
       search,
       status: status || undefined,
-      branchId: branchId || undefined,
+      branchId: effectiveBranchId,
       departmentId: departmentId || undefined,
       page,
       pageSize: PAGE_SIZE,
@@ -55,9 +63,12 @@ export function EmployeeListPage() {
     queryFn: () => repos.department.findActive(businessId),
   });
   const branches = Array.isArray(branchesQuery.data) ? branchesQuery.data : [];
+  const visibleBranches = branchBoundId
+    ? branches.filter((branch) => branch.id === branchBoundId)
+    : branches;
   const departments = Array.isArray(departmentsQuery.data) ? departmentsQuery.data : [];
   const hasBranches = branches.length > 0;
-  const hasFilters = Boolean(search.trim() || status || branchId || departmentId);
+  const hasFilters = Boolean(search.trim() || status || (!branchBoundId && branchId) || departmentId);
   const resetFilters = () => {
     setSearch('');
     setStatus('');
@@ -99,13 +110,14 @@ export function EmployeeListPage() {
           <label className="flex items-center gap-2 text-sm text-gray-600">
             <span className="shrink-0">{t('payroll.branch')}</span>
             <select
-              value={branchId}
+              value={branchBoundId ?? branchId}
+              disabled={Boolean(branchBoundId)}
               onChange={(event) => { setBranchId(event.target.value); setPage(1); }}
-              className="h-10 min-w-40 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+              className="h-10 min-w-40 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-gray-50 disabled:text-gray-700"
             >
-              <option value="">{t('payroll.allBranches')}</option>
-              <option value="unassigned">{t('payroll.unassignedBranch')}</option>
-              {branches.map((branch) => (
+              {!branchBoundId && <option value="">{t('payroll.allBranches')}</option>}
+              {!branchBoundId && <option value="unassigned">{t('payroll.unassignedBranch')}</option>}
+              {visibleBranches.map((branch) => (
                 <option key={branch.id} value={branch.id}>
                   {branch.name}{branch.code ? ` (${branch.code})` : ''}
                 </option>
