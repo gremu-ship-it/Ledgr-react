@@ -189,7 +189,8 @@ describe('CostCentreReportPage', () => {
     expect(screen.getAllByText('Blantyre Branch').length).toBeGreaterThan(0);
   });
 
-  it('scopes a branch-bound user server-side and hides the branch filter', async () => {
+  it('scopes a branch-bound payroll_manager server-side and hides the branch filter', async () => {
+    mocks.role = 'payroll_manager';
     mocks.branchId = 'branch-lgw';
     renderPage();
     await screen.findByText('CC-100');
@@ -202,6 +203,20 @@ describe('CostCentreReportPage', () => {
     const [csvContent] = mocks.downloadFile.mock.calls[0];
     expect(csvContent).toContain('common.total,,,,1,600000.00,120000.00,30000.00,60000.00,660000.00,150000.00,450000.00,100.00');
   });
+
+  it.each(['owner', 'admin', 'accountant'])(
+    'keeps %s with a branch_id organisation-wide',
+    async (orgWideRole) => {
+      mocks.role = orgWideRole;
+      mocks.branchId = 'branch-lgw';
+      renderPage();
+      await screen.findByText('CC-100');
+
+      expect(mocks.getCostCentreReport).toHaveBeenCalledWith('business-1', 'run-2', { branchId: null });
+      expect(screen.getByLabelText('payroll.branch')).toBeTruthy();
+      expect(screen.getAllByText('Blantyre Branch').length).toBeGreaterThan(0);
+    },
+  );
 
   it('labels pension as estimated when a line falls back to total deductions minus PAYE', async () => {
     mocks.getCostCentreReport.mockResolvedValue({

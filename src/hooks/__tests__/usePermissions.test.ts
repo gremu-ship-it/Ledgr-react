@@ -117,6 +117,25 @@ describe('Role-Based Access Control (RBAC)', () => {
   });
 
   describe('Supervisor & Auditor restrictions', () => {
+    it('denies supervisor on every payroll route', () => {
+      const everyPayrollRoute = [
+        '/payroll',
+        '/payroll/employees',
+        '/payroll/employees/new',
+        '/payroll/employees/emp-1',
+        '/payroll/pay-runs',
+        '/payroll/pay-runs/new',
+        '/payroll/pay-runs/run-1',
+        '/payroll/leave',
+        '/payroll/cost-centres',
+        '/payroll/tax-config',
+      ];
+      for (const path of everyPayrollRoute) {
+        expect(isPathAllowedForRole('supervisor', path), `supervisor -> ${path}`).toBe(false);
+        expect(isPathAllowedForRole('supervisor', path, 'clinician'), `supervisor/clinician -> ${path}`).toBe(false);
+      }
+    });
+
     it('blocks payroll for supervisors, auditors, and viewers', () => {
       expect(isPathAllowedForRole('supervisor', '/payroll')).toBe(false);
       expect(isPathAllowedForRole('supervisor', '/reports')).toBe(false);

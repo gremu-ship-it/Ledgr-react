@@ -36,12 +36,14 @@ function periodLabel(periodStart: unknown, periodEnd: unknown): string {
 
 export function CostCentreReportPage() {
   const { t, i18n } = useTranslation();
-  const { canViewPayroll } = usePermissions();
+  const { canViewPayroll, role } = usePermissions();
   const currentBusiness = useAppStore((state) => state.currentBusiness);
   const businessId = currentBusiness?.business?.id ?? '';
   const currency = currentBusiness?.business?.base_currency ?? 'MWK';
-  // A user bound to one branch only ever sees that branch's cost centres.
-  const branchBoundId = currentBusiness?.branch_id ?? null;
+  // Only roles the database treats as branch-bound (`payroll_manager` with an
+  // assigned branch) are scoped to one branch; owner/admin/accountant stay
+  // organisation-wide even when `business_users.branch_id` is populated.
+  const branchBoundId = role === 'payroll_manager' ? (currentBusiness?.branch_id ?? null) : null;
 
   const [payRunId, setPayRunId] = useState('');
   const [branchFilter, setBranchFilter] = useState(ALL_FILTER);
