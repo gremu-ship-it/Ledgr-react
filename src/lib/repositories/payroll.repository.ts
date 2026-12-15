@@ -120,9 +120,22 @@ export class PayrollRepository {
     this.client = client as unknown as PayrollClient;
   }
 
+  private throwIfEmployeeWriteError(error: unknown): never {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === '23505') {
+      throw new ValidationError(
+        'employees',
+        'An employee with this employee number already exists in this business.',
+        error,
+        { includeResource: false },
+      );
+    }
+    throw toRepositoryError('employees', error as never);
+  }
+
   async getEmployees(businessId: string, filters: EmployeeFilters = {}): Promise<PayrollPage<Record<string, unknown>>> {
     const page = pagination(filters.page, filters.pageSize);
-    let query = this.client.from('employees').select('*, contracts:employee_contracts(*)', { count: 'exact' }).eq('business_id', businessId);
+    let query = this.client.from('employees').select('*, branch:branches(id, name), contracts:employee_contracts(*)', { count: 'exact' }).eq('business_id', businessId);
     if (filters.status) query = query.eq('status', filters.status);
     if (filters.department) query = query.eq('department', filters.department);
     const search = filters.search?.trim().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').slice(0, 80);
@@ -148,7 +161,7 @@ export class PayrollRepository {
 
   async getEmployee(businessId: string, employeeId: string): Promise<Record<string, unknown>> {
     const { data, error } = await this.client.from('employees')
-      .select('*, contracts:employee_contracts(*), components:employee_pay_components(*, pay_component:pay_components(*))')
+      .select('*, branch:branches(id, name), contracts:employee_contracts(*), components:employee_pay_components(*, pay_component:pay_components(*))')
       .eq('business_id', businessId).eq('id', employeeId).maybeSingle();
     throwIfError('employees', error);
     if (!data) throw new NotFoundError('employees', employeeId);
@@ -281,7 +294,7 @@ export class PayrollRepository {
       ...attribution,
     };
     const { data: created, error } = await this.client.from('employees').insert(employeeValues).select('*').single();
-    throwIfError('employees', error);
+    if (error) this.throwIfEmployeeWriteError(error);
     const employee = asRow<Record<string, unknown>>(created);
 
     if (grossSalary > 0) {
@@ -312,6 +325,13 @@ export class PayrollRepository {
     delete employeeData.contract_effective_from;
     if (contractEffectiveFrom != null && (typeof contractEffectiveFrom !== 'string' || !isDateOnly(contractEffectiveFrom))) {
       throw new ValidationError('employee_contracts', 'Contract effective date must be a valid date.');
+    }
+    if (Object.prototype.hasOwnProperty.call(employeeData, 'employee_number')) {
+      const trimmedNumber = typeof employeeData.employee_number === 'string' ? employeeData.employee_number.trim() : '';
+      if (!trimmedNumber) {
+        throw new ValidationError('employees', 'Employee number cannot be blank.', undefined, { includeResource: false });
+      }
+      employeeData.employee_number = trimmedNumber;
     }
     if (Object.prototype.hasOwnProperty.call(employeeData, 'gross_salary')) {
       const salary = Number(employeeData.gross_salary);
@@ -344,7 +364,7 @@ export class PayrollRepository {
     const { data: updated, error } = await this.client.from('employees')
       .update({ ...employeeData, updated_at: new Date().toISOString() })
       .eq('business_id', businessId).eq('id', employeeId).select('*').maybeSingle();
-    throwIfError('employees', error);
+    if (error) this.throwIfEmployeeWriteError(error);
     if (!updated) throw new NotFoundError('employees', employeeId);
     const employee = asRow<Record<string, unknown>>(updated);
     if (contractChanged) {

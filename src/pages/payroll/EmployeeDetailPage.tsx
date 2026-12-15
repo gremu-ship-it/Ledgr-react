@@ -7,9 +7,10 @@ import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import { BranchDepartmentFields } from '@/components/payroll/BranchDepartmentFields';
+import { ValidationError } from '@/dal/errors/RepositoryError';
 import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
-import { activeOnDate, asRow, asRows, employeeDisplayName, formatDate, formatMoney, numeric, text, todayDate, type Row } from './employeeUtils';
+import { activeOnDate, asRow, asRows, databaseErrorCode, employeeDisplayName, formatDate, formatMoney, numeric, text, todayDate, type Row } from './employeeUtils';
 import { EMPLOYMENT_TYPES_OFFERED, EMPLOYMENT_TYPE_LABELS, PAYMENT_METHODS_OFFERED, PAYMENT_METHOD_LABELS, enumerationOptions } from '@/lib/payroll/employeeOptions';
 
 type Tab = 'overview' | 'components' | 'leave';
@@ -48,7 +49,9 @@ interface EditEmployeeFormProps {
 }
 
 function EditEmployeeForm({ employee, businessId, lockedBranchId, onCancel, onSave, isSaving, t }: EditEmployeeFormProps) {
+  const [formError, setFormError] = useState('');
   const [form, setForm] = useState(() => ({
+    employee_number: text(employee.employee_number),
     first_name: text(employee.first_name),
     last_name: text(employee.last_name),
     national_id: text(employee.national_id),
@@ -72,10 +75,16 @@ function EditEmployeeForm({ employee, businessId, lockedBranchId, onCancel, onSa
   const field = (key: keyof typeof form, value: string) => setForm((current) => ({ ...current, [key]: value }));
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setFormError('');
+    if (!form.employee_number.trim()) {
+      setFormError(t('payroll.employeeNumberRequired'));
+      return;
+    }
     const salary = Number(form.gross_salary);
     if (!form.first_name.trim() || !form.last_name.trim() || !form.gross_salary.trim() || !Number.isFinite(salary) || salary < 0) return;
     onSave({
       ...form,
+      employee_number: form.employee_number.trim(),
       gross_salary: salary,
       termination_date: form.termination_date || null,
       end_date: form.termination_date || null,
@@ -91,7 +100,12 @@ function EditEmployeeForm({ employee, businessId, lockedBranchId, onCancel, onSa
 
   return (
     <form onSubmit={submit} className="space-y-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      {formError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{formError}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
+        <label className="block space-y-1.5">
+          <span className="text-sm font-medium text-gray-700">{t('payroll.employeeNumber')}<span className="ml-1 text-red-600" aria-hidden="true">*</span></span>
+          <input type="text" required value={form.employee_number} onChange={(event) => field('employee_number', event.target.value)} className={inputClass} />
+        </label>
         {(['first_name', 'last_name', 'national_id', 'tax_id', 'email', 'phone', 'department', 'job_title', 'bank_name', 'bank_account_number'] as const).map((key) => {
           const labels: Record<typeof key, string> = {
             first_name: t('payroll.firstName'), last_name: t('payroll.lastName'), national_id: t('payroll.nationalId'),
@@ -263,6 +277,7 @@ function OverviewTab({ employee, currency, locale, t }: { employee: Row; currenc
       <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
         <h2 className="font-semibold text-gray-900">{t('payroll.employmentDetails')}</h2>
         <dl className="mt-2 grid gap-x-6 sm:grid-cols-2">
+          <DetailItem label={t('payroll.branch')} value={text((employee.branch as { name?: unknown } | undefined)?.name, '—')} />
           <DetailItem label={t('payroll.department')} value={text(employee.department, '—')} />
           <DetailItem label={t('payroll.jobTitle')} value={text(employee.job_title, '—')} />
           <DetailItem label={t('payroll.hireDate')} value={formatDate(employee.hire_date ?? employee.start_date, locale)} />
@@ -401,7 +416,13 @@ export function EmployeeDetailPage() {
           {feedback === 'saved' ? t('payroll.employeeUpdated')
             : feedback === 'override' ? t('payroll.overrideAdded')
               : feedback === 'accrued' ? t('payroll.leaveAccrualComplete')
-                : updateMutation.isError ? t('payroll.employeeUpdateFailed')
+                : updateMutation.isError ? (
+                  databaseErrorCode(updateMutation.error) === '23505'
+                    ? t('payroll.employeeNumberDuplicate')
+                    : updateMutation.error instanceof ValidationError
+                      ? updateMutation.error.message
+                      : t('payroll.employeeUpdateFailed')
+                )
                   : overrideMutation.isError ? t('payroll.overrideFailed') : t('payroll.leaveAccrualFailed')}
         </p>
       )}

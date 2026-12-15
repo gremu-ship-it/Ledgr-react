@@ -174,13 +174,48 @@ describe('Bulk Employee Import with branch_code and cost_centre_code', () => {
     expect(result.failed).toBe(0);
     expect(insertedRows).toHaveLength(2);
 
+    expect(insertedRows[0].employee_number).toBe('EMP-001');
     expect(insertedRows[0].branch_id).toBe('b-hq');
     expect(insertedRows[0].department_id).toBe('d-fin');
     expect(insertedRows[0].gross_salary).toBe(750000);
 
+    expect(insertedRows[1].employee_number).toBe('EMP-002');
     expect(insertedRows[1].branch_id).toBe('b-blz');
     expect(insertedRows[1].department_id).toBe('d-sls');
     expect(insertedRows[1].payment_method).toBe('airtel_money');
+  });
+
+  it('rejects duplicate employee numbers in the CSV file and translates 23505 insert conflicts plainly', async () => {
+    vi.mocked(supabase.from).mockImplementation((table: string) => {
+      if (table === 'branches') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [], error: null }) }) }) } as never;
+      }
+      if (table === 'departments') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [], error: null }) }) }) } as never;
+      }
+      if (table === 'employees') {
+        return {
+          insert: () => ({
+            select: async () => ({
+              data: null,
+              error: { code: '23505', message: 'duplicate key value violates unique constraint "employees_business_id_employee_number_key"' },
+            }),
+          }),
+        } as never;
+      }
+      return {} as never;
+    });
+
+    const parsedRows: ParsedRow[] = [
+      { rowNumber: 2, data: { first_name: 'A', last_name: 'One', employee_number: 'EMP-010' }, errors: [], warnings: [], isValid: true },
+      { rowNumber: 3, data: { first_name: 'B', last_name: 'Two', employee_number: 'emp-010' }, errors: [], warnings: [], isValid: true },
+    ];
+
+    const result = await importEmployees('biz-1', parsedRows);
+    expect(result.success).toBe(0);
+    expect(result.failed).toBe(2);
+    expect(result.errors.some((e) => e.row === 3 && e.message.includes('Duplicate employee number'))).toBe(true);
+    expect(result.errors.some((e) => e.message === 'One or more employee numbers already exist in this business.')).toBe(true);
   });
 
   it('returns failure when branch_code or cost_centre_code is specified but not found', async () => {
