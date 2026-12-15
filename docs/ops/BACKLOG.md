@@ -6,6 +6,25 @@ settle it. Newest first.
 
 ---
 
+## B-16 — Branch-bound `payroll_manager` branch filter dropdown on employee list
+
+**Status:** done · **Found:** 2026-12-15 · **Severity:** low
+**Follows:** B-10 (`EmployeeListPage.tsx`, PR #453) and B-15.
+
+**What happened:** On `EmployeeListPage.tsx`, the branch filter dropdown
+listed every active branch (plus "All branches" and "Unassigned Branch") even
+for a branch-bound `payroll_manager`, so choosing a branch outside their
+scope returned zero results.
+
+**Resolution:** Scope `EmployeeListPage.tsx` with
+`branchBoundId = role === 'payroll_manager' ? (currentBusiness?.branch_id ?? null) : null`,
+filter the branch dropdown to that single branch (omitting out-of-scope
+branches, "All branches", and "Unassigned Branch"), and pass `branchBoundId`
+into `getEmployees`. `owner`, `admin`, `accountant`, and unbounded
+`payroll_manager` users remain organisation-wide.
+
+---
+
 ## B-15 — Branch-bound `payroll_manager` RLS across payroll tables (`can_view_payroll`)
 
 **Status:** proposed · **Found:** 2026-12-06 · **Severity:** medium (P2 — owner decision required, no fix in PR #451)
@@ -33,7 +52,7 @@ whole-organisation pay run or only branch-scoped runs—must also be settled
 alongside the RLS rule.)
 
 **Other payroll pages affected:**
-- `EmployeeListPage.tsx` (`/payroll/employees`) — lists `employees`
+- `EmployeeListPage.tsx` (`/payroll/employees`) — lists `employees` (already scopes branch filter and query to `currentBusiness.branch_id` for a branch-bound `payroll_manager`)
 - `EmployeeNewPage.tsx` (`/payroll/employees/new`) — creates `employees` (already locks branch selector when `currentBusiness.branch_id` is set)
 - `EmployeeDetailPage.tsx` (`/payroll/employees/:id`) — reads/updates `employees`, `employee_contracts`, `employee_pay_components` (already locks branch selector)
 - `PayRunListPage.tsx` (`/payroll/pay-runs`) — lists `pay_runs` (and historical `payroll_runs`)

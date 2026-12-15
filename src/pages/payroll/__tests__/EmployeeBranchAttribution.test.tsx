@@ -339,6 +339,59 @@ describe('CORE-010 — branch and department on the employee pages', () => {
     expect(screen.queryByText('Chisomo Mwale')).toBeNull();
   });
 
+  it('filters the employee list branch dropdown to the assigned branch for a branch-bound payroll_manager (B-16)', async () => {
+    useAppStore.setState({
+      currentBusiness: membership({ role: 'payroll_manager', branch_id: 'branch-ho' }) as never,
+    });
+    const getEmployees = vi.spyOn(repos.payrollFullCycle, 'getEmployees').mockResolvedValue({
+      rows: [
+        {
+          id: 'employee-1',
+          first_name: 'Aisha',
+          last_name: 'Banda',
+          employee_number: 'EMP-001',
+          status: 'active',
+          branch_id: 'branch-ho',
+          branch: { id: 'branch-ho', name: 'Head Office' },
+          gross_salary: 180000,
+        },
+      ],
+      count: 1,
+      page: 1,
+      pageSize: 25,
+    });
+
+    const { unmount } = renderWith(<EmployeeListPage />);
+
+    expect(await screen.findByText('Aisha Banda')).toBeTruthy();
+    const branchSelect = screen.getByLabelText('payroll.branch') as HTMLSelectElement;
+    await waitFor(() => expect(branchSelect.querySelectorAll('option')).toHaveLength(1));
+    expect(branchSelect.disabled).toBe(true);
+    expect(branchSelect.value).toBe('branch-ho');
+    expect(branchSelect.textContent).toContain('Head Office');
+    expect(branchSelect.textContent).not.toContain('Area 49');
+    expect(branchSelect.textContent).not.toContain('payroll.allBranches');
+    expect(branchSelect.textContent).not.toContain('payroll.unassignedBranch');
+    expect(getEmployees).toHaveBeenCalledWith(businessId, expect.objectContaining({ branchId: 'branch-ho' }));
+    expect(screen.queryByText('payroll.filteredView')).toBeNull();
+    unmount();
+
+    // Org-wide roles (e.g. owner) and unbounded payroll managers still see every branch.
+    getEmployees.mockClear();
+    useAppStore.setState({
+      currentBusiness: membership({ role: 'owner', branch_id: 'branch-ho' }) as never,
+    });
+    renderWith(<EmployeeListPage />);
+
+    expect(await screen.findByText('Aisha Banda')).toBeTruthy();
+    const ownerSelect = screen.getByLabelText('payroll.branch') as HTMLSelectElement;
+    await waitFor(() => expect(ownerSelect.querySelectorAll('option').length).toBeGreaterThan(1));
+    expect(ownerSelect.disabled).toBe(false);
+    expect(ownerSelect.textContent).toContain('Area 49');
+    expect(ownerSelect.textContent).toContain('payroll.allBranches');
+    expect(getEmployees).toHaveBeenCalledWith(businessId, expect.objectContaining({ branchId: undefined }));
+  });
+
   it('shows the branch on the employee detail overview and supports optional/editable employee numbers with plain duplicate refusal', async () => {
     const createEmployee = vi.spyOn(repos.payrollFullCycle, 'createEmployee')
       .mockRejectedValueOnce(Object.assign(new Error('duplicate'), { cause: { code: '23505' } }))
