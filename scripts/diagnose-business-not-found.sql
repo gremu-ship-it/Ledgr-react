@@ -24,7 +24,7 @@
 -- ── 0. Parameters ────────────────────────────────────────────────────────────
 -- (Inlined as literals below; edit both if reusing this script.)
 --   business: d38e4ce8-324b-4d27-b42d-74c25c5288a7
---   user:     655ad01b-ea0c-45fb-8387-c30f5b0ab12d  (supervisor)
+--   user:     00000000-0000-4000-8000-000000000002  (supervisor)
 
 
 -- ── 1. Does the row exist, and is it live? ───────────────────────────────────
@@ -84,7 +84,7 @@ where n.nspname = 'public' and c.relname = 'businesses';
 
 begin;
   set local role authenticated;
-  set local request.jwt.claims = '{"sub":"655ad01b-ea0c-45fb-8387-c30f5b0ab12d","role":"authenticated"}';
+  set local request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}';
 
   select
     id,
@@ -136,7 +136,8 @@ limit 6;
 
 begin;
   set local role authenticated;
-  set local request.jwt.claims = '{"sub":"487334df-a057-45c3-b088-85e6c0a6aeb3","role":"authenticated"}';
+  set local role authenticated;
+  set local request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000003","role":"authenticated"}';
 
   select id, name, 'VISIBLE to the owner' as result
   from public.businesses

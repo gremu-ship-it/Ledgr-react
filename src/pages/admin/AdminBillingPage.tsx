@@ -454,7 +454,7 @@ export function AdminBillingPage() {
             <p className="mt-2 text-[10px] text-red-600 font-medium">
               ⚠️ <strong>Important:</strong> UUIDs <strong>must</strong> be in single quotes. Example of the correct syntax:
               <br />
-              <code className="font-mono">WHERE id = '655ad01b-ea0c-45fb-8387-c30f5b0ab12d';</code>
+              <code className="font-mono">WHERE id = '00000000-0000-4000-8000-000000000001';</code>
             </p>
           </div>
         </div>

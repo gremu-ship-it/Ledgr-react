@@ -211,7 +211,7 @@ export function RegisterPage() {
             autoComplete="name"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
-            placeholder="Alexander Gremu"
+            placeholder="Jane Doe"
           />
         </FormField>
 

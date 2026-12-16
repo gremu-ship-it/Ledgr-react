@@ -205,7 +205,7 @@ function Step1({ form, set }: { form: BusinessForm; set: BusinessFormSetter }) {
           required
           value={form.name}
           onChange={(v) => set('name', v)}
-          placeholder="Gremu & Associates Ltd"
+          placeholder="Acme Trading Ltd."
         />
       </Field>
 
@@ -213,7 +213,7 @@ function Step1({ form, set }: { form: BusinessForm; set: BusinessFormSetter }) {
         <TextInput
           value={form.trading_name}
           onChange={(v) => set('trading_name', v)}
-          placeholder="Gremu Consulting"
+          placeholder="Acme Trading"
         />
       </Field>
 

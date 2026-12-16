@@ -282,8 +282,8 @@ sidebar with two tools:
   `list_all_businesses()` SECURITY DEFINER RPC (migration
   `20260809000003_admin_business_directory.sql`), which resolves owners from
   `auth.users`/`business_users` that the client can't read cross-tenant.
-  That same migration grants platform-admin to Gremu Consultancy
-  (`655ad01b-ea0c-45fb-8387-c30f5b0ab12d`), so that account has access
+  That same migration grants platform-admin to the configured initial
+  platform-admin user (`<PLATFORM_ADMIN_USER_ID>`), so that account has access
   automatically.
 - **Admin Billing** (`/admin/billing`) — manually grant/expire plans for
   offline payments (below).
