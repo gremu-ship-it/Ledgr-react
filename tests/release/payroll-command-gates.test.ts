@@ -60,8 +60,8 @@ async function failure(run: () => Promise<unknown>): Promise<{ code: string; mes
   }
 }
 
-const call = (uid: string, sql: string, values: unknown[] = []) =>
-  db.asRole('authenticated', uid, sql, values);
+const call = (uid: string, sql: string, values: readonly unknown[] = []) =>
+  db.asRole('authenticated', uid, sql, [...values]);
 
 const calculate = (uid: string, start: string, end: string, commit = false) => {
   const sql = `select public.calculate_pay_run($1,$2::date,$3::date,$3::date) result`;
