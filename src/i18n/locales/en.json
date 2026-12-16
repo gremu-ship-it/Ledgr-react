@@ -5377,6 +5377,7 @@
     "grossSalary": "Gross Salary",
     "headcount": "Headcount",
     "hireDate": "Hire Date",
+    "importCsv": "Import CSV",
     "included": "Included",
     "insufficientBalance": "The employee does not have enough leave days available.",
     "invalidLeaveDates": "Enter valid leave dates, with the end date on or after the start date.",

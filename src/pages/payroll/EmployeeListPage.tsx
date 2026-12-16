@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
-import { AlertTriangle, Plus, RotateCcw, Search } from 'lucide-react';
+import { AlertTriangle, Plus, RotateCcw, Search, Upload } from 'lucide-react';
+import { ImportEmployeesModal } from '@/components/payroll/ImportEmployeesModal';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { TableSkeleton } from '@/components/ui/Skeleton';
@@ -24,6 +25,7 @@ const statusStyles: Record<Exclude<StatusFilter, ''>, string> = {
 export function EmployeeListPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { role } = usePermissions();
   const currentBusiness = useAppStore((state) => state.currentBusiness);
   const businessId = currentBusiness?.business?.id ?? '';
@@ -37,6 +39,9 @@ export function EmployeeListPage() {
   const [branchId, setBranchId] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [page, setPage] = useState(1);
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importedNumbersByBusiness, setImportedNumbersByBusiness] = useState<Record<string, string[]>>({});
+  const sessionImportedNumbers = new Set(importedNumbersByBusiness[businessId] ?? []);
 
   const effectiveBranchId = branchBoundId ?? (branchId || undefined);
 
@@ -88,10 +93,16 @@ export function EmployeeListPage() {
           <h1 className="text-2xl font-bold text-gray-900">{t('payroll.employees')}</h1>
           <p className="mt-1 text-sm text-gray-600">{t('payroll.employeeDirectoryDescription')}</p>
         </div>
-        <Button onClick={() => navigate('/payroll/employees/new')}>
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          {t('payroll.addEmployee')}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" onClick={() => setShowImportModal(true)}>
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            {t('payroll.importCsv')}
+          </Button>
+          <Button onClick={() => navigate('/payroll/employees/new')}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            {t('payroll.addEmployee')}
+          </Button>
+        </div>
       </header>
 
       <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm" aria-label={t('payroll.employeeDirectoryFilters')}>
@@ -178,6 +189,8 @@ export function EmployeeListPage() {
           description={hasFilters ? t('payroll.adjustEmployeeFilters') : t('payroll.noEmployeesDescription')}
           actionLabel={!hasFilters ? t('payroll.addEmployee') : undefined}
           onAction={!hasFilters ? () => navigate('/payroll/employees/new') : undefined}
+          secondaryLabel={!hasFilters ? t('payroll.importCsv') : undefined}
+          onSecondary={!hasFilters ? () => setShowImportModal(true) : undefined}
           variant={hasFilters ? 'search' : 'finance'}
         />
       ) : (
@@ -259,6 +272,25 @@ export function EmployeeListPage() {
             </div>
           </footer>
         </section>
+      )}
+
+      {showImportModal && businessId && (
+        <ImportEmployeesModal
+          businessId={businessId}
+          lockedBranchId={branchBoundId}
+          sessionImportedNumbers={sessionImportedNumbers}
+          onEmployeesImported={(numbers) => {
+            setImportedNumbersByBusiness((prev) => {
+              const merged = new Set(prev[businessId] ?? []);
+              for (const n of numbers) merged.add(n);
+              return { ...prev, [businessId]: [...merged] };
+            });
+          }}
+          onClose={() => setShowImportModal(false)}
+          onSuccess={() => {
+            void queryClient.invalidateQueries({ queryKey: ['payroll-employees', businessId] });
+          }}
+        />
       )}
     </main>
   );

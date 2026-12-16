@@ -56,6 +56,7 @@ describe('payroll English translations', () => {
     expect(await screen.findByRole('heading', { name: 'Employees' })).toBeTruthy();
     expect(await screen.findByText('Aisha Banda')).toBeTruthy();
     expect(screen.getByText('Manage employee records, job details, and salary configurations.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Import CSV' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add Employee' })).toBeTruthy();
     expect(screen.getByPlaceholderText('Search employees...')).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Employee directory filters' })).toBeTruthy();

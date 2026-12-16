@@ -696,7 +696,7 @@ export class PayrollRepository {
     const { data, error } = await this.client.from('employees').select('employee_number').eq('business_id', businessId);
     throwIfError('employees', error);
     const highest = asRows<{ employee_number: string }>(data).reduce((current, row) => {
-      const match = /^EMP-(\d+)$/.exec(row.employee_number);
+      const match = /^EMP-(\d+)$/i.exec(row.employee_number.trim());
       return Math.max(current, match ? Number(match[1]) : 0);
     }, 0);
     return `EMP-${String(highest + 1).padStart(4, '0')}`;

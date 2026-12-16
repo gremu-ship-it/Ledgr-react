@@ -57,6 +57,52 @@ export interface ImportResult {
   failed: number;
   errors: Array<{ row: number; message: string }>;
   insertedIds?: string[];
+  succeededRows?: number[];
+  outcomeUncertain?: boolean;
+  uncertainMessage?: string;
+}
+
+export const IMPORT_OUTCOME_UNCERTAIN_MESSAGE =
+  'Import outcome uncertain; refresh the employee directory before retrying.';
+
+// Only PostgreSQL statement-atomic constraint/data SQLSTATEs that cannot arise
+// from an auth/session outage, network drop, or generic trigger exception are
+// eligible for automatic batch-to-row fallback.
+// Audited exclusions:
+// - 42501 (insufficient_privilege / RLS): returned on expired/missing JWT or
+//   auth.uid() IS NULL; retrying per row would fan out an auth outage.
+// - P0001 (raise_exception): generic catch-all; does not prove a row-level
+//   data rejection.
+const DETERMINISTIC_ROW_FALLBACK_CODES = new Set([
+  '23505', // unique_violation
+  '23502', // not_null_violation
+  '23503', // foreign_key_violation
+  '23514', // check_violation (incl. normalize_employee_number blank guard)
+  '22P02', // invalid_text_representation
+  '22001', // string_data_right_truncation
+  '22003', // numeric_value_out_of_range
+  '22007', // invalid_datetime_format
+  '22008', // datetime_field_overflow
+  '22023', // invalid_parameter_value
+]);
+
+function isTransportOrServerFailure(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return true;
+  const candidate = error as { status?: unknown };
+  return typeof candidate.status === 'number' && (candidate.status >= 500 || candidate.status === 0);
+}
+
+function isDeterministicRowFallbackError(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || isTransportOrServerFailure(error)) return false;
+  const candidate = error as { code?: unknown };
+  return typeof candidate.code === 'string' && DETERMINISTIC_ROW_FALLBACK_CODES.has(candidate.code);
+}
+
+function isAuthOrPermissionRejection(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || isTransportOrServerFailure(error)) return false;
+  const candidate = error as { code?: unknown; status?: unknown };
+  if (candidate.status === 401 || candidate.code === 'PGRST301') return true;
+  return candidate.code === '42501';
 }
 
 // ── Template Definitions ─────────────────────────────────────────────────────
@@ -215,7 +261,7 @@ export const IMPORT_TEMPLATES: Record<ImportEntityType, ImportTemplate> = {
       'national_id',
       'tpin',
     ],
-    requiredHeaders: ['first_name', 'last_name'],
+    requiredHeaders: ['employee_number', 'first_name', 'last_name'],
     exampleRows: [
       {
         employee_number: 'EMP-001',
@@ -336,6 +382,7 @@ export function validateRows(
 ): ImportPreview {
   const template = IMPORT_TEMPLATES[entityType];
   const required = template.requiredHeaders.map(h => h.toLowerCase());
+  const seenEmployeeNumbers = entityType === 'employees' ? new Set<string>() : undefined;
 
   const validatedRows = preview.rows.map(row => {
     const errors: string[] = [];
@@ -344,7 +391,11 @@ export function validateRows(
     // Check required fields
     required.forEach(field => {
       if (!row.data[field] || row.data[field].trim() === '') {
-        errors.push(`Missing required field: ${field}`);
+        if (entityType === 'employees' && field === 'employee_number') {
+          errors.push(`Row ${row.rowNumber}: Employee number is required.`);
+        } else {
+          errors.push(`Missing required field: ${field}`);
+        }
       }
     });
 
@@ -367,7 +418,7 @@ export function validateRows(
         validateOpeningBalanceRow(row, errors);
         break;
       case 'employees':
-        validateEmployeeRow(row, errors, warnings);
+        validateEmployeeRow(row, errors, warnings, seenEmployeeNumbers);
         break;
       default:
         break;
@@ -461,7 +512,22 @@ function validateOpeningBalanceRow(row: ParsedRow, errors: string[]) {
   }
 }
 
-function validateEmployeeRow(row: ParsedRow, errors: string[], warnings: string[]) {
+function validateEmployeeRow(
+  row: ParsedRow,
+  errors: string[],
+  warnings: string[],
+  seenEmployeeNumbers?: Set<string>,
+) {
+  const empNumber = row.data['employee_number']?.trim();
+  if (empNumber && seenEmployeeNumbers) {
+    const normalized = empNumber.toLowerCase();
+    if (seenEmployeeNumbers.has(normalized)) {
+      errors.push(`Row ${row.rowNumber}: Duplicate employee number "${empNumber}" in import file.`);
+    } else {
+      seenEmployeeNumbers.add(normalized);
+    }
+  }
+
   const salary = row.data['gross_salary'] || row.data['basic_salary'] || row.data['salary'];
   if (salary && isNaN(Number(salary))) {
     errors.push(`Invalid salary "${salary}": must be numeric`);
@@ -859,9 +925,11 @@ export async function importFixedAssets(
 
 export async function importEmployees(
   businessId: string,
-  rows: ParsedRow[]
+  rows: ParsedRow[],
+  options?: { lockedBranchId?: string | null },
 ): Promise<ImportResult> {
   const results: ImportResult = { success: 0, failed: 0, errors: [] };
+  const lockedBranchId = options?.lockedBranchId ?? null;
 
   // Fetch branches for this business to resolve branch_code
   const { data: branches, error: branchErr } = await supabase
@@ -910,7 +978,13 @@ export async function importEmployees(
     if (d.name) deptByName.set(d.name.trim().toLowerCase(), d.id);
   }
 
-  const toInsert: Record<string, unknown>[] = [];
+  type EmployeeCandidate = {
+    rowNumber: number;
+    employeeNumber: string;
+    payload: Record<string, unknown>;
+  };
+
+  const candidates: EmployeeCandidate[] = [];
   const seenEmployeeNumbers = new Set<string>();
   const today = new Date().toISOString().slice(0, 10);
 
@@ -925,9 +999,30 @@ export async function importEmployees(
     const lastName = row.data['last_name']?.trim();
     if (!firstName || !lastName) {
       results.failed++;
-      results.errors.push({ row: row.rowNumber, message: 'First name and last name are required' });
+      results.errors.push({ row: row.rowNumber, message: `Row ${row.rowNumber}: First name and last name are required.` });
       continue;
     }
+
+    const suppliedNumber = row.data['employee_number']?.trim();
+    if (!suppliedNumber) {
+      results.failed++;
+      results.errors.push({
+        row: row.rowNumber,
+        message: `Row ${row.rowNumber}: Employee number is required.`,
+      });
+      continue;
+    }
+
+    const normalizedNumber = suppliedNumber.toLowerCase();
+    if (seenEmployeeNumbers.has(normalizedNumber)) {
+      results.failed++;
+      results.errors.push({
+        row: row.rowNumber,
+        message: `Row ${row.rowNumber}: Duplicate employee number "${suppliedNumber}" in import file.`,
+      });
+      continue;
+    }
+    seenEmployeeNumbers.add(normalizedNumber);
 
     // Resolve Branch ID from branch_code or branch
     const branchKey = (row.data['branch_code'] || row.data['branch'] || '').trim().toLowerCase();
@@ -973,6 +1068,32 @@ export async function importEmployees(
       }
     }
 
+    if (lockedBranchId) {
+      if (branchId && branchId !== lockedBranchId) {
+        results.failed++;
+        results.errors.push({
+          row: row.rowNumber,
+          message: 'You can only import employees into your assigned branch.',
+        });
+        continue;
+      }
+      branchId = lockedBranchId;
+    }
+
+    // Enforce CORE-010: once a business has branches, payroll cannot include an employee without one.
+    if ((branches || []).length > 0 && !branchId) {
+      results.failed++;
+      results.errors.push({
+        row: row.rowNumber,
+        message: 'Assign a branch before importing: this business has branches, and payroll cannot include an employee without one.',
+      });
+      continue;
+    }
+
+    const matchedDept = departmentId
+      ? (departments || []).find((d) => d.id === departmentId)
+      : undefined;
+
     const rawSalary = row.data['gross_salary'] || row.data['basic_salary'] || row.data['salary'] || '0';
     const salary = parseFloat(rawSalary);
 
@@ -990,70 +1111,162 @@ export async function importEmployees(
       paymentMethod = 'bank_transfer';
     }
 
-    const randomSuffix = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase()
-      : `${Date.now().toString().slice(-4)}${row.rowNumber}`;
-
-    const suppliedNumber = row.data['employee_number']?.trim();
-    const empNumber = suppliedNumber || `EMP-${randomSuffix}`;
-    if (suppliedNumber) {
-      const normalizedNumber = suppliedNumber.toLowerCase();
-      if (seenEmployeeNumbers.has(normalizedNumber)) {
-        results.failed++;
-        results.errors.push({
-          row: row.rowNumber,
-          message: `Duplicate employee number "${suppliedNumber}" in import file`,
-        });
-        continue;
-      }
-      seenEmployeeNumbers.add(normalizedNumber);
-    }
-
-    toInsert.push({
-      business_id: businessId,
-      employee_number: empNumber,
-      first_name: firstName,
-      last_name: lastName,
-      job_title: (row.data['job_title'] || row.data['position'] || '').trim() || null,
-      email: row.data['email']?.trim() || null,
-      phone: row.data['phone']?.trim() || null,
-      employment_type: (row.data['employment_type'] || 'permanent').trim().toLowerCase(),
-      pay_frequency: (row.data['pay_frequency'] || 'monthly').trim().toLowerCase(),
-      gross_salary: isNaN(salary) || salary < 0 ? 0 : salary,
-      currency: 'MWK',
-      payment_method: paymentMethod,
-      bank_name: (row.data['bank_name'] || '').trim() || null,
-      bank_account_number: (row.data['bank_account_number'] || row.data['bank_account'] || '').trim() || null,
-      mobile_money_type: (row.data['mobile_money_type'] || '').trim() || null,
-      mobile_money_number: (row.data['mobile_money_number'] || row.data['mobile_number'] || '').trim() || null,
-      start_date: (row.data['start_date'] || row.data['hire_date'] || today).trim(),
-      national_id: (row.data['national_id'] || '').trim() || null,
-      tpin: (row.data['tpin'] || '').trim() || null,
-      branch_id: branchId,
-      department_id: departmentId,
-      tax_exempt: row.data['tax_exempt']?.toLowerCase() === 'true',
-      is_active: row.data['is_active'] === undefined ? true : row.data['is_active'].toLowerCase() !== 'false',
+    candidates.push({
+      rowNumber: row.rowNumber,
+      employeeNumber: suppliedNumber,
+      payload: {
+        business_id: businessId,
+        employee_number: suppliedNumber,
+        first_name: firstName,
+        last_name: lastName,
+        job_title: (row.data['job_title'] || row.data['position'] || '').trim() || null,
+        email: row.data['email']?.trim() || null,
+        phone: row.data['phone']?.trim() || null,
+        employment_type: (row.data['employment_type'] || 'permanent').trim().toLowerCase(),
+        pay_frequency: (row.data['pay_frequency'] || 'monthly').trim().toLowerCase(),
+        gross_salary: isNaN(salary) || salary < 0 ? 0 : salary,
+        currency: 'MWK',
+        payment_method: paymentMethod,
+        bank_name: (row.data['bank_name'] || '').trim() || null,
+        bank_account_number: (row.data['bank_account_number'] || row.data['bank_account'] || '').trim() || null,
+        mobile_money_type: (row.data['mobile_money_type'] || '').trim() || null,
+        mobile_money_number: (row.data['mobile_money_number'] || row.data['mobile_number'] || '').trim() || null,
+        start_date: (row.data['start_date'] || row.data['hire_date'] || today).trim(),
+        national_id: (row.data['national_id'] || '').trim() || null,
+        tpin: (row.data['tpin'] || '').trim() || null,
+        branch_id: branchId,
+        department_id: departmentId,
+        department: (row.data['department'] || '').trim() || matchedDept?.name || null,
+        tax_exempt: row.data['tax_exempt']?.toLowerCase() === 'true',
+        is_active: row.data['is_active'] === undefined ? true : row.data['is_active'].toLowerCase() !== 'false',
+      },
     });
   }
 
-  if (toInsert.length > 0) {
-    const { data, error } = await supabase
-      .from('employees')
-      .insert(toInsert as never)
-      .select('id');
-
-    if (error) {
-      const message = (error as { code?: string }).code === '23505'
-        ? 'One or more employee numbers already exist in this business.'
-        : error.message;
-      results.failed += toInsert.length;
-      results.errors.push({ row: 0, message });
-      return results;
+  const succeededRows: number[] = [];
+  const translateInsertError = (
+    rowNumber: number,
+    empNumber: string,
+    error: { code?: string; message?: string; status?: number },
+  ): string => {
+    if (error.code === '23505') {
+      return `Row ${rowNumber}: Employee number "${empNumber}" already exists in this business.`;
     }
+    if (error.code === '42501' || error.status === 401 || error.code === 'PGRST301') {
+      return `Row ${rowNumber}: You do not have permission to import employee "${empNumber}" into this branch or your session has expired.`;
+    }
+    return `Row ${rowNumber}: ${error.message || 'Failed to import employee.'}`;
+  };
 
-    results.success = data?.length || 0;
+  const insertEmployeeBatch = async (
+    payloads: Array<Record<string, unknown>>,
+  ): Promise<{ error: unknown }> => {
+    try {
+      const response = await supabase
+        .from('employees')
+        .insert(payloads as never)
+        .select('id');
+      return { error: response?.error ?? null };
+    } catch (err) {
+      return { error: err };
+    }
+  };
+
+  if (candidates.length === 1) {
+    const candidate = candidates[0];
+    const { error } = await insertEmployeeBatch([candidate.payload]);
+    if (!error) {
+      results.success += 1;
+      succeededRows.push(candidate.rowNumber);
+    } else if (isDeterministicRowFallbackError(error) || isAuthOrPermissionRejection(error)) {
+      results.failed += 1;
+      results.errors.push({
+        row: candidate.rowNumber,
+        message: translateInsertError(
+          candidate.rowNumber,
+          candidate.employeeNumber,
+          error as { code?: string; message?: string; status?: number },
+        ),
+      });
+    } else {
+      results.outcomeUncertain = true;
+      results.uncertainMessage = IMPORT_OUTCOME_UNCERTAIN_MESSAGE;
+      results.errors.push({
+        row: 0,
+        message: IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
+      });
+    }
+  } else if (candidates.length > 1) {
+    // Atomic-batch-then-retry: attempt one batch insert on the happy path; if
+    // PostgreSQL rejects the batch with an explicitly identified, deterministic
+    // row-level data/constraint SQLSTATE (Class 22 / Class 23 constraint codes),
+    // retry row-by-row so valid rows commit and failed rows report their exact
+    // row numbers. Auth/permission errors (42501 / 401 / PGRST301), generic
+    // triggers (P0001), timeouts, network loss, 5xx, or unknown errors NEVER
+    // trigger automatic row retries.
+    const { error: batchError } = await insertEmployeeBatch(
+      candidates.map((candidate) => candidate.payload),
+    );
+
+    if (!batchError) {
+      results.success += candidates.length;
+      succeededRows.push(...candidates.map((candidate) => candidate.rowNumber));
+    } else if (isAuthOrPermissionRejection(batchError)) {
+      results.failed += candidates.length;
+      results.errors.push({
+        row: 0,
+        message:
+          'Import refused: your session may have expired or you do not have permission to import into one or more selected branches. Refresh your session and verify branch access before retrying.',
+      });
+    } else if (!isDeterministicRowFallbackError(batchError)) {
+      results.outcomeUncertain = true;
+      results.uncertainMessage = IMPORT_OUTCOME_UNCERTAIN_MESSAGE;
+      results.errors.push({
+        row: 0,
+        message: IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
+      });
+    } else {
+      for (const candidate of candidates) {
+        const { error: rowError } = await insertEmployeeBatch([candidate.payload]);
+        if (!rowError) {
+          results.success += 1;
+          succeededRows.push(candidate.rowNumber);
+        } else if (isDeterministicRowFallbackError(rowError)) {
+          results.failed += 1;
+          results.errors.push({
+            row: candidate.rowNumber,
+            message: translateInsertError(
+              candidate.rowNumber,
+              candidate.employeeNumber,
+              rowError as { code?: string; message?: string; status?: number },
+            ),
+          });
+        } else if (isAuthOrPermissionRejection(rowError)) {
+          results.failed += 1;
+          results.errors.push({
+            row: candidate.rowNumber,
+            message: translateInsertError(
+              candidate.rowNumber,
+              candidate.employeeNumber,
+              rowError as { code?: string; message?: string; status?: number },
+            ),
+          });
+          break;
+        } else {
+          results.outcomeUncertain = true;
+          results.uncertainMessage = IMPORT_OUTCOME_UNCERTAIN_MESSAGE;
+          results.errors.push({
+            row: 0,
+            message: IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
+          });
+          break;
+        }
+      }
+    }
   }
 
+  results.errors.sort((a, b) => a.row - b.row);
+  results.succeededRows = succeededRows;
   return results;
 }
 

@@ -209,22 +209,25 @@ function (`downloadPayrollCsv`) and porting it is mechanical.
 
 ## B-12 — Employee CSV import entry point
 
-**Status:** proposed · **Found:** 2026-12-06 · **Severity:** medium
-**Lost with:** `PayrollPage.tsx`; `ImportEmployeesModal.tsx` still exists but is
-now orphaned — nothing imports it.
+**Status:** done · **Found:** 2026-12-06 · **Severity:** medium
+**Lost with:** `PayrollPage.tsx`; `ImportEmployeesModal.tsx` still exists but was
+orphaned — nothing imported it.
 
 **What it did:** "Import CSV" / "Bulk Import" opened a modal that parsed a CSV of
 employees and created them in bulk. It was reachable from the employee tab's
 toolbar and from the empty state.
 
-**Why it matters:** and why it is worth doing soon — the modal's promised columns
-now actually persist. Before CORE-010, importing branch and department would have
-been silently discarded by `createEmployee`; that is fixed, so wiring the modal up
-would make the feature work for the first time.
-
-**Watch out:** any import path must go through `createEmployee` so it inherits the
-branch-required rule and the attribution validation, rather than inserting rows
-directly and recreating CORE-010.
+**Resolution:** Wired `ImportEmployeesModal` into `EmployeeListPage.tsx` from
+both the directory header ("Import CSV") and the empty state, passing
+`lockedBranchId={branchBoundId}` for branch-bound `payroll_manager` users and
+invalidating `['payroll-employees', businessId]` on success. `importEmployees`
+in `src/services/dataImportService.ts` requires `employee_number` per row (no
+random fallback), preserves branch and department/cost-centre resolution while
+enforcing the CORE-010 branch-required rule when a business has active branches
+and restricting branch-bound `payroll_manager` imports to their assigned branch,
+and uses an atomic-batch-then-retry strategy so valid rows commit and failed rows
+are reported with exact row numbers while the modal remains open for inline
+correction and retry of failed rows only.
 
 ---
 

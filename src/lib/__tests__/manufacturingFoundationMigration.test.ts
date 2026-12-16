@@ -233,6 +233,9 @@ describe('manufacturing foundation migration contract', () => {
       // branch-scoped payroll_manager; post/reverse are narrowed to owner/
       // admin/accountant.
       '20270228000001',
+      // B-12: enforce trimmed case-insensitive employee_number uniqueness
+      // per business in PostgreSQL to match client CSV & form validation.
+      '20270301000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);
