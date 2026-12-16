@@ -46,6 +46,8 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.normalize_employee_number() FROM PUBLIC, anon, authenticated;
+
 DROP TRIGGER IF EXISTS employees_normalize_employee_number ON public.employees;
 CREATE TRIGGER employees_normalize_employee_number
 BEFORE INSERT OR UPDATE OF employee_number ON public.employees

@@ -21,5 +21,6 @@ describe('20270301000000_employees_case_insensitive_employee_number', () => {
     expect(CODE).toContain('CREATE UNIQUE INDEX IF NOT EXISTS employees_business_employee_number_norm_uidx');
     expect(CODE).toContain('ON public.employees (business_id, lower(btrim(employee_number)))');
     expect(CODE).toContain('CREATE TRIGGER employees_normalize_employee_number');
+    expect(CODE).toContain('REVOKE ALL ON FUNCTION public.normalize_employee_number() FROM PUBLIC, anon, authenticated;');
   });
 });
