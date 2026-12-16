@@ -602,7 +602,7 @@ describe('employee management pages', () => {
     expect(committedNumbers).toEqual(['EMP-RE-1', 'EMP-RE-2-NEW']);
   });
 
-  it('handles B-15 42501 batch rejection in ImportEmployeesModal via scoped row retries and passes lockedBranchId for branch-bound payroll_manager', async () => {
+  it('does not fan out into row retries on a batch 42501 auth/session rejection in ImportEmployeesModal and keeps modal open', async () => {
     useAppStore.setState({
       currentBusiness: {
         role: 'payroll_manager',
@@ -611,7 +611,7 @@ describe('employee management pages', () => {
       } as never,
     });
 
-    const committedNumbers: string[] = [];
+    const insertCalls: unknown[] = [];
     vi.spyOn(repos.payrollFullCycle, 'getEmployees').mockResolvedValue({ rows: [], count: 0, page: 1, pageSize: 25 });
     vi.spyOn(repos.branch, 'findActive').mockResolvedValue([
       { id: 'branch-ho', name: 'Head Office', code: 'HQ' } as never,
@@ -633,15 +633,15 @@ describe('employee management pages', () => {
       }
       if (table === 'employees') {
         return {
-          insert: (records: Array<{ employee_number: string; branch_id: string }>) => ({
-            select: async () => {
-              if (records.some((r) => r.branch_id !== 'branch-ho')) {
-                return { data: null, error: { code: '42501', message: 'new row violates row-level security policy' } };
-              }
-              for (const r of records) committedNumbers.push(r.employee_number);
-              return { data: records.map((_, i) => ({ id: `emp-${i}` })), error: null };
-            },
-          }),
+          insert: (records: unknown[]) => {
+            insertCalls.push(records);
+            return {
+              select: async () => ({
+                data: null,
+                error: { code: '42501', message: 'new row violates row-level security policy for table "employees"' },
+              }),
+            };
+          },
         } as never;
       }
       return {} as never;
@@ -669,7 +669,8 @@ describe('employee management pages', () => {
     });
     fireEvent.click(await screen.findByRole('button', { name: /Import 2 Employees/ }));
 
-    await screen.findByText(/2 employees created successfully/);
-    expect(committedNumbers).toEqual(['EMP-PM-1', 'EMP-PM-2']);
+    await screen.findByText(/session may have expired or you do not have permission/i);
+    expect(insertCalls).toHaveLength(1);
+    expect(screen.getByText('Bulk Import Employees')).toBeTruthy();
   });
 });

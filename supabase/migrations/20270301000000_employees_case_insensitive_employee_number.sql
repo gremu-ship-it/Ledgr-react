@@ -1,6 +1,7 @@
 -- Reconcile employees.employee_number uniqueness and trimming at the
 -- PostgreSQL boundary with client validation:
---   lower(btrim(employee_number)) must be non-blank and unique per business.
+--   lower(btrim(employee_number, E' \t\r\n\f\v')) must be non-blank and
+--   unique per business.
 --
 -- Preflighted read-only on production (38 rows, 0 duplicates, 0 blanks/whitespace)
 -- and staging (0 rows) before authoring. Fails closed (23505 / 23514) if any
@@ -11,7 +12,8 @@ BEGIN
   IF EXISTS (
     SELECT 1
     FROM public.employees
-    WHERE employee_number IS NULL OR btrim(employee_number) = ''
+    WHERE employee_number IS NULL
+       OR btrim(employee_number, E' \t\r\n\f\v') = ''
   ) THEN
     RAISE EXCEPTION 'Cannot enforce non-blank employee numbers: blank employees.employee_number rows exist.'
       USING ERRCODE = '23514',
@@ -21,7 +23,7 @@ BEGIN
   IF EXISTS (
     SELECT 1
     FROM public.employees
-    GROUP BY business_id, lower(btrim(employee_number))
+    GROUP BY business_id, lower(btrim(employee_number, E' \t\r\n\f\v'))
     HAVING COUNT(*) > 1
   ) THEN
     RAISE EXCEPTION 'Cannot enforce case-insensitive employee-number uniqueness: duplicate employee numbers exist within a business.'
@@ -36,12 +38,19 @@ RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $$
+DECLARE
+  v_trimmed text;
 BEGIN
-  IF NEW.employee_number IS NULL OR btrim(NEW.employee_number) = '' THEN
+  IF NEW.employee_number IS NULL THEN
     RAISE EXCEPTION 'Employee number cannot be blank.'
       USING ERRCODE = '23514';
   END IF;
-  NEW.employee_number := btrim(NEW.employee_number);
+  v_trimmed := btrim(NEW.employee_number, E' \t\r\n\f\v');
+  IF v_trimmed = '' THEN
+    RAISE EXCEPTION 'Employee number cannot be blank.'
+      USING ERRCODE = '23514';
+  END IF;
+  NEW.employee_number := v_trimmed;
   RETURN NEW;
 END;
 $$;
@@ -64,13 +73,13 @@ BEGIN
   ) THEN
     ALTER TABLE public.employees
       ADD CONSTRAINT employees_employee_number_nonblank_chk
-      CHECK (btrim(employee_number) <> '');
+      CHECK (btrim(employee_number, E' \t\r\n\f\v') <> '');
   END IF;
 END
 $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS employees_business_employee_number_norm_uidx
-  ON public.employees (business_id, lower(btrim(employee_number)));
+  ON public.employees (business_id, lower(btrim(employee_number, E' \t\r\n\f\v')));
 
 DO $$
 BEGIN

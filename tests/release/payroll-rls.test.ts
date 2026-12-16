@@ -929,3 +929,71 @@ test(branchMeta(
     await db!.client.query(`delete from public.employees where business_id=$1 and lower(btrim(employee_number)) in ('emp-partial-1','emp-partial-2')`, [A]);
   }
 });
+
+test(branchMeta(
+  'PAYROLL.RLS.EMPLOYEE-NUMBER-DIRECT-CONSTRAINTS',
+  'Direct DB INSERT/UPDATE enforces NOT NULL, rejects blank and whitespace-only employee_number (23514), trims surrounding whitespace, and rejects differently cased duplicates (23505) on clean replay',
+), async () => {
+  ready();
+  const A = orgs!.A.business;
+  const branchA = orgs!.A.branch;
+  const owner = identities.A_owner.id;
+  const cols = 'business_id,employee_number,first_name,last_name,employment_type,pay_frequency,gross_salary,currency,payment_method,tax_exempt,start_date,hire_date,status,is_active,branch_id';
+
+  // Confirm column metadata is NOT NULL on clean replay.
+  const nullableRes = await db!.client.query(
+    `select is_nullable from information_schema.columns where table_schema='public' and table_name='employees' and column_name='employee_number'`,
+  );
+  expect(nullableRes.rows).toEqual([{ is_nullable: 'NO' }]);
+
+  try {
+    // Reject NULL, empty string, and whitespace-only strings on direct DB INSERT.
+    for (const badValue of [null, '', '   ', '\t \n']) {
+      let code: string | null = null;
+      try {
+        await db!.commitAsRole('authenticated', owner, `
+          insert into public.employees(${cols}) values
+            ($1,$2,'Bad','Number','permanent','monthly',300000,'MWK','bank_transfer',false,current_date,current_date,'active',true,$3)
+        `, [A, badValue, branchA]);
+      } catch (err) {
+        code = (err as { code?: string }).code ?? null;
+      }
+      expect(code === '23514' || code === '23502', `Expected 23514/23502 for ${JSON.stringify(badValue)}, got ${code}`).toBe(true);
+    }
+
+    // Valid insert with surrounding whitespace trims stored employee_number via trigger.
+    const inserted = await db!.commitAsRole('authenticated', owner, `
+      insert into public.employees(${cols}) values
+        ($1,'  EMP-DIRECT-1  ','Direct','Trimmed','permanent','monthly',300000,'MWK','bank_transfer',false,current_date,current_date,'active',true,$2)
+      returning employee_number
+    `, [A, branchA]);
+    expect(inserted.rows[0].employee_number).toBe('EMP-DIRECT-1');
+
+    // Differently cased and whitespace-padded duplicates are rejected with 23505.
+    for (const dupValue of ['emp-direct-1', ' Emp-Direct-1 ', 'EMP-DIRECT-1']) {
+      let dupCode: string | null = null;
+      try {
+        await db!.commitAsRole('authenticated', owner, `
+          insert into public.employees(${cols}) values
+            ($1,$2,'Dup','Case','permanent','monthly',300000,'MWK','bank_transfer',false,current_date,current_date,'active',true,$3)
+        `, [A, dupValue, branchA]);
+      } catch (err) {
+        dupCode = (err as { code?: string }).code ?? null;
+      }
+      expect(dupCode, `Expected 23505 for ${JSON.stringify(dupValue)}, got ${dupCode}`).toBe('23505');
+    }
+
+    // Direct UPDATE to blank/whitespace-only is also rejected with 23514.
+    let updCode: string | null = null;
+    try {
+      await db!.commitAsRole('authenticated', owner, `
+        update public.employees set employee_number = '   ' where business_id = $1 and employee_number = 'EMP-DIRECT-1'
+      `, [A]);
+    } catch (err) {
+      updCode = (err as { code?: string }).code ?? null;
+    }
+    expect(updCode).toBe('23514');
+  } finally {
+    await db!.client.query(`delete from public.employees where business_id=$1 and lower(btrim(employee_number))='emp-direct-1'`, [A]);
+  }
+});

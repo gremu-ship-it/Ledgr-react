@@ -483,8 +483,8 @@ describe('Bulk Employee Import with branch_code and cost_centre_code', () => {
             insertCalls.push(records);
             callIdx += 1;
             if (callIdx === 1) {
-              // Deterministic 42501 batch failure triggers scoped row retries.
-              return { select: async () => ({ data: null, error: { code: '42501', message: 'new row violates row-level security policy' } }) };
+              // Deterministic 23505 batch failure triggers scoped row retries.
+              return { select: async () => ({ data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint' } }) };
             }
             if (callIdx === 2) {
               // First row succeeds.
@@ -527,8 +527,123 @@ describe('Bulk Employee Import with branch_code and cost_centre_code', () => {
     expect(preview.rows[1].errors[0]).toContain('Duplicate employee number');
   });
 
-  it('retries row-by-row on deterministic 42501 batch rejection so in-branch rows commit and out-of-branch rows report 42501', async () => {
-    const committed: string[] = [];
+  it('does NOT fan out into row retries on batch 42501, 401/PGRST301 auth outage, or P0001 generic trigger error', async () => {
+    for (const simulatedError of [
+      { code: '42501', message: 'new row violates row-level security policy for table "employees"' },
+      { code: '42501', message: 'permission denied for table employees', status: 401 },
+      { code: 'PGRST301', message: 'JWT expired', status: 401 },
+      { code: 'P0001', message: 'Custom trigger exception' },
+    ]) {
+      const insertCalls: unknown[] = [];
+
+      vi.mocked(supabase.from).mockImplementation((table: string) => {
+        if (table === 'branches') {
+          return {
+            select: () => ({
+              eq: () => ({
+                is: async () => ({ data: [{ id: 'b-hq', code: 'HQ', name: 'Headquarters' }], error: null }),
+              }),
+            }),
+          } as never;
+        }
+        if (table === 'departments') {
+          return { select: () => ({ eq: () => ({ is: async () => ({ data: [], error: null }) }) }) } as never;
+        }
+        if (table === 'employees') {
+          return {
+            insert: (records: unknown[]) => {
+              insertCalls.push(records);
+              return {
+                select: async () => ({ data: null, error: simulatedError }),
+              };
+            },
+          } as never;
+        }
+        return {} as never;
+      });
+
+      const result = await importEmployees('biz-1', [
+        { rowNumber: 2, data: { employee_number: 'EMP-801', first_name: 'One', last_name: 'User', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+        { rowNumber: 3, data: { employee_number: 'EMP-802', first_name: 'Two', last_name: 'User', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+        { rowNumber: 4, data: { employee_number: 'EMP-803', first_name: 'Three', last_name: 'User', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+      ]);
+
+      expect(insertCalls).toHaveLength(1);
+      expect(result.success).toBe(0);
+      expect(result.succeededRows).toEqual([]);
+      if (simulatedError.code === 'P0001') {
+        expect(result.outcomeUncertain).toBe(true);
+        expect(result.uncertainMessage).toBe('Import outcome uncertain; refresh the employee directory before retrying.');
+      } else {
+        expect(result.outcomeUncertain).toBeUndefined();
+        expect(result.failed).toBe(3);
+        expect(result.errors[0].row).toBe(0);
+        expect(result.errors[0].message).toContain('session may have expired or you do not have permission');
+      }
+    }
+  });
+
+  it('aborts remaining row retries immediately if an auth/session 42501 occurs mid-fallback', async () => {
+    const insertCalls: unknown[] = [];
+
+    vi.mocked(supabase.from).mockImplementation((table: string) => {
+      if (table === 'branches') {
+        return {
+          select: () => ({
+            eq: () => ({
+              is: async () => ({ data: [{ id: 'b-hq', code: 'HQ', name: 'Headquarters' }], error: null }),
+            }),
+          }),
+        } as never;
+      }
+      if (table === 'departments') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [], error: null }) }) }) } as never;
+      }
+      if (table === 'employees') {
+        return {
+          insert: (records: unknown[]) => {
+            insertCalls.push(records);
+            if (insertCalls.length === 1) {
+              return {
+                select: async () => ({
+                  data: null,
+                  error: { code: '23505', message: 'duplicate key value violates unique constraint' },
+                }),
+              };
+            }
+            if (insertCalls.length === 2) {
+              return { select: async () => ({ data: [{ id: 'emp-1' }], error: null }) };
+            }
+            // Session expires before row 3 — must abort without touching row 4.
+            return {
+              select: async () => ({
+                data: null,
+                error: { code: '42501', message: 'permission denied for table employees', status: 401 },
+              }),
+            };
+          },
+        } as never;
+      }
+      return {} as never;
+    });
+
+    const result = await importEmployees('biz-1', [
+      { rowNumber: 2, data: { employee_number: 'EMP-901', first_name: 'Alice', last_name: 'Banda', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+      { rowNumber: 3, data: { employee_number: 'EMP-902', first_name: 'Bob', last_name: 'Phiri', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+      { rowNumber: 4, data: { employee_number: 'EMP-903', first_name: 'Carol', last_name: 'Moyo', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+    ]);
+
+    expect(insertCalls).toHaveLength(3);
+    expect(result.success).toBe(1);
+    expect(result.succeededRows).toEqual([2]);
+    expect(result.failed).toBe(1);
+    expect(result.errors).toEqual([
+      { row: 3, message: 'Row 3: You do not have permission to import employee "EMP-902" into this branch or your session has expired.' },
+    ]);
+  });
+
+  it('scopes branch-bound imports via lockedBranchId before DB insert so in-branch rows commit and out-of-branch rows are rejected without 42501 fan-out', async () => {
+    const insertCalls: Array<Array<{ employee_number: string; branch_id: string }>> = [];
 
     vi.mocked(supabase.from).mockImplementation((table: string) => {
       if (table === 'branches') {
@@ -551,32 +666,33 @@ describe('Bulk Employee Import with branch_code and cost_centre_code', () => {
       }
       if (table === 'employees') {
         return {
-          insert: (records: Array<{ employee_number: string; branch_id: string }>) => ({
-            select: async () => {
-              if (records.some((r) => r.branch_id === 'b-blz')) {
-                return { data: null, error: { code: '42501', message: 'new row violates row-level security policy for table "employees"' } };
-              }
-              for (const r of records) committed.push(r.employee_number);
-              return { data: records.map((_, i) => ({ id: `emp-${i}` })), error: null };
-            },
-          }),
+          insert: (records: Array<{ employee_number: string; branch_id: string }>) => {
+            insertCalls.push(records);
+            return {
+              select: async () => ({ data: records.map((_, i) => ({ id: `emp-${i}` })), error: null }),
+            };
+          },
         } as never;
       }
       return {} as never;
     });
 
-    const result = await importEmployees('biz-1', [
-      { rowNumber: 2, data: { employee_number: 'EMP-801', first_name: 'In', last_name: 'Branch', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
-      { rowNumber: 3, data: { employee_number: 'EMP-802', first_name: 'Out', last_name: 'Branch', branch_code: 'BLZ' }, errors: [], warnings: [], isValid: true },
-    ]);
+    const result = await importEmployees(
+      'biz-1',
+      [
+        { rowNumber: 2, data: { employee_number: 'EMP-801', first_name: 'In', last_name: 'Branch', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+        { rowNumber: 3, data: { employee_number: 'EMP-802', first_name: 'Out', last_name: 'Branch', branch_code: 'BLZ' }, errors: [], warnings: [], isValid: true },
+      ],
+      { lockedBranchId: 'b-hq' },
+    );
 
-    expect(result.outcomeUncertain).toBeUndefined();
+    expect(insertCalls).toHaveLength(1);
+    expect(insertCalls[0].map((r) => r.employee_number)).toEqual(['EMP-801']);
     expect(result.success).toBe(1);
     expect(result.failed).toBe(1);
     expect(result.succeededRows).toEqual([2]);
     expect(result.errors).toEqual([
-      { row: 3, message: 'Row 3: You do not have permission to import employee "EMP-802" into this branch.' },
+      { row: 3, message: 'You can only import employees into your assigned branch.' },
     ]);
-    expect(committed).toEqual(['EMP-801']);
   });
 });

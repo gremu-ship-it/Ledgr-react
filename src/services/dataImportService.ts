@@ -65,28 +65,44 @@ export interface ImportResult {
 export const IMPORT_OUTCOME_UNCERTAIN_MESSAGE =
   'Import outcome uncertain; refresh the employee directory before retrying.';
 
-const DETERMINISTIC_ROW_REJECTION_CODES = new Set([
+// Only PostgreSQL statement-atomic constraint/data SQLSTATEs that cannot arise
+// from an auth/session outage, network drop, or generic trigger exception are
+// eligible for automatic batch-to-row fallback.
+// Audited exclusions:
+// - 42501 (insufficient_privilege / RLS): returned on expired/missing JWT or
+//   auth.uid() IS NULL; retrying per row would fan out an auth outage.
+// - P0001 (raise_exception): generic catch-all; does not prove a row-level
+//   data rejection.
+const DETERMINISTIC_ROW_FALLBACK_CODES = new Set([
   '23505', // unique_violation
-  '42501', // insufficient_privilege / RLS policy violation
   '23502', // not_null_violation
   '23503', // foreign_key_violation
-  '23514', // check_violation
+  '23514', // check_violation (incl. normalize_employee_number blank guard)
   '22P02', // invalid_text_representation
   '22001', // string_data_right_truncation
   '22003', // numeric_value_out_of_range
   '22007', // invalid_datetime_format
   '22008', // datetime_field_overflow
   '22023', // invalid_parameter_value
-  'P0001', // raise_exception (domain refusal)
 ]);
 
-function isDeterministicRowRejection(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
+function isTransportOrServerFailure(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return true;
+  const candidate = error as { status?: unknown };
+  return typeof candidate.status === 'number' && (candidate.status >= 500 || candidate.status === 0);
+}
+
+function isDeterministicRowFallbackError(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || isTransportOrServerFailure(error)) return false;
+  const candidate = error as { code?: unknown };
+  return typeof candidate.code === 'string' && DETERMINISTIC_ROW_FALLBACK_CODES.has(candidate.code);
+}
+
+function isAuthOrPermissionRejection(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || isTransportOrServerFailure(error)) return false;
   const candidate = error as { code?: unknown; status?: unknown };
-  if (typeof candidate.status === 'number' && (candidate.status >= 500 || candidate.status === 0)) {
-    return false;
-  }
-  return typeof candidate.code === 'string' && DETERMINISTIC_ROW_REJECTION_CODES.has(candidate.code);
+  if (candidate.status === 401 || candidate.code === 'PGRST301') return true;
+  return candidate.code === '42501';
 }
 
 // ── Template Definitions ─────────────────────────────────────────────────────
@@ -1131,13 +1147,13 @@ export async function importEmployees(
   const translateInsertError = (
     rowNumber: number,
     empNumber: string,
-    error: { code?: string; message?: string },
+    error: { code?: string; message?: string; status?: number },
   ): string => {
     if (error.code === '23505') {
       return `Row ${rowNumber}: Employee number "${empNumber}" already exists in this business.`;
     }
-    if (error.code === '42501') {
-      return `Row ${rowNumber}: You do not have permission to import employee "${empNumber}" into this branch.`;
+    if (error.code === '42501' || error.status === 401 || error.code === 'PGRST301') {
+      return `Row ${rowNumber}: You do not have permission to import employee "${empNumber}" into this branch or your session has expired.`;
     }
     return `Row ${rowNumber}: ${error.message || 'Failed to import employee.'}`;
   };
@@ -1162,14 +1178,14 @@ export async function importEmployees(
     if (!error) {
       results.success += 1;
       succeededRows.push(candidate.rowNumber);
-    } else if (isDeterministicRowRejection(error)) {
+    } else if (isDeterministicRowFallbackError(error) || isAuthOrPermissionRejection(error)) {
       results.failed += 1;
       results.errors.push({
         row: candidate.rowNumber,
         message: translateInsertError(
           candidate.rowNumber,
           candidate.employeeNumber,
-          error as { code?: string; message?: string },
+          error as { code?: string; message?: string; status?: number },
         ),
       });
     } else {
@@ -1183,10 +1199,11 @@ export async function importEmployees(
   } else if (candidates.length > 1) {
     // Atomic-batch-then-retry: attempt one batch insert on the happy path; if
     // PostgreSQL rejects the batch with an explicitly identified, deterministic
-    // row-level error (e.g. 23505 duplicate or 42501 RLS violation), retry
-    // row-by-row so valid rows commit and failed rows report their exact row
-    // numbers. For timeouts, network loss, 5xx, or unknown errors, NEVER
-    // auto-retry because the batch may already have committed.
+    // row-level data/constraint SQLSTATE (Class 22 / Class 23 constraint codes),
+    // retry row-by-row so valid rows commit and failed rows report their exact
+    // row numbers. Auth/permission errors (42501 / 401 / PGRST301), generic
+    // triggers (P0001), timeouts, network loss, 5xx, or unknown errors NEVER
+    // trigger automatic row retries.
     const { error: batchError } = await insertEmployeeBatch(
       candidates.map((candidate) => candidate.payload),
     );
@@ -1194,7 +1211,14 @@ export async function importEmployees(
     if (!batchError) {
       results.success += candidates.length;
       succeededRows.push(...candidates.map((candidate) => candidate.rowNumber));
-    } else if (!isDeterministicRowRejection(batchError)) {
+    } else if (isAuthOrPermissionRejection(batchError)) {
+      results.failed += candidates.length;
+      results.errors.push({
+        row: 0,
+        message:
+          'Import refused: your session may have expired or you do not have permission to import into one or more selected branches. Refresh your session and verify branch access before retrying.',
+      });
+    } else if (!isDeterministicRowFallbackError(batchError)) {
       results.outcomeUncertain = true;
       results.uncertainMessage = IMPORT_OUTCOME_UNCERTAIN_MESSAGE;
       results.errors.push({
@@ -1207,16 +1231,27 @@ export async function importEmployees(
         if (!rowError) {
           results.success += 1;
           succeededRows.push(candidate.rowNumber);
-        } else if (isDeterministicRowRejection(rowError)) {
+        } else if (isDeterministicRowFallbackError(rowError)) {
           results.failed += 1;
           results.errors.push({
             row: candidate.rowNumber,
             message: translateInsertError(
               candidate.rowNumber,
               candidate.employeeNumber,
-              rowError as { code?: string; message?: string },
+              rowError as { code?: string; message?: string; status?: number },
             ),
           });
+        } else if (isAuthOrPermissionRejection(rowError)) {
+          results.failed += 1;
+          results.errors.push({
+            row: candidate.rowNumber,
+            message: translateInsertError(
+              candidate.rowNumber,
+              candidate.employeeNumber,
+              rowError as { code?: string; message?: string; status?: number },
+            ),
+          });
+          break;
         } else {
           results.outcomeUncertain = true;
           results.uncertainMessage = IMPORT_OUTCOME_UNCERTAIN_MESSAGE;
