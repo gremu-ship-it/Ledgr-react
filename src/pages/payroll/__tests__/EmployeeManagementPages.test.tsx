@@ -367,4 +367,309 @@ describe('employee management pages', () => {
     expect(committedNumbers).toEqual(['EMP-NEW1', 'EMP-NEW2', 'EMP-NEW3']);
     expect(onSuccess).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps ImportEmployeesModal open with uncertain-outcome notice and performs NO retry on timeout/5xx', async () => {
+    const insertCalls: Array<Array<{ employee_number: string }>> = [];
+
+    vi.spyOn(repos.branch, 'findActive').mockResolvedValue([
+      { id: 'branch-ho', name: 'Head Office', code: 'HQ' } as never,
+    ]);
+    vi.spyOn(repos.department, 'findActive').mockResolvedValue([]);
+    vi.spyOn(realSupabase, 'from').mockImplementation((table: string) => {
+      if (table === 'branches') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [{ id: 'branch-ho', code: 'HQ', name: 'Head Office' }], error: null }) }) }) } as never;
+      }
+      if (table === 'departments') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [], error: null }) }) }) } as never;
+      }
+      if (table === 'employees') {
+        return {
+          insert: (records: Array<{ employee_number: string }>) => {
+            insertCalls.push(records);
+            return { select: async () => ({ data: null, error: { message: 'Gateway Timeout', status: 504 } }) };
+          },
+        } as never;
+      }
+      return {} as never;
+    });
+
+    vi.spyOn(dataImportService, 'parseCSVFile').mockResolvedValue({
+      totalRows: 2,
+      validRows: 2,
+      invalidRows: 0,
+      headers: ['employee_number', 'first_name', 'last_name', 'branch_code'],
+      rows: [
+        { rowNumber: 2, data: { employee_number: 'EMP-T1', first_name: 'Alice', last_name: 'Banda', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+        { rowNumber: 3, data: { employee_number: 'EMP-T2', first_name: 'Bob', last_name: 'Phiri', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+      ],
+    });
+
+    const onClose = vi.fn();
+    const onSuccess = vi.fn();
+    const { container } = renderPage(
+      <ImportEmployeesModal businessId="business-1" onClose={onClose} onSuccess={onSuccess} />,
+    );
+
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(['dummy'], 'timeout.csv', { type: 'text/csv' })] },
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Import 2 Employees/ }));
+
+    const uncertainBanner = await screen.findByText('Import outcome uncertain; refresh the employee directory before retrying.');
+    const statusBox = uncertainBanner.closest('[role="status"]')!;
+    expect(statusBox.textContent).not.toContain('0 employees created');
+    expect(insertCalls).toHaveLength(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('makes failed rows beyond preview row 50 inspectable, editable, and retriable without resubmitting earlier successes', async () => {
+    const existingNumbers = new Set(['EMP-055']);
+    const insertCalls: Array<Array<{ employee_number: string }>> = [];
+    const committedNumbers: string[] = [];
+
+    vi.spyOn(repos.branch, 'findActive').mockResolvedValue([
+      { id: 'branch-ho', name: 'Head Office', code: 'HQ' } as never,
+    ]);
+    vi.spyOn(repos.department, 'findActive').mockResolvedValue([]);
+    vi.spyOn(realSupabase, 'from').mockImplementation((table: string) => {
+      if (table === 'branches') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [{ id: 'branch-ho', code: 'HQ', name: 'Head Office' }], error: null }) }) }) } as never;
+      }
+      if (table === 'departments') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [], error: null }) }) }) } as never;
+      }
+      if (table === 'employees') {
+        return {
+          insert: (records: Array<{ employee_number: string }>) => {
+            insertCalls.push(records);
+            return {
+              select: async () => {
+                const conflict = records.find((r) => existingNumbers.has(r.employee_number));
+                if (conflict) {
+                  return {
+                    data: null,
+                    error: { code: '23505', message: 'duplicate key value violates unique constraint "employees_business_employee_number_uidx"' },
+                  };
+                }
+                for (const r of records) {
+                  existingNumbers.add(r.employee_number);
+                  committedNumbers.push(r.employee_number);
+                }
+                return { data: records.map((_, i) => ({ id: `emp-${committedNumbers.length}-${i}` })), error: null };
+              },
+            };
+          },
+        } as never;
+      }
+      return {} as never;
+    });
+
+    const rows55 = Array.from({ length: 55 }, (_, i) => {
+      const idx = i + 1;
+      const num = `EMP-${String(idx).padStart(3, '0')}`;
+      return {
+        rowNumber: idx + 1,
+        data: { employee_number: num, first_name: `First${idx}`, last_name: `Last${idx}`, branch_code: 'HQ' },
+        errors: [],
+        warnings: [],
+        isValid: true,
+      };
+    });
+
+    vi.spyOn(dataImportService, 'parseCSVFile').mockResolvedValue({
+      totalRows: 55,
+      validRows: 55,
+      invalidRows: 0,
+      headers: ['employee_number', 'first_name', 'last_name', 'branch_code'],
+      rows: rows55,
+    });
+
+    const onClose = vi.fn();
+    const onSuccess = vi.fn();
+    const { container } = renderPage(
+      <ImportEmployeesModal businessId="business-1" onClose={onClose} onSuccess={onSuccess} />,
+    );
+
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(['dummy'], 'large.csv', { type: 'text/csv' })] },
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Import 55 Employees/ }));
+
+    const status = await screen.findByText(/54 employees created successfully/);
+    expect(status.closest('[role="status"]')!.textContent).toContain('1 failed');
+    // Row 56 (index 54, EMP-055) is beyond the initial 50-row preview slice and must be inspectable and editable.
+    const row56Input = screen.getByLabelText('Employee number row 56') as HTMLInputElement;
+    expect(row56Input.value).toBe('EMP-055');
+
+    insertCalls.length = 0;
+    fireEvent.change(row56Input, { target: { value: 'EMP-055-FIXED' } });
+    fireEvent.click(screen.getByRole('button', { name: /Retry Failed \(1\)/ }));
+
+    await screen.findByText(/1 employees created successfully/);
+    expect(insertCalls).toHaveLength(1);
+    expect(insertCalls[0].map((r) => r.employee_number)).toEqual(['EMP-055-FIXED']);
+    expect(committedNumbers).toHaveLength(55);
+    expect(committedNumbers).toContain('EMP-055-FIXED');
+  });
+
+  it('skips already-imported employees when re-uploading a partial CSV across modal reopen on EmployeeListPage', async () => {
+    const existingNumbers = new Set(['EMP-RE-2']);
+    const insertCalls: Array<Array<{ employee_number: string }>> = [];
+    const committedNumbers: string[] = [];
+
+    vi.spyOn(repos.payrollFullCycle, 'getEmployees').mockResolvedValue({ rows: [], count: 0, page: 1, pageSize: 25 });
+    vi.spyOn(repos.branch, 'findActive').mockResolvedValue([
+      { id: 'branch-ho', name: 'Head Office', code: 'HQ' } as never,
+    ]);
+    vi.spyOn(repos.department, 'findActive').mockResolvedValue([]);
+    vi.spyOn(realSupabase, 'from').mockImplementation((table: string) => {
+      if (table === 'branches') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [{ id: 'branch-ho', code: 'HQ', name: 'Head Office' }], error: null }) }) }) } as never;
+      }
+      if (table === 'departments') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [], error: null }) }) }) } as never;
+      }
+      if (table === 'employees') {
+        return {
+          insert: (records: Array<{ employee_number: string }>) => {
+            insertCalls.push(records);
+            return {
+              select: async () => {
+                const conflict = records.find((r) => existingNumbers.has(r.employee_number.toLowerCase()) || existingNumbers.has(r.employee_number));
+                if (conflict) {
+                  return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint' } };
+                }
+                for (const r of records) {
+                  existingNumbers.add(r.employee_number);
+                  committedNumbers.push(r.employee_number);
+                }
+                return { data: records.map((_, i) => ({ id: `emp-${committedNumbers.length}-${i}` })), error: null };
+              },
+            };
+          },
+        } as never;
+      }
+      return {} as never;
+    });
+
+    vi.spyOn(dataImportService, 'parseCSVFile')
+      .mockResolvedValueOnce({
+        totalRows: 2,
+        validRows: 2,
+        invalidRows: 0,
+        headers: ['employee_number', 'first_name', 'last_name', 'branch_code'],
+        rows: [
+          { rowNumber: 2, data: { employee_number: 'EMP-RE-1', first_name: 'Alice', last_name: 'Banda', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+          { rowNumber: 3, data: { employee_number: 'EMP-RE-2', first_name: 'Bob', last_name: 'Phiri', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+        ],
+      })
+      .mockResolvedValueOnce({
+        totalRows: 2,
+        validRows: 2,
+        invalidRows: 0,
+        headers: ['employee_number', 'first_name', 'last_name', 'branch_code'],
+        rows: [
+          { rowNumber: 2, data: { employee_number: 'emp-re-1', first_name: 'Alice', last_name: 'Banda', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+          { rowNumber: 3, data: { employee_number: 'EMP-RE-2-NEW', first_name: 'Bob', last_name: 'Phiri', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+        ],
+      });
+
+    const { container } = renderPage(<EmployeeListPage />);
+    expect(await screen.findByText('payroll.noEmployeesYet')).toBeTruthy();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'payroll.importCsv' })[0]);
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(['dummy'], 'partial1.csv', { type: 'text/csv' })] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Import 2 Employees/ }));
+    await screen.findByText(/1 employees created successfully/);
+
+    // Close modal, reopen modal, and re-upload corrected CSV with the already-imported row in lowercase.
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'payroll.importCsv' })[0]);
+    insertCalls.length = 0;
+
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(['dummy'], 'partial2.csv', { type: 'text/csv' })] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Retry Failed \(1\)/ }));
+    await screen.findByText(/1 employees created successfully/);
+
+    expect(insertCalls).toHaveLength(1);
+    expect(insertCalls[0].map((r) => r.employee_number)).toEqual(['EMP-RE-2-NEW']);
+    expect(committedNumbers).toEqual(['EMP-RE-1', 'EMP-RE-2-NEW']);
+  });
+
+  it('handles B-15 42501 batch rejection in ImportEmployeesModal via scoped row retries and passes lockedBranchId for branch-bound payroll_manager', async () => {
+    useAppStore.setState({
+      currentBusiness: {
+        role: 'payroll_manager',
+        branch_id: 'branch-ho',
+        business: { id: 'business-1', name: 'Test Business', base_currency: 'MWK' },
+      } as never,
+    });
+
+    const committedNumbers: string[] = [];
+    vi.spyOn(repos.payrollFullCycle, 'getEmployees').mockResolvedValue({ rows: [], count: 0, page: 1, pageSize: 25 });
+    vi.spyOn(repos.branch, 'findActive').mockResolvedValue([
+      { id: 'branch-ho', name: 'Head Office', code: 'HQ' } as never,
+      { id: 'branch-blz', name: 'Blantyre', code: 'BLZ' } as never,
+    ]);
+    vi.spyOn(repos.department, 'findActive').mockResolvedValue([]);
+    vi.spyOn(realSupabase, 'from').mockImplementation((table: string) => {
+      if (table === 'branches') {
+        return {
+          select: () => ({
+            eq: () => ({
+              is: async () => ({ data: [{ id: 'branch-ho', code: 'HQ', name: 'Head Office' }], error: null }),
+            }),
+          }),
+        } as never;
+      }
+      if (table === 'departments') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [], error: null }) }) }) } as never;
+      }
+      if (table === 'employees') {
+        return {
+          insert: (records: Array<{ employee_number: string; branch_id: string }>) => ({
+            select: async () => {
+              if (records.some((r) => r.branch_id !== 'branch-ho')) {
+                return { data: null, error: { code: '42501', message: 'new row violates row-level security policy' } };
+              }
+              for (const r of records) committedNumbers.push(r.employee_number);
+              return { data: records.map((_, i) => ({ id: `emp-${i}` })), error: null };
+            },
+          }),
+        } as never;
+      }
+      return {} as never;
+    });
+
+    vi.spyOn(dataImportService, 'parseCSVFile').mockResolvedValue({
+      totalRows: 2,
+      validRows: 2,
+      invalidRows: 0,
+      headers: ['employee_number', 'first_name', 'last_name', 'branch_code'],
+      rows: [
+        { rowNumber: 2, data: { employee_number: 'EMP-PM-1', first_name: 'Scoped', last_name: 'User', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+        { rowNumber: 3, data: { employee_number: 'EMP-PM-2', first_name: 'Blank', last_name: 'Defaulted', branch_code: '' }, errors: [], warnings: [], isValid: true },
+      ],
+    });
+
+    const { container } = renderPage(<EmployeeListPage />);
+    expect(await screen.findByText('payroll.noEmployeesYet')).toBeTruthy();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'payroll.importCsv' })[0]);
+    expect(screen.getByText(/Available Branches: Head Office \(HQ\)$/)).toBeTruthy();
+
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(['dummy'], 'pm.csv', { type: 'text/csv' })] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Import 2 Employees/ }));
+
+    await screen.findByText(/2 employees created successfully/);
+    expect(committedNumbers).toEqual(['EMP-PM-1', 'EMP-PM-2']);
+  });
 });

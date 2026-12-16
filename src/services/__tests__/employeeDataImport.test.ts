@@ -425,4 +425,158 @@ describe('Bulk Employee Import with branch_code and cost_centre_code', () => {
     expect(insertedRows[0].department_id).toBe('d-fin');
     expect(insertedRows[0].department).toBe('Finance');
   });
+
+  it('performs NO automatic retry on timeout, network loss, 5xx, or unknown batch errors and marks outcome uncertain', async () => {
+    for (const ambiguousError of [
+      { message: 'Gateway Timeout', status: 504 },
+      { code: '57014', message: 'canceling statement due to statement timeout' },
+      { message: 'TypeError: Failed to fetch' },
+      { message: 'socket hang up' },
+    ]) {
+      vi.clearAllMocks();
+      const insertCalls: unknown[] = [];
+
+      vi.mocked(supabase.from).mockImplementation((table: string) => {
+        if (table === 'branches') {
+          return { select: () => ({ eq: () => ({ is: async () => ({ data: [{ id: 'b-hq', code: 'HQ', name: 'Headquarters' }], error: null }) }) }) } as never;
+        }
+        if (table === 'departments') {
+          return { select: () => ({ eq: () => ({ is: async () => ({ data: [], error: null }) }) }) } as never;
+        }
+        if (table === 'employees') {
+          return {
+            insert: (records: unknown[]) => {
+              insertCalls.push(records);
+              return { select: async () => ({ data: null, error: ambiguousError }) };
+            },
+          } as never;
+        }
+        return {} as never;
+      });
+
+      const result = await importEmployees('biz-1', [
+        { rowNumber: 2, data: { employee_number: 'EMP-501', first_name: 'Alice', last_name: 'Banda', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+        { rowNumber: 3, data: { employee_number: 'EMP-502', first_name: 'Bob', last_name: 'Phiri', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+      ]);
+
+      expect(insertCalls).toHaveLength(1);
+      expect(result.outcomeUncertain).toBe(true);
+      expect(result.uncertainMessage).toBe('Import outcome uncertain; refresh the employee directory before retrying.');
+      expect(result.succeededRows).toEqual([]);
+    }
+  });
+
+  it('stops row-by-row fallback immediately if an ambiguous error occurs mid-retry while preserving confirmed successes', async () => {
+    const insertCalls: Array<Array<{ employee_number: string }>> = [];
+    let callIdx = 0;
+
+    vi.mocked(supabase.from).mockImplementation((table: string) => {
+      if (table === 'branches') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [{ id: 'b-hq', code: 'HQ', name: 'Headquarters' }], error: null }) }) }) } as never;
+      }
+      if (table === 'departments') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [], error: null }) }) }) } as never;
+      }
+      if (table === 'employees') {
+        return {
+          insert: (records: Array<{ employee_number: string }>) => {
+            insertCalls.push(records);
+            callIdx += 1;
+            if (callIdx === 1) {
+              // Deterministic 42501 batch failure triggers scoped row retries.
+              return { select: async () => ({ data: null, error: { code: '42501', message: 'new row violates row-level security policy' } }) };
+            }
+            if (callIdx === 2) {
+              // First row succeeds.
+              return { select: async () => ({ data: [{ id: 'emp-1' }], error: null }) };
+            }
+            // Second row times out — must abort without touching third row.
+            return { select: async () => ({ data: null, error: { message: 'Upstream timeout', status: 504 } }) };
+          },
+        } as never;
+      }
+      return {} as never;
+    });
+
+    const result = await importEmployees('biz-1', [
+      { rowNumber: 2, data: { employee_number: 'EMP-601', first_name: 'Alice', last_name: 'Banda', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+      { rowNumber: 3, data: { employee_number: 'EMP-602', first_name: 'Bob', last_name: 'Phiri', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+      { rowNumber: 4, data: { employee_number: 'EMP-603', first_name: 'Carol', last_name: 'Moyo', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+    ]);
+
+    expect(insertCalls).toHaveLength(3);
+    expect(result.success).toBe(1);
+    expect(result.succeededRows).toEqual([2]);
+    expect(result.outcomeUncertain).toBe(true);
+    expect(result.uncertainMessage).toBe('Import outcome uncertain; refresh the employee directory before retrying.');
+  });
+
+  it('normalizes trimmed case-insensitive employee_number duplicates in validateRows and importEmployees', async () => {
+    const preview = validateRows({
+      totalRows: 2,
+      validRows: 0,
+      invalidRows: 0,
+      headers: ['employee_number', 'first_name', 'last_name'],
+      rows: [
+        { rowNumber: 2, data: { employee_number: '  EMP-701 ', first_name: 'A', last_name: 'One' }, errors: [], warnings: [], isValid: true },
+        { rowNumber: 3, data: { employee_number: 'emp-701', first_name: 'B', last_name: 'Two' }, errors: [], warnings: [], isValid: true },
+      ],
+    }, 'employees');
+
+    expect(preview.invalidRows).toBe(1);
+    expect(preview.rows[1].errors[0]).toContain('Duplicate employee number');
+  });
+
+  it('retries row-by-row on deterministic 42501 batch rejection so in-branch rows commit and out-of-branch rows report 42501', async () => {
+    const committed: string[] = [];
+
+    vi.mocked(supabase.from).mockImplementation((table: string) => {
+      if (table === 'branches') {
+        return {
+          select: () => ({
+            eq: () => ({
+              is: async () => ({
+                data: [
+                  { id: 'b-hq', code: 'HQ', name: 'Headquarters' },
+                  { id: 'b-blz', code: 'BLZ', name: 'Blantyre' },
+                ],
+                error: null,
+              }),
+            }),
+          }),
+        } as never;
+      }
+      if (table === 'departments') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [], error: null }) }) }) } as never;
+      }
+      if (table === 'employees') {
+        return {
+          insert: (records: Array<{ employee_number: string; branch_id: string }>) => ({
+            select: async () => {
+              if (records.some((r) => r.branch_id === 'b-blz')) {
+                return { data: null, error: { code: '42501', message: 'new row violates row-level security policy for table "employees"' } };
+              }
+              for (const r of records) committed.push(r.employee_number);
+              return { data: records.map((_, i) => ({ id: `emp-${i}` })), error: null };
+            },
+          }),
+        } as never;
+      }
+      return {} as never;
+    });
+
+    const result = await importEmployees('biz-1', [
+      { rowNumber: 2, data: { employee_number: 'EMP-801', first_name: 'In', last_name: 'Branch', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+      { rowNumber: 3, data: { employee_number: 'EMP-802', first_name: 'Out', last_name: 'Branch', branch_code: 'BLZ' }, errors: [], warnings: [], isValid: true },
+    ]);
+
+    expect(result.outcomeUncertain).toBeUndefined();
+    expect(result.success).toBe(1);
+    expect(result.failed).toBe(1);
+    expect(result.succeededRows).toEqual([2]);
+    expect(result.errors).toEqual([
+      { row: 3, message: 'Row 3: You do not have permission to import employee "EMP-802" into this branch.' },
+    ]);
+    expect(committed).toEqual(['EMP-801']);
+  });
 });

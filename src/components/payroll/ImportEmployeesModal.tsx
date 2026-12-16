@@ -10,6 +10,7 @@ import {
   validateRows,
   importEmployees,
   downloadTemplate,
+  IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
   type ImportPreview,
   type ImportResult,
 } from '@/services/dataImportService';
@@ -17,21 +18,37 @@ import {
 interface ImportEmployeesModalProps {
   businessId: string;
   lockedBranchId?: string | null;
+  sessionImportedNumbers?: Set<string>;
+  onEmployeesImported?: (normalizedNumbers: string[]) => void;
   onClose: () => void;
   onSuccess: () => void;
 }
 
-export function ImportEmployeesModal({ businessId, lockedBranchId, onClose, onSuccess }: ImportEmployeesModalProps) {
+export function ImportEmployeesModal({
+  businessId,
+  lockedBranchId,
+  sessionImportedNumbers: externalImportedNumbers,
+  onEmployeesImported,
+  onClose,
+  onSuccess,
+}: ImportEmployeesModalProps) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [isParsing, setIsParsing] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importedRowNumbers, setImportedRowNumbers] = useState<Set<number>>(new Set());
-  const [sessionImportedNumbers, setSessionImportedNumbers] = useState<Set<string>>(new Set());
+  const [localImportedNumbers, setLocalImportedNumbers] = useState<Set<string>>(new Set());
+  const [pinnedRowNumbers, setPinnedRowNumbers] = useState<Set<number>>(new Set());
+  const [showAllRows, setShowAllRows] = useState(false);
   const [failedReasons, setFailedReasons] = useState<Map<number, string>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const knownImportedNumbers = new Set<string>([
+    ...(externalImportedNumbers ?? []),
+    ...localImportedNumbers,
+  ]);
 
   const { data: branches = [] } = useQuery({
     queryKey: ['branches', businessId],
@@ -73,19 +90,25 @@ export function ImportEmployeesModal({ businessId, lockedBranchId, onClose, onSu
     setError(null);
     setImportResult(null);
     setFailedReasons(new Map());
+    setShowAllRows(false);
     setFile(selectedFile);
     setIsParsing(true);
     try {
       const parsed = await parseCSVFile(selectedFile);
       const validated = validateRows(parsed, 'employees');
       const alreadyImported = new Set<number>();
+      const initialPinned = new Set<number>();
       for (const row of validated.rows) {
         const empNo = row.data['employee_number']?.trim().toLowerCase();
-        if (empNo && sessionImportedNumbers.has(empNo)) {
+        if (empNo && knownImportedNumbers.has(empNo)) {
           alreadyImported.add(row.rowNumber);
+        }
+        if (!row.isValid) {
+          initialPinned.add(row.rowNumber);
         }
       }
       setImportedRowNumbers(alreadyImported);
+      setPinnedRowNumbers(initialPinned);
       setPreview(validated);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to parse CSV file');
@@ -103,6 +126,12 @@ export function ImportEmployeesModal({ businessId, lockedBranchId, onClose, onSu
     );
     const revalidated = validateRows({ ...preview, rows: updatedRows }, 'employees');
     setPreview(revalidated);
+    setPinnedRowNumbers((prev) => {
+      if (prev.has(rowNumber)) return prev;
+      const next = new Set(prev);
+      next.add(rowNumber);
+      return next;
+    });
     setFailedReasons((prev) => {
       if (!prev.has(rowNumber)) return prev;
       const next = new Map(prev);
@@ -116,6 +145,18 @@ export function ImportEmployeesModal({ businessId, lockedBranchId, onClose, onSu
     : [];
   const pendingValidCount = pendingRows.filter((r) => r.isValid).length;
 
+  const visiblePreviewRows = preview
+    ? showAllRows
+      ? preview.rows
+      : preview.rows.filter(
+          (r, idx) =>
+            idx < 50 ||
+            !r.isValid ||
+            failedReasons.has(r.rowNumber) ||
+            pinnedRowNumbers.has(r.rowNumber),
+        )
+    : [];
+
   async function handleImport() {
     if (!preview || pendingRows.length === 0 || pendingValidCount === 0) return;
     setIsImporting(true);
@@ -124,42 +165,62 @@ export function ImportEmployeesModal({ businessId, lockedBranchId, onClose, onSu
       const result = await importEmployees(businessId, pendingRows, { lockedBranchId });
       setImportResult(result);
 
-      const newlySucceeded = result.succeededRows
-        ?? (result.failed === 0 && result.success > 0
+      const newlySucceeded =
+        result.succeededRows ??
+        (!result.outcomeUncertain && result.failed === 0 && result.success > 0
           ? pendingRows.filter((r) => r.isValid).map((r) => r.rowNumber)
           : []);
 
       if (newlySucceeded.length > 0) {
         const nextImportedRows = new Set(importedRowNumbers);
-        const nextSessionNumbers = new Set(sessionImportedNumbers);
+        const nextLocalNumbers = new Set(localImportedNumbers);
+        const addedNumbers: string[] = [];
         for (const rowNum of newlySucceeded) {
           nextImportedRows.add(rowNum);
           const matched = preview.rows.find((r) => r.rowNumber === rowNum);
           const empNo = matched?.data['employee_number']?.trim().toLowerCase();
-          if (empNo) nextSessionNumbers.add(empNo);
+          if (empNo) {
+            nextLocalNumbers.add(empNo);
+            addedNumbers.push(empNo);
+          }
         }
         setImportedRowNumbers(nextImportedRows);
-        setSessionImportedNumbers(nextSessionNumbers);
+        setLocalImportedNumbers(nextLocalNumbers);
+        if (addedNumbers.length > 0) {
+          onEmployeesImported?.(addedNumbers);
+        }
       }
 
       const nextFailed = new Map<number, string>();
+      const nextPinned = new Set(pinnedRowNumbers);
       for (const err of result.errors) {
-        if (err.row > 0) nextFailed.set(err.row, err.message);
+        if (err.row > 0) {
+          nextFailed.set(err.row, err.message);
+          nextPinned.add(err.row);
+        }
       }
       setFailedReasons(nextFailed);
+      setPinnedRowNumbers(nextPinned);
 
       if (result.success > 0) {
         onSuccess();
       }
-      // Only auto-close when every row succeeded. When any row fails, keep the
-      // modal open so the user can inspect each row-numbered failure and retry.
-      if (result.failed === 0 && result.success > 0) {
+      // Only auto-close when every row is verified succeeded. On any failure or
+      // uncertain outcome, keep the modal open.
+      if (!result.outcomeUncertain && result.failed === 0 && result.success > 0) {
         setTimeout(() => {
           onClose();
         }, 1800);
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Import failed');
+      setImportResult({
+        success: 0,
+        failed: 0,
+        outcomeUncertain: true,
+        uncertainMessage: IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
+        errors: [{ row: 0, message: err instanceof Error ? err.message : IMPORT_OUTCOME_UNCERTAIN_MESSAGE }],
+        succeededRows: [],
+      });
     } finally {
       setIsImporting(false);
     }
@@ -189,26 +250,55 @@ export function ImportEmployeesModal({ businessId, lockedBranchId, onClose, onSu
           <div
             role="status"
             className={`mb-4 rounded-lg p-4 text-sm ${
-              importResult.failed === 0 ? 'bg-brand-50 text-brand-800' : 'bg-amber-50 text-amber-800'
+              !importResult.outcomeUncertain && importResult.failed === 0
+                ? 'bg-brand-50 text-brand-800'
+                : 'bg-amber-50 text-amber-800'
             }`}
           >
-            <div className="flex items-center gap-2 font-medium">
-              {importResult.failed === 0 ? (
-                <CheckCircle className="h-4 w-4 text-brand-600" />
-              ) : (
-                <AlertTriangle className="h-4 w-4 text-amber-600" />
-              )}
-              Import complete: {importResult.success} employees created successfully
-              {importResult.failed > 0 && `, ${importResult.failed} failed`}.
-            </div>
-            {importResult.errors.length > 0 && (
-              <ul className="mt-2 max-h-36 overflow-y-auto list-disc pl-5 text-xs text-red-700 space-y-1">
-                {importResult.errors.map((e, idx) => (
-                  <li key={idx}>
-                    {e.message.startsWith('Row ') || e.row <= 0 ? e.message : `Row ${e.row}: ${e.message}`}
-                  </li>
-                ))}
-              </ul>
+            {importResult.outcomeUncertain ? (
+              <>
+                <div className="flex items-center gap-2 font-medium">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                  <span>{importResult.uncertainMessage || IMPORT_OUTCOME_UNCERTAIN_MESSAGE}</span>
+                </div>
+                {importResult.success > 0 && (
+                  <p className="mt-1.5 text-xs text-amber-900">
+                    Confirmed before interruption: {importResult.success} employee(s) created.
+                  </p>
+                )}
+                {importResult.errors.some((e) => e.row > 0) && (
+                  <ul className="mt-2 max-h-36 overflow-y-auto list-disc pl-5 text-xs text-red-700 space-y-1">
+                    {importResult.errors
+                      .filter((e) => e.row > 0)
+                      .map((e, idx) => (
+                        <li key={idx}>
+                          {e.message.startsWith('Row ') ? e.message : `Row ${e.row}: ${e.message}`}
+                        </li>
+                      ))}
+                  </ul>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 font-medium">
+                  {importResult.failed === 0 ? (
+                    <CheckCircle className="h-4 w-4 text-brand-600" />
+                  ) : (
+                    <AlertTriangle className="h-4 w-4 text-amber-600" />
+                  )}
+                  Import complete: {importResult.success} employees created successfully
+                  {importResult.failed > 0 && `, ${importResult.failed} failed`}.
+                </div>
+                {importResult.errors.length > 0 && (
+                  <ul className="mt-2 max-h-36 overflow-y-auto list-disc pl-5 text-xs text-red-700 space-y-1">
+                    {importResult.errors.map((e, idx) => (
+                      <li key={idx}>
+                        {e.message.startsWith('Row ') || e.row <= 0 ? e.message : `Row ${e.row}: ${e.message}`}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
             )}
           </div>
         )}
@@ -296,6 +386,15 @@ export function ImportEmployeesModal({ businessId, lockedBranchId, onClose, onSu
                 {preview.invalidRows > 0 && (
                   <span className="text-red-600">Invalid: <strong>{preview.invalidRows}</strong></span>
                 )}
+                {visiblePreviewRows.length < preview.rows.length && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllRows(true)}
+                    className="font-medium text-brand-600 hover:text-brand-700 hover:underline"
+                  >
+                    Show all {preview.rows.length} rows
+                  </button>
+                )}
               </div>
             </div>
 
@@ -313,7 +412,7 @@ export function ImportEmployeesModal({ businessId, lockedBranchId, onClose, onSu
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {preview.rows.slice(0, 50).map((r) => {
+                  {visiblePreviewRows.map((r) => {
                     const isImported = importedRowNumbers.has(r.rowNumber);
                     const rowFailure = failedReasons.get(r.rowNumber);
                     const bKey = (r.data['branch_code'] || r.data['branch'] || '').trim().toLowerCase();
@@ -419,6 +518,8 @@ export function ImportEmployeesModal({ businessId, lockedBranchId, onClose, onSu
                   setFile(null);
                   setImportResult(null);
                   setFailedReasons(new Map());
+                  setPinnedRowNumbers(new Set());
+                  setShowAllRows(false);
                 }}
                 className="text-xs font-medium text-gray-500 hover:text-gray-700"
               >

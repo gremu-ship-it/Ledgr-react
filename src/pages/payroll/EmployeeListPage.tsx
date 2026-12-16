@@ -40,6 +40,8 @@ export function EmployeeListPage() {
   const [departmentId, setDepartmentId] = useState('');
   const [page, setPage] = useState(1);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [importedNumbersByBusiness, setImportedNumbersByBusiness] = useState<Record<string, string[]>>({});
+  const sessionImportedNumbers = new Set(importedNumbersByBusiness[businessId] ?? []);
 
   const effectiveBranchId = branchBoundId ?? (branchId || undefined);
 
@@ -276,6 +278,14 @@ export function EmployeeListPage() {
         <ImportEmployeesModal
           businessId={businessId}
           lockedBranchId={branchBoundId}
+          sessionImportedNumbers={sessionImportedNumbers}
+          onEmployeesImported={(numbers) => {
+            setImportedNumbersByBusiness((prev) => {
+              const merged = new Set(prev[businessId] ?? []);
+              for (const n of numbers) merged.add(n);
+              return { ...prev, [businessId]: [...merged] };
+            });
+          }}
           onClose={() => setShowImportModal(false)}
           onSuccess={() => {
             void queryClient.invalidateQueries({ queryKey: ['payroll-employees', businessId] });

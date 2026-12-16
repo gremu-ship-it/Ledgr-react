@@ -773,3 +773,159 @@ test(branchMeta(
   // in play (the existing assertion above relies on them).
   expect(A).toBeTruthy();
 });
+
+test(branchMeta(
+  'PAYROLL.RLS.IMPORT-CONCURRENT-DUPLICATE',
+  'Concurrent same-number employee imports (including case/whitespace variations) allow exactly one winner and fail the rival with 23505',
+), async () => {
+  ready();
+  const A = orgs!.A.business;
+  const branchA = orgs!.A.branch;
+  const owner = identities.A_owner.id;
+  const c2 = await db!.createSecondClient!();
+  try {
+    await db!.beginAsRole('authenticated', owner);
+    await c2.beginAsRole('authenticated', owner);
+
+    const cols = 'business_id,employee_number,first_name,last_name,employment_type,pay_frequency,gross_salary,currency,payment_method,tax_exempt,start_date,hire_date,status,is_active,branch_id';
+    await db!.client.query(
+      `insert into public.employees(${cols}) values($1,'EMP-RACE-101','First','Winner','permanent','monthly',300000,'MWK','bank_transfer',false,current_date,current_date,'active',true,$2)`,
+      [A, branchA],
+    );
+
+    const rival = c2.client.query(
+      `insert into public.employees(${cols}) values($1,' emp-race-101 ','Second','Rival','permanent','monthly',300000,'MWK','bank_transfer',false,current_date,current_date,'active',true,$2)`,
+      [A, branchA],
+    ).then(
+      () => ({ ok: true as const, code: null as string | null }),
+      (err: { code?: string }) => ({ ok: false as const, code: err.code ?? null }),
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    await db!.commitTx();
+    const rivalOutcome = await rival;
+    await c2.rollbackTx();
+
+    expect(rivalOutcome.ok).toBe(false);
+    expect(rivalOutcome.code).toBe('23505');
+
+    const countRes = await db!.client.query(
+      `select count(*)::int as cnt from public.employees where business_id=$1 and lower(btrim(employee_number))='emp-race-101'`,
+      [A],
+    );
+    expect(countRes.rows[0].cnt).toBe(1);
+  } finally {
+    await db!.client.query(`delete from public.employees where business_id=$1 and lower(btrim(employee_number))='emp-race-101'`, [A]);
+    await c2.close();
+  }
+});
+
+test(branchMeta(
+  'PAYROLL.RLS.IMPORT-B15-BATCH-FALLBACK',
+  'Branch-bound payroll_manager batch containing an out-of-scope branch rolls back atomically (42501), then scoped row retries commit only in-branch rows',
+), async () => {
+  ready();
+  const A = orgs!.A.business;
+  const branchA = orgs!.A.branch;
+  const branchB = orgs!.A.branch2;
+  const cols = 'business_id,employee_number,first_name,last_name,employment_type,pay_frequency,gross_salary,currency,payment_method,tax_exempt,start_date,hire_date,status,is_active,branch_id';
+
+  try {
+    let batchCode: string | null = null;
+    try {
+      await db!.commitAsRole('authenticated', branchPayrollManagerId, `
+        insert into public.employees(${cols}) values
+          ($1,'EMP-B15-A','In','Scope','permanent','monthly',300000,'MWK','bank_transfer',false,current_date,current_date,'active',true,$2),
+          ($1,'EMP-B15-B','Out','Scope','permanent','monthly',300000,'MWK','bank_transfer',false,current_date,current_date,'active',true,$3)
+      `, [A, branchA, branchB]);
+    } catch (err) {
+      batchCode = (err as { code?: string }).code ?? null;
+    }
+    expect(batchCode).toBe('42501');
+
+    const afterBatch = await db!.client.query(
+      `select employee_number from public.employees where business_id=$1 and employee_number in ('EMP-B15-A','EMP-B15-B')`,
+      [A],
+    );
+    expect(afterBatch.rows).toEqual([]);
+
+    // Scoped row retries: branchA commits, branchB refuses with 42501.
+    await db!.commitAsRole('authenticated', branchPayrollManagerId, `
+      insert into public.employees(${cols}) values
+        ($1,'EMP-B15-A','In','Scope','permanent','monthly',300000,'MWK','bank_transfer',false,current_date,current_date,'active',true,$2)
+    `, [A, branchA]);
+
+    let secondRowCode: string | null = null;
+    try {
+      await db!.commitAsRole('authenticated', branchPayrollManagerId, `
+        insert into public.employees(${cols}) values
+          ($1,'EMP-B15-B','Out','Scope','permanent','monthly',300000,'MWK','bank_transfer',false,current_date,current_date,'active',true,$2)
+      `, [A, branchB]);
+    } catch (err) {
+      secondRowCode = (err as { code?: string }).code ?? null;
+    }
+    expect(secondRowCode).toBe('42501');
+
+    const afterRetry = await db!.client.query(
+      `select employee_number from public.employees where business_id=$1 and employee_number in ('EMP-B15-A','EMP-B15-B')`,
+      [A],
+    );
+    expect(afterRetry.rows).toEqual([{ employee_number: 'EMP-B15-A' }]);
+  } finally {
+    await db!.client.query(`delete from public.employees where business_id=$1 and employee_number in ('EMP-B15-A','EMP-B15-B')`, [A]);
+  }
+});
+
+test(branchMeta(
+  'PAYROLL.RLS.IMPORT-REUPLOAD-PARTIAL',
+  'Re-uploading a partial CSV rejects previously committed rows (23505, even case/whitespace varied) with zero duplicates while committing new rows',
+), async () => {
+  ready();
+  const A = orgs!.A.business;
+  const branchA = orgs!.A.branch;
+  const owner = identities.A_owner.id;
+  const cols = 'business_id,employee_number,first_name,last_name,employment_type,pay_frequency,gross_salary,currency,payment_method,tax_exempt,start_date,hire_date,status,is_active,branch_id';
+
+  try {
+    await db!.commitAsRole('authenticated', owner, `
+      insert into public.employees(${cols}) values
+        ($1,'EMP-PARTIAL-1','First','Committed','permanent','monthly',300000,'MWK','bank_transfer',false,current_date,current_date,'active',true,$2)
+    `, [A, branchA]);
+
+    let reuploadBatchCode: string | null = null;
+    try {
+      await db!.commitAsRole('authenticated', owner, `
+        insert into public.employees(${cols}) values
+          ($1,' emp-partial-1 ','First','Committed','permanent','monthly',300000,'MWK','bank_transfer',false,current_date,current_date,'active',true,$2),
+          ($1,'EMP-PARTIAL-2','Second','Fixed','permanent','monthly',300000,'MWK','bank_transfer',false,current_date,current_date,'active',true,$2)
+      `, [A, branchA]);
+    } catch (err) {
+      reuploadBatchCode = (err as { code?: string }).code ?? null;
+    }
+    expect(reuploadBatchCode).toBe('23505');
+
+    let row1Code: string | null = null;
+    try {
+      await db!.commitAsRole('authenticated', owner, `
+        insert into public.employees(${cols}) values
+          ($1,' emp-partial-1 ','First','Committed','permanent','monthly',300000,'MWK','bank_transfer',false,current_date,current_date,'active',true,$2)
+      `, [A, branchA]);
+    } catch (err) {
+      row1Code = (err as { code?: string }).code ?? null;
+    }
+    expect(row1Code).toBe('23505');
+
+    await db!.commitAsRole('authenticated', owner, `
+      insert into public.employees(${cols}) values
+        ($1,'EMP-PARTIAL-2','Second','Fixed','permanent','monthly',300000,'MWK','bank_transfer',false,current_date,current_date,'active',true,$2)
+    `, [A, branchA]);
+
+    const rows = await db!.client.query(
+      `select lower(btrim(employee_number)) as num from public.employees where business_id=$1 and lower(btrim(employee_number)) in ('emp-partial-1','emp-partial-2') order by num`,
+      [A],
+    );
+    expect(rows.rows).toEqual([{ num: 'emp-partial-1' }, { num: 'emp-partial-2' }]);
+  } finally {
+    await db!.client.query(`delete from public.employees where business_id=$1 and lower(btrim(employee_number)) in ('emp-partial-1','emp-partial-2')`, [A]);
+  }
+});

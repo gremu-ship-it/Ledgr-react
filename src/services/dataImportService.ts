@@ -58,6 +58,35 @@ export interface ImportResult {
   errors: Array<{ row: number; message: string }>;
   insertedIds?: string[];
   succeededRows?: number[];
+  outcomeUncertain?: boolean;
+  uncertainMessage?: string;
+}
+
+export const IMPORT_OUTCOME_UNCERTAIN_MESSAGE =
+  'Import outcome uncertain; refresh the employee directory before retrying.';
+
+const DETERMINISTIC_ROW_REJECTION_CODES = new Set([
+  '23505', // unique_violation
+  '42501', // insufficient_privilege / RLS policy violation
+  '23502', // not_null_violation
+  '23503', // foreign_key_violation
+  '23514', // check_violation
+  '22P02', // invalid_text_representation
+  '22001', // string_data_right_truncation
+  '22003', // numeric_value_out_of_range
+  '22007', // invalid_datetime_format
+  '22008', // datetime_field_overflow
+  '22023', // invalid_parameter_value
+  'P0001', // raise_exception (domain refusal)
+]);
+
+function isDeterministicRowRejection(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { code?: unknown; status?: unknown };
+  if (typeof candidate.status === 'number' && (candidate.status >= 500 || candidate.status === 0)) {
+    return false;
+  }
+  return typeof candidate.code === 'string' && DETERMINISTIC_ROW_REJECTION_CODES.has(candidate.code);
 }
 
 // ── Template Definitions ─────────────────────────────────────────────────────
@@ -1113,50 +1142,89 @@ export async function importEmployees(
     return `Row ${rowNumber}: ${error.message || 'Failed to import employee.'}`;
   };
 
+  const insertEmployeeBatch = async (
+    payloads: Array<Record<string, unknown>>,
+  ): Promise<{ error: unknown }> => {
+    try {
+      const response = await supabase
+        .from('employees')
+        .insert(payloads as never)
+        .select('id');
+      return { error: response?.error ?? null };
+    } catch (err) {
+      return { error: err };
+    }
+  };
+
   if (candidates.length === 1) {
     const candidate = candidates[0];
-    const { error } = await supabase
-      .from('employees')
-      .insert([candidate.payload] as never)
-      .select('id');
-    if (error) {
+    const { error } = await insertEmployeeBatch([candidate.payload]);
+    if (!error) {
+      results.success += 1;
+      succeededRows.push(candidate.rowNumber);
+    } else if (isDeterministicRowRejection(error)) {
       results.failed += 1;
       results.errors.push({
         row: candidate.rowNumber,
-        message: translateInsertError(candidate.rowNumber, candidate.employeeNumber, error),
+        message: translateInsertError(
+          candidate.rowNumber,
+          candidate.employeeNumber,
+          error as { code?: string; message?: string },
+        ),
       });
     } else {
-      results.success += 1;
-      succeededRows.push(candidate.rowNumber);
+      results.outcomeUncertain = true;
+      results.uncertainMessage = IMPORT_OUTCOME_UNCERTAIN_MESSAGE;
+      results.errors.push({
+        row: 0,
+        message: IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
+      });
     }
   } else if (candidates.length > 1) {
     // Atomic-batch-then-retry: attempt one batch insert on the happy path; if
-    // PostgreSQL rolls back the batch (e.g. a 23505 duplicate or 42501 RLS
-    // violation on one row), retry each candidate individually so valid rows
-    // commit and every failed row reports its exact row number and reason.
-    const { error: batchError } = await supabase
-      .from('employees')
-      .insert(candidates.map((candidate) => candidate.payload) as never)
-      .select('id');
+    // PostgreSQL rejects the batch with an explicitly identified, deterministic
+    // row-level error (e.g. 23505 duplicate or 42501 RLS violation), retry
+    // row-by-row so valid rows commit and failed rows report their exact row
+    // numbers. For timeouts, network loss, 5xx, or unknown errors, NEVER
+    // auto-retry because the batch may already have committed.
+    const { error: batchError } = await insertEmployeeBatch(
+      candidates.map((candidate) => candidate.payload),
+    );
 
     if (!batchError) {
       results.success += candidates.length;
       succeededRows.push(...candidates.map((candidate) => candidate.rowNumber));
+    } else if (!isDeterministicRowRejection(batchError)) {
+      results.outcomeUncertain = true;
+      results.uncertainMessage = IMPORT_OUTCOME_UNCERTAIN_MESSAGE;
+      results.errors.push({
+        row: 0,
+        message: IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
+      });
     } else {
       for (const candidate of candidates) {
-        const { error: rowError } = await supabase
-          .from('employees')
-          .insert([candidate.payload] as never)
-          .select('id');
-        if (rowError) {
+        const { error: rowError } = await insertEmployeeBatch([candidate.payload]);
+        if (!rowError) {
+          results.success += 1;
+          succeededRows.push(candidate.rowNumber);
+        } else if (isDeterministicRowRejection(rowError)) {
           results.failed += 1;
           results.errors.push({
             row: candidate.rowNumber,
-            message: translateInsertError(candidate.rowNumber, candidate.employeeNumber, rowError),
+            message: translateInsertError(
+              candidate.rowNumber,
+              candidate.employeeNumber,
+              rowError as { code?: string; message?: string },
+            ),
           });
         } else {
-          results.success += 1;
-          succeededRows.push(candidate.rowNumber);
+          results.outcomeUncertain = true;
+          results.uncertainMessage = IMPORT_OUTCOME_UNCERTAIN_MESSAGE;
+          results.errors.push({
+            row: 0,
+            message: IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
+          });
+          break;
         }
       }
     }
