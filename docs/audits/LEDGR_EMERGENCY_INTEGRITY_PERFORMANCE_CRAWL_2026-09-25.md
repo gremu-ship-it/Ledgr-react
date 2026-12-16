@@ -72,10 +72,10 @@ Further confirmed defects are listed in §15: silent COGS skip, non-atomic payme
 | 09-24 03:55 | `41cb126` (#165) | warehouse receipt de-dup | customer report "received 10, shows 20" |
 | 09-24 04:42–05:59 | `3738ae8` (#166), `d1dda0c` (#167) | `20260924000001` → no-op; `20260925000001` delta trigger | production had **two additive, out-of-band triggers** |
 | 09-24 07:34 | `916783d` (#169) | `20260926000001` backfill rewrite | **defect F-03** |
-| 09-24 10:29–11:06 | #170–#174 | Eagle Nova repair workflow + SQL + diagnostics | **auto-runs SQL on production on push** |
+| 09-24 10:29–11:06 | #170–#174 | Tenant repair workflow (retired) + SQL + diagnostics | **auto-runs SQL on production on push** |
 | 09-24 07:28–17:07 | `297337b`, `013b37b` | P5-E AI branch context | **defect F-05** |
 | 09-24 17:43 | `1c7aa07` (#164) | **merge of the whole R-chain/P5 into main** | first time the audited code meets main |
-| 09-24 18:42 | `3e281e9` (#177) | POS branch selection, real stock, Eagle Nova | **F-04** |
+| 09-24 18:42 | `3e281e9` (#177) | POS branch selection, real stock, Customer Org A | **F-04** |
 | 09-24 18:51 | `1f9221b` (#178) | R06 migration edited in place + `20261009000000` single writer | release harness: 724 PASS / 18 FAIL (double writer) → 742/0 after fix |
 | 09-24 19:06 | `9d91008` (#180) | `20261010000000` tenant data repair migration | **mutates production customer rows** |
 | 09-24 19:09–19:16 | #179, #181, #183 | CI diagnostics | |
@@ -99,7 +99,7 @@ Two migration files were **renamed** after being recorded on some environment (`
 | Third-party scripts | `index.html` loads only `/src/main.tsx`. External hosts in `src/` are expected (Supabase, frankfurter FX, Vercel analytics, fonts, wa.me). The LLM adapters in `src/lib/ai/provider.ts` are documented reference code, not wired to the browser. |
 | Hidden admin/debug routes | None new since baseline. |
 | **Out-of-band production DDL** | **Yes (documented in repo, not by this crawl):** `docs/database/database-operations.md` §9.6 and the headers of `20260925000001` quote the production deploy log listing `trg_stock_immutable`, `trg_update_inventory_balance` and `trg_stock_movement_apply_balance` on `stock_movements`. No recorded migration created them on production. → **E (provenance unconfirmed), containment item.** |
-| **CI as a production data-writer** | `.github/workflows/repair-eagle-nova-double-count.yml` runs arbitrary SQL from the repo against **production** through the Supabase Management API on every push to `main` that touches the listed paths (`DRY_RUN=0` on push). It ran successfully three times (2026-09-24 10:37, 10:40, 10:46) and failed once (11:10). This is not a compromise, but it is a **privileged path that makes production mutation depend on a merge**. |
+| **CI as a production data-writer** | the retired ad-hoc repair workflow runs arbitrary SQL from the repo against **production** through the Supabase Management API on every push to `main` that touches the listed paths (`DRY_RUN=0` on push). It ran successfully three times (2026-09-24 10:37, 10:40, 10:46) and failed once (11:10). This is not a compromise, but it is a **privileged path that makes production mutation depend on a merge**. |
 
 **Conclusion:** the evidence **does not support** the suspicion of external compromise. It **does** show uncontrolled, legitimate-actor changes to production schema and data outside the audited pipeline.
 
@@ -132,10 +132,10 @@ Path maps (UI → client → RPC → DB → tables → triggers):
 
 | ID | Finding | Evidence | Effect |
 |---|---|---|---|
-| F-02 | Inventory balances double-counted in production before 09-24 06:58 (unknown start) and **not repaired** except Eagle Nova manure | `20260925000001` header ("10 received, 20 on hand"; "Does NOT rewrite existing balances"); `database-operations.md` §9.6; view `v_inventory_balance_ledger_drift` created for this purpose | Overstated on-hand. WAC was computed on doubled quantities. POS may sell stock that does not exist, while shops that were never double-counted fail with T-3. Balances were changed with **no GL entries** → stock sub-ledger ≠ Inventory GL account. |
+| F-02 | Inventory balances double-counted in production before 09-24 06:58 (unknown start) and **not repaired** except Customer Org A manure | `20260925000001` header ("10 received, 20 on hand"; "Does NOT rewrite existing balances"); `database-operations.md` §9.6; view `v_inventory_balance_ledger_drift` created for this purpose | Overstated on-hand. WAC was computed on doubled quantities. POS may sell stock that does not exist, while shops that were never double-counted fail with T-3. Balances were changed with **no GL entries** → stock sub-ledger ≠ Inventory GL account. |
 | F-03 | `backfill_and_recalculate_inventory` treats every non-deleted invoice as a sale | `20260926000001` L220-266: no `status` / `invoice_type` filter (enum includes `draft`, `void`, `credit_note`). Also inserts `opening_balance` movements to "cover" those phantom sales. Same for expenses (no status filter). | **Reproduced** (§12): 10 → 1. Posts no journals. |
 | F-06 | COGS journal failure is silently swallowed | `20260923000000_post_pos_sale_rpc.sql` L528-542 `exception when others then raise warning … v_cogs_entry := null` | Stock leaves; no COGS/Inventory credit; P&L overstated. Nothing re-attempts it: a replay sees `v_moved = true` and skips the COGS block. |
-| F-07 | Tenant-specific production data rewritten by migration and by CI | `20261010000000_eagle_nova_manure_balance_repair.sql` sets `quantity_on_hand := ledger_quantity` and `average_cost :=` lifetime inbound average for business `93851ac2-…`. Workflow `repair-eagle-nova-double-count.yml` ran with `DRY_RUN=0`. | Balance and WAC overwritten with **no stock movement and no journal**. This contradicts the principle stated in `20260925000001` ("never by rewriting the balance blindly"). Lifetime average ≠ moving average. |
+| F-07 | Tenant-specific production data rewritten by migration and by CI | `20261010000000_eagle_nova_manure_balance_repair.sql` sets `quantity_on_hand := ledger_quantity` and `average_cost :=` lifetime inbound average for business `<CUSTOMER_BUSINESS_ID_A>`. The retired ad-hoc repair workflow ran with `DRY_RUN=0`. | Balance and WAC overwritten with **no stock movement and no journal**. This contradicts the principle stated in `20260925000001` ("never by rewriting the balance blindly"). Lifetime average ≠ moving average. |
 | F-08 | Invoice `amount_paid` can diverge from `sum(invoice_payments)` | T-6. No overpayment guard in `increment_amount_paid`. | Receivables/aging wrong; the invoice can stay "sent" while fully paid. |
 | F-09 | Orphan invoice headers without lines | T-5 | A header with totals but no lines; the number is consumed. A keyed retry returns the orphan as success. |
 | F-10 | `post_pos_sale` trusts client-computed `subtotal`, `discount_amount`, `vat_amount`, `total_amount`, `functional_amount` and line `unit_price`. It verifies only tenders = total. | `20260930000001` L150-185 / `…p5a…` | The journal is built from these values (§7). If `total ≠ subtotal + VAT`, the entry is either unbalanced (rejected, if a balance check exists; see G-6) or wrong. `line_total` is not reconciled to `subtotal` on the server. |
@@ -151,7 +151,7 @@ Checks that were **not** possible without DB access: duplicate invoices/payments
 | POS totals / VAT / discount | `posService` computes | accepted as given (only tender sum is checked, ±0.01) | invoice columns + journal lines from invoice columns | **No server recomputation.** A client rounding error or bug is persisted and journalled. |
 | POS stock cost shown | `weightedAverageCost(rows)` of the shop location, else `purchase_price` | COGS uses `inventory_balances.average_cost` at `_ledgr_stock_location` (may be the default warehouse if the branch has no location) | movement `unit_cost` | Different location or fallback → UI margin ≠ booked COGS. If COGS fails → booked COGS = 0 (F-06). |
 | POS on-hand shown | `locations.find(l => l.branch_id === branchId)` (first match, no ordering) | `_ledgr_stock_location` (ordered/`is_active`) | `inventory_balances` | Can target different rows when a branch has more than one location. |
-| WAC | n/a | R06 writer: moving average on costed inbound only | `average_cost` | Eagle Nova repair uses a *lifetime* inbound average (F-07). Backfill costs sales at the inbound average **up to the sale date**, while the balance keeps a moving average → valuation drift. |
+| WAC | n/a | R06 writer: moving average on costed inbound only | `average_cost` | Customer Org A repair uses a *lifetime* inbound average (F-07). Backfill costs sales at the inbound average **up to the sale date**, while the balance keeps a moving average → valuation drift. |
 | Payment status | `paymentStatusFromAmounts(total, amount_paid)` then client `UPDATE` | `increment_amount_paid` | `amount_paid`, `status` | Three non-atomic steps (F-08). |
 | Warehouse duplicate repair | heuristic grouping in `findDuplicateWarehouseReceiptCandidates` (2-minute window) | n/a | compensating negative movements + draft GRNI reversal | Heuristic, so false positives are possible; the journal is posted as `status: 'draft'` and may not hit reports. |
 
@@ -312,7 +312,7 @@ No DB connection was available. Run these **read-only** against a production sna
 
 1. **Snapshot first:** take a PITR marker or logical dump of `inventory_balances`, `stock_movements`, `journal_entries`/`journal_lines`, `invoices`, `invoice_payments`, and `supabase_migrations.schema_migrations`. Preserve GitHub Actions run 36046611959/36047092221/36174971354 artifacts and the repair-workflow runs.
 2. **Freeze the "Reconcile stock levels" button** (F-03) and the duplicate-receipt repair action until reviewed. *PROPOSED REMEDIATION — NOT AUTHORIZED.*
-3. **Disable the push trigger** on `repair-eagle-nova-double-count.yml`, and review who holds `SUPABASE_ACCESS_TOKEN`. *NOT AUTHORIZED.*
+3. **Disable the push trigger** on the retired ad-hoc repair workflow, and review who holds `SUPABASE_ACCESS_TOKEN`. *NOT AUTHORIZED.*
 4. **Restrict the AI assistant** for assigned-scope roles until S-1 is fixed. *NOT AUTHORIZED.*
 5. **Pause further production deploys** until the Vercel quota/project question (E-7) is settled, so DB and frontend can't diverge again. *NOT AUTHORIZED.*
 6. Communicate to affected tenants that stock figures from before 2026-09-24 07:00 UTC may be overstated.
@@ -349,7 +349,7 @@ No DB connection was available. Run these **read-only** against a production sna
 - `src/dal/repositories/InvoiceRepository.ts` (`createWithLines`, `recordPayment`), `ExpenseRepository.ts` (`recordPayment`)
 - `src/dal/repositories/InventoryRepository.ts`, `src/services/inventoryJournalService.ts`
 - `vite.config.ts` (workbox `runtimeCaching`), `src/offline/registerServiceWorker.ts`, `src/lib/supabase.ts` (timeouts)
-- `.github/workflows/deploy.yml`, `.github/workflows/repair-eagle-nova-double-count.yml`, `scripts/ci/supabase-link-and-push.sh`, `scripts/database/run-support-sql-via-api.sh`, `scripts/repair-eagle-nova-double-count.sql`
+- `.github/workflows/deploy.yml`, `scripts/ci/supabase-link-and-push.sh`, `scripts/database/run-support-sql-via-api.sh`, `scripts/repair-eagle-nova-double-count.sql` (scrubbed)
 - Production-only (out-of-band): `trg_stock_immutable`, the former `trg_update_inventory_balance`
 
 ## 21. Do the audited security boundaries remain intact?

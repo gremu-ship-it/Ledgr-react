@@ -1014,8 +1014,8 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
 
       // DUPLICATE GUARD. A bill that repeats an earlier one — same supplier,
       // same money, same document date, same goods — is how a reversed
-      // purchase silently comes back as a second expense (EXP-0478 reversed,
-      // then EXP-0490 re-entered identically and back-dated to its date).
+      // purchase silently comes back as a second expense (an earlier bill reversed,
+      // then a replacement bill re-entered identically and back-dated to its date).
       // Warn rather than block: two identical loads in a day is a real
       // purchase, so the user decides, but it can no longer happen silently.
       const duplicates = await repos.expense.findPossibleDuplicates(businessId, {

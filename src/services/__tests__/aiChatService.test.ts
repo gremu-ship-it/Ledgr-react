@@ -173,10 +173,10 @@ describe('sendAiChatMessage', () => {
   it('uses live ledger context when the Edge Function fails instead of returning a generic menu', async () => {
     aiApi.invoke.mockResolvedValue({ data: null, error: new Error('not configured') });
     const liveContext = {
-      companyName: 'Eagle Nova Horizon Holdings Ltd. Co.',
+      companyName: 'Customer Org A',
       data: {
         generated_at: '2026-12-01T00:00:00Z',
-        company: { id: 'business-1', name: 'Eagle Nova Horizon Holdings Ltd. Co.', currency: 'MWK', vat_registered: true, financial_year_start: '01-01' },
+        company: { id: 'business-1', name: 'Customer Org A', currency: 'MWK', vat_registered: true, financial_year_start: '01-01' },
         kpis: {
           period_start: '2026-12-01',
           period_end: '2026-12-31',
@@ -208,11 +208,11 @@ describe('sendAiChatMessage', () => {
 
     const reply = await sendAiChatMessage(
       [userMessage('can you conduct financial analysis of my business')],
-      { ...context, businessName: 'Eagle Nova Horizon Holdings Ltd. Co.' },
+      { ...context, businessName: 'Customer Org A' },
       { liveContext },
     );
 
-    expect(reply.content).toContain('Financial Analysis — Eagle Nova Horizon Holdings Ltd. Co.');
+    expect(reply.content).toContain('Financial Analysis — Customer Org A');
     expect(reply.content).toContain('MK 25,000,000');
     expect(reply.content).toContain('Shire Builders');
     expect(reply.content).not.toContain('Feel free to ask a specific question or choose one of the suggestion chips below');

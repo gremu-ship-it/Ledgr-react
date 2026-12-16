@@ -41,7 +41,7 @@ function makeClient(rows: Row[]) {
 
 const bill = (overrides: Row = {}): Row => ({
   id: 'bill-1',
-  expense_number: 'EXP-0478',
+  expense_number: 'BILL-0001',
   status: 'draft',
   due_date: '2026-11-30',
   expense_date: '2026-11-16',

@@ -42,7 +42,7 @@ export interface StockReversalResult {
  * was overstated by the voided purchase, and the warehouse reconciliation
  * panel had to be used to paper over it by hand.
  *
- * Production evidence: EXP-0478 brought in 1,100 bags at Head Office, was
+ * Production evidence: a voided purchase brought in 1,100 bags at Head Office, was
  * voided the same week, and the receipt stayed behind — it had to be cleaned
  * up manually with an `adjustment_out` four days later.
  *

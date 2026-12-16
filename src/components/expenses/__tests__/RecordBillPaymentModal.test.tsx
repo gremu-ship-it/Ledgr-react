@@ -42,7 +42,7 @@ import { RecordBillPaymentModal } from '../RecordBillPaymentModal';
 const bill = {
   id: 'bill-1',
   business_id: 'business-1',
-  expense_number: 'EXP-0478',
+  expense_number: 'BILL-0001',
   status: 'approved',
   currency: 'MWK',
   original_currency: null,

@@ -21,7 +21,7 @@ vi.mock('react-i18next', () => ({
 const businessId = 'business-1';
 const branches = [
   { id: 'branch-ho', name: 'Head Office', code: 'HO' },
-  { id: 'branch-a49', name: 'Area 49', code: 'A49' },
+  { id: 'branch-b2', name: 'Branch B', code: 'BRB' },
 ];
 const departments = [
   { id: 'dept-sales', name: 'Sales & Marketing' },
@@ -32,7 +32,7 @@ function membership(overrides: Record<string, unknown> = {}) {
   return {
     role: 'owner',
     branch_id: null,
-    business: { id: businessId, name: 'Eagle Nova', base_currency: 'MWK' },
+    business: { id: businessId, name: 'Customer Org A', base_currency: 'MWK' },
     ...overrides,
   };
 }
@@ -94,12 +94,12 @@ describe('CORE-010 — branch and department on the employee pages', () => {
     fireEvent.change(screen.getByLabelText(/payroll.firstName/), { target: { value: 'Grace' } });
     fireEvent.change(screen.getByLabelText(/payroll.lastName/), { target: { value: 'Moyo' } });
     fireEvent.change(screen.getByLabelText(/payroll.grossSalary/), { target: { value: '250000' } });
-    fireEvent.change(branchSelect, { target: { value: 'branch-a49' } });
+    fireEvent.change(branchSelect, { target: { value: 'branch-b2' } });
     fireEvent.change(screen.getByLabelText('payroll.departmentSelect'), { target: { value: 'dept-sales' } });
     fireEvent.click(screen.getByRole('button', { name: 'payroll.saveEmployee' }));
 
     await waitFor(() => expect(createEmployee).toHaveBeenCalledWith(businessId, expect.objectContaining({
-      branch_id: 'branch-a49',
+      branch_id: 'branch-b2',
       department_id: 'dept-sales',
     })));
   });
@@ -159,12 +159,12 @@ describe('CORE-010 — branch and department on the employee pages', () => {
     // The edit form arrives carrying the employee's current attribution.
     await waitFor(() => expect(branchSelect.value).toBe('branch-ho'));
     expect((screen.getByLabelText('payroll.departmentSelect') as HTMLSelectElement).value).toBe('dept-fin');
-    fireEvent.change(branchSelect, { target: { value: 'branch-a49' } });
+    fireEvent.change(branchSelect, { target: { value: 'branch-b2' } });
     fireEvent.change(screen.getByLabelText('payroll.departmentSelect'), { target: { value: 'dept-sales' } });
     fireEvent.click(screen.getByRole('button', { name: /payroll.saveChanges/ }));
 
     await waitFor(() => expect(updateEmployee).toHaveBeenCalledWith(businessId, 'employee-1', expect.objectContaining({
-      branch_id: 'branch-a49',
+      branch_id: 'branch-b2',
       department_id: 'dept-sales',
     })));
   });
@@ -261,11 +261,11 @@ describe('CORE-010 — branch and department on the employee pages', () => {
     const rawEmployees = [
       { id: 'employee-1', first_name: 'Aisha', last_name: 'Banda', employee_number: 'EMP-001', status: 'active', branch_id: 'branch-ho', department_id: 'dept-fin', gross_salary: 180000 },
       { id: 'employee-2', first_name: 'Peter', last_name: 'Phiri', employee_number: 'EMP-002', status: 'active', branch_id: null, department_id: null, gross_salary: 220000 },
-      { id: 'employee-3', first_name: 'Chisomo', last_name: 'Mwale', employee_number: 'EMP-003', status: 'active', branch_id: 'branch-a49', department_id: 'dept-sales', gross_salary: 240000 },
+      { id: 'employee-3', first_name: 'Chisomo', last_name: 'Mwale', employee_number: 'EMP-003', status: 'active', branch_id: 'branch-b2', department_id: 'dept-sales', gross_salary: 240000 },
     ];
     const branchDirectory = new Map([
       ['branch-ho', { id: 'branch-ho', name: 'Head Office' }],
-      ['branch-a49', { id: 'branch-a49', name: 'Area 49' }],
+      ['branch-b2', { id: 'branch-b2', name: 'Branch B' }],
     ]);
     const departmentDirectory = new Map([
       ['dept-fin', { id: 'dept-fin', name: 'Finance', cost_centre: 'FIN-01' }],
@@ -369,7 +369,7 @@ describe('CORE-010 — branch and department on the employee pages', () => {
     expect(branchSelect.disabled).toBe(true);
     expect(branchSelect.value).toBe('branch-ho');
     expect(branchSelect.textContent).toContain('Head Office');
-    expect(branchSelect.textContent).not.toContain('Area 49');
+    expect(branchSelect.textContent).not.toContain('Branch B');
     expect(branchSelect.textContent).not.toContain('payroll.allBranches');
     expect(branchSelect.textContent).not.toContain('payroll.unassignedBranch');
     expect(getEmployees).toHaveBeenCalledWith(businessId, expect.objectContaining({ branchId: 'branch-ho' }));
@@ -387,7 +387,7 @@ describe('CORE-010 — branch and department on the employee pages', () => {
     const ownerSelect = screen.getByLabelText('payroll.branch') as HTMLSelectElement;
     await waitFor(() => expect(ownerSelect.querySelectorAll('option').length).toBeGreaterThan(1));
     expect(ownerSelect.disabled).toBe(false);
-    expect(ownerSelect.textContent).toContain('Area 49');
+    expect(ownerSelect.textContent).toContain('Branch B');
     expect(ownerSelect.textContent).toContain('payroll.allBranches');
     expect(getEmployees).toHaveBeenCalledWith(businessId, expect.objectContaining({ branchId: undefined }));
   });
@@ -402,7 +402,7 @@ describe('CORE-010 — branch and department on the employee pages', () => {
     fireEvent.change(screen.getByLabelText(/payroll.lastName/), { target: { value: 'Moyo' } });
     fireEvent.change(screen.getByLabelText(/payroll.employeeNumber/), { target: { value: '  EMP-099  ' } });
     fireEvent.change(screen.getByLabelText(/payroll.grossSalary/), { target: { value: '250000' } });
-    fireEvent.change(await screen.findByLabelText('payroll.branch'), { target: { value: 'branch-a49' } });
+    fireEvent.change(await screen.findByLabelText('payroll.branch'), { target: { value: 'branch-b2' } });
     fireEvent.click(screen.getByRole('button', { name: 'payroll.saveEmployee' }));
 
     expect((await screen.findByRole('alert')).textContent).toBe('payroll.employeeNumberDuplicate');
@@ -486,7 +486,7 @@ describe('CORE-010 — the pay-run screen names the employees that block a run',
 
   it('shows a stored employment_type the form does not offer, and keeps it on save', async () => {
     vi.spyOn(repos.payrollFullCycle, 'getEmployee').mockResolvedValue({
-      id: 'employee-part', first_name: 'Part', last_name: 'Timer', employee_number: 'ENHHL-015',
+      id: 'employee-part', first_name: 'Part', last_name: 'Timer', employee_number: 'EMP-015',
       status: 'suspended', is_active: false, gross_salary: 300000, pay_frequency: 'monthly',
       hire_date: '2024-03-01', employment_type: 'part_time', payment_method: 'cash',
       branch_id: 'branch-ho', department_id: null, contracts: [], components: [],

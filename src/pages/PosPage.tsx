@@ -82,12 +82,12 @@ export function PosPage() {
   // not exist (posService rejects the sale with a clear message instead).
   const businessId = currentBusiness?.business?.id || '';
   // A till with no branch posts every sale against the default warehouse, so
-  // Airwing and Area 49 stock never moved when those shops sold. The cashier's
+  // branch stock never moved when retail shops sold. The cashier's
   // assigned branch wins; otherwise they pick the shop in the header.
   const [branchId, setBranchId] = useState<string | null>(null);
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
   // A membership with a shop is the till. Don't offer a switch — that is how
-  // an Airwing sale was posted against the default warehouse.
+  // a branch sale was posted against the default warehouse.
   const [assignedBranchId, setAssignedBranchId] = useState<string | null>(null);
   const assignedBranchRef = useRef<string | null>(null);
   const branchTouched = useRef(false);

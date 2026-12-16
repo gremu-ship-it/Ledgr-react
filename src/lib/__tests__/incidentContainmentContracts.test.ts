@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 /**
  * IC 2026-09-25 — static contracts for the containment changes that live in
@@ -9,25 +9,8 @@ import { readFileSync } from 'node:fs';
 const read = (p: string) => readFileSync(p, 'utf8');
 
 describe('P1 repair workflow gate', () => {
-  const wf = read('.github/workflows/repair-eagle-nova-double-count.yml');
-  const onBlock = wf.slice(wf.indexOf('\non:'), wf.indexOf('\npermissions:'));
-  it('has no automatic (push / schedule / pull_request) trigger', () => {
-    expect(onBlock).not.toMatch(/^\s{2}push:/m);
-    expect(onBlock).not.toMatch(/^\s{2}schedule:/m);
-    expect(onBlock).not.toMatch(/^\s{2}pull_request/m);
-    expect(onBlock).toMatch(/^\s{2}workflow_dispatch:/m);
-  });
-  it('requires main, the repository owner, the enable variable and the confirmation phrase', () => {
-    expect(wf).toContain("github.ref == 'refs/heads/main'");
-    expect(wf).toContain('github.actor == github.repository_owner');
-    expect(wf).toContain("vars.LEDGR_REPAIR_WORKFLOW_ENABLED == 'true'");
-    expect(wf).toContain("inputs.confirm == 'I AM THE OWNER AND APPROVE A PRODUCTION DATA REPAIR'");
-  });
-  it('is a dry run unless dry_run=false is chosen explicitly, and never checks out an arbitrary ref', () => {
-    expect(wf).toContain("DRY_RUN: ${{ inputs.dry_run == 'false' && '0' || '1' }}");
-    expect(wf).not.toMatch(/inputs\.ref/);
-  });
-  it('keeps the repair scripts (evidence preserved)', () => {
+  it('retires the ad-hoc repair workflow once the data repair is complete while keeping the scrubbed script', () => {
+    expect(existsSync('.github/workflows/repair-eagle-nova-double-count.yml')).toBe(false);
     expect(read('scripts/repair-eagle-nova-double-count.sql').length).toBeGreaterThan(0);
   });
 });

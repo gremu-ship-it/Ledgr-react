@@ -96,7 +96,7 @@ SQL
 ```sql
 -- Which balance writers/triggers are actually live on production (single-writer, 20261009000000)?
 select tgname, tgenabled, pg_get_triggerdef(oid) from pg_trigger where tgrelid in ('public.stock_movements'::regclass,'public.inventory_balances'::regclass) and not tgisinternal;
--- Was 20261010000000 (Eagle Nova data repair) applied, and when?
+-- Was 20261010000000 (Customer Org A data repair) applied, and when?
 select version, name, statements is not null has_statements from supabase_migrations.schema_migrations where version >= '20260924000000' order by version;
 -- Migration versions on production that are NOT in the repository: compare with `ls supabase/migrations`.
 ```
@@ -126,7 +126,7 @@ Also export the **Dashboard → Settings → Audit logs** (organisation audit tr
 
 ```bash
 R=gremu-ship-it/Ledgr-react
-gh run list -R $R --workflow repair-eagle-nova-double-count.yml --limit 100 --json databaseId,headSha,event,status,conclusion,createdAt,actor > gh/repair_runs.json
+gh run list -R $R --workflow <RETIRED_REPAIR_WORKFLOW> --limit 100 --json databaseId,headSha,event,status,conclusion,createdAt,actor > gh/repair_runs.json
 gh run list -R $R --workflow deploy.yml --limit 100 --json databaseId,headSha,event,status,conclusion,createdAt > gh/deploy_runs.json
 for id in $(jq -r '.[].databaseId' gh/repair_runs.json gh/deploy_runs.json); do
   gh api repos/$R/actions/runs/$id/jobs > gh/jobs_$id.json

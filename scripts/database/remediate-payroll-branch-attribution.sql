@@ -1,8 +1,8 @@
 -- ============================================================================
--- Payroll branch attribution remediation — Eagle Nova Horizon Holdings Ltd.
+-- Payroll branch attribution remediation — Customer Org A
 --
 -- Target: production project hsuhuvuxfuufrlejsatw
--- Tenant: 93851ac2-73ac-4241-b462-ec8d9d663f8b
+-- Tenant: 00000000-0000-4000-8000-000000000001 (replace with target business UUID)
 --
 -- WHAT THIS DOES
 --   Splits existing posted payroll journal lines that have branch_id = NULL
@@ -65,10 +65,10 @@ declare
 begin
   select id into v_business_id
   from public.businesses
-  where id = '93851ac2-73ac-4241-b462-ec8d9d663f8b'
+  where id = '00000000-0000-4000-8000-000000000001'
     and deleted_at is null;
   if v_business_id is null then
-    raise exception 'Eagle Nova Horizon Holdings Ltd. was not found.';
+    raise exception 'Target business was not found.';
   end if;
 
   select a.id into v_pension_payable_id
@@ -441,7 +441,7 @@ select je.entry_number, jl.line_number, jl.description, jl.amount_base
 from public.journal_lines jl
 join public.journal_entries je on je.id = jl.journal_entry_id
 join public.accounts a on a.id = jl.account_id
-where je.business_id = '93851ac2-73ac-4241-b462-ec8d9d663f8b'
+where je.business_id = '00000000-0000-4000-8000-000000000001'
   and je.source_type in ('payroll', 'payroll_run')
   and je.status = 'posted'
   and jl.branch_id is null
@@ -452,7 +452,7 @@ select je.entry_number, jl.line_number, jl.description, a.code, a.account_type
 from public.journal_lines jl
 join public.journal_entries je on je.id = jl.journal_entry_id
 join public.accounts a on a.id = jl.account_id
-where je.business_id = '93851ac2-73ac-4241-b462-ec8d9d663f8b'
+where je.business_id = '00000000-0000-4000-8000-000000000001'
   and je.source_type in ('payroll', 'payroll_run')
   and je.status = 'posted'
   and jl.description like 'Pension payable (employer + employee)%'

@@ -164,7 +164,7 @@ beforeEach(() => {
   useAppStore.setState({
     currentBusiness: {
       role: 'owner',
-      business: { id: BUSINESS_ID, name: 'Hisco Construction', base_currency: 'MWK' },
+      business: { id: BUSINESS_ID, name: 'Customer Construction Co.', base_currency: 'MWK' },
     },
   } as never);
 

@@ -181,7 +181,7 @@ beforeEach(() => {
   useAppStore.setState({
     currentBusiness: {
       role: 'owner',
-      business: { id: BUSINESS_ID, name: 'Hisco Construction', base_currency: 'MWK' },
+      business: { id: BUSINESS_ID, name: 'Customer Construction Co.', base_currency: 'MWK' },
     },
   } as never);
 
@@ -202,7 +202,7 @@ beforeEach(() => {
   account.findBySubtype.mockResolvedValue([]);
   account.findPostingAccounts.mockResolvedValue([]);
   account.findByCode.mockResolvedValue(null);
-  businessRepo.findById.mockResolvedValue({ id: BUSINESS_ID, name: 'Hisco Construction' });
+  businessRepo.findById.mockResolvedValue({ id: BUSINESS_ID, name: 'Customer Construction Co.' });
   businessRepo.getSettings.mockResolvedValue(null);
   businessRepo.reserveNextExpenseNumber.mockResolvedValue('BILL-0001');
   expense.findByBusiness.mockResolvedValue([]);
@@ -342,7 +342,7 @@ describe('Supplier bill — list content', () => {
 
   /**
    * The second cause of the report, verified against live data: several tenants
-   * have no product rows at all — `Hisco Construction` and `Demo Construction`
+   * have no product rows at all — `Customer Construction Co.` and `Demo Construction`
    * among them. The picker then renders a lone "Select item…" and looks broken,
    * so it must say what is actually wrong and where to fix it.
    */

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 /**
  * Guards the idempotency key on the reconciliation adjustment.
  *
- * THE BUG (found 2026-12-01, Eagle Nova Horizon)
+ * THE BUG (found 2026-12-01, production incident)
  * `postInventoryReconciliationAdjustment` posted the variance it had just
  * measured, but nothing identified the entry: `source_id` is null and the
  * entry number is timestamped, so two identical posts were two distinct
