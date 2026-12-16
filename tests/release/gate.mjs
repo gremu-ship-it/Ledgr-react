@@ -59,5 +59,6 @@ export const suites = {
   'payroll-branch-attribution-roundtrip.test.ts': 'payroll-branch-attribution-roundtrip.json',
   'payroll-cost-centre-tieout.test.ts': 'payroll-cost-centre-tieout.json',
   'payroll-rls.test.ts': 'payroll-rls.json',
+  'payroll-command-gates.test.ts': 'payroll-command-gates.json',
   'trial-balance-report.test.ts': 'trial-balance-report.json',
 };

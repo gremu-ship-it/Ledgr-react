@@ -27,41 +27,79 @@ into `getEmployees`. `owner`, `admin`, `accountant`, and unbounded
 
 ## B-15 — Branch-bound `payroll_manager` RLS across payroll tables (`can_view_payroll`)
 
-**Status:** proposed · **Found:** 2026-12-06 · **Severity:** medium (P2 — owner decision required, no fix in PR #451)
+**Status:** done · **Found:** 2026-12-06 · **Severity:** medium (P2 — owner decision required, no fix in PR #451)
 **Observed in:** `supabase/migrations/20261208000001_payroll_permission_tiers.sql` and `supabase/migrations/20260728000009_role_aware_user_has_role.sql`.
+**Resolved in:** `supabase/migrations/20270228000000_employee_branch_isolation_rls.sql` and `supabase/migrations/20270228000001_employee_branch_command_gates.sql` (evidence: `tests/release/payroll-rls.test.ts` PAYROLL.RLS.BRANCH-* records and the static contracts `src/lib/__tests__/payrollBranchIsolationMigration.test.ts` and `src/lib/__tests__/payrollCommandGatesMigration.test.ts`).
 
-**What happens:** The `SELECT` policies on `pay_runs`, `pay_run_lines`,
-`pay_run_component_details`, and `employees` rely solely on
+**What happened:** The `SELECT` policies on `pay_runs`, `pay_run_lines`,
+`pay_run_component_details`, and `employees` relied solely on
 `public.can_view_payroll(business_id)`, which checks `role IN ('owner', 'admin',
 'accountant', 'payroll_manager')` and `is_active = true` without checking
 `business_users.branch_id`. Unlike `branches` and `departments` (which enforce
-`can_access_branch`), a branch-bound `payroll_manager` can read rows belonging
-to other branches across those four payroll tables at the RLS layer.
+`can_access_branch`), a branch-bound `payroll_manager` could read rows belonging
+to other branches across those payroll tables at the RLS layer.
 (`CostCentreReportPage` pushes the branch filter in its query for a branch-bound
 `payroll_manager`, so other branches' lines do not reach that screen, but RLS
-itself does not yet enforce it across payroll tables.)
+itself did not enforce it.)
 
-**Proposed rule for owner decision:** Enforce branch isolation in RLS so that
-a `payroll_manager` with a non-null `business_users.branch_id` reads (and
-operates on) only employees, `pay_run_lines`, `pay_run_component_details`, and
-branch-relevant `pay_runs` data for that assigned branch, while `owner`,
-`admin`, and `accountant` remain organisation-wide even if `branch_id` is set.
-(Pay-run creation/calculation/posting semantics for single-branch
-`payroll_manager` users—e.g. whether a branch-bound `payroll_manager` can run a
-whole-organisation pay run or only branch-scoped runs—must also be settled
-alongside the RLS rule.)
+**Resolution — RLS (`20270228000000_employee_branch_isolation_rls.sql`):**
+composes the existing DEC-03 predicate
+`public.can_access_branch(business_id, branch_id)` with the payroll tier on
+every branch-attributed table, through four new STABLE SECURITY DEFINER helpers
+(`can_access_payroll_employee`, `can_access_payroll_line`,
+`can_access_payroll_run`, `can_access_payroll_legacy_run`) that derive the
+branch from the owning employee (`employees` uses the column directly;
+`pay_run_component_details` goes through `pay_run_lines`). All twelve
+branch-attributed tables get four `TO authenticated` policies
+(`{table}_payroll_read/insert/update/delete`); the SELECT/INSERT/UPDATE
+predicates AND the payroll tier with the branch predicate, the DELETE stays
+`can_admin_business_data`.
 
-**Other payroll pages affected:**
-- `EmployeeListPage.tsx` (`/payroll/employees`) — lists `employees` (already scopes branch filter and query to `currentBusiness.branch_id` for a branch-bound `payroll_manager`)
-- `EmployeeNewPage.tsx` (`/payroll/employees/new`) — creates `employees` (already locks branch selector when `currentBusiness.branch_id` is set)
-- `EmployeeDetailPage.tsx` (`/payroll/employees/:id`) — reads/updates `employees`, `employee_contracts`, `employee_pay_components` (already locks branch selector)
-- `PayRunListPage.tsx` (`/payroll/pay-runs`) — lists `pay_runs` (and historical `payroll_runs`)
-- `PayRunNewPage.tsx` (`/payroll/pay-runs/new`) — reads `employees` missing branches (`getEmployeesMissingBranch`) and triggers `calculate_pay_run`
-- `PayRunDetailPage.tsx` (`/payroll/pay-runs/:id`) — reads `pay_runs`, `pay_run_lines`, `pay_run_component_details`, and `employees` (payslips, posting, reversal, journal modal)
-- `LeaveRequestsPage.tsx` (`/payroll/leave`) — reads `leave_requests`, `leave_balances`, and `employees`
-*(Note: `TaxConfigPage.tsx` `/payroll/tax-config` only manages business-wide `tax_bands`.)*
+**Header rule (settled):** a `pay_runs` / `payroll_runs` header is readable or
+updatable only when the caller has NO branch restriction
+(`can_access_branch(business_id, NULL)` — owner/admin/accountant, or an
+unbranched `payroll_manager`) or when the header has at least one line and
+EVERY line belongs to an employee in the caller's branch. A line-less header is
+visible only to an unbound caller; a mixed-branch run (any foreign line) is
+hidden from a bound manager and therefore cannot be approved or extended by
+one. Inserting a header is limited to unbound payroll writers
+(`can_write_payroll(business_id) AND can_access_branch(business_id, NULL)`), so
+a bound manager's direct or offline-sync `payroll_runs` / `pay_runs` insert is
+a plain RLS 42501. Line writes also require the header to be in the caller's
+scope, so a bound manager cannot graft their employee onto another branch's
+run. `pay_components`, `tax_bands` and `leave_types` have no branch dimension
+and keep the business-wide tier; the four legacy tables (`employee_allowances`,
+`employee_deductions`, `payroll_runs`, `payroll_employee_lines`) and
+`paye_bands` move from `{public}`-role policies to `{authenticated}` with their
+predicates unchanged. Table privileges are aligned across all sixteen tables
+(`authenticated` S/I/U/D, `anon`/PUBLIC nothing, `service_role` ALL), which is
+also what first makes the legacy tables exercisable in the repository replay.
+Behaviour by role: `owner`, `admin` and `accountant` remain org-wide even with
+a `branch_id` (DEC-03); a `payroll_manager` with `branch_id IS NULL` keeps
+legacy org-wide scope; a branch-bound `payroll_manager` reaches only rows
+attributed to that branch and never an unassigned (`branch_id IS NULL`) row.
 
----
+**Resolution — command gates (`20270228000001_employee_branch_command_gates.sql`):**
+the six payroll/leave commands are redefined verbatim except for their gate.
+`can_write_business_data` itself is unchanged (still excludes
+`payroll_manager`); each command replaces it with the B-15 role matrix:
+
+| command | roles |
+| --- | --- |
+| `calculate_pay_run`, `accrue_leave` | owner, admin, accountant, or an unbranched `payroll_manager` |
+| `post_pay_run`, `reverse_pay_run` | owner, admin, accountant only |
+| `submit_leave_request`, `approve_leave_request` | owner, admin, accountant, or a `payroll_manager` inside branch scope (`can_access_branch` on the employee's branch) |
+
+The three id-only commands (`post_pay_run`, `reverse_pay_run`,
+`approve_leave_request`) resolve authority through the target row's business
+BEFORE reading or locking it, so a missing row and a forbidden row both answer
+42501 (no P0002-versus-42501 oracle). Every refusal raises 42501 before any
+INSERT/UPDATE/DELETE, so a refused command mutates nothing. Grants are restated
+(`authenticated`, `service_role`; never `anon`/PUBLIC). UI note: 42501 is not
+in `operatorMessage`'s refusal codes, so a payroll-screen refusal shows the
+generic "failed with reference" sentence rather than the server sentence —
+same as the existing `reverse_invoice_payment` / `void_invoice` 42501 authority
+refusals.
 
 ## B-14 — Per-period / multi-run view on the cost-centre payroll report
 
