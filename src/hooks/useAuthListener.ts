@@ -30,9 +30,8 @@ let lastHydratedUserId: string | null = null;
  * time the authenticated user changes (sign-out, sign-in as a different
  * account, session recovery for another user) so stale data from the
  * previous account can never leak onto the new user's screen — a bug
- * where signing in as gremu.consultancy showed "Nthanda" (the previous
- * user's business) was traced to a leftover businesses array + RQ cache
- * surviving across a same-tab account switch.
+ * where signing in as Account B showed Account A's business was traced to a
+ * leftover businesses array + RQ cache surviving across a same-tab account switch.
  */
 function purgeAllUserData(): void {
   try {

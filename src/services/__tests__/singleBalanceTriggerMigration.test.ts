@@ -18,9 +18,10 @@ const sql = readFileSync(
   'utf8',
 );
 
-describe('20261010000000 Eagle Nova manure balance repair', () => {
-  it('repairs only Eagle Nova manure, and only the drifts the 24 Sep snapshot explained', () => {
-    expect(sql).toContain("'93851ac2-73ac-4241-b462-ec8d9d663f8b'");
+describe('20261010000000 tenant manure balance repair', () => {
+  it('repairs only the target tenant manure, and only the drifts the 24 Sep snapshot explained', () => {
+    expect(sql).toMatch(/v_business\s+uuid\s*:=\s*'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'/i);
+    expect(sql).toContain('where d.business_id = v_business');
     expect(sql).toContain("pr.name ilike '%manure%'");
     expect(sql).toContain('d.difference < 0');
     expect(sql).toContain("il.name ilike '%area%49%' and d.difference > 0");

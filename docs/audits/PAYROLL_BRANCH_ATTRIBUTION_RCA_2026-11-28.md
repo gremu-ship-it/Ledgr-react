@@ -1,6 +1,6 @@
 # Payroll not appearing under branches — root-cause analysis
 
-**Tenant:** Eagle Nova Horizon Holdings Ltd. (`93851ac2-73ac-4241-b462-ec8d9d663f8b`)
+**Tenant:** Customer Org A (`<CUSTOMER_BUSINESS_ID_A>`)
 **Environment:** production `hsuhuvuxfuufrlejsatw`
 **Report:** Reports → Branch Performance, November 2026
 **Date:** 2026-11-28
@@ -24,13 +24,13 @@ moves branch expenses to a parent entity.
 
 | Fact | Value |
 |---|---|
-| Pay run | `8aba42a0-d5fa-44ff-bf5d-068a2eab8a19`, period ending 2026-11-30, status `posted` |
-| Journal entry | `b0c995c4-c9b8-49a2-8c45-282a4699120e`, status `posted`, source `payroll` |
+| Pay run | `<PAY_RUN_ID>`, period ending 2026-11-30, status `posted` |
+| Journal entry | `<JOURNAL_ENTRY_ID>`, status `posted`, source `payroll` |
 | Lines | 6, all `branch_id = NULL`, all `department_id = NULL` |
 | Debits | 6110 Basic Salaries 1,988,833.33; 6112 Employer Pension 198,883.33 |
 | Credits | 2132 Pension Payable 99,441.67 (employee) + 198,883.33 (employer); 2122 PAYE 126,000.00; 1121 Bank 1,763,391.66 |
 | Employees in run | 14; **14/14 have a branch and department** |
-| Legacy employee finding | ENHHL-009 (Rahim Imran, terminated) had no branch; his July share was also unassigned |
+| Legacy employee finding | EMP-0009 (Former Employee, terminated) had no branch; his July share was also unassigned |
 | Report result before remediation | MWK 2,187,716.66 operating expense under "Unassigned transactions" |
 | Report result after remediation | MWK 0 under Unassigned for payroll; 2,187,716.66 allocated across 12 branches |
 
@@ -65,11 +65,11 @@ Cr 99,441.67 + 126,000.00 + 198,883.33 + 1,763,391.66 = 2,187,716.66
 ### 4.1 Employees missing `branch_id` — real for a legacy employee, now blocked
 
 All 14 employees in the November run have a branch, so this is not the cause of
-the November symptom. It did affect the July 2026 legacy run: **ENHHL-009
-(Rahim Imran)** was terminated on 2026-11-08 with `branch_id = NULL`. His July
+the November symptom. It did affect the July 2026 legacy run: **EMP-0009
+(Former Employee)** was terminated on 2026-11-08 with `branch_id = NULL`. His July
 gross, PAYE, pension and net pay shares were therefore unassignable. His job
-title, `Sales Person-Six Miles Shop`, and the other Six Miles sales staff
-identify the branch; the remediation assigned him to Six Miles / Sales &
+title, `Sales Person - Branch L`, and the other Branch L sales staff
+identify the branch; the remediation assigned him to Branch L / Sales &
 Marketing (see §6.1). The new validation rejects such a run at calculation and
 posting time (see §5).
 
@@ -186,16 +186,14 @@ The remediation was applied in one transaction and verified:
 | JNL-20261130-001412 | 2026-11-30 | 72 | 0 | 0.00 |
 
 All posted payroll entries for this tenant now have a branch on every line. The
-November Branch Performance expense is allocated across Airwing, Area 49,
-Chigwiri, Dowa Turn Off, Head Office, Kameza Round About, Kamwendo, Kawale,
-Mpingu, Nakuwawa, Nsungwi and Six Miles; no payroll remains in Unassigned.
-ENHHL-009 was assigned to Six Miles / Sales & Marketing, and
+November Branch Performance expense is allocated across Branch A, Branch B, Branch C, Branch D, Head Office, Branch F, Branch G, Branch H, Branch I, Branch J, Branch K and Branch L; no payroll remains in Unassigned.
+EMP-0009 was assigned to Branch L / Sales & Marketing, and
 `tax_configurations.tpr_pension` was pointed at 2132.
 
 ## 7. Secondary finding — TPR payable account points at an expense account
 
 For this tenant, `tax_configurations.tpr_pension.tax_payable_account_id` points
-at **6110 Basic Salaries** (`abb5a588-…`, type `expense`). The legacy approval
+at **6110 Basic Salaries** (`<ACCOUNT_ID>`, type `expense`). The legacy approval
 path credits that account for pension payable, so the October 2026 pension
 credit reduced salary expense instead of crediting **2132 Pension Payable**. This
 does not affect November (the full-cycle path uses 2132 directly), but it

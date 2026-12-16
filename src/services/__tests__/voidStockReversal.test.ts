@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * Regression cover for the void-stock-unwind path.
  *
  * THE INCIDENT
- * EXP-0478 brought 1,100 bags into Head Office and posted DR Inventory /
+ * A purchase bill brought 1,100 bags into Head Office and posted DR Inventory /
  * CR Cash. It was then voided: the journal entry was reversed and the expense
  * row flipped to `void`, but the `purchase` stock movement was never unwound.
  * Inventory kept showing 1,100 bags that the ledger said had been given back,
@@ -45,8 +45,8 @@ vi.mock('@/lib/logger', () => ({
 import { reverseStockBroughtInByDocument } from '../voidStockReversal';
 import { deriveClientKey } from '@/lib/clientKeys';
 
-const BUSINESS = '93851ac2-0000-0000-0000-000000000000';
-const EXPENSE = 'exp-0478';
+const BUSINESS = '00000000-0000-4000-8000-000000000001';
+const EXPENSE = 'bill-0001';
 
 function purchaseMovement(overrides: Record<string, unknown> = {}) {
   return {

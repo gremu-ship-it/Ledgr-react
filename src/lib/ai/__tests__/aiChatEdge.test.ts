@@ -19,7 +19,7 @@ describe('ai-chat Edge Function provider & context handling', () => {
           return {
             data: [
               { business_id: biz1, role: 'owner', businesses: { id: biz1, name: 'First Co', deleted_at: null } },
-              { business_id: biz2, role: 'owner', businesses: { id: biz2, name: 'Eagle Nova Horizon Holdings Ltd. Co.', deleted_at: null } },
+              { business_id: biz2, role: 'owner', businesses: { id: biz2, name: 'Customer Org A', deleted_at: null } },
             ],
             error: null,
           };
@@ -32,7 +32,7 @@ describe('ai-chat Edge Function provider & context handling', () => {
           rpcBusinessIds.push(pBusinessId);
           return {
             data: {
-              company: { id: pBusinessId, name: 'Eagle Nova Horizon Holdings Ltd. Co.', currency: 'MWK' },
+              company: { id: pBusinessId, name: 'Customer Org A', currency: 'MWK' },
               kpis: { period_start: '2026-12-01', period_end: '2026-12-31', revenue_mtd: 20_000_000, expenses_mtd: 12_000_000, net_profit_mtd: 8_000_000, profit_margin_pct: 40, cash_balance: 15_000_000, receivables_total: 4_000_000, overdue_total: 1_000_000, open_invoice_count: 2, payables_total: 500_000, avg_days_to_pay: 28, expense_ratio_pct: 60 },
               monthlyTrend: [],
               overdueInvoices: [],
@@ -61,9 +61,9 @@ describe('ai-chat Edge Function provider & context handling', () => {
         calledHeaders = (init.headers ?? {}) as Record<string, string>;
         const parsed = JSON.parse(String(init.body ?? '{}')) as { model?: string; system?: string };
         calledModel = parsed.model ?? '';
-        expect(parsed.system).toContain('Eagle Nova Horizon Holdings Ltd. Co.');
+        expect(parsed.system).toContain('Customer Org A');
         return new Response(
-          JSON.stringify({ content: [{ type: 'text', text: 'Structured financial analysis for Eagle Nova.' }] }),
+          JSON.stringify({ content: [{ type: 'text', text: 'Structured financial analysis for Customer Org A.' }] }),
           { status: 200 },
         );
       },
@@ -76,7 +76,7 @@ describe('ai-chat Edge Function provider & context handling', () => {
         messages: [{ role: 'user', content: 'can you conduct financial analysis of my business' }],
         context: {
           businessId: biz2,
-          businessName: 'Eagle Nova Horizon Holdings Ltd. Co.',
+          businessName: 'Customer Org A',
           currentRoute: '/insights',
           operatingModels: ['CONSTRUCTION'],
         },
@@ -86,7 +86,7 @@ describe('ai-chat Edge Function provider & context handling', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.provider).toBe('anthropic');
-    expect(body.content).toBe('Structured financial analysis for Eagle Nova.');
+    expect(body.content).toBe('Structured financial analysis for Customer Org A.');
     expect(body.actionUrl).toBe('/reports/trial-balance');
     expect(body.suggestions.length).toBeGreaterThan(0);
     expect(rpcBusinessIds).toEqual([biz2]);

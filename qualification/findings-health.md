@@ -147,7 +147,7 @@ manifest). HEALTH-002 stays OPEN / decision-pending.
 
 ## HEALTH-004 — Healthcare billing "Invoice customer / payer" picker can never list patients (Demo Health prod finding, 2026-12-04; DIAGNOSIS ONLY — no fix applied)
 
-**Finding (manual test, production `hsuhuvuxfuufrlejsatw`, Demo Health `9fcd8091-5e25-4fed-bad6-609d47ebfdde`):** the contact picker on the healthcare customer-invoice form (label "Invoice customer / payer", or "Insurer / payer contact" in insurance mode) lists no patients — in fact it lists nothing at all.
+**Finding (manual test, production `hsuhuvuxfuufrlejsatw`, Demo Health `<HEALTHCARE_ORG_ID>`):** the contact picker on the healthcare customer-invoice form (label "Invoice customer / payer", or "Insurer / payer contact" in insurance mode) lists no patients — in fact it lists nothing at all.
 
 **1. Component + query.** `src/pages/healthcare/BillingPage.tsx` `contactsQuery` (lines 126–128) → `repos.contact.findByBusiness(businessId, 'customer')` → `src/dal/repositories/ContactRepository.ts:21-33`: `select * from contacts where business_id = $1 and is_active = true and deleted_at is null and contact_type = 'customer' order by name`. The same single list feeds the copay picker (line 934). The picker knows only `contacts`; `patients` and `insurance_providers` are never queried by it.
 
@@ -206,7 +206,7 @@ and this row stays CLOSED (by design). Implemented on this branch:
   `run-seed.mjs` gained `--sql=<file>` (plain filenames only, `scripts/demo/`-scoped) and accepts a
   HEALTHCARE business for custom seeds; README documents usage. **Prod application is the principal's:**
   migration `20270130000000` (after `20270129000000`), then
-  `DATABASE_URL=... node scripts/demo/run-seed.mjs 9fcd8091-5e25-4fed-bad6-609d47ebfdde --sql=seed_healthcare_payer_contacts.sql --allow-remote`
+  `DATABASE_URL=... node scripts/demo/run-seed.mjs <HEALTHCARE_ORG_ID> --sql=seed_healthcare_payer_contacts.sql --allow-remote`
     (expected first run: "7 patient contact(s) created, 2 provider(s) linked"; re-run: all zeros).
     **PRINCIPAL DIRECTIVE (2026-12-04, RESUME Session 2 item 5): do NOT run the demo payer seed
     on production.** The structural migration `20270130000000` is applied; the Tier-3

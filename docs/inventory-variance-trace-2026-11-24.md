@@ -1,6 +1,6 @@
-# Inventory variance trace — Eagle Nova Horizon (2026-11-24)
+# Inventory variance trace — Customer Org A (2026-11-24)
 
-Business `93851ac2-73ac-4241-b462-ec8d9d663f8b`, MWK.
+Business `<CUSTOMER_BUSINESS_ID_A>`, MWK.
 
 ## Current position
 

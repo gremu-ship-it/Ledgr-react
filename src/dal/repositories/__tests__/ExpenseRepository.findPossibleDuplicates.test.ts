@@ -6,9 +6,9 @@ import { ExpenseRepository } from '../ExpenseRepository';
  * Regression cover for the duplicate-bill bug.
  *
  * THE INCIDENT
- * EXP-0478 was a MK 4,000,000 cash purchase: 1,100 bags of Pure Chicken
- * Manure at 3,636.36, Head Office, dated 2026-11-16. It was reversed on
- * 2026-11-24 and, minutes later, EXP-0490 was entered — same supplier, same
+ * Bill BILL-0001 was a MK 4,000,000 cash purchase: 1,100 bags of product
+ * at 3,636.36, Head Office, dated 2026-11-16. It was reversed on
+ * 2026-11-24 and, minutes later, BILL-0002 was entered — same supplier, same
  * quantity, same unit cost, same branch, deliberately back-dated to 16 Nov,
  * 2,500,000 paid immediately. It was saved as an ordinary `approved` bill.
  *
@@ -64,8 +64,8 @@ describe('ExpenseRepository.findPossibleDuplicates', () => {
     const { client } = makeClient({
       expenses: [
         {
-          id: 'exp-478',
-          expense_number: 'EXP-0478',
+          id: 'bill-1',
+          expense_number: 'BILL-0001',
           expense_date: '2026-11-16',
           total_amount: 4_000_000,
           status: 'void',
@@ -74,7 +74,7 @@ describe('ExpenseRepository.findPossibleDuplicates', () => {
       ],
       expense_lines: [
         {
-          expense_id: 'exp-478',
+          expense_id: 'bill-1',
           product_id: 'prod-manure',
           quantity: 1100,
           unit_price: 3636.3636,
@@ -85,27 +85,27 @@ describe('ExpenseRepository.findPossibleDuplicates', () => {
     const found = await new ExpenseRepository(client).findPossibleDuplicates('biz-1', CANDIDATE);
 
     expect(found).toHaveLength(1);
-    expect(found[0].expense_number).toBe('EXP-0478');
+    expect(found[0].expense_number).toBe('BILL-0001');
   });
 
   it('includes reversed and voided bills — re-creating a deliberately reversed bill is the case that matters', async () => {
     const { client } = makeClient({
       expenses: [
         {
-          id: 'exp-478',
-          expense_number: 'EXP-0478',
+          id: 'bill-1',
+          expense_number: 'BILL-0001',
           expense_date: '2026-11-16',
           total_amount: 4_000_000,
           status: 'reversed',
           contact_id: CANDIDATE.contactId,
         },
       ],
-      expense_lines: [{ expense_id: 'exp-478', product_id: 'prod-manure', quantity: 1100, unit_price: 3636.3636 }],
+      expense_lines: [{ expense_id: 'bill-1', product_id: 'prod-manure', quantity: 1100, unit_price: 3636.3636 }],
     });
 
     const found = await new ExpenseRepository(client).findPossibleDuplicates('biz-1', CANDIDATE);
 
-    expect(found.map((f) => f.expense_number)).toEqual(['EXP-0478']);
+    expect(found.map((f) => f.expense_number)).toEqual(['BILL-0001']);
   });
 
   it('does NOT flag the same total when the goods differ', async () => {

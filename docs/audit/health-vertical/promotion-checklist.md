@@ -25,7 +25,7 @@
   ```
   - **Observed Production Orgs (`row_count = 2`, both internal demo/evaluation — Gated Release Train):**
     1. **`Demo company Ltd`** (`d38e4ce8-324b-4d27-b42d-74c25c5288a7`): `["PRODUCT_SALES", "PROJECT_BASED", "SERVICE_SALES", "HEALTHCARE"]`, **`6` branches**, `0` clinical rows, `28` invoices (`2026-11-24`), `4` members (`clinical_role: null`).
-    2. **`Demo Health`** (`9fcd8091-5e25-4fed-bad6-609d47ebfdde`): `["HEALTHCARE"]`, **`0` branches**, `6` patients (`2026-11-28`), `6` visits (`2026-11-29`), `1` Rx, `1` lab order, `0` invoices/claims, `4` members (`2 × Titus` invites `2026-12-02`, `clinical_role: null`).
+    2. **`Demo Health`** (`<HEALTHCARE_ORG_ID>`): `["HEALTHCARE"]`, **`0` branches**, `6` patients (`2026-11-28`), `6` visits (`2026-11-29`), `1` Rx, `1` lab order, `0` invoices/claims, `4` members (`2 × stakeholder` invites `2026-12-02`, `clinical_role: null`).
   - **Pre-promotion confirmation:** Confirm with Product/Ops whether `Demo Health` remains strictly internal-only (or paused) until promotion and ensure `WP-18` accounts for `Demo company Ltd`'s `6` pre-existing multi-model branches.
 
 - [ ] **0b. Production Config-vs-Repo Sweep Checklist (`Ledgr` `hsuhuvuxfuufrlejsatw` vs `supabase/`):**
@@ -99,7 +99,7 @@
 - [ ] **5a. Push DB migrations FIRST (`supabase db push`)** and verify `20270114000000`+ and `supabase_realtime` publication.
 - [ ] **5b. Deploy Frontend App SECOND** from release tag (Vercel deployment ID: `PENDING`).
 - [ ] **5c. Smoke Test on Isolated Consented/Synthetic Org Only:**
-  - **Existing Production `HEALTHCARE` Orgs Guarded During Smoke:** Confirm smoke runs on a dedicated synthetic test org (or explicitly consented **`Demo Health` (`9fcd8091-5e25-4fed-bad6-609d47ebfdde`)** with full post-smoke cleanup) and **NEVER alters real/unrelated data in `Demo company Ltd` (`d38e4ce8-324b-4d27-b42d-74c25c5288a7`)**.
+  - **Existing Production `HEALTHCARE` Orgs Guarded During Smoke:** Confirm smoke runs on a dedicated synthetic test org (or explicitly consented **`Demo Health` (`<HEALTHCARE_ORG_ID>`)** with full post-smoke cleanup) and **NEVER alters real/unrelated data in `Demo company Ltd` (`d38e4ce8-324b-4d27-b42d-74c25c5288a7`)**.
   - Verify: Clinical JWT/`clinical_role`, Patient search, Appointment booking + conflict (`23P01`), Dispense (`dispense_prescription_item`), Split payment + UUID retry (`DEF-01`), PWA CacheStorage/IndexedDB zero-PHI check, and SMTP invite delivery.
 
 ---
@@ -108,7 +108,7 @@
 
 - [ ] **Monitored Orgs (Named Explicitly):** Watch telemetry, GL, and clinical writes separately across:
   - **`Demo company Ltd`** (`d38e4ce8-324b-4d27-b42d-74c25c5288a7` — multi-model, `6` branches)
-  - **`Demo Health`** (`9fcd8091-5e25-4fed-bad6-609d47ebfdde` — `HEALTHCARE` demo/evaluation org)
+  - **`Demo Health`** (`<HEALTHCARE_ORG_ID>` — `HEALTHCARE` demo/evaluation org)
   - Any newly onboarded pilot clinic org(s).
 - [ ] **RPC & Runtime Error Dashboard (72h window):** `record_invoice_payment`, `dispense_prescription_item`, ADT RPCs (`admit`/`transfer`/`discharge`), `settle_insurance_claim`, sequence RPCs, `patient_visits` `triage_write` trigger (`WP-08a`), and SW/CacheStorage errors.
 - [ ] **Daily GL Tie-Outs (Day 1 / Day 2 / Day 3):** Trial Balance, Inventory vs GL `1141`, AR Subledger vs GL `1131`, Claims ↔ Invoices.

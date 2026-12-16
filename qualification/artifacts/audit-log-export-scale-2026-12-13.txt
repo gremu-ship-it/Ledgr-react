@@ -9,11 +9,11 @@ WHAT "LARGEST" IS
   select business_id, count(*) from public.audit_log group by 1 order by 2 desc
   on production (hsuhuvuxfuufrlejsatw), read-only:
 
-    93851ac2-73ac-4241-b462-ec8d9d663f8b   20240
-    b15238b7-2b36-4761-bc73-cf7e87a925bb    6179
+    00000000-0000-4000-8000-000000000001   20240
+    00000000-0000-4000-8000-000000000002    6179
     d38e4ce8-324b-4d27-b42d-74c25c5288a7    1557
-    9fcd8091-5e25-4fed-bad6-609d47ebfdde     350
-    67cab316-0851-41c8-b345-28ac85495256     337
+    00000000-0000-4000-8000-000000000004     350
+    00000000-0000-4000-8000-000000000005     337
 
   So the harness was loaded with 20,240 rows (business creation and the replay
   add ~329, hence 20,569 matching). Row content is full size: a realistic

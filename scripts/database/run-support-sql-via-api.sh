@@ -3,13 +3,13 @@
 # Run a support SQL file against a Supabase project via the Management API
 # (POST /v1/projects/{ref}/database/query) — no database password required.
 #
-# Used by .github/workflows/repair-eagle-nova-double-count.yml.
-# Reuses the same token the deploy and schema-capture workflows already use.
+# Originally invoked by the retired ad-hoc repair workflow; run manually via CLI.
+# Reuses the token pattern used by the deploy and schema-capture workflows.
 #
 # USAGE
 #   SUPABASE_ACCESS_TOKEN='sbp_...' \
 #   SUPABASE_PROJECT_REF='hsuhuvuxfuufrlejsatw' \
-#   SQL_FILE='scripts/repair-eagle-nova-double-count.sql' \
+#   SQL_FILE='scripts/diagnose-business-not-found.sql' \
 #   DRY_RUN=1 \
 #   ./scripts/database/run-support-sql-via-api.sh
 #

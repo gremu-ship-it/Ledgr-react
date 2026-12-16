@@ -484,7 +484,7 @@ function BusinessProfileTab({ business }: { business: Row<'businesses'> }) {
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Business Name">
-          <Input value={form.name} onChange={(v) => set('name', v)} placeholder="Gremu Consultancy" />
+          <Input value={form.name} onChange={(v) => set('name', v)} placeholder="Acme Trading Ltd." />
         </Field>
         <Field label="Trading Name (optional)">
           <Input value={form.trading_name} onChange={(v) => set('trading_name', v)} placeholder="Trading as…" />
@@ -911,7 +911,7 @@ function UserProfileTab() {
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Full Name">
-          <Input value={form.full_name} onChange={(v) => set('full_name', v)} placeholder="Alexander Gremu" />
+          <Input value={form.full_name} onChange={(v) => set('full_name', v)} placeholder="Jane Doe" />
         </Field>
         <Field label="Email Address" hint="Email cannot be changed here — contact support">
           <Input value={currentUser?.email ?? ''} onChange={() => {}} disabled />

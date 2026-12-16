@@ -97,5 +97,5 @@ node scripts/demo/run-seed.mjs <business-id> --sql=seed_healthcare_payer_contact
 DATABASE_URL=... node scripts/demo/run-seed.mjs <business-id> --sql=seed_healthcare_payer_contacts.sql --allow-remote
 ```
 
-Example (production demo org): business `Demo Health` = `9fcd8091-5e25-4fed-bad6-609d47ebfdde`.
+Example (healthcare evaluation org): `<HEALTHCARE_ORG_ID>`.
 Re-running is a no-op ("0 patient contact(s) created, 0 provider(s) linked").

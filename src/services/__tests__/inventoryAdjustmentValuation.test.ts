@@ -5,7 +5,7 @@ import { join } from 'node:path';
 /**
  * Guards the write-off valuation rule in the inventory movement command.
  *
- * THE BUG (Eagle Nova Horizon, Nov 2026)
+ * THE BUG (Nov 2026 production incident)
  * `record_inventory_journal_movement` used the caller's `unit_cost` verbatim for
  * the journal, while the stock subledger only reduces quantity. So the figure
  * typed into the manual adjustment form decided how much value left account

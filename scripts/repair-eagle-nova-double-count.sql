@@ -1,9 +1,9 @@
 -- ============================================================================
--- Repair: Eagle Nova Horizon — pure chicken manure showing 320 instead of 160
+-- Repair: Customer Org A — pure chicken manure showing 320 instead of 160
 --
 -- TICKET
 -- ------
--- Customer report (2026-09-24): Eagle Nova Horizon Holdings recorded 160 bags
+-- Customer report (2026-09-24): Customer Org A recorded 160 bags
 -- of pure chicken manure; Warehouse shows 320 on hand.
 --
 -- ROOT CAUSE (confirmed by the 2026-09 stock-count incident)
@@ -48,8 +48,7 @@
 --   (SQL Editor runs as the postgres/service role, which the balance update
 --   needs under RLS.)
 --
---   Or via CI: .github/workflows/repair-eagle-nova-double-count.yml
---   (workflow_dispatch, Management API, dry-run by default).
+--   Note: the ad-hoc repair workflow was retired once the repair completed.
 --
 -- IDEMPOTENT — safe to re-run. Section 2 is a no-op once the balance is
 -- already 160 (the signature no longer matches).
@@ -65,12 +64,12 @@
 
 -- ── 1. DIAGNOSE (read-only) ────────────────────────────────────────────────
 
--- 1a. Pin the business (Eagle Nova Horizon Holdings Ltd. Co.).
+-- 1a. Pin the business (Customer Org A).
 SELECT b.id AS business_id,
        b.name AS business_name,
        b.deleted_at
 FROM public.businesses b
-WHERE b.id = '93851ac2-73ac-4241-b462-ec8d9d663f8b';
+WHERE b.id = '00000000-0000-4000-8000-000000000001';
 
 -- 1b. Locate the product(s). Expect exactly one match on production.
 SELECT p.id AS product_id,
@@ -81,7 +80,7 @@ SELECT p.id AS product_id,
        p.is_active,
        p.deleted_at
 FROM public.products p
-WHERE p.business_id = '93851ac2-73ac-4241-b462-ec8d9d663f8b'
+WHERE p.business_id = '00000000-0000-4000-8000-000000000001'
   AND p.deleted_at IS NULL
   AND (
         p.name ILIKE '%chicken%manure%'
@@ -101,7 +100,7 @@ ORDER BY p.name;
 WITH target_products AS (
   SELECT p.id
   FROM public.products p
-  WHERE p.business_id = '93851ac2-73ac-4241-b462-ec8d9d663f8b'
+  WHERE p.business_id = '00000000-0000-4000-8000-000000000001'
     AND p.deleted_at IS NULL
     AND (
           p.name ILIKE '%chicken%manure%'
@@ -153,7 +152,7 @@ LEFT JOIN public.v_inventory_balance_ledger_drift d
        ON d.business_id = ib.business_id
       AND d.product_id   = ib.product_id
       AND d.location_id  = ib.location_id
-WHERE ib.business_id = '93851ac2-73ac-4241-b462-ec8d9d663f8b'
+WHERE ib.business_id = '00000000-0000-4000-8000-000000000001'
   AND ib.product_id IN (SELECT id FROM target_products)
 ORDER BY pr.name, il.name;
 
@@ -177,10 +176,10 @@ SELECT pr.name AS product_name,
 FROM public.stock_movements sm
 JOIN public.products pr ON pr.id = sm.product_id
 LEFT JOIN public.inventory_locations il ON il.id = sm.location_id
-WHERE sm.business_id = '93851ac2-73ac-4241-b462-ec8d9d663f8b'
+WHERE sm.business_id = '00000000-0000-4000-8000-000000000001'
   AND sm.product_id IN (
         SELECT p.id FROM public.products p
-        WHERE p.business_id = '93851ac2-73ac-4241-b462-ec8d9d663f8b'
+        WHERE p.business_id = '00000000-0000-4000-8000-000000000001'
           AND p.deleted_at IS NULL
           AND (
                 p.name ILIKE '%chicken%manure%'
@@ -210,7 +209,7 @@ ORDER BY t.tgname;
 
 -- ── 2. REPAIR (only when section 1 reports pure_double_count) ──────────────
 -- Corrects inventory_balances.quantity_on_hand 320 → ledger_quantity (160)
--- for Eagle Nova's chicken-manure product(s) that match the pure
+-- for Customer Org A's chicken-manure product(s) that match the pure
 -- double-count signature. Scoped to this business + product-name pattern +
 -- exact signature, so it cannot clobber unrelated keys or pre-ledger opening
 -- stock. Does not write stock_movements, journals, or quantity_available on
@@ -218,7 +217,7 @@ ORDER BY t.tgname;
 
 DO $$
 DECLARE
-  v_business_id constant uuid := '93851ac2-73ac-4241-b462-ec8d9d663f8b';
+  v_business_id constant uuid := '00000000-0000-4000-8000-000000000001';
   v_available_is_generated boolean;
   v_repaired integer := 0;
   v_skipped  integer := 0;
@@ -313,7 +312,7 @@ SELECT pr.name AS product_name,
 FROM public.inventory_balances ib
 JOIN public.products pr ON pr.id = ib.product_id
 LEFT JOIN public.inventory_locations il ON il.id = ib.location_id
-WHERE ib.business_id = '93851ac2-73ac-4241-b462-ec8d9d663f8b'
+WHERE ib.business_id = '00000000-0000-4000-8000-000000000001'
   AND pr.deleted_at IS NULL
   AND (
         pr.name ILIKE '%chicken%manure%'
@@ -329,7 +328,7 @@ SELECT pr.name AS product_name,
        d.movement_count
 FROM public.v_inventory_balance_ledger_drift d
 JOIN public.products pr ON pr.id = d.product_id
-WHERE d.business_id = '93851ac2-73ac-4241-b462-ec8d9d663f8b'
+WHERE d.business_id = '00000000-0000-4000-8000-000000000001'
   AND pr.deleted_at IS NULL
   AND (
         pr.name ILIKE '%chicken%manure%'

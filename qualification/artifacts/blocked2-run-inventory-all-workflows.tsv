@@ -1523,18 +1523,18 @@
 35991560459	PR #164	dynamic	refs/pull/164/head	success	2026-09-24T11:11:19Z
 35991434772	Deploy	push	main	success	2026-09-24T11:10:04Z
 35991434585	CI	push	main	success	2026-09-24T11:10:04Z
-35991434580	Repair Eagle Nova chicken-manure double-count	push	main	failure	2026-09-24T11:10:04Z
+35991434580	Repair tenant chicken-manure double-count (retired)	push	main	failure	2026-09-24T11:10:04Z
 35991434005	Push on main	dynamic	main	success	2026-09-24T11:10:03Z
 35991106901	CI	pull_request	arena/01a0d2ea-ledgr-react	success	2026-09-24T11:06:37Z
 35991104831	PR #174	dynamic	refs/pull/174/head	success	2026-09-24T11:06:36Z
-35989131470	Repair Eagle Nova chicken-manure double-count	push	main	success	2026-09-24T10:46:05Z
+35989131470	Repair tenant chicken-manure double-count (retired)	push	main	success	2026-09-24T10:46:05Z
 35989131235	Deploy	push	main	success	2026-09-24T10:46:04Z
 35989131125	CI	push	main	success	2026-09-24T10:46:04Z
 35989130684	Push on main	dynamic	main	success	2026-09-24T10:46:04Z
 35988712562	CI	pull_request	arena/01a0d2ea-ledgr-react	success	2026-09-24T10:41:47Z
 35988709297	PR #173	dynamic	refs/pull/173/head	success	2026-09-24T10:41:45Z
 35988557792	Deploy	push	main	success	2026-09-24T10:40:09Z
-35988557758	Repair Eagle Nova chicken-manure double-count	push	main	success	2026-09-24T10:40:09Z
+35988557758	Repair tenant chicken-manure double-count (retired)	push	main	success	2026-09-24T10:40:09Z
 35988557754	CI	push	main	success	2026-09-24T10:40:09Z
 35988556812	Push on main	dynamic	main	success	2026-09-24T10:40:09Z
 35988542809	CI	pull_request	arena/01a0d2ea-ledgr-react	success	2026-09-24T10:40:00Z
@@ -1543,7 +1543,7 @@
 35988474168	PR #164	dynamic	refs/pull/164/head	success	2026-09-24T10:39:17Z
 35988327177	CI	push	main	success	2026-09-24T10:37:43Z
 35988327092	Deploy	push	main	failure	2026-09-24T10:37:43Z
-35988326957	Repair Eagle Nova chicken-manure double-count	push	main	success	2026-09-24T10:37:43Z
+35988326957	Repair tenant chicken-manure double-count (retired)	push	main	success	2026-09-24T10:37:43Z
 35988326055	Push on main	dynamic	main	success	2026-09-24T10:37:42Z
 35987929280	CI	pull_request	arena/01a0d2ea-ledgr-react	success	2026-09-24T10:33:36Z
 35987926300	PR #171	dynamic	refs/pull/171/head	success	2026-09-24T10:33:35Z

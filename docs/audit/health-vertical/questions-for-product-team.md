@@ -36,7 +36,7 @@
 
 | Topic | Defect / WP | Specific Confirmation Needed |
 | :--- | :---: | :--- |
-| **Production `Demo company Ltd` & `Demo Health` disposition** | Step 0a / `DEF-03` | Confirm keeping `Demo Health` (`6` demo visits through `2026-11-29`, two `2026-12-02` `Titus` invites) strictly internal-only (or pausing its `HEALTHCARE` flag) until the gated release train clears, and confirm `WP-18` interim guard semantics around `Demo company Ltd`'s `6` multi-model branches. |
+| **Production `Demo company Ltd` & `Demo Health` disposition** | Step 0a / `DEF-03` | Confirm keeping `Demo Health` (`6` demo visits through `2026-11-29`, two `2026-12-02` stakeholder invites) strictly internal-only (or pausing its `HEALTHCARE` flag) until the gated release train clears, and confirm `WP-18` interim guard semantics around `Demo company Ltd`'s `6` multi-model branches. |
 | **`patient_visits` vitals/stage column tampering (`DEF-02b`)** | `DEF-02b` / `WP-08a` (**P0**) | Confirm fixing via `BEFORE UPDATE` trigger enforcing `triage_write` on vitals/triage/clinical stage columns in `WP-08a` (vs formal signed risk acceptance with compensating controls). |
 | **Consultation-fee gating & dispensed billing** | `DEF-09` / `WP-12` (P1) | Confirm when consultation fees are gated off (e.g., `consultationFee <= 0`, pharmacy-only/lab-only walk-ins) alongside billing `quantity_dispensed`. |
 | **Patient check-in & edit UX** | `DEF-13` / `WP-14` (P1) | Confirm reception "Check In" landing destination (`/healthcare/triage` or `/healthcare` workspace queue instead of `/healthcare/consultation`) and required editable fields in Patient Edit modal. |

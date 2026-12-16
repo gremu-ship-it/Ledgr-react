@@ -178,7 +178,7 @@ including explicit "Unassigned Branch" and "Unassigned Department" views, plus a
 filtered-view label.
 
 **Why it matters:** #436 added a Branch column and a per-row no-branch flag, so
-the gap is visible but not filterable. With 15 branches at `93851ac2` the list
+the gap is visible but not filterable. With 15 branches at `<CUSTOMER_BUSINESS_ID_A>` the list
 becomes hard to audit; "Unassigned Branch" was the fastest way to find exactly
 the employees that block a pay run.
 
@@ -272,7 +272,7 @@ permanently unvoidable through the UI)
 
 The gate refuses `void_supplier_bill:paid` for any bill carrying a row in
 `public.expense_payments` — one such bill exists on production
-(`93851ac2…`, `EXP-0490`, 2 payment rows, 3 posted journals). That refusal is
+(`<CUSTOMER_BUSINESS_ID_A>`, `<SAMPLE_PAID_BILL>`, 2 payment rows, 3 posted journals). That refusal is
 correct: voiding a bill whose settlement is already posted in the ledger would
 leave the settlement stranded. But there is **no path that reverses the
 settlement first**, so the bill can never reach an eligible state:
@@ -297,8 +297,8 @@ distinguished by their posting keys:
 | purchase (credits creditors) | `expense:<bill id>` |
 | each settlement (debits creditors) | `expense:<bill id>:payment:<payment id>` |
 
-Confirmed on `EXP-0490`: one `expense:d6e86eb6-…` entry and two
-`expense:d6e86eb6-…:payment:<uuid>` entries, all `posted`. The
+Confirmed on `<SAMPLE_PAID_BILL>`: one `expense:<BILL_ID>` entry and two
+`expense:<BILL_ID>:payment:<uuid>` entries, all `posted`. The
 `:payment:` suffix joins back to the exact `expense_payments` row whose
 `journal_entry_id` points at it — so the payment row, the journal and the
 posting key are three views of one settlement and can be cross-checked against

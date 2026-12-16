@@ -9,7 +9,7 @@
 // receipt as source_type 'invoice_payment'. save_quick_sale posts it as
 // 'invoice'. The gate looked for 'invoice_payment', so the fixture agreed with
 // the gate and disagreed with the writer, and 176 assertions stayed green while
-// EVERY Quick Income sale in production was unvoidable (INV-0038).
+// EVERY Quick Income sale in production was unvoidable (e.g. an open Quick Income invoice).
 //
 // The rule from here on: at least one fixture per in-scope shape must be
 // created by the REAL writer. This file adds save_quick_sale as the source of

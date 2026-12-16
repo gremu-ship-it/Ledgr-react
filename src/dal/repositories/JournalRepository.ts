@@ -393,7 +393,7 @@ export class JournalRepository extends BaseRepository<'journal_entries'> {
     if (!invPayment && !expPayment && original.source_id && original.source_type && original.source_type !== 'reversal') {
       await this.voidSourceRecord(original.source_type, original.source_id, postedBy, reason);
       // Voiding the ledger side alone leaves any stock the document brought in
-      // sitting in inventory_balances (production: EXP-0478, 1,100 bags). Give
+      // sitting in inventory_balances (e.g. a voided 1,100-bag receipt). Give
       // it back so the subledger matches the entry we just reversed.
       stockReversal = await this.reverseStockForVoidedSource({
         businessId: original.business_id,

@@ -383,7 +383,7 @@ trigger from the aborted run — the fixed migration removes it.
 
 ## 12. Fixed-assets saga — full resolution (2026-08-19)
 
-**Symptom:** Eagle Nova Horizon Holdings (IFRS) showed **zero** Non-Current
+**Symptom:** Customer Org A (IFRS) showed **zero** Non-Current
 Assets in production while GAAP businesses were fine; staging worked.
 
 **Diagnosis chain (each step ruled out the previous theory):**
@@ -392,7 +392,7 @@ Assets in production while GAAP businesses were fine; staging worked.
    1331/1343/1511 (posted, correct business_id, within date).
 3. Cache / PWA? → No — incognito still zero.
 4. Deployed bundle? → No — production ran the #109 code.
-5. **Root cause — PostgREST silent 1000-row truncation:** Eagle Nova has
+5. **Root cause — PostgREST silent 1000-row truncation:** Customer Org A has
    **1,641** journal lines; the app's balance query (no `.range()`) silently
    dropped everything past row 1000 — the 2023–2025 fixed-asset
    capitalisation lines — so Non-Current Assets read 0.00 while Current
@@ -409,7 +409,7 @@ Assets in production while GAAP businesses were fine; staging worked.
   `journal_lines` reads (P&L, FX integrity, Branch Performance, period
   close, AI analysis, inventory ledger) via shared `src/lib/paginateQuery.ts`.
 
-**Verified in production:** Eagle Nova's SOFP now shows **23,850,000**
+**Verified in production:** Customer Org A's SOFP now shows **23,850,000**
 Non-Current Assets (1331 Motor Vehicles 14.5M, 1343 Computer Equipment
 0.85M, 1511 Land 8.5M). User confirmed "23m all assets showing".
 

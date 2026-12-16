@@ -77,8 +77,8 @@ R07 correction keys move from `source_id` (`<invoice>:<key>`, which cannot be st
 ## 8. Business-scoped results (owner, 2026-09-27)
 - **Branches without a stock location:** "Lilongwe Branch" (2 invoices ever, last 2026-09-01) and "Blantyre Branch" (0 invoices), both in the **Ledgr Technologies** business. No trading customer is affected, so this is **not a deploy blocker**. A location can be added in the app at any time.
 - **Last invoice created, per business:**
-  - Eagle Nova Horizon Holdings: 319 invoices, last on **2026-09-23 10:06 UTC**;
-  - Eagle Nurseries: 90 invoices, last on **2026-09-23 09:37 UTC**;
+  - Customer Org A: 319 invoices, last on **2026-09-23 10:06 UTC**;
+  - Customer Org B: 90 invoices, last on **2026-09-23 09:37 UTC**;
   - Demo company Ltd: 2026-09-11;
   - Ledgr Technologies: 2026-09-01;
   - 8 other businesses have no invoices.

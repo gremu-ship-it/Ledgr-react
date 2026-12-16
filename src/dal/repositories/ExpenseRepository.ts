@@ -460,7 +460,7 @@ export class ExpenseRepository extends BaseRepository<'expenses'> {
    * one about to be saved.
    *
    * Why this exists: re-entering a bill is how a reversed purchase comes back
-   * as a second expense. EXP-0478 was reversed and EXP-0490 was then entered
+   * as a second expense. A prior bill was reversed and a replacement bill was then entered
    * with the *same* supplier, quantity, unit cost, branch and document date —
    * a deliberate back-date — and nothing stopped it. The duplicate cost
    * 4,000,000 of inventory and left a phantom 1,500,000 creditor behind.

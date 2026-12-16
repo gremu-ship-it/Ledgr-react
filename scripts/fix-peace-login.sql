@@ -1,5 +1,5 @@
 -- ============================================================================
--- Grant peacemalamula@gmail.com supervisor access to the two Eagle businesses.
+-- Grant user@example.com supervisor access to the two Customer Org businesses.
 --
 -- HOW TO RUN
 --   Supabase Dashboard > SQL Editor > New query > paste this file > Run.
@@ -18,18 +18,18 @@
 -- ── 1. BEFORE: why is he locked out? ────────────────────────────────────────
 -- Look at the 'visible_memberships' row. If it says 0 of N are visible, that
 -- is the login failure: he authenticates fine, then has no business to enter.
-select * from diagnose_user_login('peacemalamula@gmail.com');
+select * from diagnose_user_login('user@example.com');
 
 
--- ── 2. Grant supervisor on both Eagle businesses ────────────────────────────
+-- ── 2. Grant supervisor on both Customer Org businesses ─────────────────────
 -- Additive: this does NOT touch any other membership he may have.
 -- If you want him restricted to ONLY these two, add  p_revoke_others => true
 -- (that variant still refuses to leave him with zero businesses).
 select * from set_user_business_access(
-  'peacemalamula@gmail.com',
+  'user@example.com',
   array[
-    'b15238b7-2b36-4761-bc73-cf7e87a925bb',  -- Eagle Nurseries
-    '93851ac2-73ac-4241-b462-ec8d9d663f8b'   -- Eagle Nova Horizon Holdings Ltd. Co.
+    '00000000-0000-4000-8000-000000000002',  -- Customer Org B
+    '00000000-0000-4000-8000-000000000001'   -- Customer Org A
   ]::uuid[],
   'supervisor'
 );
@@ -42,19 +42,19 @@ select * from set_user_business_access(
 -- separate from the membership problem above. No-op if already confirmed.
 update auth.users
    set email_confirmed_at = coalesce(email_confirmed_at, now())
- where lower(email) = 'peacemalamula@gmail.com';
+ where lower(email) = 'user@example.com';
 
 
 -- ── 4. AFTER: confirm the fix ───────────────────────────────────────────────
 -- Expect: email_confirmed = OK, and visible_memberships = 2 of 2, listing
--- Eagle Nurseries and Eagle Nova, both role=supervisor, both status OK.
-select * from diagnose_user_login('peacemalamula@gmail.com');
+-- Customer Org B and Customer Org A, both role=supervisor, both status OK.
+select * from diagnose_user_login('user@example.com');
 
 
 -- ============================================================================
 -- WHAT HE SHOULD SEE AFTER THIS
 --   - Signs in and lands on /dashboard (supervisor's home path).
---   - A business switcher in the header with both Eagle businesses; the first
+--   - A business switcher in the header with both Customer Org businesses; the first
 --     one is auto-selected.
 --   - Supervisor can read, create and edit records and export, but cannot
 --     delete, manage users, or manage billing. /payroll and /reports are
@@ -63,11 +63,11 @@ select * from diagnose_user_login('peacemalamula@gmail.com');
 --     'admin' or 'board_member' instead, or adjust the supervisor rules.
 --
 -- NOTE ON THE OTHER MIGRATION
---   20260728000001's assign_user_to_eagle_businesses() is now DROPPED by
+--   20260728000001's legacy assignment RPC is now DROPPED by
 --   migration 20260728000004. It hardcoded
---   0cba121a-9245-4d64-b708-a3b8fa7f618e as a "blocked business" when that
+--   00000000-0000-4000-8000-000000000003 as a "blocked business" when that
 --   UUID is actually this user's auth ID, and it deactivated every membership
---   outside the two Eagle businesses. set_user_business_access() used above is
+--   outside the two Customer Org businesses. set_user_business_access() used above is
 --   its safe replacement: additive by default, and it will not leave anyone
 --   with zero businesses.
 -- ============================================================================

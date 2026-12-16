@@ -33,7 +33,7 @@
 
 | Table | Rows | Owning business | created_at |
 | :-- | :-: | :-- | :-- |
-| `inpatient_admissions` | 1 | **Demo Health** (`9fcd8091-5e25-4fed-bad6-609d47ebfdde`) | **2026-11-28 13:19:48.80507+00** |
+| `inpatient_admissions` | 1 | **Demo Health** (`<HEALTHCARE_ORG_ID>`) | **2026-11-28 13:19:48.80507+00** |
 | `inpatient_daily_rounds` | 1 | **Demo Health** (same business) | **2026-11-28 13:19:48.80507+00** (identical timestamp — same-transaction creation) |
 
 Both rows belong to the **demo** business "Demo Health" — the same entity named in HEALTH-001's open policy question (round-3: disposition of production `Demo company Ltd` / `Demo Health` branches). Current clinical exposure is therefore **demo content only**; the R4-F3 policy defect is a design-level exposure that would surface real PHI immediately upon insertion. Severity note recorded accordingly (CORE register, R4-F3).

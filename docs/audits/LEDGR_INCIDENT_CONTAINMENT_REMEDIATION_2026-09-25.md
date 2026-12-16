@@ -39,7 +39,7 @@ No evidence of compromise was found. None is asserted.
 
 **P0 evidence preservation.** There is no production access, so I wrote an exact operator runbook: `docs/runbooks/IC_2026-09-25_P0_EVIDENCE_PRESERVATION.md`. It is read-only, uses secrets from environment variables only, takes a repeatable-read snapshot, and seals the bundle with sha256 and gpg. It covers every table the owner listed (inventory_balances, stock_movements, journal_entries/lines, invoices/lines/payments, expenses/lines/payments), `schema_migrations`, function definitions with md5, triggers and their enabled state, RLS policies and flags, table and function grants, constraints, Supabase Postgres and audit logs, GitHub repair and deploy runs with annotations, logs and artifacts, Vercel deployments for all three projects, and incident triage slices. **It has NOT been executed. It must be run before deploying this package.**
 
-**P1 repair workflow gated.** `.github/workflows/repair-eagle-nova-double-count.yml`:
+**P1 repair workflow gated.** Retired ad-hoc repair workflow (originally gated, later deleted after repair completion):
 - the `push: main` trigger is removed;
 - `workflow_dispatch` only;
 - the job runs only if all of the following hold: the event is a dispatch, `ref == main`, the actor is the repository owner, `vars.LEDGR_REPAIR_WORKFLOW_ENABLED == 'true'` (unset means disabled), and the confirmation phrase has been typed;
@@ -101,7 +101,7 @@ The build emits `/version.json` (`commit`, `migrationTarget`, `builtAt`), and `v
 ## 4. Files and functions changed
 
 **Workflows and CI:**
-- `.github/workflows/repair-eagle-nova-double-count.yml` (P1);
+- Retired ad-hoc repair workflow (P1);
 - `.github/workflows/deploy.yml` (P9);
 - `scripts/ci/migration-target.mjs` (+ `.d.mts`), `scripts/ci/release-manifest.mjs`, `scripts/ci/verify-migration-target.sh` (new);
 - `vercel.json`, `vite.config.ts`, `.gitignore` (`artifacts/release/`).
@@ -149,7 +149,7 @@ Grant change: `backfill_and_recalculate_inventory`.
 | `20261011000003_ic_atomic_invoice_create` | atomic header+lines+number (SECURITY INVOKER) | none |
 | `20261011000004_ic_pos_stock_availability` | read-only POS availability for the deduction location | none |
 
-All are forward-only, idempotent (`create or replace` / `revoke` / `grant`) and contain no DML. No historical migration was edited. `20261010000000` (the Eagle Nova data repair) is untouched and **must not be re-run**.
+All are forward-only, idempotent (`create or replace` / `revoke` / `grant`) and contain no DML. No historical migration was edited. `20261010000000` (the Customer Org A data repair) is untouched and **must not be re-run**.
 
 ## 6. Safety rationale
 
@@ -212,7 +212,7 @@ R05/R06/R07/R08/R09/R10/R12 contracts: preserved (all their records keep their b
 ## 10. Remaining integrity risk
 
 - **Historical damage is unrepaired, and its scope is unknown.** This covers:
-  - double-counted balances beyond Eagle Nova;
+  - double-counted balances beyond Customer Org A;
   - the direct `inventory_balances` UPDATE by `20261010000000` (GL ≠ subledger);
   - backfill deductions of draft/void/credit-note documents;
   - sales posted without COGS;
