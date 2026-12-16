@@ -28,6 +28,7 @@ describe('Bulk Employee Import with branch_code and cost_centre_code', () => {
     expect(template.headers).toContain('cost_centre_code');
     expect(template.headers).toContain('first_name');
     expect(template.headers).toContain('last_name');
+    expect(template.requiredHeaders).toContain('employee_number');
   });
 
   it('validates employee rows successfully when required fields are present', () => {
@@ -35,11 +36,12 @@ describe('Bulk Employee Import with branch_code and cost_centre_code', () => {
       totalRows: 1,
       validRows: 0,
       invalidRows: 0,
-      headers: ['first_name', 'last_name', 'branch_code', 'cost_centre_code', 'gross_salary'],
+      headers: ['employee_number', 'first_name', 'last_name', 'branch_code', 'cost_centre_code', 'gross_salary'],
       rows: [
         {
           rowNumber: 2,
           data: {
+            employee_number: 'EMP-001',
             first_name: 'John',
             last_name: 'Banda',
             branch_code: 'HQ',
@@ -215,7 +217,106 @@ describe('Bulk Employee Import with branch_code and cost_centre_code', () => {
     expect(result.success).toBe(0);
     expect(result.failed).toBe(2);
     expect(result.errors.some((e) => e.row === 3 && e.message.includes('Duplicate employee number'))).toBe(true);
-    expect(result.errors.some((e) => e.message === 'One or more employee numbers already exist in this business.')).toBe(true);
+    expect(result.errors.some((e) => e.row === 2 && e.message === 'Row 2: Employee number "EMP-010" already exists in this business.')).toBe(true);
+  });
+
+  it('refuses blank employee_number with a plain row-numbered message and no random fallback', async () => {
+    const insertSpy = vi.fn();
+    vi.mocked(supabase.from).mockImplementation((table: string) => {
+      if (table === 'branches') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [], error: null }) }) }) } as never;
+      }
+      if (table === 'departments') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [], error: null }) }) }) } as never;
+      }
+      if (table === 'employees') {
+        return { insert: insertSpy } as never;
+      }
+      return {} as never;
+    });
+
+    const preview = validateRows({
+      totalRows: 1,
+      validRows: 0,
+      invalidRows: 0,
+      headers: ['employee_number', 'first_name', 'last_name'],
+      rows: [
+        {
+          rowNumber: 2,
+          data: { employee_number: '', first_name: 'Blank', last_name: 'Number' },
+          errors: [],
+          warnings: [],
+          isValid: true,
+        },
+      ],
+    }, 'employees');
+
+    expect(preview.invalidRows).toBe(1);
+    expect(preview.rows[0].errors).toContain('Row 2: Employee number is required.');
+
+    // Also verify importEmployees itself refuses blank employee_number even if passed unvalidated rows.
+    const result = await importEmployees('biz-1', [
+      {
+        rowNumber: 2,
+        data: { employee_number: '   ', first_name: 'Blank', last_name: 'Number' },
+        errors: [],
+        warnings: [],
+        isValid: true,
+      },
+    ]);
+    expect(result.success).toBe(0);
+    expect(result.failed).toBe(1);
+    expect(result.errors).toEqual([{ row: 2, message: 'Row 2: Employee number is required.' }]);
+    expect(insertSpy).not.toHaveBeenCalled();
+  });
+
+  it('uses atomic-batch-then-retry so partial CSVs (2 valid + 1 DB duplicate) insert valid rows and report only the failed row', async () => {
+    const existingNumbers = new Set(['EMP-DUP']);
+    const committed: string[] = [];
+
+    vi.mocked(supabase.from).mockImplementation((table: string) => {
+      if (table === 'branches') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [{ id: 'b-hq', code: 'HQ', name: 'Headquarters' }], error: null }) }) }) } as never;
+      }
+      if (table === 'departments') {
+        return { select: () => ({ eq: () => ({ is: async () => ({ data: [], error: null }) }) }) } as never;
+      }
+      if (table === 'employees') {
+        return {
+          insert: (records: Array<{ employee_number: string }>) => ({
+            select: async () => {
+              const conflict = records.find((r) => existingNumbers.has(r.employee_number));
+              if (conflict) {
+                return {
+                  data: null,
+                  error: { code: '23505', message: 'duplicate key value violates unique constraint "employees_business_employee_number_uidx"' },
+                };
+              }
+              for (const r of records) {
+                existingNumbers.add(r.employee_number);
+                committed.push(r.employee_number);
+              }
+              return { data: records.map((_, i) => ({ id: `emp-${i}` })), error: null };
+            },
+          }),
+        } as never;
+      }
+      return {} as never;
+    });
+
+    const result = await importEmployees('biz-1', [
+      { rowNumber: 2, data: { employee_number: 'EMP-101', first_name: 'Alice', last_name: 'Banda', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+      { rowNumber: 3, data: { employee_number: 'EMP-DUP', first_name: 'Bob', last_name: 'Phiri', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+      { rowNumber: 4, data: { employee_number: 'EMP-102', first_name: 'Carol', last_name: 'Moyo', branch_code: 'HQ' }, errors: [], warnings: [], isValid: true },
+    ]);
+
+    expect(result.success).toBe(2);
+    expect(result.failed).toBe(1);
+    expect(result.succeededRows).toEqual([2, 4]);
+    expect(result.errors).toEqual([
+      { row: 3, message: 'Row 3: Employee number "EMP-DUP" already exists in this business.' },
+    ]);
+    expect(committed).toEqual(['EMP-101', 'EMP-102']);
   });
 
   it('returns failure when branch_code or cost_centre_code is specified but not found', async () => {
@@ -245,6 +346,7 @@ describe('Bulk Employee Import with branch_code and cost_centre_code', () => {
       {
         rowNumber: 2,
         data: {
+          employee_number: 'EMP-099',
           first_name: 'Unknown',
           last_name: 'BranchUser',
           branch_code: 'NON_EXISTENT_BRANCH',
@@ -304,15 +406,15 @@ describe('Bulk Employee Import with branch_code and cost_centre_code', () => {
     });
 
     const missingBranch = await importEmployees('biz-1', [
-      { rowNumber: 2, data: { first_name: 'No', last_name: 'Branch', gross_salary: '100000' }, errors: [], warnings: [], isValid: true },
+      { rowNumber: 2, data: { employee_number: 'EMP-201', first_name: 'No', last_name: 'Branch', gross_salary: '100000' }, errors: [], warnings: [], isValid: true },
     ]);
     expect(missingBranch.success).toBe(0);
     expect(missingBranch.failed).toBe(1);
     expect(missingBranch.errors[0].message).toContain('Assign a branch before importing');
 
     const boundResult = await importEmployees('biz-1', [
-      { rowNumber: 2, data: { first_name: 'Other', last_name: 'Branch', branch_code: 'BLZ', gross_salary: '100000' }, errors: [], warnings: [], isValid: true },
-      { rowNumber: 3, data: { first_name: 'Allowed', last_name: 'User', cost_centre_code: 'FIN-01', gross_salary: '120000' }, errors: [], warnings: [], isValid: true },
+      { rowNumber: 2, data: { employee_number: 'EMP-202', first_name: 'Other', last_name: 'Branch', branch_code: 'BLZ', gross_salary: '100000' }, errors: [], warnings: [], isValid: true },
+      { rowNumber: 3, data: { employee_number: 'EMP-203', first_name: 'Allowed', last_name: 'User', cost_centre_code: 'FIN-01', gross_salary: '120000' }, errors: [], warnings: [], isValid: true },
     ], { lockedBranchId: 'b-hq' });
 
     expect(boundResult.success).toBe(1);

@@ -6,7 +6,9 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { EmployeeListPage } from '@/pages/payroll/EmployeeListPage';
 import { EmployeeNewPage } from '@/pages/payroll/EmployeeNewPage';
 import { EmployeeDetailPage } from '@/pages/payroll/EmployeeDetailPage';
+import { ImportEmployeesModal } from '@/components/payroll/ImportEmployeesModal';
 import { repos } from '@/lib/repositories';
+import { realSupabase } from '@/lib/supabase';
 import * as dataImportService from '@/services/dataImportService';
 import { useAppStore } from '@/store/useAppStore';
 
@@ -236,5 +238,133 @@ describe('employee management pages', () => {
     expect(within(table).getByText('Chisomo Mwale')).toBeTruthy();
     expect(within(table).getByText('Head Office')).toBeTruthy();
     expect(within(table).getByText('Finance')).toBeTruthy();
+  });
+
+  it('keeps ImportEmployeesModal open on partial CSV failure, shows row-numbered errors, and inserts only the fixed row on retry', async () => {
+    const existingNumbers = new Set(['EMP-EXISTING']);
+    const committedNumbers: string[] = [];
+    const insertCalls: Array<Array<{ employee_number: string }>> = [];
+
+    vi.spyOn(repos.branch, 'findActive').mockResolvedValue([
+      { id: 'branch-ho', name: 'Head Office', code: 'HQ' } as never,
+    ]);
+    vi.spyOn(repos.department, 'findActive').mockResolvedValue([
+      { id: 'dept-fin', name: 'Finance', code: 'FIN', cost_centre: 'FIN-01' } as never,
+    ]);
+    vi.spyOn(realSupabase, 'from').mockImplementation((table: string) => {
+      if (table === 'branches') {
+        return {
+          select: () => ({
+            eq: () => ({
+              is: async () => ({ data: [{ id: 'branch-ho', code: 'HQ', name: 'Head Office' }], error: null }),
+            }),
+          }),
+        } as never;
+      }
+      if (table === 'departments') {
+        return {
+          select: () => ({
+            eq: () => ({
+              is: async () => ({ data: [{ id: 'dept-fin', code: 'FIN', cost_centre: 'FIN-01', name: 'Finance', branch_id: 'branch-ho' }], error: null }),
+            }),
+          }),
+        } as never;
+      }
+      if (table === 'employees') {
+        return {
+          insert: (records: Array<{ employee_number: string }>) => {
+            insertCalls.push(records);
+            return {
+              select: async () => {
+                const conflict = records.find((r) => existingNumbers.has(r.employee_number));
+                if (conflict) {
+                  return {
+                    data: null,
+                    error: { code: '23505', message: 'duplicate key value violates unique constraint "employees_business_employee_number_uidx"' },
+                  };
+                }
+                for (const r of records) {
+                  existingNumbers.add(r.employee_number);
+                  committedNumbers.push(r.employee_number);
+                }
+                return { data: records.map((_, i) => ({ id: `emp-${committedNumbers.length}-${i}` })), error: null };
+              },
+            };
+          },
+        } as never;
+      }
+      return {} as never;
+    });
+
+    vi.spyOn(dataImportService, 'parseCSVFile').mockResolvedValue({
+      totalRows: 3,
+      validRows: 3,
+      invalidRows: 0,
+      headers: ['employee_number', 'first_name', 'last_name', 'branch_code', 'cost_centre_code', 'gross_salary'],
+      rows: [
+        {
+          rowNumber: 2,
+          data: { employee_number: 'EMP-NEW1', first_name: 'Alice', last_name: 'Banda', branch_code: 'HQ', cost_centre_code: 'FIN-01', gross_salary: '300000' },
+          errors: [],
+          warnings: [],
+          isValid: true,
+        },
+        {
+          rowNumber: 3,
+          data: { employee_number: 'EMP-NEW2', first_name: 'Bob', last_name: 'Phiri', branch_code: 'HQ', cost_centre_code: 'FIN-01', gross_salary: '320000' },
+          errors: [],
+          warnings: [],
+          isValid: true,
+        },
+        {
+          rowNumber: 4,
+          data: { employee_number: 'EMP-EXISTING', first_name: 'Carol', last_name: 'Moyo', branch_code: 'HQ', cost_centre_code: 'FIN-01', gross_salary: '340000' },
+          errors: [],
+          warnings: [],
+          isValid: true,
+        },
+      ],
+    });
+
+    const onClose = vi.fn();
+    const onSuccess = vi.fn();
+    const { container } = renderPage(
+      <ImportEmployeesModal businessId="business-1" onClose={onClose} onSuccess={onSuccess} />,
+    );
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const csvFile = new File(['dummy'], 'partial.csv', { type: 'text/csv' });
+    fireEvent.change(fileInput, { target: { files: [csvFile] } });
+
+    const importBtn = await screen.findByRole('button', { name: /Import 3 Employees/ });
+    fireEvent.click(importBtn);
+
+    const status = await screen.findByText(/2 employees created successfully/);
+    const resultContainer = status.closest('[role="status"]')!;
+    expect(resultContainer.textContent).toContain('1 failed');
+    expect(resultContainer.textContent).toContain('Row 4: Employee number "EMP-EXISTING" already exists in this business.');
+
+    expect(committedNumbers).toEqual(['EMP-NEW1', 'EMP-NEW2']);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    // Modal must stay open when any row fails.
+    await new Promise((r) => setTimeout(r, 1900));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Bulk Import Employees' })).toBeTruthy();
+
+    // Fix the failed row's employee_number and retry: only the fixed row is inserted.
+    insertCalls.length = 0;
+    const row4Input = screen.getByLabelText('Employee number row 4') as HTMLInputElement;
+    fireEvent.change(row4Input, { target: { value: 'EMP-NEW3' } });
+
+    const retryBtn = screen.getByRole('button', { name: /Retry Failed \(1\)/ });
+    fireEvent.click(retryBtn);
+
+    const retryStatus = await screen.findByText(/1 employees created successfully/);
+    expect(retryStatus.closest('[role="status"]')!.textContent).not.toContain('failed');
+
+    expect(insertCalls).toHaveLength(1);
+    expect(insertCalls[0].map((r) => r.employee_number)).toEqual(['EMP-NEW3']);
+    expect(committedNumbers).toEqual(['EMP-NEW1', 'EMP-NEW2', 'EMP-NEW3']);
+    expect(onSuccess).toHaveBeenCalledTimes(2);
   });
 });

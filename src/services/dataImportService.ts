@@ -57,6 +57,7 @@ export interface ImportResult {
   failed: number;
   errors: Array<{ row: number; message: string }>;
   insertedIds?: string[];
+  succeededRows?: number[];
 }
 
 // ── Template Definitions ─────────────────────────────────────────────────────
@@ -215,7 +216,7 @@ export const IMPORT_TEMPLATES: Record<ImportEntityType, ImportTemplate> = {
       'national_id',
       'tpin',
     ],
-    requiredHeaders: ['first_name', 'last_name'],
+    requiredHeaders: ['employee_number', 'first_name', 'last_name'],
     exampleRows: [
       {
         employee_number: 'EMP-001',
@@ -336,6 +337,7 @@ export function validateRows(
 ): ImportPreview {
   const template = IMPORT_TEMPLATES[entityType];
   const required = template.requiredHeaders.map(h => h.toLowerCase());
+  const seenEmployeeNumbers = entityType === 'employees' ? new Set<string>() : undefined;
 
   const validatedRows = preview.rows.map(row => {
     const errors: string[] = [];
@@ -344,7 +346,11 @@ export function validateRows(
     // Check required fields
     required.forEach(field => {
       if (!row.data[field] || row.data[field].trim() === '') {
-        errors.push(`Missing required field: ${field}`);
+        if (entityType === 'employees' && field === 'employee_number') {
+          errors.push(`Row ${row.rowNumber}: Employee number is required.`);
+        } else {
+          errors.push(`Missing required field: ${field}`);
+        }
       }
     });
 
@@ -367,7 +373,7 @@ export function validateRows(
         validateOpeningBalanceRow(row, errors);
         break;
       case 'employees':
-        validateEmployeeRow(row, errors, warnings);
+        validateEmployeeRow(row, errors, warnings, seenEmployeeNumbers);
         break;
       default:
         break;
@@ -461,7 +467,22 @@ function validateOpeningBalanceRow(row: ParsedRow, errors: string[]) {
   }
 }
 
-function validateEmployeeRow(row: ParsedRow, errors: string[], warnings: string[]) {
+function validateEmployeeRow(
+  row: ParsedRow,
+  errors: string[],
+  warnings: string[],
+  seenEmployeeNumbers?: Set<string>,
+) {
+  const empNumber = row.data['employee_number']?.trim();
+  if (empNumber && seenEmployeeNumbers) {
+    const normalized = empNumber.toLowerCase();
+    if (seenEmployeeNumbers.has(normalized)) {
+      errors.push(`Row ${row.rowNumber}: Duplicate employee number "${empNumber}" in import file.`);
+    } else {
+      seenEmployeeNumbers.add(normalized);
+    }
+  }
+
   const salary = row.data['gross_salary'] || row.data['basic_salary'] || row.data['salary'];
   if (salary && isNaN(Number(salary))) {
     errors.push(`Invalid salary "${salary}": must be numeric`);
@@ -912,7 +933,13 @@ export async function importEmployees(
     if (d.name) deptByName.set(d.name.trim().toLowerCase(), d.id);
   }
 
-  const toInsert: Record<string, unknown>[] = [];
+  type EmployeeCandidate = {
+    rowNumber: number;
+    employeeNumber: string;
+    payload: Record<string, unknown>;
+  };
+
+  const candidates: EmployeeCandidate[] = [];
   const seenEmployeeNumbers = new Set<string>();
   const today = new Date().toISOString().slice(0, 10);
 
@@ -927,9 +954,30 @@ export async function importEmployees(
     const lastName = row.data['last_name']?.trim();
     if (!firstName || !lastName) {
       results.failed++;
-      results.errors.push({ row: row.rowNumber, message: 'First name and last name are required' });
+      results.errors.push({ row: row.rowNumber, message: `Row ${row.rowNumber}: First name and last name are required.` });
       continue;
     }
+
+    const suppliedNumber = row.data['employee_number']?.trim();
+    if (!suppliedNumber) {
+      results.failed++;
+      results.errors.push({
+        row: row.rowNumber,
+        message: `Row ${row.rowNumber}: Employee number is required.`,
+      });
+      continue;
+    }
+
+    const normalizedNumber = suppliedNumber.toLowerCase();
+    if (seenEmployeeNumbers.has(normalizedNumber)) {
+      results.failed++;
+      results.errors.push({
+        row: row.rowNumber,
+        message: `Row ${row.rowNumber}: Duplicate employee number "${suppliedNumber}" in import file.`,
+      });
+      continue;
+    }
+    seenEmployeeNumbers.add(normalizedNumber);
 
     // Resolve Branch ID from branch_code or branch
     const branchKey = (row.data['branch_code'] || row.data['branch'] || '').trim().toLowerCase();
@@ -1018,71 +1066,104 @@ export async function importEmployees(
       paymentMethod = 'bank_transfer';
     }
 
-    const randomSuffix = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase()
-      : `${Date.now().toString().slice(-4)}${row.rowNumber}`;
-
-    const suppliedNumber = row.data['employee_number']?.trim();
-    const empNumber = suppliedNumber || `EMP-${randomSuffix}`;
-    if (suppliedNumber) {
-      const normalizedNumber = suppliedNumber.toLowerCase();
-      if (seenEmployeeNumbers.has(normalizedNumber)) {
-        results.failed++;
-        results.errors.push({
-          row: row.rowNumber,
-          message: `Duplicate employee number "${suppliedNumber}" in import file`,
-        });
-        continue;
-      }
-      seenEmployeeNumbers.add(normalizedNumber);
-    }
-
-    toInsert.push({
-      business_id: businessId,
-      employee_number: empNumber,
-      first_name: firstName,
-      last_name: lastName,
-      job_title: (row.data['job_title'] || row.data['position'] || '').trim() || null,
-      email: row.data['email']?.trim() || null,
-      phone: row.data['phone']?.trim() || null,
-      employment_type: (row.data['employment_type'] || 'permanent').trim().toLowerCase(),
-      pay_frequency: (row.data['pay_frequency'] || 'monthly').trim().toLowerCase(),
-      gross_salary: isNaN(salary) || salary < 0 ? 0 : salary,
-      currency: 'MWK',
-      payment_method: paymentMethod,
-      bank_name: (row.data['bank_name'] || '').trim() || null,
-      bank_account_number: (row.data['bank_account_number'] || row.data['bank_account'] || '').trim() || null,
-      mobile_money_type: (row.data['mobile_money_type'] || '').trim() || null,
-      mobile_money_number: (row.data['mobile_money_number'] || row.data['mobile_number'] || '').trim() || null,
-      start_date: (row.data['start_date'] || row.data['hire_date'] || today).trim(),
-      national_id: (row.data['national_id'] || '').trim() || null,
-      tpin: (row.data['tpin'] || '').trim() || null,
-      branch_id: branchId,
-      department_id: departmentId,
-      department: (row.data['department'] || '').trim() || matchedDept?.name || null,
-      tax_exempt: row.data['tax_exempt']?.toLowerCase() === 'true',
-      is_active: row.data['is_active'] === undefined ? true : row.data['is_active'].toLowerCase() !== 'false',
+    candidates.push({
+      rowNumber: row.rowNumber,
+      employeeNumber: suppliedNumber,
+      payload: {
+        business_id: businessId,
+        employee_number: suppliedNumber,
+        first_name: firstName,
+        last_name: lastName,
+        job_title: (row.data['job_title'] || row.data['position'] || '').trim() || null,
+        email: row.data['email']?.trim() || null,
+        phone: row.data['phone']?.trim() || null,
+        employment_type: (row.data['employment_type'] || 'permanent').trim().toLowerCase(),
+        pay_frequency: (row.data['pay_frequency'] || 'monthly').trim().toLowerCase(),
+        gross_salary: isNaN(salary) || salary < 0 ? 0 : salary,
+        currency: 'MWK',
+        payment_method: paymentMethod,
+        bank_name: (row.data['bank_name'] || '').trim() || null,
+        bank_account_number: (row.data['bank_account_number'] || row.data['bank_account'] || '').trim() || null,
+        mobile_money_type: (row.data['mobile_money_type'] || '').trim() || null,
+        mobile_money_number: (row.data['mobile_money_number'] || row.data['mobile_number'] || '').trim() || null,
+        start_date: (row.data['start_date'] || row.data['hire_date'] || today).trim(),
+        national_id: (row.data['national_id'] || '').trim() || null,
+        tpin: (row.data['tpin'] || '').trim() || null,
+        branch_id: branchId,
+        department_id: departmentId,
+        department: (row.data['department'] || '').trim() || matchedDept?.name || null,
+        tax_exempt: row.data['tax_exempt']?.toLowerCase() === 'true',
+        is_active: row.data['is_active'] === undefined ? true : row.data['is_active'].toLowerCase() !== 'false',
+      },
     });
   }
 
-  if (toInsert.length > 0) {
-    const { data, error } = await supabase
+  const succeededRows: number[] = [];
+  const translateInsertError = (
+    rowNumber: number,
+    empNumber: string,
+    error: { code?: string; message?: string },
+  ): string => {
+    if (error.code === '23505') {
+      return `Row ${rowNumber}: Employee number "${empNumber}" already exists in this business.`;
+    }
+    if (error.code === '42501') {
+      return `Row ${rowNumber}: You do not have permission to import employee "${empNumber}" into this branch.`;
+    }
+    return `Row ${rowNumber}: ${error.message || 'Failed to import employee.'}`;
+  };
+
+  if (candidates.length === 1) {
+    const candidate = candidates[0];
+    const { error } = await supabase
       .from('employees')
-      .insert(toInsert as never)
+      .insert([candidate.payload] as never)
+      .select('id');
+    if (error) {
+      results.failed += 1;
+      results.errors.push({
+        row: candidate.rowNumber,
+        message: translateInsertError(candidate.rowNumber, candidate.employeeNumber, error),
+      });
+    } else {
+      results.success += 1;
+      succeededRows.push(candidate.rowNumber);
+    }
+  } else if (candidates.length > 1) {
+    // Atomic-batch-then-retry: attempt one batch insert on the happy path; if
+    // PostgreSQL rolls back the batch (e.g. a 23505 duplicate or 42501 RLS
+    // violation on one row), retry each candidate individually so valid rows
+    // commit and every failed row reports its exact row number and reason.
+    const { error: batchError } = await supabase
+      .from('employees')
+      .insert(candidates.map((candidate) => candidate.payload) as never)
       .select('id');
 
-    if (error) {
-      const message = (error as { code?: string }).code === '23505'
-        ? 'One or more employee numbers already exist in this business.'
-        : error.message;
-      results.failed += toInsert.length;
-      results.errors.push({ row: 0, message });
-      return results;
+    if (!batchError) {
+      results.success += candidates.length;
+      succeededRows.push(...candidates.map((candidate) => candidate.rowNumber));
+    } else {
+      for (const candidate of candidates) {
+        const { error: rowError } = await supabase
+          .from('employees')
+          .insert([candidate.payload] as never)
+          .select('id');
+        if (rowError) {
+          results.failed += 1;
+          results.errors.push({
+            row: candidate.rowNumber,
+            message: translateInsertError(candidate.rowNumber, candidate.employeeNumber, rowError),
+          });
+        } else {
+          results.success += 1;
+          succeededRows.push(candidate.rowNumber);
+        }
+      }
     }
-
-    results.success = data?.length || 0;
   }
 
+  results.errors.sort((a, b) => a.row - b.row);
+  results.succeededRows = succeededRows;
   return results;
 }
 

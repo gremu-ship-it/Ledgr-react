@@ -221,10 +221,13 @@ toolbar and from the empty state.
 both the directory header ("Import CSV") and the empty state, passing
 `lockedBranchId={branchBoundId}` for branch-bound `payroll_manager` users and
 invalidating `['payroll-employees', businessId]` on success. `importEmployees`
-in `src/services/dataImportService.ts` preserves branch and department/cost-centre
-resolution while enforcing the CORE-010 branch-required rule when a business has
-active branches and restricting branch-bound `payroll_manager` imports to their
-assigned branch.
+in `src/services/dataImportService.ts` requires `employee_number` per row (no
+random fallback), preserves branch and department/cost-centre resolution while
+enforcing the CORE-010 branch-required rule when a business has active branches
+and restricting branch-bound `payroll_manager` imports to their assigned branch,
+and uses an atomic-batch-then-retry strategy so valid rows commit and failed rows
+are reported with exact row numbers while the modal remains open for inline
+correction and retry of failed rows only.
 
 ---
 
