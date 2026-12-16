@@ -1,7 +1,7 @@
 -- Stock transfers must move value out at the cost the stock carries, not at the
 -- cost the transfer document happens to record.
 --
--- THE PROBLEM (found 2026-12-01, Eagle Nova Horizon)
+-- THE PROBLEM (found 2026-12-01, production incident)
 -- `dispatch_stock_transfer_atomically` writes both legs of a transfer at the
 -- same `unit_cost`:
 --
@@ -15,9 +15,9 @@
 -- When those two differ, the source and destination are credited and debited
 -- by different amounts and nothing records the difference:
 --
---   TRF-0079  15 x Basal Mbeya, unit_cost 50,000 -> 750,000
---             source Chigwiri avg 50,000, destination Area 49 avg 50,732.60
---   TRF-0081  25 x Basal Mbeya, unit_cost 50,000 -> 1,250,000
+--   TRF-XXXX  15 x Sample Item, unit_cost 50,000 -> 750,000
+--             source Branch A avg 50,000, destination Branch B avg 50,732.60
+--   TRF-XXXY  25 x Sample Item, unit_cost 50,000 -> 1,250,000
 --             source Main Warehouse avg 50,000, destination 50,732.60
 --
 -- Transfers never posted a journal at all (stock_transfer has no GL lines in

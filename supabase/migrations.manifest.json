@@ -13,7 +13,7 @@
     "tests/database/migration_immutability.test.js."
   ],
   "productionHead": "20270227000000",
-  "generatedFrom": "main @ 529669f (production head 20270227000000, recorded from supabase_migrations.schema_migrations)",
+  "generatedFrom": "arena/0fbc224d-ledgr-react (re-sealed after 15-file customer-data scrub; productionHead 20270227000000)",
   "migrations": [
     {
       "file": "20250101000000_base_schema.sql",
@@ -113,7 +113,7 @@
     },
     {
       "file": "20260728000001_assign_user_single_business_restriction.sql",
-      "sha256": "5d04fa7bdd306ae5fbeff0efd44284fbe6569b87a2e0270f13db4a8f91bf4fdc"
+      "sha256": "2960bcbad5c1d0c151f27dec85de5ee45ad6cfbaed49ee94fb38b1596decf433"
     },
     {
       "file": "20260728000002_recalculate_historical_inventory_stock.sql",
@@ -121,11 +121,11 @@
     },
     {
       "file": "20260728000003_fix_user_business_provisioning.sql",
-      "sha256": "afb452e2978342f6235856751f758ceb50ffcd42379ac3beb229de55d32953e7"
+      "sha256": "b1850aaf20e0f0d3a1eceb1270ca2510b90264c4bdba0505fd557788900974b1"
     },
     {
       "file": "20260728000004_replace_eagle_assign_with_safe_access.sql",
-      "sha256": "07b0fcd97339dcf35d966e6cf8a4161478a90bdfa00c7436d6b9394306a79732"
+      "sha256": "aecd263c14cb07cc4d0d375ec1cf66050c99664e80a060584ff9b1a8e0ceedef"
     },
     {
       "file": "20260728000005_perpetual_inventory_accounts.sql",
@@ -201,7 +201,7 @@
     },
     {
       "file": "20260809000003_admin_business_directory.sql",
-      "sha256": "09dc1078b475624637f3d692b4019ba8cb2dd84d6552f6dd01a1f7097b47e4c3"
+      "sha256": "2e9f0fafad6065096645a3ba984745c9b345b54e8a46f8093c3e5b6cb1aace7c"
     },
     {
       "file": "20260811000000_add_expense_discounts_and_fix_invoice_line_discount.sql",
@@ -445,7 +445,7 @@
     },
     {
       "file": "20261010000000_eagle_nova_manure_balance_repair.sql",
-      "sha256": "15332cd728dba3075f564f5e1b81d32971c4c0b8aba276fb487f197fbc54003e"
+      "sha256": "256593cc0cf625255f8d7307be25eebec2e3f0678a84189765e328e61e51c61f"
     },
     {
       "file": "20261011000000_ic_contain_backfill_execute.sql",
@@ -473,15 +473,15 @@
     },
     {
       "file": "20261012000000_post_containment_hardening.sql",
-      "sha256": "fdd7bd09902358681977fea3f07a867f8238bee56dd66d1234d627a3cd49d5ff"
+      "sha256": "e5f1ac6c96c73de8bf84735889a6f3e92e0f095d82f834a046d2931a76753a2f"
     },
     {
       "file": "20261013000000_owner_decisions_price_override_branch_stock.sql",
-      "sha256": "559d884004b25d11aa7cfcdc8c57a8f13b3d32240ed3ef663731d35402d3c039"
+      "sha256": "d8ec16254f648cbc39a1142a9122d059e0bdc8c613ef32235dcef64c979ad517"
     },
     {
       "file": "20261013000001_ledgr_repair_2026_09.sql",
-      "sha256": "771b23991ddfc1d2344647ef54d577d597d08beda412adbd159d212471eb64e6"
+      "sha256": "4f7bad1bc617365d25350b8baa87247f160e0cd2d9ee6de1df2d0c770060be9b"
     },
     {
       "file": "20261014000000_period_lock_and_invoice_approval.sql",
@@ -853,7 +853,7 @@
     },
     {
       "file": "20261228000000_inventory_adjustment_uses_stock_cost.sql",
-      "sha256": "83d02a45f8735546342ca5c9ec9bb10d03e23435fb2956efd370470b810c74f7"
+      "sha256": "57fef3868627a814c059a3ccf15c09614bdc853895d9c0cb84715adaf7447130"
     },
     {
       "file": "20261229000000_healthcare_clinic_foundation.sql",
@@ -885,15 +885,15 @@
     },
     {
       "file": "20270106000000_payroll_branch_attribution.sql",
-      "sha256": "d9d22693248b7797168b7ed62d41be02df6548e40830483f9f980989ceb6ed53"
+      "sha256": "c697b9dc2abf72694880cb36100572e50b5232a2808df4a89fa739163c0783d5"
     },
     {
       "file": "20270107000000_stock_transfer_uses_source_average_cost.sql",
-      "sha256": "f13dd6cb4acbc30edc081e64d2e081bcc5b49139437464c01486db313f79a190"
+      "sha256": "6404aa86b3830428fbf867cd5d1240e9da662e81498fff3975591172d14f5459"
     },
     {
       "file": "20270108000000_clear_grni_on_supplier_bill.sql",
-      "sha256": "a7477df2bb510103ea865403589950b7099516568af10b27e4fa2f5a39541772"
+      "sha256": "2265784c68bfec7f7485cac9699e03f6f3112afc4c26e5f61d198a709853068f"
     },
     {
       "file": "20270109000000_require_source_on_stock_movements.sql",
@@ -1045,7 +1045,7 @@
     },
     {
       "file": "20270210000001_void_invoice_journal_resolution.sql",
-      "sha256": "acec6e6d24822cf1f69b8537ab524d5a4695cf5f901e18d1c921f8598e64f706"
+      "sha256": "a3fc2130516d5896b7efa4529a625b319c18a1d16b81e18179a4b2f05afe8181"
     },
     {
       "file": "20270211000000_void_supplier_bill_stock_rule.sql",
@@ -1057,7 +1057,7 @@
     },
     {
       "file": "20270213000000_void_audit_resource_id_uuid.sql",
-      "sha256": "738beabb61670e5aac041763bde4debeaffbde741928ca0b7a89a10721b6fc37"
+      "sha256": "174aa3a357a02b3490eacd150e09ba1487b6e1ec427b4f0b1bd5eebf8b30706d"
     },
     {
       "file": "20270214000000_stop_assigning_generated_amount_due.sql",
@@ -1109,7 +1109,7 @@
     },
     {
       "file": "20270227000000_pos_sale_audit_inside_the_command.sql",
-      "sha256": "934be9ce264af5996cb6faacc1d0a8a7e5263bc0bfbca794641f2a280cd9aa83"
+      "sha256": "b6ba28f9eacb46367745da41ad842767eea7b7b49842bb7fdbdeaaea82e8990a"
     }
   ]
 }

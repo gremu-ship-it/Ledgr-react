@@ -161,7 +161,7 @@ Read-only inspection of `ledgr-staging` (`bkxzgkurcqvccsdjmqzg`) uncovered **two
 2. **Staging Realtime service health & follow-up check (`2026-12-03` UTC):**
    - Earlier `12d88f3` check returned `UNHEALTHY` (`"Service health check failed"`).
    - Read-only re-check at `WP-19a`/`WP-19b` (`2026-12-03` UTC) shows `realtime` container `ACTIVE_HEALTHY`, **but** `info.db_connected: false`, `info.replication_connected: false`, `info.connected_cluster: 0`, and `pg_publication_tables` (`supabase_realtime`) still has **`0` rows** (because `authorization.md` write hold prevents applying `20270126000000`).
-   - Also confirmed `Ledgr` prod (`hsuhuvuxfuufrlejsatw`) `get_auth_config` still has `smtp_host: null`, `rate_limit_email_sent: 2`, `site_url = "https://ledgr-react-gremu.vercel.app/"`, and Vercel preview deployment `ledgr-react-hp5u-git-arena-0bc31ffb-ledgr-react-gremu.vercel.app` is `READY` (`WP-08b`).
+   - Also confirmed `Ledgr` prod (`hsuhuvuxfuufrlejsatw`) `get_auth_config` still has `smtp_host: null`, `rate_limit_email_sent: 2`, `site_url = "https://app.example.invalid/"`, and Vercel preview deployment `preview-deploy.example.invalid` is `READY` (`WP-08b`).
 
 **Status:** **`DEF-18a` (`20270126000000`) CLOSED LOCALLY**; **`DEF-18b` (`WP-19b` live staging WS + `db_connected/replication_connected` verification) & `ENV-SMTP-01` (`WP-19b`) remain OPEN** until `authorization.md` is granted.
 

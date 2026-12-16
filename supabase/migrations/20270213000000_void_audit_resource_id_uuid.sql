@@ -2,8 +2,8 @@
 -- 20270213000000 — CORE-007: void commands must write audit_log on BOTH
 --                  resource_id shapes (uuid on production, text in the repo)
 --
--- WHY (production incident 2026-12-10, "Demo company Ltd"):
---   Voiding INV-0038 failed at submit with
+-- WHY (production incident 2026-12-10, sample org):
+--   Voiding a Quick Income invoice failed at submit with
 --     SQLSTATE 42804: column "resource_id" is of type uuid but expression is
 --     of type text
 --   Every invoice void on production is blocked by this, because both

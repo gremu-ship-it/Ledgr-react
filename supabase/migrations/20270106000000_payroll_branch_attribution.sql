@@ -1,7 +1,7 @@
 -- Payroll branch attribution: prevent payroll expenses from landing in
 -- 'Unassigned transactions' in Branch Performance.
 --
--- Observed production incident (Eagle Nova Horizon Holdings Ltd., 2026-11):
+-- Observed production incident (Tenant A, 2026-11):
 -- post_pay_run() aggregated all earning components into one debit per account
 -- and inserted no branch_id on any journal line. calculate_pay_run() accepted
 -- employees with a null branch. post_financial_journal() (the legacy payroll

@@ -1,14 +1,14 @@
 -- ============================================================================
--- Migration: Retire assign_user_to_eagle_businesses(), replace with a safe,
+-- Migration: Retire assign_user_to_restricted_businesses(), replace with a safe,
 --            general-purpose set_user_business_access().
 --
 -- WHY THE OLD FUNCTION WAS DANGEROUS
 -- ----------------------------------
--- 20260728000001 shipped assign_user_to_eagle_businesses() with four defects:
+-- 20260728000001 shipped assign_user_to_restricted_businesses() with four defects:
 --
 --   1. DATA LOSS BY DEFAULT. Step 3 ran an unconditional
 --        UPDATE business_users SET is_active = false
---         WHERE user_id = <user> AND business_id NOT IN (<2 Eagle ids>)
+--         WHERE user_id = <user> AND business_id NOT IN (<2 hardcoded tenant ids>)
 --      Every membership outside the two hardcoded businesses was silently
 --      deactivated. Run it against the wrong person and they are stripped to
 --      zero visible businesses — which presents as "I can't log in", because
@@ -21,7 +21,7 @@
 --      migration removes the function outright.)
 --
 --   3. A BOGUS "BLOCKED BUSINESS". The constant
---      0cba121a-9245-4d64-b708-a3b8fa7f618e was documented and coded as a
+--      00000000-0000-4000-8000-000000000003 was documented and coded as a
 --      business to revoke, but it is actually a USER id from auth.users. It
 --      never matched a business_users.business_id, so step 2 was always a
 --      no-op. The stated intent was never enforced.
@@ -39,7 +39,7 @@
 -- ── 1. Remove the unsafe function ───────────────────────────────────────────
 -- Nothing in the application calls it (verified across src/, supabase/functions/
 -- and server/). It was an operator tool only, so dropping it breaks no code.
-DROP FUNCTION IF EXISTS public.assign_user_to_eagle_businesses(TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.assign_user_to_restricted_businesses(TEXT, TEXT);
 
 
 -- ── 2. Safe, general-purpose replacement ────────────────────────────────────
@@ -193,7 +193,7 @@ COMMENT ON FUNCTION public.set_user_business_access IS
   'access, which still refuses to leave the user with zero businesses. '
   'Service role only. Example: '
   'select * from set_user_business_access(''user@example.com'', '
-  'array[''b15238b7-2b36-4761-bc73-cf7e87a925bb'']::uuid[], ''supervisor'');';
+  'array[''00000000-0000-4000-8000-000000000001'']::uuid[], ''supervisor'');';
 
 REVOKE ALL ON FUNCTION public.set_user_business_access(TEXT, UUID[], TEXT, BOOLEAN) FROM public;
 REVOKE ALL ON FUNCTION public.set_user_business_access(TEXT, UUID[], TEXT, BOOLEAN) FROM authenticated;

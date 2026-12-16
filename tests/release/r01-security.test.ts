@@ -185,7 +185,7 @@ test(meta('MIGRATION.STATE', 'Three invoker guards installed, RLS retained, trig
     from pg_trigger t join pg_proc p on p.oid=t.tgfoid join pg_class c on c.oid=t.tgrelid
     where t.tgname in ('r01_profile_write_guard','r01_membership_write_guard','r01_invitation_write_guard')`);
   expect(r.rows).toHaveLength(3);
-  expect((await db.client.query("select count(*)::int n from pg_proc where proname='assign_user_to_eagle_businesses'")).rows[0].n).toBe(0);
+  expect((await db.client.query("select count(*)::int n from pg_proc where proname='assign_user_to_restricted_businesses'")).rows[0].n).toBe(0);
   expect(r.rows.every((x: {prosecdef: boolean;relrowsecurity: boolean;executable: boolean}) => !x.prosecdef && x.relrowsecurity && !x.executable)).toBe(true);
 });
 

@@ -2,9 +2,9 @@
  * Contract for 20261010000000_eagle_nova_manure_balance_repair.sql.
  *
  * The single balance writer lives in 20261009000000_r06_single_stock_balance_writer.sql.
- * This file must not install or drop a trigger — that version prefix is already
- * taken, and dropping trg_stock_movement_apply_balance would undo the writer
- * the deploy just made canonical.
+ * This historical one-off repair migration was superseded and reduced to a
+ * structural no-op shell. It must remain a no-op and must not install or drop
+ * triggers or mutate inventory_balances.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -18,15 +18,11 @@ const sql = readFileSync(
   'utf8',
 );
 
-describe('20261010000000 tenant manure balance repair', () => {
-  it('repairs only the target tenant manure, and only the drifts the 24 Sep snapshot explained', () => {
-    expect(sql).toMatch(/v_business\s+uuid\s*:=\s*'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'/i);
-    expect(sql).toContain('where d.business_id = v_business');
-    expect(sql).toContain("pr.name ilike '%manure%'");
-    expect(sql).toContain('d.difference < 0');
-    expect(sql).toContain("il.name ilike '%area%49%' and d.difference > 0");
-    expect(sql).toContain('d.ledger_quantity >= coalesce(ib.quantity_reserved, 0)');
-    expect(sql).toContain('and coalesce(sm.unit_cost, 0) > 0');
+describe('20261010000000 superseded balance repair shell', () => {
+  it('contains only a structural no-op block with no tenant-specific data or DML', () => {
+    expect(sql).toMatch(/do\s+\$\$\s+begin\s+null;\s+end\s+\$\$;/i);
+    expect(sql).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+    expect(sql).not.toMatch(/\bupdate\s+public\.inventory_balances\b/i);
   });
 
   it('does not write quantity_available or touch the balance trigger', () => {

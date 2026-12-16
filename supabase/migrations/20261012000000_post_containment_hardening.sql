@@ -1,4 +1,4 @@
--- POST-CONTAINMENT HARDENING 2026-09-26 (owner: A. Gremu). Code hardening only.
+-- POST-CONTAINMENT HARDENING 2026-09-26 (owner-approved). Code hardening only.
 -- NO data change: this migration creates/replaces functions and triggers only.
 -- It updates/deletes no rows, touches no balances, movements or journals.
 --

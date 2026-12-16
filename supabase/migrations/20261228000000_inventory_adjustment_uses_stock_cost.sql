@@ -1,6 +1,6 @@
 -- Write-offs must be valued at the cost the stock actually carries.
 --
--- THE PROBLEM (found via Eagle Nova Horizon, Nov 2026)
+-- THE PROBLEM (observed in production, Nov 2026)
 -- `record_inventory_journal_movement` takes `unit_cost` from the caller and uses
 -- it verbatim for the GL entry:
 --

@@ -158,20 +158,20 @@ Error: Project not found ({"VERCEL_PROJECT_ID":"prj_AFgEgjFL7NTWoyFLKlkGlHlOv0V9
 
 **The project id `prj_AFg…` is correct for the staging app** (confirmed by the
 owner on 2026-08-19) — so this is an **account/org mismatch, not a wrong id**:
-the CLI looks up `prj_AFg…` inside the org `team_ABA9J00…` (the `gremu` team,
+the CLI looks up `prj_AFg…` inside the org `team_ABA9J00…` (the `<VERCEL_TEAM>` team,
 whose slug appears in the working production project's URLs) and does not find
 it there. That means the staging project **lives under a different Vercel
 account** (most likely the owner's personal account, because the project was
 created while logged in there, or a different team). The same token deploys
-production fine (`prj_hMyL…` + `team_ABA9J00…` → `vercel.com/gremu/ledgr-react`),
+production fine (`prj_hMyL…` + `team_ABA9J00…` → `vercel.com/<VERCEL_TEAM>/ledgr-react`),
 so the token/team are not the problem — only the account the staging project
 belongs to.
 
 **How to confirm (30 seconds):** open the staging project in the Vercel
 dashboard. The URL slug before the project name is the account that owns it:
-`vercel.com/gremu/…` = the `gremu` team (works), `vercel.com/<your-username>/…`
+`vercel.com/<VERCEL_TEAM>/…` = the `<VERCEL_TEAM>` team (works), `vercel.com/<your-username>/…`
 = your personal account (this is the mismatch). Also note the repo's GitHub
-integration shows a project named `ledgr-react-prod` in team `gremu` that
+integration shows a project named `ledgr-react-prod` in team `<VERCEL_TEAM>` that
 deploys previews — if that is the real staging project, its id is the one to
 use (dashboard → Settings → General → Project ID).
 
@@ -186,8 +186,8 @@ current main at https://ledgr-react-prod.vercel.app.
 **Root cause: stale `VERCEL_TOKEN` secret in GitHub.**
 With a freshly created token the owner ran `vercel deploy --prod` from the
 repo checkout and it **succeeded** (Inspect
-`vercel.com/gremu/ledgr-react-prod/qXxArpY1…`, Production
-`ledgr-react-prod-edg024aga-gremu.vercel.app`, **Aliased
+`vercel.com/<VERCEL_TEAM>/ledgr-react-prod/qXxArpY1…`, Production
+`ledgr-react-prod-edg024aga-team.vercel.app`, **Aliased
 `ledgr-react-prod.vercel.app`**, Ready in 43s). The same token earlier
 resolved `GET /v9/projects/prj_AFg…?teamId=team_ABA9J00…` via the Vercel API,
 and the GitHub `staging` environment has no secrets/variables that could
@@ -206,9 +206,9 @@ staging is confirmed green.
 
 **Update 2026-08-19 (evidence chain complete — id and team are BOTH correct):**
 the owner pasted the staging project's deployment card — project **in the
-`gremu` team**, deployment `ledgr-react-staging-ip4ms2few-gremu.vercel.app`,
+`<VERCEL_TEAM>` team**, deployment `ledgr-react-staging-ip4ms2few-team.vercel.app`,
 domain `ledgr-react-prod.vercel.app`, status **Ready** — and then the project
-settings page: `vercel.com/gremu/ledgr-react-prod` → **Project ID
+settings page: `vercel.com/<VERCEL_TEAM>/ledgr-react-prod` → **Project ID
 `prj_AFgEgjFL7NTWoyFLKlkGlHlOv0V9`**. So the id in the variable and the
 project in the team MATCH the dashboard exactly, and the production deploy
 works with the same `VERCEL_ORG_ID`/token. Yet the CLI still returns
@@ -242,21 +242,21 @@ perfect.
    - resolves → the Actions-side values (env/org overrides, whitespace, or
      the token secret itself) are the problem;
    - "not found" without `--scope` but found with it → project lives in the
-     personal account, not gremu (two same-named projects exist).
+     personal account, not <VERCEL_TEAM> (two same-named projects exist).
 
 **Fix (pick one):**
 
-1. **Move the staging project into the `gremu` team (keeps `prj_AFg…`):**
+1. **Move the staging project into the `<VERCEL_TEAM>` team (keeps `prj_AFg…`):**
    Vercel dashboard → open the staging project → Settings → General →
-   **Move Project** → choose the `gremu` team. The id stays `prj_AFg…`, the
+   **Move Project** → choose the `<VERCEL_TEAM>` team. The id stays `prj_AFg…`, the
    URL stays `ledgr-react-prod.vercel.app`, and the existing
    `VERCEL_PROJECT_ID_STAGING` variable starts working with no other change.
 2. **Use the id of the project that already exists in `gremu`:**
-   `vercel.com/gremu/ledgr-react-prod` → Settings → General → **Project ID**,
+   `vercel.com/<VERCEL_TEAM>/ledgr-react-prod` → Settings → General → **Project ID**,
    then set **`VERCEL_PROJECT_ID_STAGING`** to that `prj_…` value
    (GitHub → Settings → Secrets and variables → Actions → Variables).
-3. **Create a fresh staging project inside the `gremu` team** (also fixes the
-   confusing `ledgr-react-prod` name): switch the dashboard to team `gremu` →
+3. **Create a fresh staging project inside the `<VERCEL_TEAM>` team** (also fixes the
+   confusing `ledgr-react-prod` name): switch the dashboard to team `<VERCEL_TEAM>` →
    New Project → import the repo → name it `ledgr-react-staging` → Framework
    **Vite**, Build **`npm run build`**, Output **`dist`** → use its new id in
    `VERCEL_PROJECT_ID_STAGING` and update `APP_URL_STAGING` /
@@ -325,7 +325,7 @@ User supplied the full Repository-variables list. Findings:
 |---|---|---|
 | `VERCEL_ORG_ID` | `team_ABA9J00MCqgkKSmDAWvrnr5b` | ✅ correct (deploy token's team) |
 | `VERCEL_PROJECT_ID_PROD` | `prj_hMyLCYtJzeTD1bpOl8D9sEdszAYn` | ✅ correct (production deploys work) |
-| `VERCEL_PROJECT_ID_STAGING` | `prj_AFgEgjFL7NTWoyFLKlkGlHlOv0V9` | ⚠️ correct **id**, but "Project not found" in the org → the staging project lives in a **different Vercel account** (likely the owner's personal account). Move it into the `gremu` team (Settings → General → Move Project), or use the id of the project that already exists in `gremu`, or create a fresh one in the team. |
+| `VERCEL_PROJECT_ID_STAGING` | `prj_AFgEgjFL7NTWoyFLKlkGlHlOv0V9` | ⚠️ correct **id**, but "Project not found" in the org → the staging project lives in a **different Vercel account** (likely the owner's personal account). Move it into the `<VERCEL_TEAM>` team (Settings → General → Move Project), or use the id of the project that already exists in `gremu`, or create a fresh one in the team. |
 | `VITE_SUPABASE_URL_STAGING` | `https://bkxzgkurcqvccsdjmqzg.supabase.co` | ✅ correct (staging ref) |
 | `VITE_SUPABASE_URL_PROD` | **MISSING** | ❌ **blocks the next production deploy**: deploy.yml reads `vars.VITE_SUPABASE_URL_PROD`; with the Phase 10.1 prebuild env guard in main (#108), an empty value fails "Build frontend" at `npm run build`. Add it: `https://hsuhuvuxfuufrlejsatw.supabase.co` (prod ref `hsuhuvuxfuufrlejsatw`). |
 | `VITE_SUPABASE_ANON_KEY_PROD` | (secret, not in this list) | ⚠️ confirm it still exists — required for the same reason. |
@@ -333,7 +333,7 @@ User supplied the full Repository-variables list. Findings:
 | `ALLOWED_ORIGINS_PROD` / `APP_URL_PROD` | `https://ledgr-react.vercel.app` | ✅ clean |
 | `SUPABASE_PROJECT_REF` (legacy) | `hsuhuvuxfuufrlejsatw` | ℹ️ unused by deploy.yml (which uses `_STAGING`/`_PROD`) — removable. |
 
-**Suggested fix order:** (1) add `VITE_SUPABASE_URL_PROD`; (2) move/point the staging Vercel project into the `gremu` team; (3) clean the two staging trailing slashes; (4) re-run staging deploy (watch "Link & migrate staging database" — `SUPABASE_DB_PASSWORD_STAGING` must match the rotated staging DB password); (5) merge #109 + #110, then tag `v*`/dispatch production and approve the environment gate.
+**Suggested fix order:** (1) add `VITE_SUPABASE_URL_PROD`; (2) move/point the staging Vercel project into the `<VERCEL_TEAM>` team; (3) clean the two staging trailing slashes; (4) re-run staging deploy (watch "Link & migrate staging database" — `SUPABASE_DB_PASSWORD_STAGING` must match the rotated staging DB password); (5) merge #109 + #110, then tag `v*`/dispatch production and approve the environment gate.
 
 ---
 

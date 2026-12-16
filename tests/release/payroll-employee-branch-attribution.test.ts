@@ -57,7 +57,7 @@ beforeAll(async () => {
     branchA = (await q(`insert into public.branches (business_id, name, code, is_active)
       values ($1, 'Head Office', 'HO', true) returning id`, [businessId])).rows[0].id;
     branchB = (await q(`insert into public.branches (business_id, name, code, is_active)
-      values ($1, 'Area 49', 'A49', true) returning id`, [businessId])).rows[0].id;
+      values ($1, 'Branch B', 'BRB', true) returning id`, [businessId])).rows[0].id;
     deptA = (await q(`insert into public.departments (business_id, name, is_active)
       values ($1, 'Sales & Marketing', true) returning id`, [businessId])).rows[0].id;
     deptB = (await q(`insert into public.departments (business_id, name, is_active)

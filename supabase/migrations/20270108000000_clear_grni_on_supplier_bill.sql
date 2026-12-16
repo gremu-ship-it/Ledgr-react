@@ -1,6 +1,6 @@
 -- Give goods received not invoiced (2114) a way to ever reach zero.
 --
--- THE PROBLEM (found 2026-12-01, Eagle Nova Horizon)
+-- THE PROBLEM (found 2026-12-01, production incident)
 -- Every stock receipt credits GRNI:
 --
 --     DR 1141 Trading Stock            qty x cost

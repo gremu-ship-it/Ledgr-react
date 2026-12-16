@@ -250,7 +250,7 @@ Full reconstruction in **`qualification/artifacts/A-03-probe-iteration-log.md`**
 
 **Main → production deploy question: NO — not deployable now; preconditions unmet (all repo-evidenced):**
 1. **Migration delta:** prod sits at `20270113000000`; repo HEAD is `20270127000000` — **14 migrations** (`20270114000000`–`20270127000000`) would apply to prod; 8 of them (`20270120000000`+) are not even on staging yet. Gate C must first prove replay identity (`regprocedure`) and reconcile staging's 6 MCP-timestamped versions.
-2. **ENV-SMTP-01 (P1, OPEN) — hard promotion prerequisite:** custom SMTP configured AND live-tested on **both** staging and prod (`smtp_host: null` on both today); staging `site_url` currently points at the **prod origin** (misconfiguration to fix first); prod pre-flight `site_url` `ledgr-react-gremu.vercel.app`.
+2. **ENV-SMTP-01 (P1, OPEN) — hard promotion prerequisite:** custom SMTP configured AND live-tested on **both** staging and prod (`smtp_host: null` on both today); staging `site_url` currently points at the **prod origin** (misconfiguration to fix first); prod pre-flight `site_url` `app.example.invalid`.
 3. **`authorization.md` incomplete** → no announced staging window → local-only constraint stands (Gates G/I staging legs route to NOT-VERIFIED until completed).
 4. **Qualification incomplete:** gates B–J pending (D next per directive); automatic-RED gates (D) not yet run.
 5. **WP-20** is designed to execute *after* promotion + 72h hypercare (client fallback removal) — sequencing dependency, not a blocker to deploying, but must be scheduled.

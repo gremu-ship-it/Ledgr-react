@@ -3,7 +3,7 @@
 -- ─────────────────────────────────────────────────────────────────────────
 -- Two related pieces:
 --
--- 1. Grant platform-admin to Gremu Consultancy's account (operator request).
+-- 1. Grant platform-admin to the configured initial admin account (operator request).
 --    `user_profiles.is_platform_admin` is what PlatformAdminRoute /
 --    is_platform_admin() check, so this makes /admin/* reachable for that
 --    user. Full_name is only used if the profile row doesn't exist yet; an
@@ -17,15 +17,15 @@
 --    RLS), checks the caller is a platform admin via auth.uid() *inside* the
 --    function, and joins owner memberships to emails/names.
 
--- ── 1. Grant platform admin to Gremu Consultancy (operator-specified user) ─
+-- ── 1. Grant platform admin to configured initial user ──────────────────────
 insert into public.user_profiles (id, full_name, is_platform_admin)
-select '655ad01b-ea0c-45fb-8387-c30f5b0ab12d', 'Gremu Consultancy', true
- where exists (select 1 from auth.users where id = '655ad01b-ea0c-45fb-8387-c30f5b0ab12d')
+select '00000000-0000-4000-8000-000000000001', 'Platform Admin', true
+ where exists (select 1 from auth.users where id = '00000000-0000-4000-8000-000000000001')
 on conflict (id)
 do update set is_platform_admin = true;
 
 comment on column public.user_profiles.is_platform_admin is
-  'Grants access to internal admin tools (e.g. Settings > Admin > Billing, /admin/businesses). Not settable by users themselves — flip via SQL as the service role. This migration grants it for Gremu Consultancy (655ad01b-ea0c-45fb-8387-c30f5b0ab12d) per operator request.';
+  'Grants access to internal admin tools (e.g. Settings > Admin > Billing, /admin/businesses). Not settable by users themselves — flip via SQL as the service role. This migration includes an initial operator seed hook per operator request.';
 
 -- ── 2. Directory RPC ─────────────────────────────────────────────────────
 create or replace function public.list_all_businesses()

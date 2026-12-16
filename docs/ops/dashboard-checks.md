@@ -13,7 +13,7 @@ no code changes. Record the date + result in the ops log.
 
 ## Vercel (projects `ledgr-react` production, `ledgr-react-prod` staging)
 - [ ] **WAF**: Security → WAF → enabled + managed rules on.
-- [ ] **SSO / team members**: team `gremu` members are current (remove leavers).
+- [ ] **SSO / team members**: team `<VERCEL_TEAM>` members are current (remove leavers).
 - [ ] **Environment variables**: production has `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_SENTRY_DSN`, `VITE_APP_VERSION`; staging mirrors.
 - [ ] **Speed Insights / Web Analytics**: enabled (already on per project JSON — confirm data flowing).
 - [ ] **Usage limits**: plan usage % (bandwidth, builds) — no surprises before month end.

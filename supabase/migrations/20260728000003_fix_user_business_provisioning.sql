@@ -18,7 +18,7 @@
 -- is indistinguishable from "I can't log in".
 --
 -- This migration:
---   a) Closes a privilege-escalation hole in assign_user_to_eagle_businesses().
+--   a) Closes a privilege-escalation hole in assign_user_to_restricted_businesses().
 --   b) Adds a safe, generic, idempotent grant_user_business_access() helper.
 --   c) Adds diagnose_user_login() so you can see exactly why a given user is
 --      being locked out, without guessing.
@@ -37,9 +37,9 @@ BEGIN
     SELECT 1 FROM pg_proc p
       JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname = 'public'
-       AND p.proname = 'assign_user_to_eagle_businesses'
+       AND p.proname = 'assign_user_to_restricted_businesses'
   ) THEN
-    REVOKE EXECUTE ON FUNCTION public.assign_user_to_eagle_businesses(TEXT, TEXT)
+    REVOKE EXECUTE ON FUNCTION public.assign_user_to_restricted_businesses(TEXT, TEXT)
       FROM authenticated;
   END IF;
 END
@@ -47,7 +47,7 @@ $$;
 
 
 -- ── (b) Generic, non-destructive access grant ───────────────────────────────
--- Unlike assign_user_to_eagle_businesses(), this NEVER deactivates a user's
+-- Unlike assign_user_to_restricted_businesses(), this NEVER deactivates a user's
 -- other memberships. It only ever adds/reactivates the one you name, so it
 -- cannot accidentally strip someone down to zero businesses.
 CREATE OR REPLACE FUNCTION public.grant_user_business_access(
@@ -150,7 +150,7 @@ COMMENT ON FUNCTION public.grant_user_business_access IS
   'Idempotently gives a user an active membership of one business with a role. '
   'Never deactivates other memberships. Service role only — run from the '
   'Supabase SQL editor. Example: '
-  'select * from grant_user_business_access(''user@example.com'', ''b15238b7-2b36-4761-bc73-cf7e87a925bb'', ''supervisor'');';
+  'select * from grant_user_business_access(''user@example.com'', ''00000000-0000-4000-8000-000000000001'', ''supervisor'');';
 
 REVOKE ALL ON FUNCTION public.grant_user_business_access(TEXT, UUID, TEXT) FROM public;
 REVOKE ALL ON FUNCTION public.grant_user_business_access(TEXT, UUID, TEXT) FROM authenticated;

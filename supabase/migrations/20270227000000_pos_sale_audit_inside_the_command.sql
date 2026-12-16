@@ -16,10 +16,10 @@
 --   Measured read-only on production (hsuhuvuxfuufrlejsatw) before this change:
 --
 --     * 7 invoices with pos_shift_id not null exist, in ONE business
---       (d38e4ce8-324b-4d27-b42d-74c25c5288a7, Demo company Ltd), created
+--       (<DEMO_BUSINESS_ID>, Demo company Ltd), created
 --       2026-11-23/24.
 --     * ZERO audit_log rows with event_type = 'pos_sale', for every business.
---     * all 7 POS invoices were created by 487334df-a057-45c3-b088-85e6c0a6aeb3,
+--     * all 7 POS invoices were created by <DEMO_OWNER_USER_ID>,
 --       whose role in that business is 'owner'.
 --
 --   Each of the 7 carries exactly 4 audit rows, all event_type INSERT/UPDATE

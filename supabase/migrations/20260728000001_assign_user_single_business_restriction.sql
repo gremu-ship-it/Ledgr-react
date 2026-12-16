@@ -1,37 +1,37 @@
 -- ============================================================================
 -- ⚠️  SUPERSEDED — DO NOT USE / DO NOT COPY THIS PATTERN
 --
--- The function created below, assign_user_to_eagle_businesses(), is DROPPED by
+-- The function created below, assign_user_to_restricted_businesses(), is DROPPED by
 -- migration 20260728000004_replace_eagle_assign_with_safe_access.sql. Use
 -- public.set_user_business_access() instead.
 --
 -- This file is retained only because it has already been applied to live
 -- environments; migrations are append-only, so it is fixed forward rather than
 -- rewritten. Reasons it was retired:
---   1. Step 3 deactivated EVERY membership outside the two hardcoded Eagle
+--   1. Step 3 deactivated EVERY membership outside the two hardcoded
 --      businesses, which could strip a user to zero businesses and lock them
 --      out of the app entirely.
 --   2. SECURITY DEFINER + arbitrary email + GRANT to `authenticated` let any
 --      logged-in user rewrite any other user's access.
---   3. The "blocked business" constant 0cba121a-9245-4d64-b708-a3b8fa7f618e is
+--   3. The "blocked business" constant 00000000-0000-4000-8000-000000000003 is
 --      actually a USER id, so step 2 never matched anything.
 --   4. No pinned search_path on a SECURITY DEFINER function.
 -- ============================================================================
 
 -- ============================================================================
--- Migration: Assign User to Eagle Nurseries and Eagle Nova Horizon Holdings Ltd. Co.
+-- Migration: Assign User to Two Hardcoded Businesses
 -- Restrictions:
 --   - Assigned businesses:
---       1) Eagle Nurseries: 'b15238b7-2b36-4761-bc73-cf7e87a925bb'
---       2) Eagle Nova Horizon Holdings Ltd. Co.: '93851ac2-73ac-4241-b462-ec8d9d663f8b'
+--       1) Tenant A: '00000000-0000-4000-8000-000000000001'
+--       2) Tenant B: '00000000-0000-4000-8000-000000000002'
 --   - Blocked business:
---       '0cba121a-9245-4d64-b708-a3b8fa7f618e'
+--       '00000000-0000-4000-8000-000000000003'
 -- ============================================================================
 
--- Function to assign a user to Eagle Nurseries and Eagle Nova Horizon Holdings Ltd. Co.,
--- while revoking access to 0cba121a-9245-4d64-b708-a3b8fa7f618e and all other businesses.
+-- Function to assign a user to Tenant A and Tenant B,
+-- while revoking access to 00000000-0000-4000-8000-000000000003 and all other businesses.
 -- p_role is TEXT (e.g. 'supervisor', 'admin', 'viewer') to avoid PostgreSQL enum signature mismatch errors.
-CREATE OR REPLACE FUNCTION assign_user_to_eagle_businesses(
+CREATE OR REPLACE FUNCTION assign_user_to_restricted_businesses(
   p_user_email_or_id TEXT,
   p_role TEXT DEFAULT 'viewer'
 )
@@ -40,11 +40,11 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 AS $$
 DECLARE
-  v_user_id            UUID;
-  v_role_enum          user_role;
-  v_eagle_nurseries_id CONSTANT UUID := 'b15238b7-2b36-4761-bc73-cf7e87a925bb'::UUID;
-  v_eagle_nova_id      CONSTANT UUID := '93851ac2-73ac-4241-b462-ec8d9d663f8b'::UUID;
-  v_blocked_biz_id     CONSTANT UUID := '0cba121a-9245-4d64-b708-a3b8fa7f618e'::UUID;
+  v_user_id        UUID;
+  v_role_enum      user_role;
+  v_tenant_a_id    CONSTANT UUID := '00000000-0000-4000-8000-000000000001'::UUID;
+  v_tenant_b_id    CONSTANT UUID := '00000000-0000-4000-8000-000000000002'::UUID;
+  v_blocked_biz_id CONSTANT UUID := '00000000-0000-4000-8000-000000000003'::UUID;
 BEGIN
   -- Cast p_role TEXT to user_role ENUM safely
   BEGIN
@@ -64,23 +64,23 @@ BEGIN
     RAISE EXCEPTION 'User "%" was not found in auth.users.', p_user_email_or_id;
   END IF;
 
-  -- 2. Explicitly revoke/deactivate access to business 0cba121a-9245-4d64-b708-a3b8fa7f618e
+  -- 2. Explicitly revoke/deactivate access to blocked business 00000000-0000-4000-8000-000000000003
   UPDATE public.business_users
   SET is_active = false, updated_at = now()
   WHERE user_id = v_user_id AND business_id = v_blocked_biz_id;
 
-  -- 3. Deactivate any other business memberships outside the two designated Eagle businesses
+  -- 3. Deactivate any other business memberships outside the two designated businesses
   UPDATE public.business_users
   SET is_active = false, updated_at = now()
   WHERE user_id = v_user_id 
-    AND business_id NOT IN (v_eagle_nurseries_id, v_eagle_nova_id);
+    AND business_id NOT IN (v_tenant_a_id, v_tenant_b_id);
 
-  -- 4. Assign user to Eagle Nurseries (b15238b7-2b36-4761-bc73-cf7e87a925bb)
+  -- 4. Assign user to Tenant A (00000000-0000-4000-8000-000000000001)
   INSERT INTO public.business_users (
     business_id, user_id, role, is_active, accepted_at, created_at, updated_at
   )
   VALUES (
-    v_eagle_nurseries_id, v_user_id, v_role_enum, true, now(), now(), now()
+    v_tenant_a_id, v_user_id, v_role_enum, true, now(), now(), now()
   )
   ON CONFLICT (business_id, user_id)
   DO UPDATE SET
@@ -88,12 +88,12 @@ BEGIN
     is_active = true,
     updated_at = now();
 
-  -- 5. Assign user to Eagle Nova Horizon Holdings Ltd. Co. (93851ac2-73ac-4241-b462-ec8d9d663f8b)
+  -- 5. Assign user to Tenant B (00000000-0000-4000-8000-000000000002)
   INSERT INTO public.business_users (
     business_id, user_id, role, is_active, accepted_at, created_at, updated_at
   )
   VALUES (
-    v_eagle_nova_id, v_user_id, v_role_enum, true, now(), now(), now()
+    v_tenant_b_id, v_user_id, v_role_enum, true, now(), now(), now()
   )
   ON CONFLICT (business_id, user_id)
   DO UPDATE SET
@@ -101,10 +101,10 @@ BEGIN
     is_active = true,
     updated_at = now();
 
-  RAISE NOTICE 'Successfully assigned user % (id %) to Eagle Nurseries and Eagle Nova Horizon Holdings Ltd. Co. with role %, and blocked business 0cba121a-9245-4d64-b708-a3b8fa7f618e.',
+  RAISE NOTICE 'Successfully assigned user % (id %) to Tenant A and Tenant B with role %, and blocked business 00000000-0000-4000-8000-000000000003.',
     p_user_email_or_id, v_user_id, p_role;
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION assign_user_to_eagle_businesses(TEXT, TEXT) TO service_role;
-GRANT EXECUTE ON FUNCTION assign_user_to_eagle_businesses(TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION assign_user_to_restricted_businesses(TEXT, TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION assign_user_to_restricted_businesses(TEXT, TEXT) TO authenticated;

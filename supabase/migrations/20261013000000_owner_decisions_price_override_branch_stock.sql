@@ -1,4 +1,4 @@
--- OWNER DECISIONS 2026-09-26 (A. Gremu) — schema/functions only, NO data change.
+-- OWNER DECISIONS 2026-09-26 (owner-approved) — schema/functions only, NO data change.
 --
 --  D-PRICE   "A supervisor is the one to override prices at the till, not
 --            cashiers."  Supervisor = owner, admin, manager, sales_manager,

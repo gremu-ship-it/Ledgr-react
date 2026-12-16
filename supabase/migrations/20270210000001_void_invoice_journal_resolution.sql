@@ -1,7 +1,7 @@
 -- ============================================================================
 -- 20270210000001_void_invoice_journal_resolution.sql
 --
--- Quick Income invoices could not be voided at all. INV-0038 in production was
+-- Quick Income invoices could not be voided at all. <SAMPLE_INVOICE> in production was
 -- refused with `void_invoice:reconciliation` — "The sale or receipt journal is
 -- missing" — while both journals were present, posted and balanced.
 --

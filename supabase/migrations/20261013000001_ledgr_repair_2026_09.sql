@@ -1,4 +1,4 @@
--- HISTORICAL DATA REPAIR 2026-09 — owner authorised 2026-09-26 (A. Gremu).
+-- HISTORICAL DATA REPAIR 2026-09 — owner authorised 2026-09-26 (owner-approved).
 --
 -- THIS MIGRATION CHANGES NO DATA. It installs a private, non-API schema
 -- `ledgr_repair` with:

@@ -1,6 +1,6 @@
 # Guide — consolidating the three Vercel projects
 
-**Guidance only.** No Vercel setting was changed while writing this; there is no Vercel token in this environment. Every step below is for the owner to do in the Vercel dashboard (team `gremu`). Nothing was deployed.
+**Guidance only.** No Vercel setting was changed while writing this; there is no Vercel token in this environment. Every step below is for the owner to do in the Vercel dashboard (team `<VERCEL_TEAM>`). Nothing was deployed.
 
 ## 1. What exists today (evidence: CI deploy logs of 2026-09-25 plus the live aliases)
 
