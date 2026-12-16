@@ -47,6 +47,9 @@ async function seedBranchScope(
   const empA = await employee('B15-EMP-A', branchA);
   const empB = await employee('B15-EMP-B', branchB);
   const empUnassigned = await employee('B15-EMP-NULL', null);
+  // A second branch-A employee with no contract, allowance or balance: used
+  // only to add a fresh line to a run that already has a branch-A line.
+  const empA2 = await employee('B15-EMP-A2', branchA);
 
   const contract = async (employeeId: string) => (await one(
     `insert into public.employee_contracts
@@ -122,6 +125,9 @@ async function seedBranchScope(
   const runMixed = await payRun('2026-04-01', '2026-04-30');
   const runB = await payRun('2026-05-01', '2026-05-31');
   const runEmpty = await payRun('2026-06-01', '2026-06-30');
+  // An all-branch-A run: the only header a branch-bound manager may read,
+  // approve or extend under the B-15 header rule.
+  const runA = await payRun('2026-09-01', '2026-09-30');
   const payRunLine = async (runId: string, employeeId: string, gross: number) => (await one(
     `insert into public.pay_run_lines
        (business_id,pay_run_id,employee_id,gross_pay,taxable_pay,total_deductions,net_pay,paye_amount,days_worked)
@@ -131,6 +137,7 @@ async function seedBranchScope(
   const lineA = await payRunLine(runMixed, empA, 300000);
   const lineB = await payRunLine(runMixed, empB, 400000);
   await payRunLine(runB, empB, 400000);
+  const lineAOwn = await payRunLine(runA, empA, 250000);
   const detail = async (lineId: string, amount: number) => (await one(
     `insert into public.pay_run_component_details
        (business_id,pay_run_line_id,pay_component_id,amount,is_earning)
@@ -149,6 +156,7 @@ async function seedBranchScope(
   )).id;
   const legacyRunMixed = await legacyRun('B15-RUN-MIXED', '2026-07-31');
   const legacyRunB = await legacyRun('B15-RUN-B', '2026-08-31');
+  const legacyRunA = await legacyRun('B15-RUN-A', '2026-10-31');
   const legacyLine = async (runId: string, employeeId: string, net: number) => (await one(
     `insert into public.payroll_employee_lines
        (business_id,payroll_run_id,employee_id,basic_salary,gross_pay,net_pay,other_deductions,
@@ -160,6 +168,7 @@ async function seedBranchScope(
   const legacyLineA = await legacyLine(legacyRunMixed, empA, 300000);
   const legacyLineB = await legacyLine(legacyRunMixed, empB, 400000);
   await legacyLine(legacyRunB, empB, 400000);
+  const legacyLineAOwn = await legacyLine(legacyRunA, empA, 250000);
 
   // Organisation-level payroll configuration: business-wide, no branch column.
   await client.query(
@@ -184,11 +193,11 @@ async function seedBranchScope(
   );
 
   return {
-    empA, empB, empUnassigned, contractA, contractB, allowanceA, allowanceB,
+    empA, empB, empUnassigned, empA2, contractA, contractB, allowanceA, allowanceB,
     deductionA, deductionB, componentId: component, leaveTypeId: leaveType,
     epcA, epcB, balanceA, balanceB, leaveReqA, leaveReqB,
-    runMixed, runB, runEmpty, lineA, lineB, detailA, detailB,
-    legacyRunMixed, legacyRunB, legacyLineA, legacyLineB,
+    runMixed, runB, runEmpty, runA, lineA, lineB, lineAOwn, detailA, detailB,
+    legacyRunMixed, legacyRunB, legacyRunA, legacyLineA, legacyLineB, legacyLineAOwn,
   };
 }
 
@@ -218,7 +227,7 @@ let orgs: Awaited<ReturnType<typeof seedFixture>> | undefined;
 let setupError = '';
 let employeeId = '';
 type Scope = {
-  empA: string; empB: string; empUnassigned: string;
+  empA: string; empB: string; empUnassigned: string; empA2: string;
   contractA: string; contractB: string;
   allowanceA: string; allowanceB: string;
   deductionA: string; deductionB: string;
@@ -226,11 +235,11 @@ type Scope = {
   epcA: string; epcB: string;
   balanceA: string; balanceB: string;
   leaveReqA: string; leaveReqB: string;
-  runMixed: string; runB: string; runEmpty: string;
-  lineA: string; lineB: string;
+  runMixed: string; runB: string; runEmpty: string; runA: string;
+  lineA: string; lineB: string; lineAOwn: string;
   detailA: string; detailB: string;
-  legacyRunMixed: string; legacyRunB: string;
-  legacyLineA: string; legacyLineB: string;
+  legacyRunMixed: string; legacyRunB: string; legacyRunA: string;
+  legacyLineA: string; legacyLineB: string; legacyLineAOwn: string;
 };
 let scope: Scope | undefined;
 
@@ -368,7 +377,7 @@ test(meta(
 
 test(branchMeta(
   'PAYROLL.RLS.BRANCH-BOUND-READ-SCOPE',
-  'A payroll_manager bound to branch A reads only branch-A employees, their contracts, allowances, deductions, pay components, leave rows, pay-run lines and component details; branch-B rows and unassigned employees are invisible, while a mixed pay run and its header stay visible and a run holding only another branch is not.',
+  'A payroll_manager bound to branch A reads only branch-A employees, their contracts, allowances, deductions, pay components, leave rows, pay-run lines and component details. Run headers follow the B-15 rule: a header is visible only when EVERY line belongs to the caller\'s branch and there is at least one line, so the all-branch-A run is visible while the mixed run, the branch-B run and the line-less run are not. Legacy tables follow the same rule, and organisation-level tables stay business-wide.',
 ), async () => {
   ready();
   const A = orgs!.A.business;
@@ -377,9 +386,9 @@ test(branchMeta(
   const idList = async (sql: string, values: unknown[] = []) =>
     (await db!.asRole('authenticated', branchPayrollManagerId, sql, values)).rows.map((r: Record<string, unknown>) => r.id);
 
-  // employees: only the branch-A employee; branch-B and unassigned hidden.
-  expect(await idList('select id from public.employees where business_id=$1 order by employee_number', [A]))
-    .toEqual([scope!.empA]);
+  // employees: only the branch-A employees; branch-B and unassigned hidden.
+  expect((await idList('select id from public.employees where business_id=$1 order by employee_number', [A])).sort())
+    .toEqual([scope!.empA, scope!.empA2].sort());
   expect(await counts('select count(*)::int n from public.employee_contracts where business_id=$1', [A])).toBe(1);
   expect(await idList('select id from public.employee_contracts where business_id=$1', [A]))
     .toEqual([scope!.contractA]);
@@ -393,22 +402,23 @@ test(branchMeta(
     .toEqual([scope!.balanceA]);
   expect(await idList('select id from public.leave_requests where business_id=$1', [A]))
     .toEqual([scope!.leaveReqA]);
-  // pay_run_lines: only the branch-A line of the mixed run (not the branch-B
-  // line of the same run, not the branch-B run's line).
-  expect(await idList('select id from public.pay_run_lines where business_id=$1', [A]))
-    .toEqual([scope!.lineA]);
+  // pay_run_lines: only the branch-A lines (the mixed run's branch-A line and
+  // the all-branch-A run's line), never the branch-B line of the same run.
+  expect((await idList('select id from public.pay_run_lines where business_id=$1', [A])).sort())
+    .toEqual([scope!.lineA, scope!.lineAOwn].sort());
   // component details are scoped through their line.
   expect(await idList('select id from public.pay_run_component_details where business_id=$1', [A]))
     .toEqual([scope!.detailA]);
-  // pay_runs: the mixed run (has a branch-A line) and the line-less draft run
-  // are visible; the run whose only line is branch B is not.
+  // pay_runs: only the all-branch-A run. The mixed run (a foreign line), the
+  // branch-B run and the line-less draft run are all invisible to a bound
+  // manager because none satisfies "at least one line and all lines in branch".
   expect((await idList('select id from public.pay_runs where business_id=$1 order by id', [A])).sort())
-    .toEqual([scope!.runMixed, scope!.runEmpty].sort());
+    .toEqual([scope!.runA]);
   // legacy payroll_runs / payroll_employee_lines follow the same rule.
   expect(await idList('select id from public.payroll_runs where business_id=$1', [A]))
-    .toEqual([scope!.legacyRunMixed]);
-  expect(await idList('select id from public.payroll_employee_lines where business_id=$1', [A]))
-    .toEqual([scope!.legacyLineA]);
+    .toEqual([scope!.legacyRunA]);
+  expect((await idList('select id from public.payroll_employee_lines where business_id=$1', [A])).sort())
+    .toEqual([scope!.legacyLineA, scope!.legacyLineAOwn].sort());
 
   // Organisation-level tables have no branch dimension and stay business-wide.
   expect(await counts('select count(*)::int n from public.pay_components where business_id=$1', [A])).toBeGreaterThan(0);
@@ -482,67 +492,102 @@ test(branchMeta(
 
 test(branchMeta(
   'PAYROLL.RLS.BRANCH-BOUND-PAY-RUN-SCOPE',
-  'A branch-bound payroll_manager can approve a mixed pay run that includes a branch-A line and may add its branch lines to a fresh or own-branch run, but cannot approve or graft lines onto a run belonging only to another branch; a new header insert returns its row.',
+  'A branch-bound payroll_manager may approve, extend and update a run whose lines all belong to their branch, but a mixed, other-branch or line-less header matches zero rows on update; a direct header insert (pay_runs or payroll_runs) is refused 42501; grafting a line onto a run outside that scope is refused 42501; and a legacy line is readable yet not updatable while its header is mixed.',
 ), async () => {
   ready();
   const A = orgs!.A.business;
-  // Approve: the mixed run (branch A line) matches; the branch-B run does not.
-  const approveMixed = await db!.asRole('authenticated', branchPayrollManagerId,
-    "update public.pay_runs set status='approved' where business_id=$1 and id=$2 returning id", [A, scope!.runMixed]);
-  expect(approveMixed.rows).toHaveLength(1);
-  const approveB = await db!.asRole('authenticated', branchPayrollManagerId,
-    "update public.pay_runs set status='approved' where business_id=$1 and id=$2 returning id", [A, scope!.runB]);
-  expect(approveB.rows).toHaveLength(0);
+  const approve = (runId: string) => db!.asRole('authenticated', branchPayrollManagerId,
+    "update public.pay_runs set status='approved' where business_id=$1 and id=$2 returning id", [A, runId]);
 
-  // A fresh header insert returns the row (INSERT ... RETURNING passes because
-  // a line-less run has no branch dimension yet). Committed so the line
-  // inserts below satisfy the header foreign key.
-  const inserted = await db!.commitAsRole('authenticated', branchPayrollManagerId,
+  // Own-branch run: all lines are branch A, so the header predicate passes.
+  expect((await approve(scope!.runA)).rows).toHaveLength(1);
+  // Mixed run: one branch-B line makes the whole header invisible.
+  expect((await approve(scope!.runMixed)).rows).toHaveLength(0);
+  // Branch-B-only run and line-less run: also outside the header predicate.
+  expect((await approve(scope!.runB)).rows).toHaveLength(0);
+  expect((await approve(scope!.runEmpty)).rows).toHaveLength(0);
+
+  // Header inserts are org-wide writers only: the WITH CHECK names the
+  // branchless scope, so a bound manager's direct insert is a plain RLS 42501.
+  const insertRun = await db!.asRole('authenticated', branchPayrollManagerId,
     `insert into public.pay_runs (business_id,period_start,period_end,pay_date,status)
-     values($1,'2026-07-01','2026-07-31','2026-07-31','draft') returning id`, [A]);
-  expect(inserted.rows).toHaveLength(1);
-  const freshRunId = inserted.rows[0].id as string;
-
-  // Adding a branch-A line to a fresh run or to one already relevant to
-  // branch A succeeds.
-  const lineInto = (runId: string) => db!.asRole('authenticated', branchPayrollManagerId,
-    `insert into public.pay_run_lines
-       (business_id,pay_run_id,employee_id,gross_pay,taxable_pay,total_deductions,net_pay,paye_amount,days_worked)
-     values($1,$2,$3,100000,100000,0,100000,0,22) returning id`, [A, runId, scope!.empA]);
-  expect((await lineInto(freshRunId)).rows).toHaveLength(1);
-  expect((await lineInto(scope!.runEmpty)).rows).toHaveLength(1);
-
-  // Grafting a branch-A line onto a run that belongs only to branch B is
-  // refused (the header is not branch-relevant to the caller).
-  const graft = await lineInto(scope!.runB).then(() => '', (e: { code?: string }) => e.code ?? 'error');
-  expect(graft).toBe('42501');
-
-  // A branch-B employee cannot be added even to a fresh own run.
-  const crossEmployee = await db!.asRole('authenticated', branchPayrollManagerId,
-    `insert into public.pay_run_lines
-       (business_id,pay_run_id,employee_id,gross_pay,taxable_pay,total_deductions,net_pay,paye_amount,days_worked)
-     values($1,$2,$3,100000,100000,0,100000,0,22) returning id`, [A, freshRunId, scope!.empB])
+     values($1,'2026-11-01','2026-11-30','2026-11-30','draft') returning id`, [A])
     .then(() => '', (e: { code?: string }) => e.code ?? 'error');
-  expect(crossEmployee).toBe('42501');
-
-  // Same rule for the legacy pair: a fresh legacy header returns its row, and
-  // a line grafted onto a legacy run holding only branch B is refused.
-  const legacy = await db!.commitAsRole('authenticated', branchPayrollManagerId,
+  expect(insertRun).toBe('42501');
+  const insertLegacyRun = await db!.asRole('authenticated', branchPayrollManagerId,
     `insert into public.payroll_runs
        (business_id,run_number,payroll_period,period_start,period_end,pay_date,status,
         total_gross,total_net,total_paye,total_other_deductions)
-     values($1,'B15-RUN-FRESH','B15','2026-09-30','2026-09-30','2026-09-30','draft',0,0,0,0) returning id`, [A]);
-  expect(legacy.rows).toHaveLength(1);
-  const legacyLine = (runId: string) => db!.asRole('authenticated', branchPayrollManagerId,
+     values($1,'B15-RUN-FRESH','B15','2026-09-30','2026-09-30','2026-09-30','draft',0,0,0,0) returning id`, [A])
+    .then(() => '', (e: { code?: string }) => e.code ?? 'error');
+  expect(insertLegacyRun).toBe('42501');
+
+  const payLine = (runId: string, employeeId: string) => db!.asRole('authenticated', branchPayrollManagerId,
+    `insert into public.pay_run_lines
+       (business_id,pay_run_id,employee_id,gross_pay,taxable_pay,total_deductions,net_pay,paye_amount,days_worked)
+     values($1,$2,$3,100000,100000,0,100000,0,22) returning id`, [A, runId, employeeId]);
+
+  // A branch-A line may be added to the all-branch-A run (header in scope and
+  // employee in scope).
+  expect((await payLine(scope!.runA, scope!.empA2)).rows).toHaveLength(1);
+  // A line-less header cannot be extended by a bound manager: the header
+  // predicate needs at least one line before the run becomes visible.
+  const intoEmpty = await payLine(scope!.runEmpty, scope!.empA)
+    .then(() => '', (e: { code?: string }) => e.code ?? 'error');
+  expect(intoEmpty).toBe('42501');
+  // Grafting a branch-A line onto a run that belongs only to branch B or is
+  // mixed is refused (header outside the caller's scope).
+  const graftB = await payLine(scope!.runB, scope!.empA)
+    .then(() => '', (e: { code?: string }) => e.code ?? 'error');
+  expect(graftB).toBe('42501');
+  const graftMixed = await payLine(scope!.runMixed, scope!.empA)
+    .then(() => '', (e: { code?: string }) => e.code ?? 'error');
+  expect(graftMixed).toBe('42501');
+  // A branch-B employee cannot be added even to an in-scope run.
+  const crossEmployee = await payLine(scope!.runA, scope!.empB)
+    .then(() => '', (e: { code?: string }) => e.code ?? 'error');
+  expect(crossEmployee).toBe('42501');
+
+  // Line updates follow the same predicates: own-branch line and header update
+  // matches one row; mixed-header line is readable yet not updatable.
+  const ownLineUpdate = await db!.asRole('authenticated', branchPayrollManagerId,
+    "update public.pay_run_lines set gross_pay=250001 where business_id=$1 and id=$2 returning id",
+    [A, scope!.lineAOwn]);
+  expect(ownLineUpdate.rows).toHaveLength(1);
+  const mixedLineUpdate = await db!.asRole('authenticated', branchPayrollManagerId,
+    "update public.pay_run_lines set gross_pay=300001 where business_id=$1 and id=$2 returning id",
+    [A, scope!.lineA]);
+  expect(mixedLineUpdate.rows).toHaveLength(0);
+  const foreignLineUpdate = await db!.asRole('authenticated', branchPayrollManagerId,
+    "update public.pay_run_lines set gross_pay=400001 where business_id=$1 and id=$2 returning id",
+    [A, scope!.lineB]);
+  expect(foreignLineUpdate.rows).toHaveLength(0);
+
+  // Legacy pair: same rule. A branch-A line on the all-A legacy run succeeds;
+  // mixed run and branch-B run refuse; the mixed run's readable branch-A line
+  // cannot be updated because its header is outside scope.
+  const legacyLine = (runId: string, employeeId: string) => db!.asRole('authenticated', branchPayrollManagerId,
     `insert into public.payroll_employee_lines
        (business_id,payroll_run_id,employee_id,basic_salary,gross_pay,net_pay,other_deductions,
         paye_deduction,paye_taxable_income,payment_method,payslip_generated,pension_employee,
         pension_employer,total_allowances,total_deductions)
      values($1,$2,$3,100000,100000,100000,0,0,100000,'bank_transfer',false,0,0,0,0) returning id`,
-    [A, runId, scope!.empA]);
-  expect((await legacyLine(legacy.rows[0].id as string)).rows).toHaveLength(1);
-  const legacyGraft = await legacyLine(scope!.legacyRunB).then(() => '', (e: { code?: string }) => e.code ?? 'error');
-  expect(legacyGraft).toBe('42501');
+    [A, runId, employeeId]);
+  expect((await legacyLine(scope!.legacyRunA, scope!.empA2)).rows).toHaveLength(1);
+  const legacyMixed = await legacyLine(scope!.legacyRunMixed, scope!.empA)
+    .then(() => '', (e: { code?: string }) => e.code ?? 'error');
+  expect(legacyMixed).toBe('42501');
+  const legacyB = await legacyLine(scope!.legacyRunB, scope!.empA)
+    .then(() => '', (e: { code?: string }) => e.code ?? 'error');
+  expect(legacyB).toBe('42501');
+  const legacyOwnUpdate = await db!.asRole('authenticated', branchPayrollManagerId,
+    "update public.payroll_employee_lines set net_pay=250001 where business_id=$1 and id=$2 returning id",
+    [A, scope!.legacyLineAOwn]);
+  expect(legacyOwnUpdate.rows).toHaveLength(1);
+  const legacyMixedUpdate = await db!.asRole('authenticated', branchPayrollManagerId,
+    "update public.payroll_employee_lines set net_pay=300001 where business_id=$1 and id=$2 returning id",
+    [A, scope!.legacyLineA]);
+  expect(legacyMixedUpdate.rows).toHaveLength(0);
 });
 
 test(branchMeta(
@@ -555,7 +600,7 @@ test(branchMeta(
     (await db!.asRole('authenticated', uid, 'select id from public.employees where business_id=$1 order by employee_number', [business]))
       .rows.map((r: Record<string, unknown>) => r.id);
   // Includes the employee the first test committed (R13-PAYROLL-001).
-  const allEmployees = [employeeId, scope!.empA, scope!.empB, scope!.empUnassigned].sort();
+  const allEmployees = [employeeId, scope!.empA, scope!.empB, scope!.empA2, scope!.empUnassigned].sort();
 
   // Branchless payroll_manager (the fixture's original manager) is org-wide.
   expect((await visibleEmployees(payrollManagerId)).sort()).toEqual(allEmployees);
@@ -565,19 +610,18 @@ test(branchMeta(
 
   const visibleLines = async (uid: string) =>
     Number((await db!.asRole('authenticated', uid, 'select count(*)::int n from public.pay_run_lines where business_id=$1', [A])).rows[0].n);
-  expect(await visibleLines(payrollManagerId)).toBe(3);
-  expect(await visibleLines(identities.A_owner.id)).toBe(3);
-  expect(await visibleLines(identities.A_accountant.id)).toBe(3);
+  expect(await visibleLines(payrollManagerId)).toBe(4);
+  expect(await visibleLines(identities.A_owner.id)).toBe(4);
+  expect(await visibleLines(identities.A_accountant.id)).toBe(4);
 
-  // Branchless manager sees every run header (the three seeded pay runs plus
-  // the draft the pay-run test committed) and both legacy runs plus its own
-  // fresh draft.
+  // Branchless manager sees every run header (the four seeded pay runs,
+  // including the line-less draft) and all three legacy runs.
   expect(Number((await db!.asRole('authenticated', payrollManagerId,
     'select count(*)::int n from public.pay_runs where business_id=$1', [A])).rows[0].n)).toBe(4);
   expect(Number((await db!.asRole('authenticated', payrollManagerId,
     'select count(*)::int n from public.payroll_runs where business_id=$1', [A])).rows[0].n)).toBe(3);
   expect(Number((await db!.asRole('authenticated', payrollManagerId,
-    'select count(*)::int n from public.payroll_employee_lines where business_id=$1', [A])).rows[0].n)).toBe(3);
+    'select count(*)::int n from public.payroll_employee_lines where business_id=$1', [A])).rows[0].n)).toBe(4);
 
   // Tenant isolation is unchanged: organisation B's owner and a bound manager
   // in organisation A see none of organisation A's / B's rows respectively.
@@ -589,7 +633,7 @@ test(branchMeta(
 
 test(branchMeta(
   'PAYROLL.RLS.BRANCH-POLICY-END-STATE',
-  'Branch-attributed payroll tables carry exactly four authenticated policies each whose predicates name the branch helpers; organisation-level tables keep the business-wide tier; paye_bands carries its five authenticated policies; the four new helpers are security definer, stable, and closed to anon; table privileges match across all sixteen tables.',
+  'Branch-attributed payroll tables carry exactly four authenticated policies each whose predicates name the branch helpers; header inserts additionally require the branchless scope; organisation-level tables keep the business-wide tier; paye_bands carries its five authenticated policies; the four new helpers are security definer, stable, and closed to anon; table privileges match across all sixteen tables.',
 ), async () => {
   ready();
   const A = orgs!.A.business;
@@ -635,9 +679,12 @@ test(branchMeta(
     expect(byCmd.DELETE.qual).not.toContain('can_access_payroll');
     expect(byCmd.DELETE.qual).not.toContain('can_access_branch');
     if (table === 'pay_runs' || table === 'payroll_runs') {
-      // A header with no lines yet has no branch dimension: the insert stays
-      // at the payroll-writer tier and the read/update carry the line predicate.
+      // A header has no branch dimension of its own: insertion is limited to
+      // callers with NO branch restriction (can_access_branch(business, NULL)),
+      // in addition to the payroll writer tier; read/update carry the header
+      // predicate.
       expect(byCmd.INSERT.chk).toContain('can_write_payroll');
+      expect(String(byCmd.INSERT.chk).toLowerCase()).toContain('can_access_branch(business_id, null::uuid)');
       expect(byCmd.INSERT.chk).not.toContain('can_access_payroll');
       expect(byCmd.SELECT.qual).toContain(branchHelperOf[table]);
       expect(byCmd.UPDATE.qual).toContain(branchHelperOf[table]);

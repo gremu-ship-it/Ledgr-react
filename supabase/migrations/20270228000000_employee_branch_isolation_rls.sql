@@ -37,44 +37,74 @@
 --   payroll_employee_lines       employee_id -> employees.branch_id (write
 --                                also requires the legacy header to be
 --                                branch-relevant)
---   pay_runs                     at least one pay_run_line whose employee is
---                                attributed to the caller's branch; a header
---                                with no lines yet has no branch dimension and
---                                stays at the payroll-view tier
---   payroll_runs (legacy)        at least one payroll_employee_line whose
---                                employee is attributed to the caller's branch,
---                                with the same line-less rule
+--   pay_runs                     caller has no branch restriction, OR at least
+--                                one pay_run_line and every line resolves to an
+--                                employee in the caller's branch
+--   payroll_runs (legacy)        caller has no branch restriction, OR at least
+--                                one payroll_employee_line and every line
+--                                resolves to an employee in the caller's branch
 --
--- Inserting a pay_runs / payroll_runs header is left at the payroll-writer
--- tier: the header has no branch dimension and its lines do not exist yet.
--- Attribution is enforced on the lines as they are inserted, so a bound
--- manager can only ever assemble a run out of their own branch's employees.
--- The line-less clause is required for INSERT ... RETURNING (PostgREST's
--- representation): PostgreSQL evaluates the SELECT policy against the new row,
--- and a freshly inserted header has no lines to derive a branch from. Once the
--- first line exists the run is branch-relevant and every later read or update
--- goes through the line predicate.
+-- Org-wide roles and a branchless payroll_manager resolve to the same result:
+-- can_access_branch(business_id, NULL) is true for the DEC-03 org-wide roles
+-- (owner, admin, manager, accountant, auditor) and for an unlisted role whose
+-- business_users.branch_id is NULL. The header predicates therefore add one
+-- clause that the line-level helpers do not need: a header is readable and
+-- updatable only when the caller itself has NO branch restriction, or when the
+-- header has at least one line and EVERY line belongs to an employee the caller
+-- can access. The second arm keeps a mixed-branch run hidden from a
+-- branch-bound manager: a single foreign line in the run makes the header (and
+-- its aggregate totals) invisible, and therefore unapprovable, to that
+-- manager. A bound manager reaches only runs whose lines are all in their
+-- branch.
+--
+-- Inserting a pay_runs / payroll_runs header is refused for a branch-bound
+-- payroll_manager and left to the org-wide payroll writers: the header carries
+-- no branch dimension of its own and the last line the run ever receives can
+-- only be known after the fact, so any predicate that admitted a header insert
+-- would also admit a header whose later lines are elsewhere. The header INSERT
+-- WITH CHECK is public.can_write_payroll(business_id) AND
+-- public.can_access_branch(business_id, NULL), which is true only for a caller
+-- with no branch restriction (owner/admin/accountant, or an unbranched
+-- payroll_manager). This is also why a branch-bound manager's offline-sync
+-- insert of a payroll_runs row is denied here: the insert never reaches a
+-- command wrapper. A bound manager calling calculate_pay_run is refused earlier,
+-- with a sentence, by 20270228000001; a direct header insert gets the plain RLS
+-- policy violation (42501) and the row is not created.
 --
 -- Line writes also require the header to be branch-relevant, so a bound
 -- manager cannot silently graft one of their own employees onto a run that
 -- already belongs to another branch and so make that header (and its
--- aggregate totals) visible to their branch. A fresh, line-less header is
--- reachable by any payroll writer, which is exactly the draft-run case.
--- Hard DELETE stays owner/admin only (can_admin_business_data), as before.
+-- aggregate totals) visible to their branch. The line-level insert/update
+-- predicates therefore carry the header predicate as well, and the header
+-- predicate already fails for a header holding any foreign line. Hard DELETE
+-- stays owner/admin only (can_admin_business_data), as before.
 --
 -- Organisation-level payroll configuration has no branch dimension and keeps
 -- its payroll-tier policies unchanged: pay_components, tax_bands, leave_types.
 --
--- PAY-RUN COMMAND SEMANTICS (settled here, nothing widened)
+-- PAY-RUN AND LEAVE COMMAND SEMANTICS (settled here, nothing widened)
 --
--- calculate_pay_run, post_pay_run and reverse_pay_run keep their existing
--- can_write_business_data gate (15 roles; payroll_manager is deliberately not
--- one of them). A payroll_manager — branch-bound or not — therefore still
--- cannot create, calculate, post or reverse a whole-organisation pay run or a
--- branch-scoped one; no branch-scoped pay-run command is introduced. The one
--- direct write the UI performs, approving a calculated run (pay_runs UPDATE),
--- is limited by the UPDATE policy to runs that already include a line from the
--- manager's branch. A bound manager who could not see the run cannot approve it.
+-- The six payroll command RPCs replace their can_write_business_data gate with
+-- the B-15 role matrix in the companion file 20270228000001. The tier itself is
+-- never changed: r04-roles pins it to owner/admin/accountant plus the generic
+-- writer roles and never to payroll_manager. The matrix is
+--
+--   calculate_pay_run / accrue_leave       owner, admin, accountant, or an
+--                                          unbranched payroll_manager
+--   post_pay_run / reverse_pay_run         owner, admin, accountant only
+--   submit_leave_request / approve_leave   owner, admin, accountant, or a
+--     _request                             payroll_manager inside branch scope
+--
+-- Every refusal is SQLSTATE 42501 raised before any target row is read (the
+-- id-only commands resolve authority through the target row's business before
+-- locking it, so a missing row and a forbidden row answer identically). The
+-- command bodies are otherwise byte-identical to their effective definitions.
+--
+-- The direct write the UI performs, approving a calculated run (pay_runs
+-- UPDATE), is limited by the UPDATE policy to a run with at least one line, all
+-- of whose employees are in the manager's branch. A bound manager who cannot
+-- see the run cannot approve it, and a run whose only line is in another
+-- branch is not visible either.
 --
 -- The four legacy tables (employee_allowances, employee_deductions,
 -- payroll_runs, payroll_employee_lines) and paye_bands carried {public}-role
@@ -151,27 +181,30 @@ set search_path = public, pg_temp
 as $$
   select public.can_view_payroll(p_business_id)
      and (
-       exists (
-         select 1
-         from public.pay_run_lines l
-         join public.employees e
-           on e.id = l.employee_id
-          and e.business_id = l.business_id
-         where l.pay_run_id = p_pay_run_id
-           and l.business_id = p_business_id
-           and public.can_access_branch(p_business_id, e.branch_id)
-       )
-       or not exists (
-         select 1
-         from public.pay_run_lines l
-         where l.pay_run_id = p_pay_run_id
-           and l.business_id = p_business_id
+       public.can_access_branch(p_business_id, null)
+       or (
+         exists (
+           select 1
+           from public.pay_run_lines l
+           where l.pay_run_id = p_pay_run_id
+             and l.business_id = p_business_id
+         )
+         and not exists (
+           select 1
+           from public.pay_run_lines l
+           join public.employees e
+             on e.id = l.employee_id
+            and e.business_id = l.business_id
+           where l.pay_run_id = p_pay_run_id
+             and l.business_id = p_business_id
+             and not public.can_access_branch(p_business_id, e.branch_id)
+         )
        )
      );
 $$;
 
 comment on function public.can_access_payroll_run(uuid, uuid) is
-  'B-15: branch-relevance predicate for a pay_runs header — true when the caller holds the payroll view tier for the business and either at least one pay_run_line belongs to an employee attributed to the caller''s branch, or the header has no lines yet (no branch dimension; also what makes INSERT ... RETURNING pass).';
+  'B-15: branch predicate for a pay_runs header — true when the caller holds the payroll view tier for the business and either has no branch restriction (can_access_branch(business, NULL): DEC-03 org-wide roles and an unbound payroll_manager) or the header has at least one pay_run_line and every line belongs to an employee in the caller''s branch. A header with no lines yet is visible only to an unbound caller, and a header holding any foreign line is invisible to a bound one.';
 
 create or replace function public.can_access_payroll_legacy_run(
   p_business_id uuid,
@@ -184,27 +217,30 @@ set search_path = public, pg_temp
 as $$
   select public.can_view_payroll(p_business_id)
      and (
-       exists (
-         select 1
-         from public.payroll_employee_lines l
-         join public.employees e
-           on e.id = l.employee_id
-          and e.business_id = l.business_id
-         where l.payroll_run_id = p_payroll_run_id
-           and l.business_id = p_business_id
-           and public.can_access_branch(p_business_id, e.branch_id)
-       )
-       or not exists (
-         select 1
-         from public.payroll_employee_lines l
-         where l.payroll_run_id = p_payroll_run_id
-           and l.business_id = p_business_id
+       public.can_access_branch(p_business_id, null)
+       or (
+         exists (
+           select 1
+           from public.payroll_employee_lines l
+           where l.payroll_run_id = p_payroll_run_id
+             and l.business_id = p_business_id
+         )
+         and not exists (
+           select 1
+           from public.payroll_employee_lines l
+           join public.employees e
+             on e.id = l.employee_id
+            and e.business_id = l.business_id
+           where l.payroll_run_id = p_payroll_run_id
+             and l.business_id = p_business_id
+             and not public.can_access_branch(p_business_id, e.branch_id)
+         )
        )
      );
 $$;
 
 comment on function public.can_access_payroll_legacy_run(uuid, uuid) is
-  'B-15: branch-relevance predicate for a legacy payroll_runs header — true when the caller holds the payroll view tier for the business and either at least one payroll_employee_line belongs to an employee attributed to the caller''s branch, or the header has no lines yet.';
+  'B-15: branch predicate for a legacy payroll_runs header — true when the caller holds the payroll view tier for the business and either has no branch restriction (can_access_branch(business, NULL)) or the header has at least one payroll_employee_line and every line belongs to an employee in the caller''s branch.';
 
 revoke all on function public.can_access_payroll_employee(uuid, uuid) from public, anon;
 revoke all on function public.can_access_payroll_line(uuid, uuid) from public, anon;
@@ -271,11 +307,13 @@ begin
       v_write_pred := 'public.can_write_payroll(business_id) and public.can_access_payroll_employee(business_id, employee_id)';
     end if;
 
-    -- Header tables have no branch dimension until their lines exist; a header
-    -- insert stays at the payroll-writer tier and its lines are branch-checked
-    -- one by one.
+    -- Header tables have no branch dimension of their own, and the lines that
+    -- would give it one do not exist yet. A branch-bound payroll_manager may
+    -- therefore not insert a header directly: the WITH CHECK names the org-wide
+    -- branch scope and the detailed refusal comes from the command wrapper
+    -- (20270228000001) before PostgreSQL reaches this policy.
     if v_table in ('pay_runs', 'payroll_runs') then
-      v_insert_pred := 'public.can_write_payroll(business_id)';
+      v_insert_pred := 'public.can_write_payroll(business_id) and public.can_access_branch(business_id, null)';
     else
       v_insert_pred := v_write_pred;
     end if;
