@@ -15557,6 +15557,10 @@ export type Database = {
         Args: { p_business_id: string; p_bank_account_id: string; p_statement_date: string | null; p_period_start: string | null; p_opening_balance: number | null; p_closing_balance: number | null; p_lines: Json }
         Returns: string
       }
+      import_fixed_assets_batch: {
+        Args: { p_business_id: string | null; p_rows: Json | null }
+        Returns: Json
+      }
       increment_amount_paid: {
         Args: { p_table: string; p_id: string; p_amount: number }
         Returns: undefined

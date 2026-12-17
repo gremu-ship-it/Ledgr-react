@@ -6,6 +6,8 @@
  * straight into the page they are working in without loading that workspace.
  */
 
+import { validateFixedAssetRowStructure } from '@/lib/csv/fixedAssetImport';
+
 export interface CsvInvalidRow {
   rowNumber: number;
   data: Record<string, string>;
@@ -119,21 +121,9 @@ export function validateAndMapCsvRows(
       mapped.stock_quantity = isNaN(stock) ? 0 : stock;
       mapped.unit_of_measure = rowObj['unit_of_measure'] || rowObj['unit'] || 'pcs';
     } else if (entityType === 'fixed_assets') {
-      const name = rowObj['asset_name'] || rowObj['name'];
-      const cost = parseFloat(rowObj['purchase_cost'] || rowObj['cost'] || '0');
-      const date = rowObj['purchase_date'] || new Date().toISOString().slice(0, 10);
-
-      if (!name) errors.push('Missing asset name');
-      if (isNaN(cost) || cost <= 0) errors.push('Invalid purchase cost');
-
-      mapped.name = name;
-      mapped.asset_code = rowObj['asset_code'] || rowObj['tag_number'] || `FA-${Date.now().toString().slice(-4)}`;
-      mapped.category = rowObj['category'] || 'Equipment';
-      mapped.purchase_cost = cost;
-      mapped.purchase_date = date;
-      mapped.useful_life_years = parseInt(rowObj['useful_life_years'] || rowObj['useful_life'] || '5', 10);
-      mapped.salvage_value = parseFloat(rowObj['salvage_value'] || '0') || 0;
-      mapped.depreciation_method = rowObj['depreciation_method'] || 'straight_line';
+      const { errors: assetErrors, mapped: assetMapped } = validateFixedAssetRowStructure(rowObj);
+      errors.push(...assetErrors);
+      Object.assign(mapped, assetMapped);
     } else if (entityType === 'contacts') {
       const name = rowObj['name'] || rowObj['company_name'] || rowObj['contact_name'];
       const type = (rowObj['type'] || 'customer').toLowerCase();

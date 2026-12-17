@@ -460,9 +460,12 @@ describe('production generated shape: fixed_assets.net_book_value is GENERATED A
     // they assert on SQL written in the test, not on the client source.
     const { readFileSync } = await import('node:fs');
     const sources: [string, string][] = [
-      ['src/pages/AssetsPage.tsx', 'CSV import into fixed_assets (the file input handler)'],
+      ['src/pages/AssetsPage.tsx', 'AssetsPage fixed-asset handlers'],
       ['src/services/dataImportService.ts', 'importFixedAssets'],
+      ['src/services/fixedAssetImportService.ts', 'submitFixedAssetImport'],
+      ['src/services/nativeCsvImportService.ts', 'importFixedAssets'],
       ['src/dal/repositories/AssetRepository.ts', 'revalue'],
+      ['supabase/migrations/20270304000000_atomic_fixed_asset_import.sql', 'import_fixed_assets_batch'],
     ];
     for (const [file, what] of sources) {
       const text = readFileSync(file, 'utf8');
@@ -470,8 +473,11 @@ describe('production generated shape: fixed_assets.net_book_value is GENERATED A
       // an object literal or `= value` in an UPDATE, which is what 428C9 rejects.
       const offenders = text.split('\n')
         .map((line, i) => ({ line: line.trim(), n: i + 1 }))
-        .filter(({ line }) => /^\s*net_book_value\s*:/.test(line) || /^\s*net_book_value\s*=/.test(line))
-        .filter(({ line }) => !line.startsWith('//'));
+        .filter(({ line }) =>
+          /^\s*(net_book_value|depreciable_amount)\s*[:,=]/.test(line)
+          || /^\s*(net_book_value|depreciable_amount)\s*$/.test(line),
+        )
+        .filter(({ line }) => !line.startsWith('//') && !line.startsWith('--'));
       expect({ file, what, offenders }).toEqual({ file, what, offenders: [] });
     }
   });

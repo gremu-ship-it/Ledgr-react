@@ -244,6 +244,10 @@ describe('manufacturing foundation migration contract', () => {
       // seed_new_business(jsonb) wrapper and idempotently backfill active
       // non-deleted zero-category businesses.
       '20270303000000',
+      // Fixed-assets PR B: normalized non-blank case-insensitive asset_number
+      // uniqueness and strictly atomic import_fixed_assets_batch(uuid, jsonb)
+      // RPC shared by /assets and /import.
+      '20270304000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

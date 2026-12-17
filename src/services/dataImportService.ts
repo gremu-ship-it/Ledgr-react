@@ -9,6 +9,18 @@
 
 import Papa from 'papaparse';
 import { supabase } from '@/lib/supabase';
+import {
+  FIXED_ASSET_EXAMPLE_ROWS,
+  FIXED_ASSET_IMPORT_HEADERS,
+  FIXED_ASSET_IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
+  FIXED_ASSET_REQUIRED_HEADERS,
+  normalizeAssetNumber,
+  validateFixedAssetRowStructure,
+  type FixedAssetRpcRow,
+} from '@/lib/csv/fixedAssetImport';
+import { submitFixedAssetImport } from '@/services/fixedAssetImportService';
+
+export { FIXED_ASSET_IMPORT_OUTCOME_UNCERTAIN_MESSAGE };
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -207,15 +219,10 @@ export const IMPORT_TEMPLATES: Record<ImportEntityType, ImportTemplate> = {
   fixed_assets: {
     entityType: 'fixed_assets',
     label: 'Fixed Assets',
-    description: 'Import fixed asset register',
-    headers: ['asset_number', 'name', 'category', 'acquisition_date', 'acquisition_cost', 'residual_value', 'useful_life_years', 'depreciation_method', 'accumulated_depreciation', 'location', 'serial_number'],
-    requiredHeaders: ['asset_number', 'name', 'acquisition_cost'],
-    exampleRows: [
-      { asset_number: 'FA-001', name: 'Toyota Hilux', category: 'Motor Vehicles', acquisition_date: '2023-06-01', acquisition_cost: '25000000', residual_value: '5000000', useful_life_years: '5', depreciation_method: 'straight_line', accumulated_depreciation: '3000000', location: 'Head Office', serial_number: 'VIN123' },
-    ],
-    systemMappings: {
-      quickbooks: { 'Asset Name': 'name', 'Purchase Date': 'acquisition_date', 'Cost': 'acquisition_cost' },
-    }
+    description: 'Import fixed asset register (strict all-or-nothing batch)',
+    headers: [...FIXED_ASSET_IMPORT_HEADERS],
+    requiredHeaders: [...FIXED_ASSET_REQUIRED_HEADERS],
+    exampleRows: FIXED_ASSET_EXAMPLE_ROWS.map((row) => ({ ...row })),
   },
   inventory_opening: {
     entityType: 'inventory_opening',
@@ -383,10 +390,35 @@ export function validateRows(
   const template = IMPORT_TEMPLATES[entityType];
   const required = template.requiredHeaders.map(h => h.toLowerCase());
   const seenEmployeeNumbers = entityType === 'employees' ? new Set<string>() : undefined;
+  const seenAssetNumbers = entityType === 'fixed_assets' ? new Map<string, number>() : undefined;
 
   const validatedRows = preview.rows.map(row => {
     const errors: string[] = [];
     const warnings: string[] = [];
+
+    if (entityType === 'fixed_assets') {
+      const { errors: assetErrors } = validateFixedAssetRowStructure(row.data);
+      errors.push(...assetErrors);
+      const rawNum = (row.data['asset_number'] || '').trim();
+      if (rawNum && seenAssetNumbers) {
+        const norm = normalizeAssetNumber(rawNum);
+        const firstRow = seenAssetNumbers.get(norm);
+        if (firstRow !== undefined) {
+          errors.push(`Duplicate asset number "${rawNum}" (first appears on row ${firstRow}).`);
+        } else {
+          seenAssetNumbers.set(norm, row.rowNumber);
+          if (existingCodes?.has(norm)) {
+            errors.push(`Asset number "${rawNum}" already exists in this business.`);
+          }
+        }
+      }
+      return {
+        ...row,
+        errors,
+        warnings,
+        isValid: errors.length === 0,
+      };
+    }
 
     // Check required fields
     required.forEach(field => {
@@ -409,9 +441,6 @@ export function validateRows(
         break;
       case 'products':
         validateProductRow(row, errors);
-        break;
-      case 'fixed_assets':
-        validateAssetRow(row, errors);
         break;
       case 'opening_balances':
       case 'trial_balance':
@@ -488,20 +517,6 @@ function validateProductRow(row: ParsedRow, errors: string[]) {
   const qty = row.data['opening_quantity'];
   if (qty && isNaN(Number(qty))) {
     errors.push(`Invalid opening_quantity: ${qty}`);
-  }
-}
-
-function validateAssetRow(row: ParsedRow, errors: string[]) {
-  const cost = row.data['acquisition_cost'];
-  if (cost && isNaN(Number(cost))) {
-    errors.push(`Invalid acquisition_cost: ${cost}`);
-  } else if (cost && Number(cost) <= 0) {
-    errors.push(`acquisition_cost must be greater than 0`);
-  }
-
-  const date = row.data['acquisition_date'];
-  if (date && isNaN(Date.parse(date))) {
-    errors.push(`Invalid acquisition_date: ${date}`);
   }
 }
 
@@ -855,70 +870,44 @@ export interface AssetCategory {
 export async function importFixedAssets(
   businessId: string,
   rows: ParsedRow[],
-  categories: AssetCategory[]
+  _categories?: AssetCategory[],
 ): Promise<ImportResult> {
-  const results: ImportResult = { success: 0, failed: 0, errors: [] };
-  const toInsert: Record<string, unknown>[] = [];
-
-  const categoryByName = new Map(categories.map(c => [c.name.toLowerCase(), c]));
-
+  void _categories;
+  // Strictly atomic: if ANY row is invalid, insert ZERO assets and never call the RPC.
+  const invalidErrors: Array<{ row: number; message: string }> = [];
   for (const row of rows) {
     if (!row.isValid) {
-      results.failed++;
-      results.errors.push({ row: row.rowNumber, message: row.errors.join(', ') });
-      continue;
+      invalidErrors.push({
+        row: row.rowNumber,
+        message: row.errors.join('; ') || 'Row failed validation.',
+      });
     }
-
-    const categoryName = row.data['category']?.trim().toLowerCase();
-    const category = categoryName ? categoryByName.get(categoryName) : null;
-
-    const cost = parseFloat(row.data['acquisition_cost'] || '0');
-    const accDep = parseFloat(row.data['accumulated_depreciation'] || '0');
-
-    toInsert.push({
-      business_id: businessId,
-      asset_number: row.data['asset_number']?.trim(),
-      name: row.data['name']?.trim(),
-      category_id: category?.id || null,
-      acquisition_date: row.data['acquisition_date'] || new Date().toISOString().slice(0, 10),
-      acquisition_cost: cost,
-      residual_value: parseFloat(row.data['residual_value'] || '0') || 0,
-      useful_life_years: row.data['useful_life_years'] ? parseInt(row.data['useful_life_years']) : category?.useful_life_years || 5,
-      depreciation_method: row.data['depreciation_method'] || category?.depreciation_method || 'straight_line',
-      depreciation_start_date: row.data['acquisition_date'] || new Date().toISOString().slice(0, 10),
-      accumulated_depreciation: accDep,
-      // net_book_value is GENERATED ALWAYS in production as
-      // (acquisition_cost - accumulated_depreciation); sending it raises 428C9
-      // and the insert is refused.
-      asset_account_id: category?.asset_account_id || null,
-      accumulated_dep_account_id: category?.accumulated_dep_account_id || null,
-      dep_expense_account_id: category?.dep_expense_account_id || null,
-      location: row.data['location'] || null,
-      serial_number: row.data['serial_number'] || null,
-      status: 'active',
-      is_active: true,
-      is_depreciable: true
-    });
+  }
+  if (invalidErrors.length > 0) {
+    return {
+      success: 0,
+      failed: rows.length,
+      errors: invalidErrors,
+    };
   }
 
-  if (toInsert.length > 0) {
-    const { data, error } = await supabase
-      .from('fixed_assets')
-      .insert(toInsert as never)
-      .select('id');
+  const rpcRows: FixedAssetRpcRow[] = rows.map((row) => ({
+    row_number: row.rowNumber,
+    asset_number: (row.data['asset_number'] ?? '').trim(),
+    name: (row.data['name'] ?? '').trim(),
+    category: (row.data['category'] ?? '').trim(),
+    branch: (row.data['branch'] ?? '').trim(),
+    acquisition_date: (row.data['acquisition_date'] ?? '').trim(),
+    acquisition_cost: (row.data['acquisition_cost'] ?? '').trim(),
+    residual_value: (row.data['residual_value'] ?? '').trim(),
+    useful_life_years: (row.data['useful_life_years'] ?? '').trim(),
+    depreciation_method: (row.data['depreciation_method'] ?? '').trim(),
+    accumulated_depreciation: (row.data['accumulated_depreciation'] ?? '').trim(),
+    location: (row.data['location'] ?? '').trim(),
+    serial_number: (row.data['serial_number'] ?? '').trim(),
+  }));
 
-    if (error) {
-      return {
-        success: 0,
-        failed: toInsert.length,
-        errors: [{ row: 0, message: error.message }]
-      };
-    }
-
-    results.success = data?.length || 0;
-  }
-
-  return results;
+  return submitFixedAssetImport(businessId, rpcRows);
 }
 
 // ── Template Download ────────────────────────────────────────────────────────
@@ -1275,7 +1264,7 @@ export function downloadTemplate(entityType: ImportEntityType) {
   const csvContent = [
     template.headers.join(','),
     ...template.exampleRows.map(row => 
-      template.headers.map(h => `"${row[h] || ''}"`).join(',')
+      template.headers.map(h => `"${String(row[h] ?? '').replace(/"/g, '""')}"`).join(',')
     )
   ].join('\n');
 
