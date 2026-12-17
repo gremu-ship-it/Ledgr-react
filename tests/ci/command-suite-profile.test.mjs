@@ -62,6 +62,9 @@ const COMMAND_SUITES = [
   // is uuid on production and text in the repository, so the write and the
   // chain recomputation must be proved in both shapes.
   'pos_sale_audit_inside_command.test.js',
+  // 20270302000000 aligns log_table_change, void_invoice, business creation,
+  // and verify_audit_chain across both uuid production and text repository shapes.
+  'audit_chain_alignment_core_005.test.js',
 ];
 
 const suite = (name) => readFileSync(join(databaseDir, name), 'utf8');
@@ -338,7 +341,8 @@ test('the suites are the ones on disk', () => {
       || n === 'one_audit_event_writes.test.js'
       || n === 'employee_audit_body.test.js'
       || n === 'list_audit_event_types.test.js'
-      || n === 'pos_under_fifteen_role_body.test.js'));
+      || n === 'pos_under_fifteen_role_body.test.js'
+      || n === 'audit_chain_alignment_core_005.test.js'));
   for (const name of COMMAND_SUITES) {
     assert.ok(onDisk.includes(name), `${name} is listed but does not exist`);
   }

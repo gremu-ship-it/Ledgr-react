@@ -281,10 +281,22 @@ const contracts: Contract[] = [
     passMarker: 'POS SALE AUDIT TESTS COMPLETE: 39 passed, 0 failed',
   },
   {
+    name: 'audit_chain_alignment_core_005.test.js',
+    id: 'LEGACY.PORT.AUDIT-CHAIN-ALIGNMENT',
+    expected: 'CORE-005 / CORE-007: proves global cutover watermark concurrency (EXCLUSIVE parent+audit_log lock drain before MAX(id) so no in-flight legacy write is mislabeled post-cutover), serializes all callable writers (log_table_change, _ledgr_audit_append, log_employee_audit_event via trg_aa_audit_lock_employees, void_invoice, void_supplier_bill, reverse_invoice_payment, update_business_operating_models, log_healthcare_audit_event, post_pos_sale_plan_gated) with two-connection lock-wait fork tests, strictly rejects post-cutover legacy hashes, and returns 4-outcome verification_status across production-shaped historical rows in both production (uuid) and repository (text) shapes.',
+    passMarker: 'CORE-005 AUDIT CHAIN ALIGNMENT COMPLETE: 21 passed, 0 failed',
+  },
+  {
     name: 'view_reconstruction.test.js',
     id: 'LEGACY.PORT.VIEW-RECONSTRUCTION',
     expected: 'The reconstructed views behave: v_ar_ageing returns exactly the one open invoice in the 31-60 bucket with its contact and amount due (fixture dates are clock-relative, so the bucket cannot age out), the paid and draft invoices stay excluded, and v_reorder_alerts reports only products at or below their reorder level.',
     passMarker: '8B.2 VIEW FUNCTIONAL TESTS COMPLETE',
+  },
+  {
+    name: 'workflow_accounting.test.js',
+    id: 'LEGACY.PORT.WORKFLOW-ACCOUNTING',
+    expected: 'The ported workflow and accounting replay passes all 16 checks including authoritative verify_audit_chain over trigger-written and command-written audit rows.',
+    passMarker: '8B.5+8B.6 WORKFLOW & ACCOUNTING TESTS COMPLETE: 16 passed, 0 failed',
   },
 ];
 

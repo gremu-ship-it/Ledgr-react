@@ -16149,7 +16149,7 @@ export type Database = {
       }
       verify_audit_chain: {
         Args: { p_business_id: string; p_resource_type?: string | null }
-        Returns: { id: number; occurred_at: string; resource_type: string; resource_id: string; event_type: string; entry_hash: string; prev_hash: string; chain_valid: boolean }[]
+        Returns: { id: number; occurred_at: string; resource_type: string; resource_id: string; event_type: string; entry_hash: string; prev_hash: string; chain_valid: boolean; verification_status: string }[]
       }
       void_cash_deposit: {
         Args: { p_deposit_id: string; p_reason: string }

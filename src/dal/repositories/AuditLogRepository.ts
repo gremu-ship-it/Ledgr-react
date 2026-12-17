@@ -111,15 +111,66 @@ export class AuditExportIncompleteError extends Error {
   }
 }
 
+export type AuditVerificationStatus =
+  | 'canonical_verified'
+  | 'legacy_verified'
+  | 'invalid'
+  | 'unclassifiable';
+
 export interface ChainVerificationResult {
-  id:            number;
-  occurred_at:   string;
-  resource_type: string;
-  resource_id:   string | null;
-  event_type:    string;
-  entry_hash:    string | null;
-  prev_hash:     string | null;
-  chain_valid:   boolean;
+  id:                  number;
+  occurred_at:         string;
+  resource_type:       string;
+  resource_id:         string | null;
+  event_type:          string;
+  entry_hash:          string | null;
+  prev_hash:           string | null;
+  chain_valid:         boolean;
+  verification_status?: AuditVerificationStatus;
+}
+
+export interface ChainVerificationSummary {
+  total:              number;
+  canonicalVerified:  number;
+  legacyVerified:     number;
+  invalid:            number;
+  unclassifiable:     number;
+  verifiedTotal:      number;
+  violationsTotal:    number;
+}
+
+export function resolveVerificationStatus(
+  result: Pick<ChainVerificationResult, 'chain_valid' | 'verification_status'>,
+): AuditVerificationStatus {
+  if (result.verification_status) return result.verification_status;
+  return result.chain_valid ? 'canonical_verified' : 'invalid';
+}
+
+export function summarizeChainVerification(
+  rows: ChainVerificationResult[],
+): ChainVerificationSummary {
+  let canonicalVerified = 0;
+  let legacyVerified = 0;
+  let invalid = 0;
+  let unclassifiable = 0;
+
+  for (const row of rows) {
+    const status = resolveVerificationStatus(row);
+    if (status === 'canonical_verified') canonicalVerified += 1;
+    else if (status === 'legacy_verified') legacyVerified += 1;
+    else if (status === 'unclassifiable') unclassifiable += 1;
+    else invalid += 1;
+  }
+
+  return {
+    total: rows.length,
+    canonicalVerified,
+    legacyVerified,
+    invalid,
+    unclassifiable,
+    verifiedTotal: canonicalVerified + legacyVerified,
+    violationsTotal: invalid + unclassifiable,
+  };
 }
 
 export class AuditLogRepository {

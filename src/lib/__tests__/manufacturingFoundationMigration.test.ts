@@ -236,6 +236,10 @@ describe('manufacturing foundation migration contract', () => {
       // B-12: enforce trimmed case-insensitive employee_number uniqueness
       // per business in PostgreSQL to match client CSV & form validation.
       '20270301000000',
+      // CORE-005 / CORE-007: align log_table_change, business creation,
+      // void_invoice, and verify_audit_chain onto canonical business-wide
+      // Scheme 1 hashing with per-business serialization and cutover watermark.
+      '20270302000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);
