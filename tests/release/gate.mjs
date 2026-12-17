@@ -61,4 +61,5 @@ export const suites = {
   'payroll-rls.test.ts': 'payroll-rls.json',
   'payroll-command-gates.test.ts': 'payroll-command-gates.json',
   'trial-balance-report.test.ts': 'trial-balance-report.json',
+  'fixed-assets-provisioning.test.ts': 'fixed-assets-provisioning.json',
 };

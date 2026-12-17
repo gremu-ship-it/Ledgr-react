@@ -106,6 +106,9 @@ vi.mock('@/lib/repositories', () => ({
       // The register tab reaches through to the client for a CSV import path.
       client: { from: spies.from },
     },
+    branch: {
+      findActive: vi.fn(async () => []),
+    },
     journal: {
       createBalancedEntry: vi.fn(),
       post: vi.fn(),

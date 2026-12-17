@@ -236,6 +236,10 @@ describe('manufacturing foundation migration contract', () => {
       // B-12: enforce trimmed case-insensitive employee_number uniqueness
       // per business in PostgreSQL to match client CSV & form validation.
       '20270301000000',
+      // Fixed-assets PR A (20270302000000 reserved by PR #461): seed the 7
+      // standard asset categories via seed_new_business(jsonb) wrapper and
+      // idempotently backfill active non-deleted zero-category businesses.
+      '20270303000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

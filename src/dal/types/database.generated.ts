@@ -14920,6 +14920,14 @@ export type Database = {
         Args: { p_invoice: string; p_reason: string }
         Returns: undefined
       }
+      _ledgr_seed_default_asset_categories: {
+        Args: { p_business_id: string | null }
+        Returns: number
+      }
+      _ledgr_seed_new_business_core: {
+        Args: { p_biz: Json | null }
+        Returns: undefined
+      }
       _ledgr_stock_location: {
         Args: { p_business_id: string; p_branch_id: string | null }
         Returns: string

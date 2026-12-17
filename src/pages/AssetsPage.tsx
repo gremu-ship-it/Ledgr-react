@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { formatMwkDetailed } from '@/lib/formatters';
 import { useAppStore } from '@/store/useAppStore';
+import { usePermissions } from '@/hooks/usePermissions';
+import { resolveBranchScope } from '@/lib/branch/branchScope';
 import { repos } from '@/lib/repositories';
 import { ImportTemplateMenu } from '@/components/data/ImportTemplateMenu';
 import { CsvImportModal } from '@/components/common/CsvImportModal';
@@ -20,6 +22,52 @@ import {
 } from '@/lib/fixedAssetAccounts';
 
 const log = createLogger('AssetsPage');
+
+function extractDbErrorCode(error: unknown): string | null {
+  const seen = new Set<object>();
+  let current = error;
+  while (current && typeof current === 'object' && !seen.has(current)) {
+    seen.add(current);
+    const candidate = current as { code?: unknown; cause?: unknown };
+    if (
+      typeof candidate.code === 'string' &&
+      (/^[0-9A-Z]{5}$/.test(candidate.code) || /^PGRST\d{3}$/.test(candidate.code))
+    ) {
+      return candidate.code;
+    }
+    current = candidate.cause;
+  }
+  return null;
+}
+
+function formatAssetMutationError(error: unknown, isUpdate: boolean): string {
+  const code = extractDbErrorCode(error);
+  if (code === '42501') {
+    return 'You do not have permission to save a fixed asset for this business or branch.';
+  }
+  if (code === '23505') {
+    return 'An asset with this asset number already exists in this business.';
+  }
+  if (code === '23503') {
+    return 'The selected category, branch, or account is no longer available. Refresh and try again.';
+  }
+  if (code === '23502' || code === '22P02' || code === '23514') {
+    return 'One or more asset fields are invalid. Check the form and try again.';
+  }
+  return isUpdate
+    ? 'Could not update the asset. Please try again.'
+    : 'Could not save the asset. Please try again.';
+}
+
+function formatCapitalisationWarning(error: unknown): string {
+  if (extractDbErrorCode(error)) {
+    return 'A database error prevented posting the capitalisation journal.';
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  return 'Could not post the capitalisation journal.';
+}
 import type { Row, InsertDto, DepreciationMethod, AssetStatus } from '@/dal/types/database';
 import type { Database } from '@/dal/types/database.generated';
 import {
@@ -379,6 +427,7 @@ interface AssetForm {
   name: string;
   description: string;
   category_id: string;
+  branch_id: string;
   is_depreciable: boolean;
   status: AssetStatus;
   acquisition_date: string;
@@ -397,16 +446,43 @@ interface AssetForm {
   funding_account_id: string;
 }
 
-function AssetModal({
-  existing, businessId, userId, categories, onClose,
+export function AssetModal({
+  existing,
+  businessId,
+  userId,
+  categories,
+  categoriesLoading,
+  categoriesError,
+  onRetryCategories,
+  canManageCategories,
+  onConfigureCategories,
+  branches,
+  branchesLoading,
+  branchesError,
+  onRetryBranches,
+  role,
+  membershipBranchId,
+  onClose,
 }: {
   existing?: Row<'fixed_assets'>;
   businessId: string;
   userId: string;
   categories: Row<'asset_categories'>[];
+  categoriesLoading: boolean;
+  categoriesError: string | null;
+  onRetryCategories: () => void;
+  canManageCategories: boolean;
+  onConfigureCategories?: () => void;
+  branches: Row<'branches'>[];
+  branchesLoading: boolean;
+  branchesError: string | null;
+  onRetryBranches: () => void;
+  role: string | null | undefined;
+  membershipBranchId: string | null | undefined;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const branchScope = resolveBranchScope(role, membershipBranchId);
   const [showAccountOverrides, setShowAccountOverrides] = useState(
     Boolean(existing?.asset_account_id || existing?.accumulated_dep_account_id || existing?.dep_expense_account_id),
   );
@@ -444,6 +520,7 @@ function AssetModal({
       name: existing.name ?? '',
       description: existing.description ?? '',
       category_id: existing.category_id ?? '',
+      branch_id: branchScope.isBranchBound ? (branchScope.lockedBranchId ?? '') : (existing.branch_id ?? ''),
       is_depreciable: isAssetDepreciable(
         existing,
         categories.find((category) => category.id === existing.category_id),
@@ -464,7 +541,8 @@ function AssetModal({
       dep_expense_account_id: existing.dep_expense_account_id ?? '',
       funding_account_id: '',
     } : {
-      asset_number: '', name: '', description: '', category_id: '', is_depreciable: true,
+      asset_number: '', name: '', description: '', category_id: '',
+      branch_id: branchScope.lockedBranchId ?? '', is_depreciable: true,
       status: 'active', acquisition_date: today(), acquisition_cost: '',
       residual_value: '0', depreciation_method: 'straight_line',
       useful_life_years: '', depreciation_start_date: today(),
@@ -482,6 +560,26 @@ function AssetModal({
   const selectedCategory = categories.find((category) => category.id === form.category_id);
   const isDepreciable = isAssetDepreciable(form, selectedCategory);
   const resolvedAccountLinks = resolveAssetAccountLinks(form, selectedCategory);
+  const lockedBranch = branchScope.lockedBranchId
+    ? branches.find((b) => b.id === branchScope.lockedBranchId) ?? null
+    : null;
+  const lockedBranchUnavailable = Boolean(
+    branchScope.lockedBranchId && !branchesLoading && !branchesError && !lockedBranch,
+  );
+  const existingBranchInactive = Boolean(
+    existing?.branch_id &&
+      !branchesLoading &&
+      !branchesError &&
+      !branches.some((b) => b.id === existing.branch_id),
+  );
+  const isSubmitBlocked =
+    categoriesLoading ||
+    Boolean(categoriesError) ||
+    categories.length === 0 ||
+    branchesLoading ||
+    Boolean(branchesError) ||
+    branchScope.missingRequiredAssignment ||
+    lockedBranchUnavailable;
 
   function setCategory(categoryId: string) {
     const category = categories.find((item) => item.id === categoryId);
@@ -503,18 +601,50 @@ function AssetModal({
 
   const mutation = useMutation({
     mutationFn: async (): Promise<{ capWarning: string | null }> => {
+      if (categoriesLoading) {
+        throw new Error('Asset categories are still loading. Please wait a moment.');
+      }
+      if (categoriesError) {
+        throw new Error('Could not load asset categories. Retry loading categories before saving.');
+      }
+      if (categories.length === 0) {
+        throw new Error('No active asset categories are configured. Create a category before saving an asset.');
+      }
+      if (branchesLoading) {
+        throw new Error('Branches are still loading. Please wait a moment.');
+      }
+      if (branchesError) {
+        throw new Error('Could not load branches. Retry loading branches before saving.');
+      }
+      if (branchScope.missingRequiredAssignment) {
+        throw new Error('Your account requires a branch assignment before adding an asset. Ask an administrator to assign your branch.');
+      }
+      if (lockedBranchUnavailable) {
+        throw new Error('Your assigned branch is inactive or unavailable. Ask an administrator to update your branch assignment.');
+      }
       if (!form.asset_number.trim()) throw new Error('Asset number is required');
       if (!form.name.trim()) throw new Error('Asset name is required');
       if (!form.category_id) throw new Error('Select a category');
       if (!selectedCategory) {
         throw new Error('The selected category is no longer active. Select an active category.');
       }
+      const effectiveBranchId = branchScope.isBranchBound
+        ? branchScope.lockedBranchId
+        : (form.branch_id.trim() || null);
+      if (
+        !branchScope.isBranchBound &&
+        effectiveBranchId !== null &&
+        !branches.some((b) => b.id === effectiveBranchId) &&
+        effectiveBranchId !== existing?.branch_id
+      ) {
+        throw new Error('The selected branch is no longer active. Select an active branch.');
+      }
       if (resolvedAccountLinks.missing.length > 0) {
+        const guidance = isDepreciable
+          ? 'Set all three defaults in the Categories tab, or expand GL Account Overrides below.'
+          : 'Set the asset cost account in the Categories tab, or expand GL Account Overrides below.';
         throw new Error(
-          `Category "${selectedCategory.name}" is missing: ${resolvedAccountLinks.missing.join(', ')}. ` +
-          isDepreciable
-            ? 'Set all three defaults in the Categories tab, or expand GL Account Overrides below.'
-            : 'Set the asset cost account in the Categories tab, or expand GL Account Overrides below.',
+          `Category "${selectedCategory.name}" is missing: ${resolvedAccountLinks.missing.join(', ')}. ${guidance}`,
         );
       }
       if (!form.funding_account_id) {
@@ -529,6 +659,7 @@ function AssetModal({
         name: form.name.trim(),
         description: form.description || null,
         category_id: form.category_id,
+        branch_id: effectiveBranchId,
         is_depreciable: isDepreciable,
         status: form.status,
         acquisition_date: form.acquisition_date,
@@ -546,18 +677,25 @@ function AssetModal({
         asset_account_id: form.asset_account_id || null,
         accumulated_dep_account_id: isDepreciable ? form.accumulated_dep_account_id || null : null,
         dep_expense_account_id: isDepreciable ? form.dep_expense_account_id || null : null,
+        ...(existing ? {} : { created_by: userId }),
       };
 
       let saved: Row<'fixed_assets'>;
       if (existing) {
         const { data, error } = await repos.asset['client']
           .from('fixed_assets').update(payload as never).eq('id', existing.id).select('*').single();
-        if (error) throw new Error(error.message);
+        if (error) {
+          log.error('Failed to update fixed asset', { code: extractDbErrorCode(error) });
+          throw new Error(formatAssetMutationError(error, true));
+        }
         saved = data as Row<'fixed_assets'>;
       } else {
         const { data, error } = await repos.asset['client']
           .from('fixed_assets').insert(payload as never).select('*').single();
-        if (error) throw new Error(error.message);
+        if (error) {
+          log.error('Failed to create fixed asset', { code: extractDbErrorCode(error) });
+          throw new Error(formatAssetMutationError(error, false));
+        }
         saved = data as Row<'fixed_assets'>;
       }
 
@@ -575,7 +713,8 @@ function AssetModal({
         );
         return { capWarning: null };
       } catch (e) {
-        return { capWarning: (e as Error).message };
+        log.warn('Capitalisation journal warning after saving asset', { code: extractDbErrorCode(e) });
+        return { capWarning: formatCapitalisationWarning(e) };
       }
     },
     onSuccess: (result) => {
@@ -604,24 +743,59 @@ function AssetModal({
           {alert && <Alert type={alert.type} message={alert.message} />}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Asset Number *</label>
-              <input type="text" value={form.asset_number} onChange={(e) => set('asset_number', e.target.value)}
+              <label htmlFor="asset-number" className="mb-1 block text-sm font-medium text-gray-700">Asset Number *</label>
+              <input id="asset-number" type="text" value={form.asset_number} onChange={(e) => set('asset_number', e.target.value)}
                 placeholder="e.g. FA-001"
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
             </div>
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Name *</label>
-              <input type="text" value={form.name} onChange={(e) => set('name', e.target.value)}
+              <label htmlFor="asset-name" className="mb-1 block text-sm font-medium text-gray-700">Name *</label>
+              <input id="asset-name" type="text" value={form.name} onChange={(e) => set('name', e.target.value)}
                 placeholder="e.g. Toyota Hilux"
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
             </div>
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Category *</label>
-              <select value={form.category_id} onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500">
-                <option value="">Select category…</option>
-                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              <label htmlFor="asset-category" className="mb-1 block text-sm font-medium text-gray-700">Category *</label>
+              {categoriesLoading ? (
+                <div aria-busy="true" className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Loading categories…</span>
+                </div>
+              ) : categoriesError ? (
+                <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                  <p>{categoriesError}</p>
+                  <button
+                    type="button"
+                    onClick={onRetryCategories}
+                    className="mt-1.5 font-semibold underline hover:text-red-900"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : categories.length === 0 ? (
+                <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  <p>
+                    {canManageCategories && onConfigureCategories
+                      ? 'No asset categories are configured for this business yet. Create at least one active category before adding a fixed asset.'
+                      : 'No asset categories are configured for this business yet. Ask an administrator or accountant to set them up before adding a fixed asset.'}
+                  </p>
+                  {canManageCategories && onConfigureCategories && (
+                    <button
+                      type="button"
+                      onClick={onConfigureCategories}
+                      className="mt-1.5 font-semibold text-amber-900 underline hover:text-amber-700"
+                    >
+                      Go to Categories
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <select id="asset-category" value={form.category_id} onChange={(e) => setCategory(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500">
+                  <option value="">Select category…</option>
+                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              )}
               {selectedCategory && !isDepreciable && (
                 <p className="mt-1 text-xs text-blue-700">Non-depreciable category — only the asset cost account is required.</p>
               )}
@@ -635,8 +809,66 @@ function AssetModal({
               )}
             </div>
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Status</label>
-              <select value={form.status} onChange={(e) => set('status', e.target.value as AssetStatus)}
+              <label htmlFor="asset-branch" className="mb-1 block text-sm font-medium text-gray-700">
+                Branch {branchScope.isBranchBound ? '*' : ''}
+              </label>
+              {branchesLoading ? (
+                <div aria-busy="true" className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Loading branches…</span>
+                </div>
+              ) : branchesError ? (
+                <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                  <p>{branchesError}</p>
+                  <button
+                    type="button"
+                    onClick={onRetryBranches}
+                    className="mt-1.5 font-semibold underline hover:text-red-900"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : branchScope.missingRequiredAssignment ? (
+                <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  Your account requires a branch assignment before adding an asset. Ask an administrator to assign your branch, or refresh the page if you were just invited.
+                </div>
+              ) : branchScope.isBranchBound ? (
+                lockedBranch ? (
+                  <div>
+                    <input
+                      id="asset-branch"
+                      type="text"
+                      readOnly
+                      value={lockedBranch.code ? `${lockedBranch.name} (${lockedBranch.code})` : lockedBranch.name}
+                      className="w-full cursor-not-allowed rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700"
+                    />
+                    <p className="mt-1 text-xs text-gray-500">Locked to your assigned branch.</p>
+                  </div>
+                ) : (
+                  <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    Your assigned branch is inactive or unavailable. Ask an administrator to update your branch assignment.
+                  </div>
+                )
+              ) : branches.length === 0 && !existingBranchInactive ? (
+                <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
+                  No active branches configured — asset will be recorded at organisation level.
+                </div>
+              ) : (
+                <select id="asset-branch" value={form.branch_id} onChange={(e) => set('branch_id', e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500">
+                  <option value="">Organisation-wide (no branch)</option>
+                  {existingBranchInactive && existing?.branch_id && (
+                    <option value={existing.branch_id}>Current branch (inactive)</option>
+                  )}
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>{b.code ? `${b.name} (${b.code})` : b.name}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div>
+              <label htmlFor="asset-status" className="mb-1 block text-sm font-medium text-gray-700">Status</label>
+              <select id="asset-status" value={form.status} onChange={(e) => set('status', e.target.value as AssetStatus)}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500">
                 {ASSET_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
@@ -647,14 +879,14 @@ function AssetModal({
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
             </div>
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Acquisition Cost (MWK) *</label>
-              <input type="number" min="0" step="0.01" value={form.acquisition_cost}
+              <label htmlFor="asset-acquisition-cost" className="mb-1 block text-sm font-medium text-gray-700">Acquisition Cost (MWK) *</label>
+              <input id="asset-acquisition-cost" type="number" min="0" step="0.01" value={form.acquisition_cost}
                 onChange={(e) => set('acquisition_cost', e.target.value)} placeholder="0.00"
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
             </div>
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Paid From (Funding Account) *</label>
-              <select value={form.funding_account_id} onChange={(e) => set('funding_account_id', e.target.value)}
+              <label htmlFor="asset-funding-account" className="mb-1 block text-sm font-medium text-gray-700">Paid From (Funding Account) *</label>
+              <select id="asset-funding-account" value={form.funding_account_id} onChange={(e) => set('funding_account_id', e.target.value)}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500">
                 <option value="">Select account…</option>
                 {fundingAccounts.map((a) => (
@@ -768,7 +1000,7 @@ function AssetModal({
             className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
             Cancel
           </button>
-          <button onClick={() => mutation.mutate()} disabled={mutation.isPending}
+          <button onClick={() => mutation.mutate()} disabled={mutation.isPending || isSubmitBlocked}
             className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-60 transition-colors">
             {mutation.isPending ? 'Saving…' : existing ? 'Save Changes' : 'Add Asset'}
           </button>
@@ -1263,7 +1495,23 @@ function DepreciationScheduleModal({ asset, businessId, onClose }: {
 
 // ── Asset Register Tab ────────────────────────────────────────────────────────
 
-function AssetRegisterTab({ businessId, userId }: { businessId: string; userId: string }) {
+function AssetRegisterTab({
+  businessId,
+  userId,
+  canWrite,
+  canDelete,
+  role,
+  membershipBranchId,
+  onNavigateToCategories,
+}: {
+  businessId: string;
+  userId: string;
+  canWrite: boolean;
+  canDelete: boolean;
+  role: string | null | undefined;
+  membershipBranchId: string | null | undefined;
+  onNavigateToCategories: () => void;
+}) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState<AssetStatus | 'all'>('all');
@@ -1283,9 +1531,25 @@ function AssetRegisterTab({ businessId, userId }: { businessId: string; userId: 
     enabled: Boolean(businessId),
   });
 
-  const { data: categories = [] } = useQuery({
+  const {
+    data: categories = [],
+    isLoading: categoriesLoading,
+    isError: categoriesIsError,
+    refetch: refetchCategories,
+  } = useQuery({
     queryKey: ['asset_categories', businessId],
     queryFn: () => repos.asset.findCategories(businessId),
+    enabled: Boolean(businessId),
+  });
+
+  const {
+    data: branches = [],
+    isLoading: branchesLoading,
+    isError: branchesIsError,
+    refetch: refetchBranches,
+  } = useQuery({
+    queryKey: ['branches', businessId],
+    queryFn: () => repos.branch.findActive(businessId),
     enabled: Boolean(businessId),
   });
 
@@ -1298,6 +1562,9 @@ function AssetRegisterTab({ businessId, userId }: { businessId: string; userId: 
   });
 
   const categoryMap = Object.fromEntries(categories.map((c) => [c.id, c.name]));
+  const branchMap = Object.fromEntries(
+    branches.map((b) => [b.id, b.code ? `${b.name} (${b.code})` : b.name]),
+  );
 
   const filtered = assets.filter((a) => {
     const matchSearch = a.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -1322,6 +1589,7 @@ function AssetRegisterTab({ businessId, userId }: { businessId: string; userId: 
             {ASSET_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
           </select>
         </div>
+        {canWrite && (
         <div className="flex gap-2">
           <button onClick={() => setShowCapitalise(true)}
             className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
@@ -1404,7 +1672,24 @@ function AssetRegisterTab({ businessId, userId }: { businessId: string; userId: 
             <Plus className="h-4 w-4" />Add Asset
           </button>
         </div>
+        )}
       </div>
+
+      {categoriesIsError && (
+        <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>Could not load asset categories. Category names may be unavailable until you retry.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refetchCategories()}
+            className="shrink-0 font-semibold underline hover:text-red-900"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="space-y-3">{[...Array(5)].map((_, i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-gray-100" />)}</div>
@@ -1414,7 +1699,7 @@ function AssetRegisterTab({ businessId, userId }: { businessId: string; userId: 
             <Building2 className="h-7 w-7 text-brand-400" />
           </div>
           <h2 className="text-base font-semibold text-gray-900">{search ? 'No assets match your search' : 'No assets yet'}</h2>
-          {!search && (
+          {!search && canWrite && (
             <button onClick={() => { setEditing(undefined); setShowModal(true); }}
               className="mt-1 flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 transition-colors">
               <Plus className="h-4 w-4" />Add Asset
@@ -1442,6 +1727,7 @@ function AssetRegisterTab({ businessId, userId }: { businessId: string; userId: 
                   <tr key={asset.id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-4 py-3">
                       <button onClick={() => setExpandedId(expandedId === asset.id ? null : asset.id)}
+                        aria-label={`Toggle details for ${asset.name}`}
                         className="text-gray-400 hover:text-gray-600">
                         <ChevronDown className={`h-4 w-4 transition-transform ${expandedId === asset.id ? 'rotate-180' : ''}`} />
                       </button>
@@ -1467,7 +1753,7 @@ function AssetRegisterTab({ businessId, userId }: { businessId: string; userId: 
                           className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors">
                           <ListOrdered className="h-4 w-4" />
                         </button>
-                        {asset.status === 'active' && (
+                        {canWrite && asset.status === 'active' && (
                           <>
                             <button onClick={() => setRevaluing(asset)} title="Revalue"
                               className="rounded-lg p-1.5 text-gray-400 hover:bg-brand-50 hover:text-brand-600 transition-colors">
@@ -1479,14 +1765,20 @@ function AssetRegisterTab({ businessId, userId }: { businessId: string; userId: 
                             </button>
                           </>
                         )}
-                        <button onClick={() => { setEditing(asset); setShowModal(true); }}
-                          className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors">
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button onClick={() => setDeleting(asset)}
-                          className="rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors">
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {canWrite && (
+                          <button onClick={() => { setEditing(asset); setShowModal(true); }}
+                            aria-label={`Edit ${asset.name}`}
+                            className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors">
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button onClick={() => setDeleting(asset)}
+                            aria-label={`Delete ${asset.name}`}
+                            className="rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors">
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -1502,6 +1794,7 @@ function AssetRegisterTab({ businessId, userId }: { businessId: string; userId: 
                           <div><span className="text-gray-400">Last Dep. Date:</span> {asset.last_depreciation_date ?? '—'}</div>
                           <div><span className="text-gray-400">Serial Number:</span> {asset.serial_number ?? '—'}</div>
                           <div><span className="text-gray-400">Location:</span> {asset.location ?? '—'}</div>
+                          <div><span className="text-gray-400">Branch:</span> {asset.branch_id ? (branchMap[asset.branch_id] ?? 'Inactive branch') : 'Organisation-wide'}</div>
                           {asset.status === 'disposed' && (
                             <>
                               <div><span className="text-gray-400">Disposal Date:</span> {asset.disposal_date ?? '—'}</div>
@@ -1529,6 +1822,21 @@ function AssetRegisterTab({ businessId, userId }: { businessId: string; userId: 
           businessId={businessId}
           userId={userId}
           categories={categories}
+          categoriesLoading={categoriesLoading}
+          categoriesError={categoriesIsError ? 'Could not load asset categories. Retry before adding an asset.' : null}
+          onRetryCategories={() => void refetchCategories()}
+          canManageCategories={canWrite}
+          onConfigureCategories={() => {
+            setShowModal(false);
+            setEditing(undefined);
+            onNavigateToCategories();
+          }}
+          branches={branches}
+          branchesLoading={branchesLoading}
+          branchesError={branchesIsError ? 'Could not load branches. Retry before saving an asset.' : null}
+          onRetryBranches={() => void refetchBranches()}
+          role={role}
+          membershipBranchId={membershipBranchId}
           onClose={() => { setShowModal(false); setEditing(undefined); }}
         />
       )}
@@ -1583,13 +1891,18 @@ function AssetRegisterTab({ businessId, userId }: { businessId: string; userId: 
 
 // ── Categories Tab ────────────────────────────────────────────────────────────
 
-function CategoriesTab({ businessId }: { businessId: string }) {
+function CategoriesTab({ businessId, canWrite }: { businessId: string; canWrite: boolean }) {
   const queryClient = useQueryClient();
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<Row<'asset_categories'> | undefined>();
   const [deleting, setDeleting] = useState<Row<'asset_categories'> | undefined>();
 
-  const { data: categories = [], isLoading } = useQuery({
+  const {
+    data: categories = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ['asset_categories', businessId],
     queryFn: () => repos.asset.findCategories(businessId),
     enabled: Boolean(businessId),
@@ -1605,25 +1918,48 @@ function CategoriesTab({ businessId }: { businessId: string }) {
 
   return (
     <div>
-      <div className="mb-4 flex justify-end">
-        <button onClick={() => { setEditing(undefined); setShowModal(true); }}
-          className="flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600 transition-colors">
-          <Plus className="h-4 w-4" />New Category
-        </button>
-      </div>
+      {canWrite && (
+        <div className="mb-4 flex justify-end">
+          <button onClick={() => { setEditing(undefined); setShowModal(true); }}
+            className="flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600 transition-colors">
+            <Plus className="h-4 w-4" />New Category
+          </button>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="space-y-3">{[...Array(4)].map((_, i) => <div key={i} className="h-14 animate-pulse rounded-xl bg-gray-100" />)}</div>
+      ) : isError ? (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-sm text-red-700">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>Could not load asset categories. Please try again.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="shrink-0 font-semibold underline hover:text-red-900"
+          >
+            Retry
+          </button>
+        </div>
       ) : categories.length === 0 ? (
         <div className="flex min-h-[40vh] flex-col items-center justify-center gap-3 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-50">
             <Tag className="h-7 w-7 text-brand-400" />
           </div>
           <h2 className="text-base font-semibold text-gray-900">No asset categories yet</h2>
-          <button onClick={() => { setEditing(undefined); setShowModal(true); }}
-            className="mt-1 flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 transition-colors">
-            <Plus className="h-4 w-4" />New Category
-          </button>
+          {!canWrite && (
+            <p className="max-w-sm text-sm text-gray-500">
+              Ask an administrator or accountant to configure asset categories before adding fixed assets.
+            </p>
+          )}
+          {canWrite && (
+            <button onClick={() => { setEditing(undefined); setShowModal(true); }}
+              className="mt-1 flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 transition-colors">
+              <Plus className="h-4 w-4" />New Category
+            </button>
+          )}
         </div>
       ) : (
         <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
@@ -1636,7 +1972,7 @@ function CategoriesTab({ businessId }: { businessId: string }) {
                 <th scope="col" className="px-4 py-3 text-right">Residual %</th>
                 <th scope="col" className="px-4 py-3 text-right">MRA Rate %</th>
                 <th scope="col" className="px-4 py-3 text-center">GL Defaults</th>
-                <th scope="col" className="px-4 py-3 text-center">Actions</th>
+                {canWrite && <th scope="col" className="px-4 py-3 text-center">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -1663,18 +1999,22 @@ function CategoriesTab({ businessId }: { businessId: string }) {
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-center gap-1">
-                        <button onClick={() => { setEditing(cat); setShowModal(true); }}
-                          className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors">
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button onClick={() => setDeleting(cat)}
-                          className="rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors">
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
+                    {canWrite && (
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-center gap-1">
+                          <button onClick={() => { setEditing(cat); setShowModal(true); }}
+                            aria-label={`Edit category ${cat.name}`}
+                            className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors">
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button onClick={() => setDeleting(cat)}
+                            aria-label={`Deactivate category ${cat.name}`}
+                            className="rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors">
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -1708,6 +2048,7 @@ export function AssetsPage() {
   const currentBusiness = useAppStore((s) => s.currentBusiness);
   const businessId = currentBusiness?.business?.id;
   const userId = useAppStore((s) => s.currentUser?.id);
+  const { canWrite, canDelete } = usePermissions();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<'register' | 'categories'>('register');
@@ -1730,13 +2071,15 @@ export function AssetsPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <ImportTemplateMenu entityTypes={['fixed_assets']} />
-          <button
-            type="button"
-            onClick={() => setIsCsvImportOpen(true)}
-            className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
-          >
-            <Upload className="mr-1.5 h-4 w-4" />{t('csvImport.uploadButton')}
-          </button>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => setIsCsvImportOpen(true)}
+              className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+            >
+              <Upload className="mr-1.5 h-4 w-4" />{t('csvImport.uploadButton')}
+            </button>
+          )}
         </div>
       </div>
 
@@ -1755,8 +2098,18 @@ export function AssetsPage() {
         </button>
       </div>
 
-      {tab === 'register' && userId && <AssetRegisterTab businessId={businessId} userId={userId} />}
-      {tab === 'categories' && <CategoriesTab businessId={businessId} />}
+      {tab === 'register' && userId && (
+        <AssetRegisterTab
+          businessId={businessId}
+          userId={userId}
+          canWrite={canWrite}
+          canDelete={canDelete}
+          role={currentBusiness.role}
+          membershipBranchId={currentBusiness.branch_id}
+          onNavigateToCategories={() => setTab('categories')}
+        />
+      )}
+      {tab === 'categories' && <CategoriesTab businessId={businessId} canWrite={canWrite} />}
 
       <CsvImportModal
         isOpen={isCsvImportOpen}
