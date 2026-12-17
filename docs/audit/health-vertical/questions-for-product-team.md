@@ -2,6 +2,8 @@
 
 **As-Of Branch / Generated At:** `arena/0bc31ffb-ledgr-react` @ `2026-12-03T13:55:00Z` (`date -u` UTC; Live Gate v2 @ `f6b7d42`, Staging Cloud Inspection @ `1fcbbc3`, Locked SSOT v1.1)
 
+> **Redaction note (2026-12-17):** the Vercel team slug recorded in this document is redacted as `<VERCEL_TEAM_SLUG>`. No substitute hostname is implied — the two candidate origins in the question below are unchanged apart from the redaction, and the redacted value remains in public Git history. Read the live `site_url` from `get_auth_config` before answering.
+
 ---
 
 ## 1. Six Core Product, Governance & Operational Decisions Required
@@ -43,4 +45,4 @@
 | **Appointment cancel / reschedule & reminder privacy** | `DEF-06a`, `DEF-06b` / `WP-14` (P1) | Confirm cancellation reason codes and whether SMS/WhatsApp reminders must suppress patient name/visit details (`DEF-06b`) or move server-side. |
 | **Allergy/interaction override & lab immutability** | `DEF-10a`, `DEF-10c` / `WP-07` (**P0**) | Confirm minimum role allowed to override severe allergy/interaction warnings (`doctor`/`medical_director` + mandatory reason) and verified lab addendum flow. |
 | **Backup portability, DSR & restore SLA** | `DEF-12` / `WP-14` (**P0**) | Supply production Supabase plan tier, PITR/backup retention window, RPO/RTO targets, patient DSR export scope, and schedule the first documented restore drill. |
-| **Staging & Prod SMTP, `site_url` & Realtime** | `ENV-SMTP-01`, `DEF-18b` / `WP-19b` (P1) | Configure custom SMTP & verify live invite/OTP/reset emails on **both staging and prod**, fix staging `site_url` (`ledgr-react-prod.vercel.app`), confirm prod canonical origin (`ledgr-react-gremu.vercel.app/` vs `ledgr-react.vercel.app`), and restore staging `realtime` health. |
+| **Staging & Prod SMTP, `site_url` & Realtime** | `ENV-SMTP-01`, `DEF-18b` / `WP-19b` (P1) | Configure custom SMTP & verify live invite/OTP/reset emails on **both staging and prod**, fix staging `site_url` (`ledgr-react-prod.vercel.app`), confirm prod canonical origin (`ledgr-react-<VERCEL_TEAM_SLUG>.vercel.app/` vs `ledgr-react.vercel.app`), and restore staging `realtime` health. |

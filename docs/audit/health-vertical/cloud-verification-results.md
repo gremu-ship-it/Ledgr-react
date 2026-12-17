@@ -7,6 +7,8 @@
 **Production Safety:** Zero mutation queries run against production (`Ledgr` / `hsuhuvuxfuufrlejsatw`, which remains untouched at `20270113000000`; strictly read-only pre-flight inspection added in `2026-12-03` register sync for `HEALTHCARE` orgs, `supabase_realtime` publication, and GoTrue auth config).  
 **Write Hold Status:** **ACTIVE — ZERO STAGING WRITES PERFORMED IN THIS RUN.** `docs/audit/health-vertical/authorization.md` (who / scope / date) and shared-channel maintenance-window announcement are pending; per operator instruction (`hold_writes_until_details`), Step 0 `migration repair` and Steps 1–4 live write/network probes were **not** executed.
 
+> **Redaction note (2026-12-17):** the Vercel team slug recorded in this document is redacted as `<VERCEL_TEAM_SLUG>`. No substitute hostname is implied — the observations below are unchanged, and the redacted value remains in public Git history.
+
 ---
 
 ## Executive Summary
@@ -161,7 +163,7 @@ Read-only inspection of `ledgr-staging` (`bkxzgkurcqvccsdjmqzg`) uncovered **two
 2. **Staging Realtime service health & follow-up check (`2026-12-03` UTC):**
    - Earlier `12d88f3` check returned `UNHEALTHY` (`"Service health check failed"`).
    - Read-only re-check at `WP-19a`/`WP-19b` (`2026-12-03` UTC) shows `realtime` container `ACTIVE_HEALTHY`, **but** `info.db_connected: false`, `info.replication_connected: false`, `info.connected_cluster: 0`, and `pg_publication_tables` (`supabase_realtime`) still has **`0` rows** (because `authorization.md` write hold prevents applying `20270126000000`).
-   - Also confirmed `Ledgr` prod (`hsuhuvuxfuufrlejsatw`) `get_auth_config` still has `smtp_host: null`, `rate_limit_email_sent: 2`, `site_url = "https://ledgr-react-gremu.vercel.app/"`, and Vercel preview deployment `ledgr-react-hp5u-git-arena-0bc31ffb-ledgr-react-gremu.vercel.app` is `READY` (`WP-08b`).
+   - Also confirmed `Ledgr` prod (`hsuhuvuxfuufrlejsatw`) `get_auth_config` still has `smtp_host: null`, `rate_limit_email_sent: 2`, `site_url = "https://ledgr-react-<VERCEL_TEAM_SLUG>.vercel.app/"`, and Vercel preview deployment `ledgr-react-hp5u-git-arena-0bc31ffb-ledgr-react-<VERCEL_TEAM_SLUG>.vercel.app` is `READY` (`WP-08b`).
 
 **Status:** **`DEF-18a` (`20270126000000`) CLOSED LOCALLY**; **`DEF-18b` (`WP-19b` live staging WS + `db_connected/replication_connected` verification) & `ENV-SMTP-01` (`WP-19b`) remain OPEN** until `authorization.md` is granted.
 

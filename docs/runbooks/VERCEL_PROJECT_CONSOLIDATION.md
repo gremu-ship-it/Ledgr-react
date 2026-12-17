@@ -1,6 +1,11 @@
 # Guide — consolidating the three Vercel projects
 
-**Guidance only.** No Vercel setting was changed while writing this; there is no Vercel token in this environment. Every step below is for the owner to do in the Vercel dashboard (team `gremu`). Nothing was deployed.
+**Guidance only.** No Vercel setting was changed while writing this; there is no Vercel token in this environment. Every step below is for the owner to do in the Vercel dashboard (team `<VERCEL_TEAM_SLUG>`). Nothing was deployed.
+
+> **Redaction note (2026-12-17):** the Vercel team slug is redacted as `<VERCEL_TEAM_SLUG>`.
+> It is the team that owns the projects in the table below, so every step remains
+> executable: open the dashboard on that team. The redacted value remains in public Git
+> history.
 
 ## 1. What exists today (evidence: CI deploy logs of 2026-09-25 plus the live aliases)
 
