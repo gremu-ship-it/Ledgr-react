@@ -424,7 +424,23 @@ test(branchMeta(
   expect(await counts('select count(*)::int n from public.pay_components where business_id=$1', [A])).toBeGreaterThan(0);
   expect(await counts('select count(*)::int n from public.leave_types where business_id=$1', [A])).toBeGreaterThan(0);
   expect(await counts('select count(*)::int n from public.tax_bands where business_id=$1', [A])).toBeGreaterThan(0);
-  expect(await counts('select count(*)::int n from public.paye_bands where business_id=$1', [A])).toBeGreaterThan(0);
+  // Assert the complete business-wide set: four provisioned bands and the
+  // independently labelled fixture band, not merely the presence of rows.
+  const bands = await db!.asRole('authenticated', branchPayrollManagerId,
+    `select band_from::float8 as band_from, band_to::float8 as band_to, band_label,
+            rate::float8 as rate, fiscal_year, effective_from::text as effective_from
+       from public.paye_bands where business_id=$1 order by band_from, band_label`, [A]);
+  expect(bands.rows).toEqual([
+    { band_from: 0, band_to: 2040000, band_label: '0%', rate: 0, fiscal_year: '2026/27', effective_from: '2025-12-30' },
+    { band_from: 0, band_to: 2040000, band_label: 'zero', rate: 0, fiscal_year: '2026/27', effective_from: '2025-12-30' },
+    { band_from: 2040000, band_to: 18840000, band_label: '30%', rate: 30, fiscal_year: '2026/27', effective_from: '2025-12-30' },
+    { band_from: 18840000, band_to: 120000000, band_label: '35%', rate: 35, fiscal_year: '2026/27', effective_from: '2025-12-30' },
+    { band_from: 120000000, band_to: null, band_label: '40%', rate: 40, fiscal_year: '2026/27', effective_from: '2025-12-30' },
+  ]);
+  // The other tenant has seeded bands, but this manager cannot read them.
+  expect(Number((await db!.asRole('authenticated', identities.B_owner.id,
+    'select count(*)::int n from public.paye_bands where business_id=$1', [orgs!.B.business])).rows[0].n)).toBe(4);
+  expect(await counts('select count(*)::int n from public.paye_bands where business_id=$1', [orgs!.B.business])).toBe(0);
 });
 
 test(branchMeta(
