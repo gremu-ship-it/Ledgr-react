@@ -3,6 +3,11 @@
 Run monthly (or after any infra change). Each item is a dashboard toggle/read —
 no code changes. Record the date + result in the ops log.
 
+> **Redaction note (2026-12-17):** this checklist names the Vercel team as
+> `<VERCEL_TEAM_SLUG>` (team slug redacted). It is the team that owns the `ledgr-react`
+> and `ledgr-react-prod` projects; select it in the dashboard to run the check. The
+> redacted value remains in public Git history.
+
 ## Supabase (project `hsuhuvuxfuufrlejsatw` production, `bkxzgkurcqvccsdjmqzg` staging)
 - [ ] **Backups**: Database → Backups → last successful backup timestamp is recent (< 24 h); manual backup runs.
 - [ ] **PITR**: enabled (recommended for production; RPO ≤ 24 h → PITR gives point-in-time).
@@ -13,7 +18,7 @@ no code changes. Record the date + result in the ops log.
 
 ## Vercel (projects `ledgr-react` production, `ledgr-react-prod` staging)
 - [ ] **WAF**: Security → WAF → enabled + managed rules on.
-- [ ] **SSO / team members**: team `gremu` members are current (remove leavers).
+- [ ] **SSO / team members**: team `<VERCEL_TEAM_SLUG>` members are current (remove leavers).
 - [ ] **Environment variables**: production has `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_SENTRY_DSN`, `VITE_APP_VERSION`; staging mirrors.
 - [ ] **Speed Insights / Web Analytics**: enabled (already on per project JSON — confirm data flowing).
 - [ ] **Usage limits**: plan usage % (bandwidth, builds) — no surprises before month end.

@@ -225,7 +225,7 @@ printf '%s' "$line"`);
   });
 
   it('prefers the canonical environment URL, without its trailing slash, and busts caches', () => {
-    const r = run([NEW], { ...canonical, FRONTEND_URL: 'https://ledgr-react-prod-abc123-gremu.vercel.app' });
+    const r = run([NEW], { ...canonical, FRONTEND_URL: 'https://ledgr-react-prod-abc123-example.vercel.app' });
     expect(r.urls[0]).toBe('https://ledgr-react-prod.vercel.app/version.json?release_check=42-1');
   });
 
