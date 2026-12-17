@@ -69,11 +69,21 @@ async function failsWith(c: C, run: () => Promise<unknown>, codes: string[], mes
   if (message) expect(caught.message ?? '').toMatch(message);
   return caught;
 }
-/** Superuser transaction that is always rolled back: records share no state. */
+/** Superuser transaction that is always rolled back: records share no state.
+ *  Clears the 10 default MRA rows seeded by 20270305000000 for fixture orgs
+ *  inside the rolled-back transaction so each test probes an empty schedule. */
 async function rolledBack(fn: (c: C) => Promise<void>) {
   const c = db.client as unknown as C;
   await c.query('begin');
-  try { await fn(c); } finally { await c.query('rollback'); }
+  try {
+    await c.query(
+      'delete from public.tax_configurations where business_id = any($1::uuid[])',
+      [[orgs.A.business, orgs.B.business]],
+    );
+    await fn(c);
+  } finally {
+    await c.query('rollback');
+  }
 }
 
 const EVIDENCE = 'VAT Act Cap 42:02 as amended (2025) — 17.5% from 2026-01-01';

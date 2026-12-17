@@ -12,6 +12,10 @@ import { repos } from '@/lib/repositories';
 import { invalidateProductCaches } from '@/lib/products/productQueryKeys';
 import { FixedAssetImportWorkflow } from '@/components/assets/ImportFixedAssetsModal';
 import {
+  normalizeLookupKey,
+  parseMasterDataCsv,
+} from '@/lib/csv/masterDataImport';
+import {
   IMPORT_TEMPLATES,
   parseCSVFile,
   validateRows,
@@ -217,6 +221,9 @@ export function DataImportPage() {
     setError(null);
   };
 
+  const isAtomicMasterData = (entity: ImportEntityType | null): boolean =>
+    entity === 'chart_of_accounts' || entity === 'contacts' || entity === 'products';
+
   const handleFile = async (f: File) => {
     if (!selectedEntity) return;
     
@@ -225,15 +232,47 @@ export function DataImportPage() {
     setError(null);
 
     try {
-      const parsed = await parseCSVFile(f);
-      
+      let parsed: ImportPreview;
+      if (isAtomicMasterData(selectedEntity)) {
+        const csvText =
+          typeof f.text === 'function'
+            ? await f.text()
+            : await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result ?? ''));
+                reader.onerror = () => reject(reader.error ?? new Error('File read failed'));
+                reader.readAsText(f);
+              });
+        const raw = parseMasterDataCsv(csvText);
+        const rows = raw.rows.map((r) => ({
+          rowNumber: r.rowNumber,
+          data: r.data,
+          errors: [],
+          warnings: [],
+          isValid: true,
+          hasExtraNonEmptyColumns: r.hasExtraNonEmptyColumns,
+        }));
+        parsed = {
+          totalRows: rows.length,
+          validRows: rows.filter((r) => r.isValid).length,
+          invalidRows: rows.filter((r) => !r.isValid).length,
+          headers: raw.rawHeaders,
+          rows,
+          fileErrors: raw.parseErrors.map((err) =>
+            err.row > 0 ? `Row ${err.row}: ${err.message}` : err.message,
+          ),
+        };
+      } else {
+        parsed = await parseCSVFile(f);
+      }
+
       // Validate
-      const existingCodes = selectedEntity === 'chart_of_accounts' 
-        ? new Set(existingAccounts.map(a => a.code))
+      const existingCodes = selectedEntity === 'chart_of_accounts'
+        ? new Set(existingAccounts.map(a => normalizeLookupKey(a.code)))
         : undefined;
-      
+
       const validated = validateRows(parsed, selectedEntity, existingCodes);
-      
+
       setPreview(validated);
       setStep('preview');
     } catch (e) {
@@ -245,32 +284,43 @@ export function DataImportPage() {
 
   const handleImport = async () => {
     if (!businessId || !selectedEntity || !preview) return;
+    if (
+      isAtomicMasterData(selectedEntity) &&
+      (preview.invalidRows > 0 || (preview.fileErrors?.length ?? 0) > 0 || preview.validRows === 0)
+    ) {
+      return;
+    }
 
     setStep('importing');
-    
-    const validRows = preview.rows.filter(r => r.isValid);
-    
+
+    const rowsToSubmit = isAtomicMasterData(selectedEntity)
+      ? preview.rows
+      : preview.rows.filter(r => r.isValid);
+
     try {
       const result = await executeImport(
         businessId,
         selectedEntity,
-        validRows,
+        rowsToSubmit,
         { categories }
       );
 
       setImportResult(result);
       setStep('result');
 
-      // Invalidate relevant queries
-      queryClient.invalidateQueries({ queryKey: ['accounts', businessId] });
-      queryClient.invalidateQueries({ queryKey: ['contacts', businessId] });
-      queryClient.invalidateQueries({ queryKey: ['products', businessId] });
-      // Imported products must reach the bill/invoice pickers, which read the
-      // catalogue under the same `products` stem.
-      invalidateProductCaches(queryClient);
-      queryClient.invalidateQueries({ queryKey: ['assets', businessId] });
-      queryClient.invalidateQueries({ queryKey: ['sofp'] });
-      queryClient.invalidateQueries({ queryKey: ['trial_balance'] });
+      if (result.success > 0) {
+        // Invalidate relevant queries only when rows were actually saved
+        queryClient.invalidateQueries({ queryKey: ['accounts', businessId] });
+        queryClient.invalidateQueries({ queryKey: ['contacts'] });
+        queryClient.invalidateQueries({ queryKey: ['products', businessId] });
+        queryClient.invalidateQueries({ queryKey: ['balances', businessId] });
+        // Imported products must reach the bill/invoice pickers, which read the
+        // catalogue under the same `products` stem.
+        invalidateProductCaches(queryClient);
+        queryClient.invalidateQueries({ queryKey: ['assets', businessId] });
+        queryClient.invalidateQueries({ queryKey: ['sofp'] });
+        queryClient.invalidateQueries({ queryKey: ['trial_balance'] });
+      }
     } catch (e) {
       setError((e as Error).message);
       setStep('preview');
@@ -612,17 +662,34 @@ export function DataImportPage() {
               </div>
             </div>
 
+            {(preview.fileErrors?.length ?? 0) > 0 && (
+              <div className="mt-4 rounded-lg bg-red-50 p-3">
+                <p className="text-xs font-medium text-red-800">
+                  File validation errors (no records will be imported until resolved):
+                </p>
+                <ul className="mt-1 list-disc space-y-1 pl-4">
+                  {preview.fileErrors!.map((msg, idx) => (
+                    <li key={idx} className="text-xs text-red-700">{msg}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {preview.invalidRows > 0 && (
-              <div className="mt-4 max-h-32 overflow-y-auto rounded-lg bg-red-50 p-3">
-                <p className="text-xs font-medium text-red-800">Fix these errors before importing:</p>
+              <div className="mt-4 max-h-48 overflow-y-auto rounded-lg bg-red-50 p-3">
+                <p className="text-xs font-medium text-red-800">
+                  {isAtomicMasterData(selectedEntity)
+                    ? 'All-or-nothing import: fix every error below before importing (no records will be saved):'
+                    : 'Fix these errors before importing:'}
+                </p>
                 <ul className="mt-1 space-y-1">
-                  {preview.rows.filter(r => !r.isValid).slice(0, 5).map(row => (
+                  {preview.rows.filter(r => !r.isValid).slice(0, 20).map(row => (
                     <li key={row.rowNumber} className="text-xs text-red-700">
                       Row {row.rowNumber}: {row.errors.join(', ')}
                     </li>
                   ))}
-                  {preview.invalidRows > 5 && (
-                    <li className="text-xs text-red-600">+{preview.invalidRows - 5} more errors...</li>
+                  {preview.invalidRows > 20 && (
+                    <li className="text-xs text-red-600">+{preview.invalidRows - 20} more errors...</li>
                   )}
                 </ul>
               </div>
@@ -676,7 +743,11 @@ export function DataImportPage() {
               
               <button
                 onClick={handleImport}
-                disabled={preview.validRows === 0}
+                disabled={
+                  preview.validRows === 0 ||
+                  (isAtomicMasterData(selectedEntity) &&
+                    (preview.invalidRows > 0 || (preview.fileErrors?.length ?? 0) > 0))
+                }
                 className="flex items-center gap-2 rounded-lg bg-brand-500 px-6 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Import {preview.validRows} records
@@ -705,39 +776,66 @@ export function DataImportPage() {
           <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
             <div className="text-center">
               <div className={`mx-auto flex h-12 w-12 items-center justify-center rounded-2xl ${
-                importResult.failed === 0 ? 'bg-green-50 text-green-600' : 'bg-amber-50 text-amber-600'
+                importResult.outcomeUncertain
+                  ? 'bg-amber-50 text-amber-600'
+                  : importResult.failed === 0
+                    ? 'bg-green-50 text-green-600'
+                    : importResult.success === 0
+                      ? 'bg-red-50 text-red-600'
+                      : 'bg-amber-50 text-amber-600'
               }`}>
-                {importResult.failed === 0 ? (
+                {importResult.failed === 0 && !importResult.outcomeUncertain ? (
                   <CheckCircle className="h-6 w-6" />
+                ) : importResult.success === 0 && !importResult.outcomeUncertain ? (
+                  <AlertCircle className="h-6 w-6" />
                 ) : (
                   <AlertTriangle className="h-6 w-6" />
                 )}
               </div>
               
               <h3 className="mt-4 text-lg font-semibold text-gray-900">
-                {importResult.failed === 0 ? 'Import successful!' : 'Import completed with issues'}
+                {importResult.outcomeUncertain
+                  ? 'Import outcome uncertain'
+                  : importResult.failed === 0
+                    ? 'Import successful!'
+                    : importResult.success === 0
+                      ? 'Import rejected — no records were saved'
+                      : 'Import completed with issues'}
               </h3>
-              
-              <div className="mt-4 grid grid-cols-2 gap-3">
-                <div className="rounded-xl bg-green-50 p-3">
-                  <p className="text-2xl font-bold text-green-700">{importResult.success}</p>
-                  <p className="text-xs text-green-600">Imported</p>
-                </div>
-                <div className="rounded-xl bg-red-50 p-3">
-                  <p className="text-2xl font-bold text-red-700">{importResult.failed}</p>
-                  <p className="text-xs text-red-600">Failed</p>
-                </div>
-              </div>
 
-              {importResult.errors && importResult.errors.length > 0 && (
-                <div className="mt-4 max-h-40 overflow-y-auto rounded-lg bg-red-50 p-3 text-left">
+              {importResult.outcomeUncertain && importResult.uncertainMessage && (
+                <p className="mt-2 rounded-lg bg-amber-50 p-3 text-left text-xs font-medium text-amber-800">
+                  {importResult.uncertainMessage}
+                </p>
+              )}
+              
+              {!importResult.outcomeUncertain && (
+                <div className="mt-4 grid grid-cols-2 gap-3">
+                  <div className="rounded-xl bg-green-50 p-3">
+                    <p className="text-2xl font-bold text-green-700">{importResult.success}</p>
+                    <p className="text-xs text-green-600">Imported</p>
+                  </div>
+                  <div className="rounded-xl bg-red-50 p-3">
+                    <p className="text-2xl font-bold text-red-700">{importResult.failed}</p>
+                    <p className="text-xs text-red-600">Failed</p>
+                  </div>
+                </div>
+              )}
+
+              {!importResult.outcomeUncertain && importResult.errors && importResult.errors.length > 0 && (
+                <div className="mt-4 max-h-48 overflow-y-auto rounded-lg bg-red-50 p-3 text-left">
                   <p className="text-xs font-medium text-red-800">Errors:</p>
                   <ul className="mt-1 space-y-1">
-                    {importResult.errors.slice(0, 5).map((err, idx) => (
+                    {importResult.errors.slice(0, 50).map((err, idx) => (
                       <li key={idx} className="text-xs text-red-700">
-                        Row {err.row}: {err.message}
+                        {err.row > 0 ? `Row ${err.row}: ${err.message}` : err.message}
                       </li>
                     ))}
+                    {importResult.errors.length > 50 && (
+                      <li className="text-xs text-red-600">
+                        +{importResult.errors.length - 50} more errors
+                      </li>
+                    )}
                   </ul>
                 </div>
               )}

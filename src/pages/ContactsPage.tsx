@@ -13,6 +13,7 @@ import { repos } from '@/lib/repositories';
 import { ImportTemplateMenu } from '@/components/data/ImportTemplateMenu';
 import { CsvImportModal } from '@/components/common/CsvImportModal';
 import { importValidatedRows } from '@/services/nativeCsvImportService';
+import { downloadTemplate } from '@/services/dataImportService';
 import type { Row } from '@/dal/types/database';
 
 
@@ -280,6 +281,7 @@ export function ContactsPage() {
         onClose={() => setIsCsvImportOpen(false)}
         entityType="contacts"
         title={t('csvImport.modalTitle', { entity: t('csvImport.entityContacts') })}
+        onDownloadTemplate={() => downloadTemplate('contacts')}
         onImport={async (rows) => {
           await importValidatedRows(businessId, 'contacts', rows);
           await queryClient.invalidateQueries({ queryKey: ['contacts'] });

@@ -248,6 +248,14 @@ describe('manufacturing foundation migration contract', () => {
       // uniqueness and strictly atomic import_fixed_assets_batch(uuid, jsonb)
       // RPC shared by /assets and /import.
       '20270304000000',
+      // Phase C: restore default tax_configurations, FY 2026/27 paye_bands, and
+      // Main Warehouse seeding + active zero-row backfill; revoke authenticated
+      // EXECUTE on seed_new_business(jsonb) and legacy seed_new_business(uuid).
+      '20270305000000',
+      // Phase C: normalized product SKU & account code uniqueness plus strictly
+      // atomic import_products_batch, import_contacts_batch, and
+      // import_accounts_batch RPCs.
+      '20270306000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

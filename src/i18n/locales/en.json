@@ -5185,7 +5185,8 @@
     "dropzone": "Click to upload or drag & drop CSV file",
     "fileSelected": "Selected file: {{fileName}}",
     "summaryValid": "{{count}} valid records ready for import",
-    "summaryInvalid": "{{count}} rows have validation errors and will be skipped",
+    "summaryInvalid": "{{count}} rows have validation errors — fix all errors before importing",
+    "fileErrorsHeading": "File validation errors (no rows will be imported):",
     "tabValid": "Valid Rows ({{count}})",
     "tabErrors": "Errors ({{count}})",
     "importAction": "Import {{count}} Records",
@@ -5212,7 +5213,7 @@
       "missingContactName": "Missing contact / company name",
       "missingAccountCode": "Missing account code",
       "missingAccountName": "Missing account name",
-      "invalidAccountType": "Type must be asset, liability, equity, revenue, or expense"
+      "invalidAccountType": "Type must be asset, liability, equity, income, or expense"
     }
   },
   "barcodeLabels": {

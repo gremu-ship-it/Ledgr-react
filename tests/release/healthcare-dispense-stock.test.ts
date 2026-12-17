@@ -50,12 +50,22 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
       [bizId, pharmacistId],
     );
 
+    // Mirror LocationRepository.setDefault: clear the business's existing default.
+    await db.client.query(
+      'update public.inventory_locations set is_default = false where business_id = $1 and is_default = true',
+      [bizId],
+    );
     locationId = (
       await db.client.query(
         "insert into public.inventory_locations(business_id, name, is_default, is_active) values($1, 'Main Dispensary', true, true) returning id",
         [bizId],
       )
     ).rows[0].id;
+    const defaults = await db.client.query(
+      'select id from public.inventory_locations where business_id = $1 and is_default = true',
+      [bizId],
+    );
+    expect(defaults.rows.map((row: { id: string }) => row.id)).toEqual([locationId]);
 
     productId = (
       await db.client.query(

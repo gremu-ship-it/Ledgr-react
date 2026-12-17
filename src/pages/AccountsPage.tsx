@@ -23,6 +23,7 @@ import { supabase } from '@/lib/supabase';
 import { ImportTemplateMenu } from '@/components/data/ImportTemplateMenu';
 import { CsvImportModal } from '@/components/common/CsvImportModal';
 import { importValidatedRows } from '@/services/nativeCsvImportService';
+import { downloadTemplate } from '@/services/dataImportService';
 import type { Row, InsertDto } from '@/dal/types/database';
 import {
   seedChartOfAccounts,
@@ -902,6 +903,7 @@ export function AccountsPage() {
         onClose={() => setIsCsvImportOpen(false)}
         entityType="accounts"
         title={t('csvImport.modalTitle', { entity: t('csvImport.entityAccounts') })}
+        onDownloadTemplate={() => downloadTemplate('chart_of_accounts')}
         onImport={async (rows) => {
           if (!businessId) throw new Error('No business selected.');
           await importValidatedRows(businessId, 'accounts', rows);

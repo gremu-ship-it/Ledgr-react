@@ -63,4 +63,6 @@ export const suites = {
   'trial-balance-report.test.ts': 'trial-balance-report.json',
   'fixed-assets-provisioning.test.ts': 'fixed-assets-provisioning.json',
   'fixed-assets-import.test.ts': 'fixed-assets-import.json',
+  'seed-defaults-provisioning.test.ts': 'seed-defaults-provisioning.json',
+  'master-data-imports.test.ts': 'master-data-imports.json',
 };

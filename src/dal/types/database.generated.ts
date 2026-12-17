@@ -14924,6 +14924,18 @@ export type Database = {
         Args: { p_business_id: string | null }
         Returns: number
       }
+      _ledgr_seed_default_inventory_location: {
+        Args: { p_business_id: string | null }
+        Returns: number
+      }
+      _ledgr_seed_default_paye_bands: {
+        Args: { p_business_id: string | null }
+        Returns: number
+      }
+      _ledgr_seed_default_tax_configurations: {
+        Args: { p_business_id: string | null }
+        Returns: number
+      }
       _ledgr_seed_new_business_core: {
         Args: { p_biz: Json | null }
         Returns: undefined
@@ -15553,11 +15565,23 @@ export type Database = {
         Args: { p_business_id: string; p_shift_id: string; p_payload: Json | null }
         Returns: Json
       }
+      import_accounts_batch: {
+        Args: { p_business_id: string | null; p_rows: Json | null }
+        Returns: Json
+      }
       import_bank_statement: {
         Args: { p_business_id: string; p_bank_account_id: string; p_statement_date: string | null; p_period_start: string | null; p_opening_balance: number | null; p_closing_balance: number | null; p_lines: Json }
         Returns: string
       }
+      import_contacts_batch: {
+        Args: { p_business_id: string | null; p_rows: Json | null }
+        Returns: Json
+      }
       import_fixed_assets_batch: {
+        Args: { p_business_id: string | null; p_rows: Json | null }
+        Returns: Json
+      }
+      import_products_batch: {
         Args: { p_business_id: string | null; p_rows: Json | null }
         Returns: Json
       }
