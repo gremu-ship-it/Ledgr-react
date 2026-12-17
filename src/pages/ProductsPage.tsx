@@ -14,6 +14,7 @@ import { ImportTemplateMenu } from '@/components/data/ImportTemplateMenu';
 import { CsvImportModal } from '@/components/common/CsvImportModal';
 import { BarcodeLabelPrintModal, type BarcodeLabelProduct } from '@/components/inventory/BarcodeLabelPrintModal';
 import { importValidatedRows } from '@/services/nativeCsvImportService';
+import { downloadTemplate } from '@/services/dataImportService';
 import type { Row, InsertDto } from '@/dal/types/database';
 import { weightedAverageCost } from '@/services/inventoryValuation';
 import { newSaveClientKey } from '@/services/quickSaveService';
@@ -1294,6 +1295,7 @@ export function ProductsPage() {
         onClose={() => setIsCsvImportOpen(false)}
         entityType="products"
         title={t('csvImport.modalTitle', { entity: t('csvImport.entityProducts') })}
+        onDownloadTemplate={() => downloadTemplate('products')}
         onImport={async (rows) => {
           await importValidatedRows(businessId, 'products', rows);
           await queryClient.invalidateQueries({ queryKey: ['products', businessId] });

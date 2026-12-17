@@ -19,8 +19,37 @@ import {
   type FixedAssetRpcRow,
 } from '@/lib/csv/fixedAssetImport';
 import { submitFixedAssetImport } from '@/services/fixedAssetImportService';
+import {
+  ACCOUNT_EXAMPLE_ROWS,
+  ACCOUNT_IMPORT_HEADERS,
+  ACCOUNT_IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
+  ACCOUNT_REQUIRED_HEADERS,
+  CONTACT_EXAMPLE_ROWS,
+  CONTACT_IMPORT_HEADERS,
+  CONTACT_IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
+  CONTACT_REQUIRED_HEADERS,
+  PRODUCT_EXAMPLE_ROWS,
+  PRODUCT_IMPORT_HEADERS,
+  PRODUCT_IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
+  PRODUCT_REQUIRED_HEADERS,
+  normalizeLookupKey,
+  toAccountRpcRow,
+  toContactRpcRow,
+  toProductRpcRow,
+  validateMasterDataBatch,
+} from '@/lib/csv/masterDataImport';
+import {
+  submitAccountImport,
+  submitContactImport,
+  submitProductImport,
+} from '@/services/masterDataImportService';
 
-export { FIXED_ASSET_IMPORT_OUTCOME_UNCERTAIN_MESSAGE };
+export {
+  FIXED_ASSET_IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
+  ACCOUNT_IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
+  CONTACT_IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
+  PRODUCT_IMPORT_OUTCOME_UNCERTAIN_MESSAGE,
+};
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -53,6 +82,7 @@ export interface ParsedRow {
   errors: string[];
   warnings: string[];
   isValid: boolean;
+  hasExtraNonEmptyColumns?: boolean;
 }
 
 export interface ImportPreview {
@@ -62,6 +92,8 @@ export interface ImportPreview {
   headers: string[];
   rows: ParsedRow[];
   detectedSystem?: string;
+  fileErrors?: string[];
+  missingHeaders?: string[];
 }
 
 export interface ImportResult {
@@ -123,47 +155,26 @@ export const IMPORT_TEMPLATES: Record<ImportEntityType, ImportTemplate> = {
   chart_of_accounts: {
     entityType: 'chart_of_accounts',
     label: 'Chart of Accounts',
-    description: 'Import your account structure from another accounting system',
-    headers: ['code', 'name', 'description', 'account_type', 'account_subtype', 'normal_balance', 'parent_code', 'opening_balance', 'currency'],
-    requiredHeaders: ['code', 'name', 'account_type'],
-    exampleRows: [
-      { code: '1110', name: 'Cash on Hand', description: 'Physical cash', account_type: 'asset', account_subtype: 'current_asset', normal_balance: 'debit', parent_code: '1100', opening_balance: '50000', currency: 'MWK' },
-      { code: '2111', name: 'Trade Creditors', description: 'Amounts owed to suppliers', account_type: 'liability', account_subtype: 'current_liability', normal_balance: 'credit', parent_code: '2110', opening_balance: '0', currency: 'MWK' },
-    ],
-    systemMappings: {
-      quickbooks: { 'Account Name': 'name', 'Account Number': 'code', 'Type': 'account_type', 'Detail Type': 'account_subtype' },
-      xero: { 'Code': 'code', 'Name': 'name', 'Type': 'account_type', 'Tax': 'account_subtype' },
-    }
+    description: 'Import your account structure using canonical Ledgr headers',
+    headers: [...ACCOUNT_IMPORT_HEADERS],
+    requiredHeaders: [...ACCOUNT_REQUIRED_HEADERS],
+    exampleRows: ACCOUNT_EXAMPLE_ROWS.map((row) => ({ ...row })),
   },
   contacts: {
     entityType: 'contacts',
     label: 'Customers & Suppliers',
-    description: 'Import contacts from your previous system',
-    headers: ['name', 'contact_type', 'trading_name', 'email', 'phone', 'address_line1', 'city', 'country', 'tpin', 'vat_number', 'currency', 'credit_limit', 'credit_terms_days'],
-    requiredHeaders: ['name', 'contact_type'],
-    exampleRows: [
-      { name: 'Acme Corp', contact_type: 'customer', trading_name: 'Acme', email: 'info@acme.com', phone: '+265 999 000 001', address_line1: 'Plot 123', city: 'Blantyre', country: 'Malawi', tpin: '12345678', vat_number: '', currency: 'MWK', credit_limit: '1000000', credit_terms_days: '30' },
-      { name: 'Supplies Ltd', contact_type: 'supplier', trading_name: '', email: 'orders@supplies.com', phone: '+265 999 000 002', address_line1: 'Area 47', city: 'Lilongwe', country: 'Malawi', tpin: '', vat_number: '', currency: 'MWK', credit_limit: '', credit_terms_days: '14' },
-    ],
-    systemMappings: {
-      quickbooks: { 'Display Name': 'name', 'Company Name': 'trading_name', 'Email': 'email', 'Phone': 'phone' },
-      xero: { 'ContactName': 'name', 'EmailAddress': 'email', 'AccountNumber': 'code' },
-    }
+    description: 'Import customers and suppliers using canonical Ledgr headers',
+    headers: [...CONTACT_IMPORT_HEADERS],
+    requiredHeaders: [...CONTACT_REQUIRED_HEADERS],
+    exampleRows: CONTACT_EXAMPLE_ROWS.map((row) => ({ ...row })),
   },
   products: {
     entityType: 'products',
     label: 'Products & Services',
-    description: 'Import your inventory items and services',
-    headers: ['name', 'sku', 'description', 'product_type', 'unit_of_measure', 'sale_price', 'purchase_price', 'track_inventory', 'opening_quantity', 'opening_cost', 'category', 'sales_tax_code', 'purchase_tax_code'],
-    requiredHeaders: ['name'],
-    exampleRows: [
-      { name: 'Maize Flour 50kg', sku: 'MF-50', description: 'Premium maize flour', product_type: 'inventory', unit_of_measure: 'bag', sale_price: '25000', purchase_price: '20000', track_inventory: 'true', opening_quantity: '100', opening_cost: '20000', category: 'Flour', sales_tax_code: 'vat_standard', purchase_tax_code: 'vat_standard' },
-      { name: 'Consulting Service', sku: 'CONS-001', description: 'Business consulting', product_type: 'service', unit_of_measure: 'hour', sale_price: '50000', purchase_price: '', track_inventory: 'false', opening_quantity: '', opening_cost: '', category: 'Services', sales_tax_code: 'vat_standard', purchase_tax_code: 'vat_standard' },
-    ],
-    systemMappings: {
-      quickbooks: { 'Product/Service Name': 'name', 'SKU': 'sku', 'Sales Price': 'sale_price', 'Cost': 'purchase_price' },
-      xero: { 'Item Code': 'sku', 'Item Name': 'name', 'Sales Price': 'sale_price' },
-    }
+    description: 'Import products and services using canonical Ledgr headers (record opening stock separately with a warehouse location and journal)',
+    headers: [...PRODUCT_IMPORT_HEADERS],
+    requiredHeaders: [...PRODUCT_REQUIRED_HEADERS],
+    exampleRows: PRODUCT_EXAMPLE_ROWS.map((row) => ({ ...row })),
   },
   opening_balances: {
     entityType: 'opening_balances',
@@ -387,6 +398,46 @@ export function validateRows(
   entityType: ImportEntityType,
   existingCodes?: Set<string>
 ): ImportPreview {
+  if (
+    entityType === 'chart_of_accounts' ||
+    entityType === 'contacts' ||
+    entityType === 'products'
+  ) {
+    const masterEntity = entityType === 'chart_of_accounts' ? 'accounts' : entityType;
+    const normalizedExisting = existingCodes
+      ? new Set(Array.from(existingCodes).map((key) => normalizeLookupKey(key)))
+      : undefined;
+    const batch = validateMasterDataBatch(
+      preview.headers,
+      preview.rows.map((r) => ({
+        rowNumber: r.rowNumber,
+        data: r.data,
+        hasExtraNonEmptyColumns: r.hasExtraNonEmptyColumns,
+      })),
+      masterEntity,
+      {
+        existingKeys: normalizedExisting,
+        parseErrors: (preview.fileErrors ?? []).map((message) => ({ row: 0, message })),
+      },
+    );
+    const validatedRows: ParsedRow[] = batch.rows.map((r) => ({
+      rowNumber: r.rowNumber,
+      data: r.data,
+      errors: r.errors,
+      warnings: [],
+      isValid: r.isValid,
+    }));
+    return {
+      ...preview,
+      headers: batch.headers,
+      rows: validatedRows,
+      validRows: batch.validRows.length,
+      invalidRows: batch.invalidRows.length,
+      fileErrors: batch.fileErrors,
+      missingHeaders: batch.missingHeaders,
+    };
+  }
+
   const template = IMPORT_TEMPLATES[entityType];
   const required = template.requiredHeaders.map(h => h.toLowerCase());
   const seenEmployeeNumbers = entityType === 'employees' ? new Set<string>() : undefined;
@@ -433,15 +484,6 @@ export function validateRows(
 
     // Entity-specific validations
     switch (entityType) {
-      case 'chart_of_accounts':
-        validateAccountRow(row, errors, existingCodes);
-        break;
-      case 'contacts':
-        validateContactRow(row, errors, warnings);
-        break;
-      case 'products':
-        validateProductRow(row, errors);
-        break;
       case 'opening_balances':
       case 'trial_balance':
         validateOpeningBalanceRow(row, errors);
@@ -467,57 +509,6 @@ export function validateRows(
     validRows: validatedRows.filter(r => r.isValid).length,
     invalidRows: validatedRows.filter(r => !r.isValid).length
   };
-}
-
-function validateAccountRow(row: ParsedRow, errors: string[], existingCodes?: Set<string>) {
-  const code = row.data['code'];
-  if (code) {
-    if (existingCodes?.has(code)) {
-      errors.push(`Account code ${code} already exists`);
-    }
-    if (!/^[A-Za-z0-9_-]+$/.test(code)) {
-      errors.push(`Invalid code format: ${code} (only letters, numbers, dash, underscore)`);
-    }
-  }
-  
-  const type = row.data['account_type'];
-  if (type && !['asset', 'liability', 'equity', 'income', 'expense'].includes(type.toLowerCase())) {
-    errors.push(`Invalid account_type: ${type}`);
-  }
-
-  const balance = row.data['opening_balance'];
-  if (balance && isNaN(Number(balance))) {
-    errors.push(`Invalid opening_balance: ${balance} must be numeric`);
-  }
-}
-
-function validateContactRow(row: ParsedRow, errors: string[], warnings: string[]) {
-  const type = row.data['contact_type'];
-  if (type && !['customer', 'supplier', 'both', 'employee'].includes(type.toLowerCase())) {
-    errors.push(`Invalid contact_type: ${type}. Must be customer, supplier, both, or employee`);
-  }
-
-  const email = row.data['email'];
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    warnings.push(`Invalid email format: ${email}`);
-  }
-}
-
-function validateProductRow(row: ParsedRow, errors: string[]) {
-  const salePrice = row.data['sale_price'];
-  const purchasePrice = row.data['purchase_price'];
-  
-  if (salePrice && isNaN(Number(salePrice))) {
-    errors.push(`Invalid sale_price: ${salePrice}`);
-  }
-  if (purchasePrice && isNaN(Number(purchasePrice))) {
-    errors.push(`Invalid purchase_price: ${purchasePrice}`);
-  }
-
-  const qty = row.data['opening_quantity'];
-  if (qty && isNaN(Number(qty))) {
-    errors.push(`Invalid opening_quantity: ${qty}`);
-  }
 }
 
 function validateOpeningBalanceRow(row: ParsedRow, errors: string[]) {
@@ -581,218 +572,60 @@ export async function importChartOfAccounts(
   businessId: string,
   rows: ParsedRow[]
 ): Promise<ImportResult> {
-  const results: ImportResult = { success: 0, failed: 0, errors: [] };
-  const toInsert: Record<string, unknown>[] = [];
-
-  // Get existing accounts to check duplicates and resolve parent_code
-  const { data: existingAccounts } = await supabase
-    .from('accounts')
-    .select('id, code')
-    .eq('business_id', businessId)
-    .is('deleted_at', null);
-
-  const codeToId = new Map((existingAccounts || []).map(a => [a.code, a.id]));
-  const existingCodes = new Set(codeToId.keys());
-
+  const invalidErrors: Array<{ row: number; message: string }> = [];
   for (const row of rows) {
     if (!row.isValid) {
-      results.failed++;
-      results.errors.push({ row: row.rowNumber, message: row.errors.join(', ') });
-      continue;
-    }
-
-    const code = row.data['code']?.trim();
-    if (existingCodes.has(code)) {
-      results.failed++;
-      results.errors.push({ row: row.rowNumber, message: `Account code ${code} already exists` });
-      continue;
-    }
-
-    const accountType = row.data['account_type']?.toLowerCase() as "asset" | "liability" | "equity" | "income" | "expense";
-    const accountSubtype = row.data['account_subtype']?.toLowerCase() || null;
-    const normalBalance = row.data['normal_balance']?.toLowerCase() || 
-      (['asset', 'expense'].includes(accountType) ? 'debit' : 'credit');
-
-    toInsert.push({
-      business_id: businessId,
-      code,
-      name: row.data['name']?.trim(),
-      description: row.data['description']?.trim() || null,
-      account_type: accountType,
-      account_subtype: accountSubtype,
-      normal_balance: normalBalance,
-      is_group: row.data['is_group']?.toLowerCase() === 'true' || false,
-      is_system: false,
-      is_bank_account: row.data['is_bank_account']?.toLowerCase() === 'true' || false,
-      is_active: true,
-      currency: row.data['currency'] || 'MWK',
-      opening_balance: parseFloat(row.data['opening_balance'] || '0') || 0,
-      parent_id: row.data['parent_code'] ? codeToId.get(row.data['parent_code']) || null : null,
-      tax_code: 'none'
-    });
-  }
-
-  if (toInsert.length > 0) {
-    // Simplified batch insert - parent resolution already done via codeToId lookup
-    // For accounts whose parent_code couldn't be resolved, parent_id is null (top-level)
-    const { data, error } = await supabase
-      .from('accounts')
-      .insert(toInsert as never)
-      .select('id, code');
-
-    if (error) {
-      results.failed = toInsert.length;
-      results.errors.push({ row: 0, message: error.message });
-    } else if (data) {
-      data.forEach((row: { code: string; id: string }) => codeToId.set(row.code, row.id));
-      results.success = data.length;
+      invalidErrors.push({
+        row: row.rowNumber,
+        message: row.errors.join('; ') || 'Row failed validation.',
+      });
     }
   }
-
-  return results;
+  if (invalidErrors.length > 0) {
+    return { success: 0, failed: rows.length, errors: invalidErrors };
+  }
+  const rpcRows = rows.map((row) => toAccountRpcRow({ ...row.data, row_number: row.rowNumber }, row.rowNumber));
+  return submitAccountImport(businessId, rpcRows);
 }
 
 export async function importContacts(
   businessId: string,
   rows: ParsedRow[]
 ): Promise<ImportResult> {
-  const results: ImportResult = { success: 0, failed: 0, errors: [] };
-  const toInsert: Record<string, unknown>[] = [];
-
+  const invalidErrors: Array<{ row: number; message: string }> = [];
   for (const row of rows) {
     if (!row.isValid) {
-      results.failed++;
-      results.errors.push({ row: row.rowNumber, message: row.errors.join(', ') });
-      continue;
+      invalidErrors.push({
+        row: row.rowNumber,
+        message: row.errors.join('; ') || 'Row failed validation.',
+      });
     }
-
-    const contactType = row.data['contact_type']?.toLowerCase() || 'customer';
-    
-    toInsert.push({
-      business_id: businessId,
-      name: row.data['name']?.trim(),
-      contact_type: contactType,
-      trading_name: row.data['trading_name']?.trim() || null,
-      email: row.data['email']?.trim() || null,
-      phone: row.data['phone']?.trim() || null,
-      address_line1: row.data['address_line1']?.trim() || null,
-      city: row.data['city']?.trim() || null,
-      country: row.data['country']?.trim() || null,
-      tpin: row.data['tpin']?.trim() || null,
-      vat_number: row.data['vat_number']?.trim() || null,
-      currency: row.data['currency'] || 'MWK',
-      credit_limit: row.data['credit_limit'] ? parseFloat(row.data['credit_limit']) : null,
-      credit_terms_days: row.data['credit_terms_days'] ? parseInt(row.data['credit_terms_days']) : 30,
-      is_active: true
-    });
   }
-
-  if (toInsert.length > 0) {
-    const { data, error } = await supabase
-      .from('contacts')
-      .insert(toInsert as never)
-      .select('id');
-
-    if (error) {
-      return {
-        success: 0,
-        failed: toInsert.length,
-        errors: [{ row: 0, message: error.message }]
-      };
-    }
-
-    results.success = data?.length || 0;
+  if (invalidErrors.length > 0) {
+    return { success: 0, failed: rows.length, errors: invalidErrors };
   }
-
-  return results;
-}
-
-/**
- * Map the free-text `product_type` an importer types onto a value the
- * `products_product_type_check` constraint accepts.
- *
- * Anything unrecognised falls back to `trading_good` — the column's own default
- * — rather than failing the whole import on a typo that only classifies an item.
- */
-function normaliseImportProductType(raw: unknown): string {
-  const value = String(raw ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
-  const aliases: Record<string, string> = {
-    raw: 'raw_material',
-    raw_material: 'raw_material',
-    raw_materials: 'raw_material',
-    material: 'raw_material',
-    wip: 'wip',
-    work_in_progress: 'wip',
-    finished_good: 'finished_good',
-    finished_goods: 'finished_good',
-    finished: 'finished_good',
-    trading_good: 'trading_good',
-    trading_goods: 'trading_good',
-    product: 'trading_good',
-    goods: 'trading_good',
-    inventory: 'trading_good',
-    stock: 'trading_good',
-    service: 'service',
-    services: 'service',
-  };
-  return aliases[value] ?? 'trading_good';
+  const rpcRows = rows.map((row) => toContactRpcRow({ ...row.data, row_number: row.rowNumber }, row.rowNumber));
+  return submitContactImport(businessId, rpcRows);
 }
 
 export async function importProducts(
   businessId: string,
   rows: ParsedRow[]
 ): Promise<ImportResult> {
-  const results: ImportResult = { success: 0, failed: 0, errors: [] };
-  const toInsert: Record<string, unknown>[] = [];
-
+  const invalidErrors: Array<{ row: number; message: string }> = [];
   for (const row of rows) {
     if (!row.isValid) {
-      results.failed++;
-      results.errors.push({ row: row.rowNumber, message: row.errors.join(', ') });
-      continue;
+      invalidErrors.push({
+        row: row.rowNumber,
+        message: row.errors.join('; ') || 'Row failed validation.',
+      });
     }
-
-    toInsert.push({
-      business_id: businessId,
-      name: row.data['name']?.trim(),
-      sku: row.data['sku']?.trim() || null,
-      description: row.data['description']?.trim() || null,
-      unit_of_measure: row.data['unit_of_measure']?.trim() || 'each',
-      sale_price: row.data['sale_price'] ? parseFloat(row.data['sale_price']) : 0,
-      purchase_price: row.data['purchase_price'] ? parseFloat(row.data['purchase_price']) : null,
-      // The template below advertises a `product_type` column, but this insert
-      // never carried it — so every imported raw material silently became the
-      // column default (a trading good) and then could not be selected on a
-      // manufacturing bill of materials. Honour the column, mapping the friendly
-      // words users type onto the values the CHECK constraint accepts.
-      product_type: normaliseImportProductType(row.data['product_type']),
-      track_inventory: row.data['track_inventory']?.toLowerCase() === 'true' || false,
-      is_active: true,
-      sales_tax_code: row.data['sales_tax_code'] || 'none',
-      purchase_tax_code: row.data['purchase_tax_code'] || 'none'
-    });
   }
-
-  if (toInsert.length > 0) {
-    const { data, error } = await supabase
-      .from('products')
-      .insert(toInsert as never)
-      .select('id');
-
-    if (error) {
-      return {
-        success: 0,
-        failed: toInsert.length,
-        errors: [{ row: 0, message: error.message }]
-      };
-    }
-
-    results.success = data?.length || 0;
-    // Opening stock can be imported separately via inventory_opening entity
-    // to properly handle location_id and costing.
+  if (invalidErrors.length > 0) {
+    return { success: 0, failed: rows.length, errors: invalidErrors };
   }
-
-  return results;
+  const rpcRows = rows.map((row) => toProductRpcRow({ ...row.data, row_number: row.rowNumber }, row.rowNumber));
+  return submitProductImport(businessId, rpcRows);
 }
 
 export async function importOpeningBalances(
@@ -1269,10 +1102,12 @@ export function downloadTemplate(entityType: ImportEntityType) {
   ].join('\n');
 
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
+  link.href = url;
   link.download = `${entityType}_template.csv`;
   link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function downloadAllTemplates() {

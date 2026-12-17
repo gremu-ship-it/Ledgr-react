@@ -353,14 +353,28 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     // the RPCs, and no ordinary function lost service_role.
     // Baseline measured from an independent replay of the corpus WITHOUT the
     // two migrations under test, written by the harness before they ran.
+    // Post-sweep intentional revocations of authenticated EXECUTE (not caused by
+    // 20270206000000_revoke_anon_execute_all_functions.sql). Keep this list
+    // strictly scoped to explicit security tightenings in later migrations.
+    const INTENTIONALLY_REVOKED_AFTER_SWEEP = {
+      authenticated: new Set([
+        // 20270305000000_restore_seed_defaults_and_revoke_auth.sql:
+        // seed_new_business(jsonb) and legacy seed_new_business(uuid) must not
+        // be directly callable by authenticated clients.
+        'seed_new_business',
+      ]),
+    };
     const ROLES = ['service_role', 'authenticated', 'supabase_auth_admin',
                    'supabase_storage_admin', 'authenticator', 'dashboard_user'];
     for (const role of ROLES) {
+      const allowedLoss = INTENTIONALLY_REVOKED_AFTER_SWEEP[role] ?? new Set();
       const lost = [];
       for (const f of all) {
         if (f.is_trigger) continue;
         const hadIt = BASELINE[role][f.proname];
-        if (hadIt && !(await fnPriv(role, f.oid))) lost.push(f.proname);
+        if (hadIt && !allowedLoss.has(f.proname) && !(await fnPriv(role, f.oid))) {
+          lost.push(f.proname);
+        }
       }
       check(`${role} lost EXECUTE on nothing it previously held`, lost.length === 0,
         lost.slice(0, 6).join(', '));

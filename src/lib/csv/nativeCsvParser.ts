@@ -1,12 +1,21 @@
 /**
  * Zero-dependency CSV ingestion for the in-feature upload buttons.
  *
- * The app already has a heavier Papa-based migration workspace at /import;
- * this parser is deliberately small and local so a clerk can drop a template
- * straight into the page they are working in without loading that workspace.
+ * Delegates `fixed_assets` to `fixedAssetImport.ts` and `products`, `contacts`,
+ * and `accounts` to `masterDataImport.ts` so every entry point (in-page modal,
+ * `/import` hub, and downloaded templates) shares one canonical schema,
+ * required-column check, and strictly atomic validation contract.
  */
 
-import { validateFixedAssetRowStructure } from '@/lib/csv/fixedAssetImport';
+import {
+  FIXED_ASSET_REQUIRED_HEADERS,
+  validateFixedAssetRowStructure,
+} from '@/lib/csv/fixedAssetImport';
+import {
+  parseMasterDataCsv,
+  validateMasterDataBatch,
+  type MasterDataEntity,
+} from '@/lib/csv/masterDataImport';
 
 export interface CsvInvalidRow {
   rowNumber: number;
@@ -18,9 +27,15 @@ export interface CsvParseResult<T> {
   validRows: T[];
   invalidRows: CsvInvalidRow[];
   totalRows: number;
+  fileErrors: string[];
+  missingHeaders: string[];
 }
 
 export type EntityImportType = 'products' | 'fixed_assets' | 'contacts' | 'accounts';
+
+function isMasterDataEntity(entityType: EntityImportType): entityType is MasterDataEntity {
+  return entityType === 'products' || entityType === 'contacts' || entityType === 'accounts';
+}
 
 /**
  * Fast zero-dependency CSV string parser handling quotes, escaped quotes, and
@@ -79,85 +94,108 @@ export function parseRawCsv(csvText: string): string[][] {
 }
 
 /**
- * Validates parsed CSV rows against the target entity schema. Error messages
- * are translation keys handled by the preview modal, keeping the parser pure.
+ * Parses and validates raw CSV text while preserving exact 1-based physical
+ * source-file row numbers (across blank lines and multi-line quoted fields)
+ * and surfacing RFC 4180 parse errors (unclosed quotes, extra non-empty cells).
+ */
+export function parseAndValidateCsvText(
+  csvText: string,
+  entityType: EntityImportType,
+): CsvParseResult<Record<string, unknown>> {
+  if (isMasterDataEntity(entityType)) {
+    const parsed = parseMasterDataCsv(csvText);
+    const batch = validateMasterDataBatch(parsed.rawHeaders, parsed.rows, entityType, {
+      parseErrors: parsed.parseErrors,
+    });
+    return {
+      validRows: batch.validRows.map((r) => r.mapped),
+      invalidRows: batch.invalidRows.map((r) => ({
+        rowNumber: r.rowNumber,
+        data: r.data,
+        errors: r.errors,
+      })),
+      totalRows: batch.totalRows,
+      fileErrors: batch.fileErrors,
+      missingHeaders: batch.missingHeaders,
+    };
+  }
+
+  const rows = parseRawCsv(csvText);
+  return validateAndMapCsvRows(rows[0] ?? [], rows.slice(1), entityType);
+}
+
+/**
+ * Validates parsed CSV rows against the canonical target entity schema.
+ * Enforces header-level required-column validation as well as per-row rules.
  */
 export function validateAndMapCsvRows(
   headers: string[],
   dataRows: string[][],
   entityType: EntityImportType,
 ): CsvParseResult<Record<string, unknown>> {
+  if (isMasterDataEntity(entityType)) {
+    const normalizedHeaders = headers.map((h) => h.trim().toLowerCase());
+    const inputRows = dataRows.map((row, index) => {
+      const data: Record<string, string> = {};
+      for (let i = 0; i < normalizedHeaders.length; i++) {
+        const key = normalizedHeaders[i];
+        if (!key) continue;
+        if (!Object.prototype.hasOwnProperty.call(data, key)) {
+          data[key] = (row[i] ?? '').trim();
+        }
+      }
+      let hasExtraNonEmptyColumns = false;
+      for (let i = normalizedHeaders.length; i < row.length; i++) {
+        if ((row[i] ?? '').trim() !== '') {
+          hasExtraNonEmptyColumns = true;
+          break;
+        }
+      }
+      return {
+        rowNumber: index + 2,
+        data,
+        hasExtraNonEmptyColumns,
+      };
+    });
+
+    const batch = validateMasterDataBatch(headers, inputRows, entityType);
+    return {
+      validRows: batch.validRows.map((r) => r.mapped),
+      invalidRows: batch.invalidRows.map((r) => ({
+        rowNumber: r.rowNumber,
+        data: r.data,
+        errors: r.errors,
+      })),
+      totalRows: batch.totalRows,
+      fileErrors: batch.fileErrors,
+      missingHeaders: batch.missingHeaders,
+    };
+  }
+
+  // fixed_assets: preserve PR #463 behaviour plus header-level required check.
   const normalizedHeaders = headers.map((header) =>
-    header.toLowerCase().replace(/[^a-z0-9_]/g, '_'),
+    header.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_'),
   );
+  const headerSet = new Set(normalizedHeaders.filter(Boolean));
+  const missingHeaders = FIXED_ASSET_REQUIRED_HEADERS.filter((req) => !headerSet.has(req));
+  const fileErrors =
+    missingHeaders.length > 0
+      ? [`Missing required column(s): ${missingHeaders.join(', ')}.`]
+      : [];
+
   const validRows: Record<string, unknown>[] = [];
   const invalidRows: CsvInvalidRow[] = [];
 
   dataRows.forEach((row, index) => {
     const rowObj: Record<string, string> = {};
     normalizedHeaders.forEach((header, i) => {
-      rowObj[header] = row[i] || '';
+      if (header) rowObj[header] = row[i] || '';
     });
-
-    const errors: string[] = [];
-    const mapped: Record<string, unknown> = {};
-
-    if (entityType === 'products') {
-      const name = rowObj['name'] || rowObj['product_name'];
-      const sku = rowObj['sku'] || rowObj['product_code'];
-      const price = parseFloat(rowObj['selling_price'] || rowObj['price'] || rowObj['unit_price'] || '0');
-      const cost = parseFloat(rowObj['cost_price'] || rowObj['cost'] || '0');
-      const stock = parseInt(rowObj['stock_quantity'] || rowObj['stock'] || rowObj['quantity'] || '0', 10);
-
-      if (!name) errors.push('Missing product name');
-      if (!sku) errors.push('Missing SKU');
-
-      mapped.name = name;
-      mapped.sku = sku;
-      mapped.barcode = rowObj['barcode'] || sku;
-      mapped.category = rowObj['category'] || 'General';
-      mapped.unit_price = isNaN(price) ? 0 : price;
-      mapped.cost_price = isNaN(cost) ? 0 : cost;
-      mapped.stock_quantity = isNaN(stock) ? 0 : stock;
-      mapped.unit_of_measure = rowObj['unit_of_measure'] || rowObj['unit'] || 'pcs';
-    } else if (entityType === 'fixed_assets') {
-      const { errors: assetErrors, mapped: assetMapped } = validateFixedAssetRowStructure(rowObj);
-      errors.push(...assetErrors);
-      Object.assign(mapped, assetMapped);
-    } else if (entityType === 'contacts') {
-      const name = rowObj['name'] || rowObj['company_name'] || rowObj['contact_name'];
-      const type = (rowObj['type'] || 'customer').toLowerCase();
-
-      if (!name) errors.push('Missing contact / company name');
-
-      mapped.name = name;
-      mapped.type = ['customer', 'supplier', 'both'].includes(type) ? type : 'customer';
-      mapped.email = rowObj['email'] || null;
-      mapped.phone = rowObj['phone'] || null;
-      mapped.tax_id = rowObj['tax_id'] || rowObj['tpin'] || rowObj['vat_number'] || null;
-      mapped.address = rowObj['address'] || null;
-      mapped.credit_limit = parseFloat(rowObj['credit_limit'] || '0') || 0;
-    } else if (entityType === 'accounts') {
-      const code = rowObj['code'] || rowObj['account_code'];
-      const name = rowObj['name'] || rowObj['account_name'];
-      const type = (rowObj['type'] || rowObj['account_type'] || '').toLowerCase();
-
-      if (!code) errors.push('Missing account code');
-      if (!name) errors.push('Missing account name');
-      if (!['asset', 'liability', 'equity', 'revenue', 'expense'].includes(type)) {
-        errors.push('Type must be asset, liability, equity, revenue, or expense');
-      }
-
-      mapped.code = code;
-      mapped.name = name;
-      mapped.type = type;
-      mapped.subtype = rowObj['subtype'] || rowObj['account_subtype'] || 'general';
-    }
-
+    const { errors, mapped } = validateFixedAssetRowStructure(rowObj);
     if (errors.length > 0) {
       invalidRows.push({ rowNumber: index + 2, data: rowObj, errors });
     } else {
-      validRows.push(mapped);
+      validRows.push({ ...mapped, row_number: index + 2 });
     }
   });
 
@@ -165,5 +203,7 @@ export function validateAndMapCsvRows(
     validRows,
     invalidRows,
     totalRows: dataRows.length,
+    fileErrors,
+    missingHeaders,
   };
 }

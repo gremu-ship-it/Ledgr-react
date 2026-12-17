@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, CheckCircle2, FileSpreadsheet, Upload, X } from 'lucide-react';
+import { Upload, Download, AlertCircle, CheckCircle2, FileSpreadsheet, X } from 'lucide-react';
 import {
-  parseRawCsv,
-  validateAndMapCsvRows,
+  parseAndValidateCsvText,
   type CsvInvalidRow,
   type CsvParseResult,
   type EntityImportType,
 } from '@/lib/csv/nativeCsvParser';
+import { MasterDataImportError } from '@/services/masterDataImportService';
 
 interface CsvImportModalProps {
   isOpen: boolean;
@@ -16,6 +16,7 @@ interface CsvImportModalProps {
   title: string;
   onImport: (validRows: Record<string, unknown>[]) => Promise<void>;
   templateDownloadUrl?: string;
+  onDownloadTemplate?: () => void;
 }
 
 const ERROR_KEYS: Record<string, string> = {
@@ -50,6 +51,7 @@ export function CsvImportModal({
   title,
   onImport,
   templateDownloadUrl,
+  onDownloadTemplate,
 }: CsvImportModalProps) {
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -61,6 +63,8 @@ export function CsvImportModal({
   const [isImporting, setIsImporting] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [serverIssues, setServerIssues] = useState<Array<{ row: number; message: string }>>([]);
+  const [outcomeUncertain, setOutcomeUncertain] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -70,6 +74,8 @@ export function CsvImportModal({
     setActiveTab('valid');
     setSuccessMessage(null);
     setErrorMessage(null);
+    setServerIssues([]);
+    setOutcomeUncertain(false);
     setIsReading(false);
     setIsImporting(false);
     return () => {
@@ -86,12 +92,14 @@ export function CsvImportModal({
 
     setIsReading(true);
     setErrorMessage(null);
+    setSuccessMessage(null);
+    setServerIssues([]);
+    setOutcomeUncertain(false);
     try {
-      const rows = parseRawCsv(await readFileText(file));
-      const headers = rows[0] ?? [];
-      setResult(validateAndMapCsvRows(headers, rows.slice(1), entityType));
+      const parsed = parseAndValidateCsvText(await readFileText(file), entityType);
+      setResult(parsed);
       setFileName(file.name);
-      setActiveTab('valid');
+      setActiveTab(parsed.invalidRows.length > 0 ? 'errors' : 'valid');
     } catch {
       setErrorMessage(t('csvImport.readFailed'));
     } finally {
@@ -100,15 +108,33 @@ export function CsvImportModal({
   };
 
   const handleImport = async () => {
-    if (!result || result.validRows.length === 0 || isImporting) return;
+    if (
+      !result ||
+      result.validRows.length === 0 ||
+      result.invalidRows.length > 0 ||
+      result.fileErrors.length > 0 ||
+      isImporting
+    ) {
+      return;
+    }
     setIsImporting(true);
     setErrorMessage(null);
+    setServerIssues([]);
+    setOutcomeUncertain(false);
     try {
       await onImport(result.validRows);
       setSuccessMessage(t('csvImport.importSuccess', { count: result.validRows.length }));
       closeTimerRef.current = setTimeout(() => onClose(), 700);
-    } catch {
-      setErrorMessage(t('csvImport.importError'));
+    } catch (err) {
+      if (err instanceof MasterDataImportError) {
+        setErrorMessage(err.message);
+        setServerIssues(err.issues);
+        setOutcomeUncertain(err.outcomeUncertain);
+      } else if (err instanceof Error && err.message.trim().length > 0) {
+        setErrorMessage(err.message.trim());
+      } else {
+        setErrorMessage(t('csvImport.importError'));
+      }
     } finally {
       setIsImporting(false);
     }
@@ -123,6 +149,8 @@ export function CsvImportModal({
 
   const validCount = result?.validRows.length ?? 0;
   const invalidCount = result?.invalidRows.length ?? 0;
+  const fileErrors = result?.fileErrors ?? [];
+  const hasBlockingErrors = invalidCount > 0 || fileErrors.length > 0;
   const showingErrors = activeTab === 'errors';
   const previewRows: Array<Record<string, unknown> | CsvInvalidRow> = showingErrors
     ? result?.invalidRows ?? []
@@ -133,7 +161,9 @@ export function CsvImportModal({
         .slice(0, 20)
         .flatMap((row) => Object.keys(showingErrors ? (row as CsvInvalidRow).data : row)),
     ),
-  ).slice(0, 10);
+  )
+    .filter((column) => column !== 'row_number')
+    .slice(0, 10);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
@@ -186,7 +216,16 @@ export function CsvImportModal({
               </p>
             )}
             {isReading && <p className="mt-1 text-xs text-gray-500">{t('csvImport.reading')}</p>}
-            {templateDownloadUrl && (
+            {onDownloadTemplate ? (
+              <button
+                type="button"
+                onClick={onDownloadTemplate}
+                className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {t('csvImport.downloadTemplate')}
+              </button>
+            ) : templateDownloadUrl ? (
               <a
                 href={templateDownloadUrl}
                 download
@@ -194,13 +233,44 @@ export function CsvImportModal({
               >
                 {t('csvImport.downloadTemplate')}
               </a>
-            )}
+            ) : null}
           </div>
 
           {errorMessage && (
-            <p role="alert" className="flex items-center gap-1.5 rounded-xl bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
-              <AlertCircle className="h-4 w-4 shrink-0" />{errorMessage}
-            </p>
+            <div
+              role="alert"
+              className={`rounded-xl px-3 py-2 text-xs ${
+                outcomeUncertain
+                  ? 'bg-amber-50 text-amber-800'
+                  : 'bg-red-50 text-red-700'
+              }`}
+            >
+              <p className="flex items-center gap-1.5 font-bold">
+                <AlertCircle className="h-4 w-4 shrink-0" />{errorMessage}
+              </p>
+              {serverIssues.length > 1 && (
+                <ul className="mt-1.5 list-disc space-y-0.5 pl-5 font-medium">
+                  {serverIssues.slice(0, 20).map((issue, idx) => (
+                    <li key={idx}>
+                      {issue.row > 0 ? `Row ${issue.row}: ${issue.message}` : issue.message}
+                    </li>
+                  ))}
+                  {serverIssues.length > 20 && (
+                    <li>+{serverIssues.length - 20} more errors</li>
+                  )}
+                </ul>
+              )}
+            </div>
+          )}
+          {fileErrors.length > 0 && (
+            <div role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">
+              <p className="font-bold">{t('csvImport.fileErrorsHeading')}</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {fileErrors.map((err, idx) => (
+                  <li key={idx}>{err}</li>
+                ))}
+              </ul>
+            </div>
           )}
           {successMessage && (
             <p role="status" className="flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
@@ -258,7 +328,11 @@ export function CsvImportModal({
                       return (
                         <tr key={index}>
                           <td className="px-3 py-2 font-mono text-gray-500">
-                            {showingErrors ? (row as CsvInvalidRow).rowNumber : index + 2}
+                            {showingErrors
+                              ? (row as CsvInvalidRow).rowNumber
+                              : typeof (row as Record<string, unknown>).row_number === 'number'
+                                ? String((row as Record<string, unknown>).row_number)
+                                : index + 2}
                           </td>
                           {columns.map((column) => (
                             <td key={column} className="px-3 py-2 text-gray-800">
@@ -303,7 +377,7 @@ export function CsvImportModal({
           </button>
           <button
             type="button"
-            disabled={validCount === 0 || isImporting}
+            disabled={validCount === 0 || hasBlockingErrors || isImporting}
             onClick={() => void handleImport()}
             className="flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-black text-white hover:bg-brand-700 disabled:opacity-40"
           >

@@ -1,82 +1,83 @@
 import { describe, expect, it } from 'vitest';
-import { parseRawCsv, validateAndMapCsvRows } from '../nativeCsvParser';
+import {
+  parseAndValidateCsvText,
+  parseRawCsv,
+  validateAndMapCsvRows,
+} from '@/lib/csv/nativeCsvParser';
 
 describe('parseRawCsv', () => {
-  it('splits simple comma-separated rows and ignores blank lines', () => {
-    const rows = parseRawCsv('name,sku,price\nMaize flour,MF-50,25000\n\nBeans,BN-1,18000');
-    expect(rows).toEqual([
-      ['name', 'sku', 'price'],
-      ['Maize flour', 'MF-50', '25000'],
-      ['Beans', 'BN-1', '18000'],
+  it('parses quoted fields, escaped quotes, embedded newlines, and skips blank lines', () => {
+    const csv = 'name,note\r\n"Maize, 50kg","Says ""hello""\nnext line"\r\n\r\nPlain,ok\r\n';
+    expect(parseRawCsv(csv)).toEqual([
+      ['name', 'note'],
+      ['Maize, 50kg', 'Says "hello"\nnext line'],
+      ['Plain', 'ok'],
     ]);
   });
 
-  it('keeps commas, escaped quotes and newlines inside quoted fields', () => {
-    const csv = [
-      'name,description,price',
-      '"Maize, 50kg","Says ""best brand"" in Blantyre",25000',
-      '"Two line\nname","Line one\nLine two",100',
-    ].join('\n');
-    const rows = parseRawCsv(csv);
-
-    expect(rows).toHaveLength(3);
-    expect(rows[1]).toEqual(['Maize, 50kg', 'Says "best brand" in Blantyre', '25000']);
-    expect(rows[2][0]).toBe('Two line\nname');
-    expect(rows[2][1]).toBe('Line one\nLine two');
-  });
-
-  it('handles CRLF files, trailing commas and a UTF-8 BOM header', () => {
-    const rows = parseRawCsv('\uFEFFname,sku,\r\nMaize,MF-50,\r\n');
-    expect(rows[0]).toEqual(['name', 'sku', '']);
-    expect(rows[1]).toEqual(['Maize', 'MF-50', '']);
+  it('strips a leading UTF-8 BOM from the first header cell', () => {
+    expect(parseRawCsv('\uFEFFcode,name\n1195,Cash')).toEqual([
+      ['code', 'name'],
+      ['1195', 'Cash'],
+    ]);
   });
 });
 
 describe('validateAndMapCsvRows', () => {
-  it('maps and validates product rows including aliases and numeric defaults', () => {
-    const rows = parseRawCsv([
-      'product_name,product_code,selling_price,cost_price,stock,unit',
-      'Maize flour,MF-50,25000,20000,12,bag',
-      'Beans,BN-1,18000,n/a,bad,',
-    ].join('\n'));
-    const result = validateAndMapCsvRows(rows[0], rows.slice(1), 'products');
-
-    expect(result.totalRows).toBe(2);
-    expect(result.invalidRows).toHaveLength(0);
-    expect(result.validRows[0]).toMatchObject({
-      name: 'Maize flour',
-      sku: 'MF-50',
-      barcode: 'MF-50',
-      category: 'General',
-      unit_price: 25000,
-      cost_price: 20000,
-      stock_quantity: 12,
-      unit_of_measure: 'bag',
-    });
-    expect(result.validRows[1]).toMatchObject({
-      name: 'Beans',
-      unit_price: 18000,
-      cost_price: 0,
-      stock_quantity: 0,
-      unit_of_measure: 'pcs',
-    });
-  });
-
-  it('flags product rows missing a name or SKU with field-level errors', () => {
+  it('validates products using canonical headers, allows blank SKUs, and rejects negative/invalid prices', () => {
     const result = validateAndMapCsvRows(
-      ['name', 'sku', 'price'],
-      [['', '', '100'], ['Only name', '', '100']],
+      ['name', 'sku', 'sale_price', 'purchase_price', 'track_inventory', 'sales_tax_code'],
+      [
+        ['Sugar 1kg', 'SUG-1', '1200.50', '900', 'true', 'vat_standard'],
+        ['No SKU Item', '', '500', '', 'no', ''],
+        ['', 'BAD-1', '100', '50', 'false', 'none'],
+        ['Bad Price', 'BAD-2', '-5', 'abc', 'maybe', 'bogus'],
+      ],
       'products',
     );
 
-    expect(result.validRows).toHaveLength(0);
+    expect(result.fileErrors).toEqual([]);
+    expect(result.validRows).toHaveLength(2);
+    expect(result.validRows[0]).toMatchObject({
+      row_number: 2,
+      name: 'Sugar 1kg',
+      sku: 'SUG-1',
+      sale_price: '1200.50',
+      purchase_price: '900',
+      track_inventory: true,
+      sales_tax_code: 'vat_standard',
+    });
+    expect(result.validRows[1]).toMatchObject({
+      row_number: 3,
+      name: 'No SKU Item',
+      sku: null,
+      sale_price: '500',
+      purchase_price: '0',
+      track_inventory: false,
+      sales_tax_code: 'none',
+    });
     expect(result.invalidRows).toHaveLength(2);
-    expect(result.invalidRows[0].rowNumber).toBe(2);
-    expect(result.invalidRows[0].errors).toEqual(['Missing product name', 'Missing SKU']);
-    expect(result.invalidRows[1].errors).toEqual(['Missing SKU']);
+    expect(result.invalidRows[0].rowNumber).toBe(4);
+    expect(result.invalidRows[0].errors).toContain('Product name is required.');
+    expect(result.invalidRows[1].rowNumber).toBe(5);
+    expect(result.invalidRows[1].errors.join(' ')).toMatch(/sale_price/);
+    expect(result.invalidRows[1].errors.join(' ')).toMatch(/purchase_price/);
+    expect(result.invalidRows[1].errors.join(' ')).toMatch(/track_inventory/);
+    expect(result.invalidRows[1].errors.join(' ')).toMatch(/sales_tax_code/);
   });
 
-  it('maps fixed asset rows using canonical template headers, preserves comma-formatted MWK, and never fabricates defaults', () => {
+  it('rejects non-canonical legacy alias headers at file level', () => {
+    const result = validateAndMapCsvRows(
+      ['name', 'sku', 'selling_price', 'cost_price', 'stock_quantity'],
+      [['Sugar', 'S-1', '1200', '900', '10']],
+      'products',
+    );
+    expect(result.fileErrors.some((e) => e.includes('selling_price'))).toBe(true);
+    expect(result.fileErrors.some((e) => e.includes('cost_price'))).toBe(true);
+    expect(result.fileErrors.some((e) => e.includes('stock_quantity'))).toBe(true);
+  });
+
+  it('validates fixed_assets using the canonical PR #463 header contract', () => {
     const result = validateAndMapCsvRows(
       [
         'asset_number',
@@ -137,60 +138,68 @@ describe('validateAndMapCsvRows', () => {
     expect(result.invalidRows[1].errors).toContain('Acquisition date is required (use YYYY-MM-DD).');
   });
 
-  it('maps contacts with aliases and falls back invalid types to customer', () => {
+  it('validates contacts strictly without coercing invalid contact_type to customer', () => {
     const result = validateAndMapCsvRows(
-      ['company_name', 'type', 'email', 'phone', 'tpin', 'address', 'credit_limit'],
+      ['name', 'contact_type', 'email', 'phone', 'tpin', 'vat_number', 'address_line1', 'credit_limit'],
       [
-        ['Acme Corp', 'supplier', 'info@acme.com', '+265999', 'TPIN1', 'Blantyre', '500000'],
-        ['Mary Tembo', 'unknown', 'mary@example.com', '', '', '', ''],
+        ['Acme Corp', 'supplier', 'info@acme.com', '+265999', 'TPIN1', 'VAT1', 'Blantyre', '500000'],
+        ['Mary Tembo', 'unknown', 'mary@example.com', '', '', '', '', ''],
+        ['Staff Member', 'employee', 'staff@example.com', '', '', '', '', ''],
       ],
       'contacts',
     );
 
+    expect(result.fileErrors).toEqual([]);
+    expect(result.validRows).toHaveLength(1);
     expect(result.validRows[0]).toMatchObject({
       name: 'Acme Corp',
-      type: 'supplier',
+      contact_type: 'supplier',
       email: 'info@acme.com',
       phone: '+265999',
-      tax_id: 'TPIN1',
-      address: 'Blantyre',
-      credit_limit: 500000,
+      tpin: 'TPIN1',
+      vat_number: 'VAT1',
+      address_line1: 'Blantyre',
+      credit_limit: '500000',
+      credit_terms_days: '30',
     });
-    expect(result.validRows[1].type).toBe('customer');
+    expect(result.invalidRows).toHaveLength(2);
+    expect(result.invalidRows[0].rowNumber).toBe(3);
+    expect(result.invalidRows[1].rowNumber).toBe(4);
+    expect(result.invalidRows[1].errors[0]).toMatch(/employee/i);
   });
 
-  it('maps accounts and rejects unsupported account types', () => {
+  it('validates accounts strictly with income (rejecting revenue) and canonical subtypes', () => {
     const result = validateAndMapCsvRows(
-      ['account_code', 'account_name', 'type', 'account_subtype'],
+      ['code', 'name', 'account_type', 'account_subtype'],
       [
-        ['1110', 'Cash on Hand', 'asset', 'current_asset'],
-        ['4110', 'Sales', 'revenue', 'revenue'],
-        ['9999', 'Bad type', 'equityx', 'general'],
+        ['1195', 'Branch Cash', 'asset', 'current_asset'],
+        ['4195', 'Other Sales', 'income', 'revenue'],
+        ['4196', 'Wrong Type', 'revenue', 'revenue'],
+        ['9999', 'Bad Subtype', 'equity', 'general'],
       ],
       'accounts',
     );
 
     expect(result.validRows).toMatchObject([
-      { code: '1110', name: 'Cash on Hand', type: 'asset', subtype: 'current_asset' },
-      { code: '4110', name: 'Sales', type: 'revenue', subtype: 'revenue' },
+      { code: '1195', name: 'Branch Cash', account_type: 'asset', account_subtype: 'current_asset', normal_balance: 'debit' },
+      { code: '4195', name: 'Other Sales', account_type: 'income', account_subtype: 'revenue', normal_balance: 'credit' },
     ]);
+    expect(result.invalidRows).toHaveLength(2);
     expect(result.invalidRows[0].rowNumber).toBe(4);
-    expect(result.invalidRows[0].errors).toEqual([
-      'Type must be asset, liability, equity, revenue, or expense',
-    ]);
+    expect(result.invalidRows[0].errors[0]).toMatch(/income/);
+    expect(result.invalidRows[1].rowNumber).toBe(5);
+    expect(result.invalidRows[1].errors[0]).toMatch(/account_subtype/);
   });
 
-  it('reports every missing required field for a blank accounts row', () => {
-    const result = validateAndMapCsvRows(
-      ['code', 'name', 'type'],
-      [['', '', '']],
-      'accounts',
-    );
+  it('reports missing required headers when canonical account columns are absent', () => {
+    const result = validateAndMapCsvRows(['code', 'name', 'type'], [['', '', '']], 'accounts');
+    expect(result.missingHeaders).toEqual(['account_type']);
+    expect(result.invalidRows[0].errors).toHaveLength(3);
+  });
 
-    expect(result.invalidRows[0].errors).toEqual([
-      'Missing account code',
-      'Missing account name',
-      'Type must be asset, liability, equity, revenue, or expense',
-    ]);
+  it('parseAndValidateCsvText preserves physical line numbers across blank lines', () => {
+    const res = parseAndValidateCsvText('name,sku\n\nOk,A-1\n\n,A-2', 'products');
+    expect(res.validRows[0].row_number).toBe(3);
+    expect(res.invalidRows[0].rowNumber).toBe(5);
   });
 });

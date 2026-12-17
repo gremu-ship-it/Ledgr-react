@@ -107,6 +107,16 @@ async function main() {
     const bizA = (await (await asUser(uidA))(`select public.create_business_with_owner('PAYE A','A',null,null,null,false,'MWK','07-01','UTC',null,null,'Malawi',null,null,null,'INV','EXP','PAY') as id`)).rows[0].id;
     const bizB = (await (await asUser(uidB))(`select public.create_business_with_owner('PAYE B','B',null,null,null,false,'MWK','07-01','UTC',null,null,'Malawi',null,null,null,'INV','EXP','PAY') as id`)).rows[0].id;
 
+    // 20270305000000 automatically seeds the 4 FY 2026/27 bands on signup (also
+    // tested explicitly in tests/release/seed-defaults-provisioning.test.ts).
+    // Fail loudly if the auto-seed broke, then clear both businesses so the
+    // original 10 checks below verify 20260816000000's backfill SQL on a
+    // zero-band bizA plus a single custom band on bizB without changing the
+    // legacy-database-ports passMarker count.
+    const autoSeededA = (await q(`select count(*)::int n from public.paye_bands where business_id=$1 and fiscal_year='2026/27'`, [bizA])).rows[0].n;
+    if (autoSeededA !== 4) fail('business A auto-seeded bands', autoSeededA);
+    await q(`delete from public.paye_bands where business_id in ($1, $2)`, [bizA, bizB]);
+
     // give business B a CUSTOM band for 2026/27 (must be preserved)
     await q(`insert into public.paye_bands (business_id, band_from, band_to, band_label, rate, fiscal_year, effective_from)
       values ($1, 0, null, 'custom flat', 12, '2026/27', '2026-01-01')`, [bizB]);

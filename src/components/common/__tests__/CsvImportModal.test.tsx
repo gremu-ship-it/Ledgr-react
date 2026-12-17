@@ -1,74 +1,181 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import '@/i18n';
-import { CsvImportModal } from '../CsvImportModal';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CsvImportModal } from '@/components/common/CsvImportModal';
+import { MasterDataImportError } from '@/services/masterDataImportService';
 
-afterEach(cleanup);
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      params ? `${key}:${JSON.stringify(params)}` : key,
+  }),
+}));
 
-const csv = [
-  'name,sku,price',
-  'Maize flour,MF-50,25000',
-  'Missing SKU,,18000',
-].join('\n');
+afterEach(() => {
+  cleanup();
+});
+
+const csvFile = (content: string, name = 'import.csv') =>
+  new File([content], name, { type: 'text/csv' });
 
 describe('CsvImportModal', () => {
-  it('parses an uploaded CSV, separates errors, and imports only valid rows', async () => {
+  it('auto-switches to Errors and blocks import whenever any row is invalid', async () => {
     const onImport = vi.fn().mockResolvedValue(undefined);
     render(
       <CsvImportModal
         isOpen
         onClose={vi.fn()}
         entityType="products"
-        title="Import Products from CSV"
+        title="Import Products"
         onImport={onImport}
       />,
     );
 
-    const importButton = screen.getByRole('button', { name: /Import 0 Records/ });
-    expect((importButton as HTMLButtonElement).disabled).toBe(true);
+    const input = screen.getByLabelText('csvImport.dropzone');
+    fireEvent.change(input, {
+      target: {
+        files: [csvFile('name,sku,sale_price\nWidget,W-1,1500\nBroken,W-2,-10')],
+      },
+    });
 
-    const file = new File([csv], 'products.csv', { type: 'text/csv' });
-    fireEvent.change(document.querySelector('#csv-import-file')!, { target: { files: [file] } });
+    await waitFor(() => {
+      expect(screen.getByText('csvImport.tabValid:{"count":1}')).toBeTruthy();
+      expect(screen.getByText('csvImport.tabErrors:{"count":1}')).toBeTruthy();
+    });
 
-    await waitFor(() => expect(screen.getByText(/1 valid records ready for import/)).toBeTruthy());
-    expect(screen.getByText(/1 rows have validation errors/)).toBeTruthy();
-    expect(screen.getByText(/Selected file: products.csv/)).toBeTruthy();
+    // Errors tab is selected automatically so the user sees the blocker.
+    expect(screen.getByText(/sale_price must be a non-negative number/i)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /Errors \(1\)/ }));
-    expect(screen.getAllByText('Missing SKU').length).toBeGreaterThan(0);
-
-    const readyButton = screen.getByRole('button', { name: /Import 1 Records/ });
-    expect((readyButton as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(readyButton);
-
-    await waitFor(() => expect(onImport).toHaveBeenCalledTimes(1));
-    expect(onImport.mock.calls[0][0]).toMatchObject([
-      { name: 'Maize flour', sku: 'MF-50', unit_price: 25000 },
-    ]);
-    expect(screen.getByText(/Successfully imported 1 records/)).toBeTruthy();
+    const submit = screen.getByRole('button', {
+      name: 'csvImport.importAction:{"count":1}',
+    }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(submit);
+    expect(onImport).not.toHaveBeenCalled();
   });
 
-  it('accepts a dropped CSV file and maps accounts', async () => {
+  it('imports all rows when valid and invokes onDownloadTemplate when provided', async () => {
+    const onImport = vi.fn().mockResolvedValue(undefined);
+    const onDownloadTemplate = vi.fn();
+    render(
+      <CsvImportModal
+        isOpen
+        onClose={vi.fn()}
+        entityType="products"
+        title="Import Products"
+        onImport={onImport}
+        onDownloadTemplate={onDownloadTemplate}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /csvImport\.downloadTemplate/i }));
+    expect(onDownloadTemplate).toHaveBeenCalledTimes(1);
+
+    const input = screen.getByLabelText('csvImport.dropzone');
+    fireEvent.change(input, {
+      target: {
+        files: [csvFile('name,sku,sale_price\nWidget,W-1,1500')],
+      },
+    });
+
+    const submit = (await screen.findByRole('button', {
+      name: 'csvImport.importAction:{"count":1}',
+    })) as HTMLButtonElement;
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+
+    await waitFor(() => {
+      expect(onImport).toHaveBeenCalledWith([
+        expect.objectContaining({
+          row_number: 2,
+          name: 'Widget',
+          sku: 'W-1',
+          sale_price: '1500',
+          purchase_price: '0',
+        }),
+      ]);
+    });
+  });
+
+  it('blocks import when file-level header errors are present (e.g. opening_quantity)', async () => {
     const onImport = vi.fn().mockResolvedValue(undefined);
     render(
       <CsvImportModal
         isOpen
         onClose={vi.fn()}
-        entityType="accounts"
-        title="Import Chart of Accounts from CSV"
+        entityType="products"
+        title="Import Products"
         onImport={onImport}
       />,
     );
 
-    const dropzone = screen.getByText(/Click to upload or drag & drop CSV file/).closest('div')!;
-    const file = new File(['code,name,type\n1110,Cash,asset'], 'accounts.csv', { type: 'text/csv' });
-    fireEvent.drop(dropzone, { dataTransfer: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('csvImport.dropzone'), {
+      target: {
+        files: [csvFile('name,opening_quantity\nWidget,')],
+      },
+    });
 
-    await waitFor(() => expect(screen.getByText(/1 valid records ready for import/)).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: /Import 1 Records/ }));
-    await waitFor(() => expect(onImport.mock.calls[0][0][0]).toMatchObject({
-      code: '1110', name: 'Cash', type: 'asset',
-    }));
+    await waitFor(() => {
+      expect(screen.getByText(/opening_quantity/i)).toBeTruthy();
+    });
+
+    const submit = screen.getByRole('button', {
+      name: 'csvImport.importAction:{"count":1}',
+    }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+  });
+
+  it('surfaces real redacted server errors instead of swallowing them', async () => {
+    const onImport = vi.fn().mockRejectedValue(
+      new MasterDataImportError('Import rejected: duplicate SKU.', [
+        { row: 2, message: 'SKU "W-1" already exists in this business.' },
+        { row: 3, message: 'SKU "W-2" already exists in this business.' },
+      ]),
+    );
+    render(
+      <CsvImportModal
+        isOpen
+        onClose={vi.fn()}
+        entityType="products"
+        title="Import Products"
+        onImport={onImport}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('csvImport.dropzone'), {
+      target: {
+        files: [csvFile('name,sku\nWidget,W-1\nGadget,W-2')],
+      },
+    });
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'csvImport.importAction:{"count":2}' }),
+    );
+
+    await waitFor(() => {
+      const alert = screen.getByRole('alert');
+      expect(alert.textContent).toContain('Import rejected: duplicate SKU.');
+      expect(alert.textContent).toContain('Row 2: SKU "W-1" already exists');
+      expect(alert.textContent).toContain('Row 3: SKU "W-2" already exists');
+    });
+  });
+
+  it('rejects non-CSV files before parsing', () => {
+    render(
+      <CsvImportModal
+        isOpen
+        onClose={vi.fn()}
+        entityType="products"
+        title="Import Products"
+        onImport={vi.fn()}
+      />,
+    );
+
+    const input = screen.getByLabelText('csvImport.dropzone');
+    fireEvent.change(input, {
+      target: { files: [new File(['{}'], 'data.json', { type: 'application/json' })] },
+    });
+
+    expect(screen.getByRole('alert').textContent).toContain('csvImport.invalidFile');
   });
 });
