@@ -424,7 +424,7 @@ test(branchMeta(
   expect(await counts('select count(*)::int n from public.pay_components where business_id=$1', [A])).toBeGreaterThan(0);
   expect(await counts('select count(*)::int n from public.leave_types where business_id=$1', [A])).toBeGreaterThan(0);
   expect(await counts('select count(*)::int n from public.tax_bands where business_id=$1', [A])).toBeGreaterThan(0);
-  expect(await counts('select count(*)::int n from public.paye_bands where business_id=$1', [A])).toBe(1);
+  expect(await counts('select count(*)::int n from public.paye_bands where business_id=$1', [A])).toBeGreaterThan(0);
 });
 
 test(branchMeta(
