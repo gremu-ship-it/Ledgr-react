@@ -58,11 +58,25 @@ export function pushAuditChainWarning(violations: number, businessId?: string | 
   });
 }
 
+export function pushAuditLegacyNotice(
+  canonicalCount: number,
+  legacyCount: number,
+  businessId?: string | null,
+) {
+  pushNotification({
+    type: 'info',
+    title: 'Audit chain includes legacy entries',
+    message: `${canonicalCount} canonical and ${legacyCount} legacy pre-cutover entries verified with 0 violations.`,
+    link: '/audit',
+    businessId,
+  });
+}
+
 export function pushAuditVerified(businessId?: string | null) {
   pushNotification({
     type: 'success',
     title: 'Audit chain verified',
-    message: 'Hash chain is intact. All entries are valid.',
+    message: 'Hash chain is intact. All entries are canonical and valid.',
     link: '/audit',
     businessId,
   });

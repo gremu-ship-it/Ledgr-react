@@ -117,6 +117,7 @@ vi.mock('@/dal/repositories/AuditLogRepository', async (importOriginal) => {
 
 vi.mock('@/lib/notifications', () => ({
   pushAuditChainWarning: vi.fn(),
+  pushAuditLegacyNotice: vi.fn(),
   pushAuditVerified: vi.fn(),
 }));
 
