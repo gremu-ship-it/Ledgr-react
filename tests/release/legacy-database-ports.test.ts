@@ -283,8 +283,8 @@ const contracts: Contract[] = [
   {
     name: 'audit_chain_alignment_core_005.test.js',
     id: 'LEGACY.PORT.AUDIT-CHAIN-ALIGNMENT',
-    expected: 'CORE-005 / CORE-007: log_table_change, _ledgr_create_business_with_owner_core, void_invoice, and _ledgr_audit_append write canonical business-wide audit_chain_hash entries serialized per business; verify_audit_chain casts resource_id::text, strictly rejects post-cutover legacy hashes or tampering, deterministically validates pre-cutover dual-scheme rows while flagging historical tampering, and runs in both production (uuid) and repository (text) shapes.',
-    passMarker: 'CORE-005 AUDIT CHAIN ALIGNMENT COMPLETE: 11 passed, 0 failed',
+    expected: 'CORE-005 / CORE-007: proves global cutover watermark concurrency (EXCLUSIVE parent+audit_log lock drain before MAX(id) so no in-flight legacy write is mislabeled post-cutover), serializes all callable writers (log_table_change, _ledgr_audit_append, log_employee_audit_event via trg_aa_audit_lock_employees, void_invoice, void_supplier_bill, reverse_invoice_payment, update_business_operating_models, log_healthcare_audit_event, post_pos_sale_plan_gated) with two-connection lock-wait fork tests, strictly rejects post-cutover legacy hashes, and returns 4-outcome verification_status across production-shaped historical rows in both production (uuid) and repository (text) shapes.',
+    passMarker: 'CORE-005 AUDIT CHAIN ALIGNMENT COMPLETE: 21 passed, 0 failed',
   },
   {
     name: 'view_reconstruction.test.js',
