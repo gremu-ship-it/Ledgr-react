@@ -32,6 +32,7 @@ vi.mock('@/dal/repositories/AuditLogRepository', () => ({
 }));
 vi.mock('@/lib/notifications', () => ({
   pushAuditChainWarning: vi.fn(),
+  pushAuditLegacyNotice: vi.fn(),
   pushAuditVerified: vi.fn(),
 }));
 
@@ -219,6 +220,120 @@ describe('AuditLogPage verification failures', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Export Signed PDF' }));
     await screen.findByText(/do not match the checksum/);
     expect(blobCalls).toHaveLength(0);
+  });
+
+  it('surfaces canonical, legacy, invalid, and unclassifiable counts distinctly without blanket verified claims', async () => {
+    const notifications = await import('@/lib/notifications');
+    audit.findByBusiness.mockResolvedValue({
+      data: [
+        {
+          id: 1, business_id: BUSINESS_ID, occurred_at: '2026-12-01T10:00:00.000Z',
+          resource_type: 'invoices', resource_id: '20000000-0000-4000-8000-000000000001',
+          resource_ref: 'INV-001', event_type: 'INSERT', user_id: null,
+          user_email: 'a@example.test', changed_fields: null, old_values: null,
+          new_values: null, notes: null, entry_hash: 'leg11111111', prev_hash: null,
+        },
+        {
+          id: 2, business_id: BUSINESS_ID, occurred_at: '2026-12-02T10:00:00.000Z',
+          resource_type: 'invoices', resource_id: '20000000-0000-4000-8000-000000000002',
+          resource_ref: 'INV-002', event_type: 'UPDATE', user_id: null,
+          user_email: 'a@example.test', changed_fields: null, old_values: null,
+          new_values: null, notes: null, entry_hash: 'bad22222222', prev_hash: 'x',
+        },
+        {
+          id: 3, business_id: BUSINESS_ID, occurred_at: '2026-12-03T10:00:00.000Z',
+          resource_type: 'invoices', resource_id: '20000000-0000-4000-8000-000000000003',
+          resource_ref: 'INV-003', event_type: 'invoice.voided', user_id: null,
+          user_email: 'a@example.test', changed_fields: null, old_values: null,
+          new_values: null, notes: null, entry_hash: 'unc33333333', prev_hash: 'bad22222222',
+        },
+        {
+          id: 4, business_id: BUSINESS_ID, occurred_at: '2026-12-04T10:00:00.000Z',
+          resource_type: 'invoices', resource_id: '20000000-0000-4000-8000-000000000004',
+          resource_ref: 'INV-004', event_type: 'INSERT', user_id: null,
+          user_email: 'a@example.test', changed_fields: null, old_values: null,
+          new_values: null, notes: null, entry_hash: 'can44444444', prev_hash: 'unc33333333',
+        },
+      ],
+      count: 4,
+    });
+    audit.exportAll.mockResolvedValue({
+      rows: [
+        {
+          id: 1, occurred_at: '2026-12-01T10:00:00.000Z', occurred_at_utc: '2026-12-01T10:00:00.000000Z',
+          event_type: 'INSERT', resource_type: 'invoices', resource_id: null, resource_ref: 'INV-001',
+          user_id: null, user_email: null, notes: null, entry_hash: 'leg11111111', prev_hash: null,
+        },
+        {
+          id: 2, occurred_at: '2026-12-02T10:00:00.000Z', occurred_at_utc: '2026-12-02T10:00:00.000000Z',
+          event_type: 'UPDATE', resource_type: 'invoices', resource_id: null, resource_ref: 'INV-002',
+          user_id: null, user_email: null, notes: null, entry_hash: 'bad22222222', prev_hash: 'x',
+        },
+        {
+          id: 3, occurred_at: '2026-12-03T10:00:00.000Z', occurred_at_utc: '2026-12-03T10:00:00.000000Z',
+          event_type: 'invoice.voided', resource_type: 'invoices', resource_id: null, resource_ref: 'INV-003',
+          user_id: null, user_email: null, notes: null, entry_hash: 'unc33333333', prev_hash: 'bad22222222',
+        },
+        {
+          id: 4, occurred_at: '2026-12-04T10:00:00.000Z', occurred_at_utc: '2026-12-04T10:00:00.000000Z',
+          event_type: 'INSERT', resource_type: 'invoices', resource_id: null, resource_ref: 'INV-004',
+          user_id: null, user_email: null, notes: null, entry_hash: 'can44444444', prev_hash: 'unc33333333',
+        },
+      ],
+      matches: 4, firstId: 1, lastId: 4, contentSha256: 'checksum1234',
+    });
+    audit.verifyChain.mockResolvedValue([
+      { id: 1, occurred_at: '2026-12-01T10:00:00Z', resource_type: 'invoices', resource_id: null, event_type: 'INSERT', entry_hash: 'leg11111111', prev_hash: null, chain_valid: true, verification_status: 'legacy_verified' },
+      { id: 2, occurred_at: '2026-12-02T10:00:00Z', resource_type: 'invoices', resource_id: null, event_type: 'UPDATE', entry_hash: 'bad22222222', prev_hash: 'x', chain_valid: false, verification_status: 'invalid' },
+      { id: 3, occurred_at: '2026-12-03T10:00:00Z', resource_type: 'invoices', resource_id: null, event_type: 'invoice.voided', entry_hash: 'unc33333333', prev_hash: 'bad22222222', chain_valid: false, verification_status: 'unclassifiable' },
+      { id: 4, occurred_at: '2026-12-04T10:00:00Z', resource_type: 'invoices', resource_id: null, event_type: 'INSERT', entry_hash: 'can44444444', prev_hash: 'unc33333333', chain_valid: true, verification_status: 'canonical_verified' },
+    ]);
+
+    renderPage();
+    await screen.findByText('INV-001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Verify Chain' }));
+    await screen.findByText(/2 integrity violations detected/);
+    expect(screen.getByText(/1 canonical verified · 1 legacy verified · 1 invalid · 1 unclassifiable/)).toBeTruthy();
+    expect(screen.getByText(/LEGACY · leg11111/)).toBeTruthy();
+    expect(screen.getByText('INVALID')).toBeTruthy();
+    expect(screen.getByText('UNCLASSIFIABLE')).toBeTruthy();
+    expect(notifications.pushAuditChainWarning).toHaveBeenCalledWith(2, BUSINESS_ID);
+    expect(notifications.pushAuditVerified).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export Signed PDF' }));
+    await waitFor(() => expect(blobCalls).toHaveLength(1));
+    const pdf = String(blobCalls[0][0]);
+    expect(pdf).toContain('Canonical verified: 1 · Legacy verified: 1 · Invalid: 1 · Unclassifiable: 1');
+    expect(pdf).toContain('CANONICAL VERIFIED');
+    expect(pdf).toContain('LEGACY VERIFIED');
+    expect(pdf).toContain('UNCLASSIFIABLE');
+    expect(pdf).not.toContain('Digital Signature');
+    expect(pdf).not.toContain('Chain verified: YES');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    await waitFor(() => expect(blobCalls).toHaveLength(2));
+    const csv = String(blobCalls[1][0]);
+    expect(csv).toContain('"# verification_state","verified"');
+    expect(csv).toContain('"# canonical_verified","1"');
+    expect(csv).toContain('"# legacy_verified","1"');
+    expect(csv).toContain('"# invalid","1"');
+    expect(csv).toContain('"# unclassifiable","1"');
+  });
+
+  it('does not show blanket verified banner when legacy pre-cutover entries are present with 0 violations', async () => {
+    const notifications = await import('@/lib/notifications');
+    audit.verifyChain.mockResolvedValue([
+      { id: 1, occurred_at: '2026-12-01T10:00:00Z', resource_type: 'invoices', resource_id: null, event_type: 'UPDATE', entry_hash: 'abc123456789', prev_hash: null, chain_valid: true, verification_status: 'legacy_verified' },
+    ]);
+
+    renderPage();
+    await screen.findByText('INV-001');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Verify Chain' }));
+    await screen.findByText(/Chain includes legacy pre-cutover entries/);
+    expect(notifications.pushAuditLegacyNotice).toHaveBeenCalledWith(0, 1, BUSINESS_ID);
+    expect(notifications.pushAuditVerified).not.toHaveBeenCalled();
   });
 });
 

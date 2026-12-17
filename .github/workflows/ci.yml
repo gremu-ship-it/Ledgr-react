@@ -341,6 +341,30 @@ jobs:
             exit 1
           fi
 
+      # 20270302000000 (CORE-005 / CORE-007): aligns log_table_change, business
+      # creation, void_invoice, and verify_audit_chain across both shapes.
+      - name: Audit chain alignment (CORE-005), in production's shape
+        run: |
+          set +e
+          node tests/release/legacy-database-runner.mjs audit_chain_alignment_core_005.test.js
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=audit chain alignment::CORE-005 audit chain verification fails in production's shape"
+            exit 1
+          fi
+
+      - name: Audit chain alignment (CORE-005), in the repository-shape profile
+        run: |
+          set +e
+          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs audit_chain_alignment_core_005.test.js
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "::error title=audit chain alignment in the repository shape::CORE-005 audit chain verification fails when resource_id is text"
+            exit 1
+          fi
+
       # The static half of the same question. The shape can only check a
       # command a suite actually runs; this reads the EFFECTIVE definition of
       # every public function and fails if one writes a text value into a

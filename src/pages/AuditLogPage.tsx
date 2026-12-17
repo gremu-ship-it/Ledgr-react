@@ -9,8 +9,24 @@ import { useAppStore } from '@/store/useAppStore';
 import { supabase } from '@/lib/supabase';
 import { AuditExportIncompleteError, AuditLogRepository } from '@/dal/repositories/AuditLogRepository';
 import { PermissionGate } from '@/components/rbac/PermissionGate';
-import { pushAuditChainWarning, pushAuditVerified } from '@/lib/notifications';
-import type { AuditLogEntry, ChainVerificationResult } from '@/dal/repositories/AuditLogRepository';
+import {
+  pushAuditChainWarning,
+  pushAuditLegacyNotice,
+  pushAuditVerified,
+} from '@/lib/notifications';
+import type {
+  AuditLogEntry,
+  AuditVerificationStatus,
+  ChainVerificationResult,
+} from '@/dal/repositories/AuditLogRepository';
+
+function getRowVerificationStatus(
+  result?: Pick<ChainVerificationResult, 'chain_valid' | 'verification_status'>,
+): AuditVerificationStatus | undefined {
+  if (!result) return undefined;
+  if (result.verification_status) return result.verification_status;
+  return result.chain_valid ? 'canonical_verified' : 'invalid';
+}
 
 const auditRepo = new AuditLogRepository(supabase);
 
@@ -91,17 +107,57 @@ function EventBadge({ type }: { type: string }) {
   );
 }
 
-function ChainBadge({ valid, hash }: { valid?: boolean; hash?: string | null }) {
+function ChainBadge({
+  status,
+  hash,
+}: {
+  status?: AuditVerificationStatus;
+  hash?: string | null;
+}) {
   if (!hash) return <span className="text-xs text-gray-600">—</span>;
-  if (valid === undefined) return <span className="font-mono text-xs text-gray-600">{hash.slice(0, 8)}…</span>;
+  if (status === undefined) {
+    return <span className="font-mono text-xs text-gray-600">{hash.slice(0, 8)}…</span>;
+  }
+  if (status === 'canonical_verified') {
+    return (
+      <span
+        className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700"
+        title="Verified under canonical business-wide chain"
+      >
+        <CheckCircle2 className="h-3 w-3" />
+        {hash.slice(0, 8)}…
+      </span>
+    );
+  }
+  if (status === 'legacy_verified') {
+    return (
+      <span
+        className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800"
+        title="Verified under legacy pre-cutover per-resource hash scheme"
+      >
+        <Clock className="h-3 w-3" />
+        LEGACY · {hash.slice(0, 8)}…
+      </span>
+    );
+  }
+  if (status === 'unclassifiable') {
+    return (
+      <span
+        className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-800"
+        title="Entry hash matches neither canonical nor legacy schema — payload modified or unsupported historical writer"
+      >
+        <AlertTriangle className="h-3 w-3" />
+        UNCLASSIFIABLE
+      </span>
+    );
+  }
   return (
-    <span className={cls(
-      'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold',
-      valid ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700',
-    )}>
-      {valid
-        ? <><CheckCircle2 className="h-3 w-3" />{hash.slice(0, 8)}…</>
-        : <><XCircle className="h-3 w-3" />TAMPERED</>}
+    <span
+      className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700"
+      title="Predecessor link or post-cutover scheme invalid"
+    >
+      <XCircle className="h-3 w-3" />
+      INVALID
     </span>
   );
 }
@@ -167,6 +223,7 @@ function AuditRow({
   chainResult?: ChainVerificationResult;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const rowStatus = getRowVerificationStatus(chainResult);
 
   return (
     <>
@@ -200,7 +257,7 @@ function AuditRow({
         </td>
         <td className="px-4 py-3">
           <ChainBadge
-            valid={chainResult?.chain_valid}
+            status={rowStatus}
             hash={entry.entry_hash}
           />
         </td>
@@ -228,10 +285,22 @@ function AuditRow({
                     <p className="font-mono text-xs text-gray-700 break-all">{entry.entry_hash ?? '—'}</p>
                   </div>
                 </div>
-                {chainResult && !chainResult.chain_valid && (
+                {rowStatus === 'legacy_verified' && (
+                  <div className="mt-2 flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    <Clock className="h-4 w-4 shrink-0" />
+                    Verified under the legacy pre-cutover per-resource hash scheme; preserved without rewriting.
+                  </div>
+                )}
+                {rowStatus === 'invalid' && (
                   <div className="mt-2 flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
                     <AlertTriangle className="h-4 w-4 shrink-0" />
-                    Chain integrity violation detected — this entry may have been tampered with.
+                    Chain integrity violation detected — predecessor hash link or post-cutover hash scheme is invalid.
+                  </div>
+                )}
+                {rowStatus === 'unclassifiable' && (
+                  <div className="mt-2 flex items-center gap-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    Unclassifiable entry — stored hash matches neither the canonical nor the legacy formula.
                   </div>
                 )}
               </div>
@@ -362,21 +431,53 @@ export function AuditLogPage() {
   );
 
   const totalPages = Math.ceil((logData?.count ?? 0) / PAGE_SIZE);
-  const tamperCount = showVerify && !verificationUnavailable
-    ? (visibleChainData ?? []).filter((r) => !r.chain_valid).length
-    : 0;
+  const verificationCounts = useMemo(() => {
+    const counts = {
+      canonicalVerified: 0,
+      legacyVerified: 0,
+      invalid: 0,
+      unclassifiable: 0,
+    };
+    if (!showVerify || verificationUnavailable || !visibleChainData) return counts;
+    for (const r of visibleChainData) {
+      const s = getRowVerificationStatus(r);
+      if (s === 'canonical_verified') counts.canonicalVerified += 1;
+      else if (s === 'legacy_verified') counts.legacyVerified += 1;
+      else if (s === 'unclassifiable') counts.unclassifiable += 1;
+      else counts.invalid += 1;
+    }
+    return counts;
+  }, [showVerify, verificationUnavailable, visibleChainData]);
+
+  const tamperCount = verificationCounts.invalid + verificationCounts.unclassifiable;
+  const verifiedTotalCount = verificationCounts.canonicalVerified + verificationCounts.legacyVerified;
 
   // Push notifications only for a completed verifier result. A verifier error
-  // is not evidence that the chain is intact or tampered with.
+  // is not evidence that the chain is intact or tampered with, and historical
+  // legacy rows must not emit a blanket "all entries canonical" success notice.
   useEffect(() => {
     if (!showVerify || verificationUnavailable || !chainData || !businessId) return;
 
     if (tamperCount > 0) {
       pushAuditChainWarning(tamperCount, businessId);
-    } else if (chainData.length > 0) {
+    } else if (verificationCounts.legacyVerified > 0) {
+      pushAuditLegacyNotice(
+        verificationCounts.canonicalVerified,
+        verificationCounts.legacyVerified,
+        businessId,
+      );
+    } else if (verificationCounts.canonicalVerified > 0) {
       pushAuditVerified(businessId);
     }
-  }, [businessId, chainData, tamperCount, showVerify, verificationUnavailable]);
+  }, [
+    businessId,
+    chainData,
+    tamperCount,
+    verificationCounts.canonicalVerified,
+    verificationCounts.legacyVerified,
+    showVerify,
+    verificationUnavailable,
+  ]);
 
   // ── PDF Export (Signed for auditors) ─────────────────────────
   // What the export actually covers, in the words the file will use. Stated on
@@ -452,12 +553,19 @@ export function AuditLogPage() {
     doc.head.appendChild(style);
 
     const bodyHTML = `
-      <h1>Ledgr Audit Log — Signed Export</h1>
+      <h1>Ledgr Audit Log — Verified Export</h1>
       <div class="meta">
         Business: ${esc(currentBusiness?.business?.name) || '—'}<br>
         Generated: ${esc(new Date().toISOString())}<br>
         Filters: ${esc(describeFilters())}<br>
         <strong>Entries: ${exp.matches}</strong> (every matching row; id ${exp.firstId ?? '—'}–${exp.lastId ?? '—'})<br>
+        Verification scope: ${
+          verificationUnavailable
+            ? 'UNAVAILABLE (verifier error — no integrity conclusion)'
+            : showVerify && visibleChainData
+              ? `Canonical verified: ${verificationCounts.canonicalVerified} · Legacy verified: ${verificationCounts.legacyVerified} · Invalid: ${verificationCounts.invalid} · Unclassifiable: ${verificationCounts.unclassifiable}`
+              : 'NOT RUN (enable Verify Chain before export to include row-level verification outcomes)'
+        }<br>
         Export checksum (SHA-256 over all ${exp.matches} rows): <span class="hash">${esc(exp.contentSha256)}</span>
       </div>
       <table>
@@ -470,9 +578,23 @@ export function AuditLogPage() {
         <tbody>
           ${exp.rows.map(e => {
             const chain = chainMap.get(e.id as unknown as number);
+            const rowStatus = getRowVerificationStatus(chain);
             const status = verificationUnavailable
               ? 'UNAVAILABLE'
-              : chain ? (chain.chain_valid ? 'VALID' : 'TAMPERED') : '—';
+              : rowStatus === 'canonical_verified'
+                ? 'CANONICAL VERIFIED'
+                : rowStatus === 'legacy_verified'
+                  ? 'LEGACY VERIFIED'
+                  : rowStatus === 'invalid'
+                    ? 'INVALID'
+                    : rowStatus === 'unclassifiable'
+                      ? 'UNCLASSIFIABLE'
+                      : 'NOT VERIFIED';
+            const cssClass = rowStatus === 'canonical_verified'
+              ? 'valid'
+              : rowStatus === 'invalid' || rowStatus === 'unclassifiable'
+                ? 'tampered'
+                : '';
             return `
               <tr>
                 <td>${esc(fmtDate(e.occurred_at))}</td>
@@ -480,15 +602,15 @@ export function AuditLogPage() {
                 <td>${esc(e.event_type)}</td>
                 <td>${esc(e.user_email) || esc(e.user_id?.slice(0,8)) || '—'}</td>
                 <td class="hash">${esc(e.entry_hash) || '—'}</td>
-                <td class="${status === 'VALID' ? 'valid' : status === 'TAMPERED' ? 'tampered' : ''}">${esc(status)}</td>
+                <td class="${cssClass}">${esc(status)}</td>
               </tr>`;
           }).join('')}
         </tbody>
       </table>
       <div class="footer">
-        <strong>Digital Signature (SHA-256 of export):</strong><br>
-        <span class="hash">${Array.from(crypto.getRandomValues(new Uint8Array(32))).map(b => b.toString(16).padStart(2,'0')).join('')}</span><br><br>
-        This document is an immutable export of the append-only audit_log table. Any modification to the source data would break the hash chain shown above.
+        <strong>Export Content Checksum (SHA-256):</strong><br>
+        <span class="hash">${esc(exp.contentSha256)}</span><br><br>
+        Append-only export from audit_log. Post-cutover entries follow one canonical business-wide chain; pre-cutover legacy entries and historical chain anomalies are preserved unmodified and reported explicitly as LEGACY VERIFIED, INVALID, or UNCLASSIFIABLE rather than rewritten or suppressed.
       </div>
     `;
     doc.body.innerHTML = bodyHTML;
@@ -525,7 +647,16 @@ export function AuditLogPage() {
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     }
     setExporting(null);
-  }, [currentBusiness, showVerify, tamperCount, chainMap, verificationUnavailable, fetchExport, describeFilters]);
+  }, [
+    currentBusiness,
+    showVerify,
+    visibleChainData,
+    verificationCounts,
+    chainMap,
+    verificationUnavailable,
+    fetchExport,
+    describeFilters,
+  ]);
 
   // ── CSV Export ────────────────────────────────────────────────
   const handleExportCSV = useCallback(async () => {
@@ -571,7 +702,12 @@ export function AuditLogPage() {
 
     // The provenance block. A CSV cannot carry a header, so the facts that make
     // the file auditable go in the first rows: what was filtered, how many rows
-    // the server says match, and the checksum over all of them.
+    // the server says match, verification state/counts, and the checksum over all of them.
+    const verificationState = verificationUnavailable
+      ? 'unavailable'
+      : showVerify && visibleChainData
+        ? 'verified'
+        : 'not_run';
     const meta = [
       `"# Ledgr audit log export"`,
       `"# generated",${JSON.stringify(new Date().toISOString())}`,
@@ -579,6 +715,13 @@ export function AuditLogPage() {
       `"# entries",${JSON.stringify(String(exp.matches))}`,
       `"# first_id",${JSON.stringify(String(exp.firstId ?? ''))}`,
       `"# last_id",${JSON.stringify(String(exp.lastId ?? ''))}`,
+      `"# verification_state",${JSON.stringify(verificationState)}`,
+      ...(verificationState === 'verified' ? [
+        `"# canonical_verified",${JSON.stringify(String(verificationCounts.canonicalVerified))}`,
+        `"# legacy_verified",${JSON.stringify(String(verificationCounts.legacyVerified))}`,
+        `"# invalid",${JSON.stringify(String(verificationCounts.invalid))}`,
+        `"# unclassifiable",${JSON.stringify(String(verificationCounts.unclassifiable))}`,
+      ] : []),
       `"# checksum_sha256",${JSON.stringify(exp.contentSha256)}`,
       `"# checksum_covers",${JSON.stringify(headers.join(','))}`,
     ];
@@ -592,7 +735,14 @@ export function AuditLogPage() {
     a.click();
     URL.revokeObjectURL(url);
     setExporting(null);
-  }, [fetchExport, describeFilters]);
+  }, [
+    fetchExport,
+    describeFilters,
+    verificationUnavailable,
+    showVerify,
+    visibleChainData,
+    verificationCounts,
+  ]);
 
 
   if (!businessId) {
@@ -678,7 +828,7 @@ export function AuditLogPage() {
           </div>
         )}
 
-        {/* Tamper alert */}
+        {/* Tamper / unclassifiable alert */}
         {showVerify && !verificationUnavailable && tamperCount > 0 && (
           <div className="flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-5 py-4">
             <AlertTriangle className="h-5 w-5 shrink-0 text-red-500" />
@@ -687,18 +837,33 @@ export function AuditLogPage() {
                 {tamperCount} integrity violation{tamperCount !== 1 ? 's' : ''} detected
               </p>
               <p className="text-xs text-red-700">
-                Hash chain is broken. Entries marked in red may have been tampered with. Contact your system administrator immediately.
+                {verificationCounts.canonicalVerified} canonical verified · {verificationCounts.legacyVerified} legacy verified · {verificationCounts.invalid} invalid · {verificationCounts.unclassifiable} unclassifiable. Invalid or unclassifiable entries are preserved for inspection and never rewritten.
               </p>
             </div>
           </div>
         )}
 
-        {/* Chain OK banner */}
-        {showVerify && !chainLoading && !verificationUnavailable && tamperCount === 0 && (chainData?.length ?? 0) > 0 && (
+        {/* Legacy pre-cutover notice (no invalid/unclassifiable rows, but legacy scheme present) */}
+        {showVerify && !chainLoading && !verificationUnavailable && tamperCount === 0 && verificationCounts.legacyVerified > 0 && (
+          <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3">
+            <Clock className="h-5 w-5 shrink-0 text-amber-600" />
+            <div>
+              <p className="text-sm font-semibold text-amber-900">
+                Chain includes legacy pre-cutover entries ({verificationCounts.canonicalVerified} canonical verified, {verificationCounts.legacyVerified} legacy verified, 0 invalid, 0 unclassifiable)
+              </p>
+              <p className="text-xs text-amber-800">
+                Pre-cutover rows were written under the historical per-resource hash scheme and are verified against that scheme without rewriting history.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Pure canonical chain OK banner */}
+        {showVerify && !chainLoading && !verificationUnavailable && tamperCount === 0 && verificationCounts.legacyVerified === 0 && verificationCounts.canonicalVerified > 0 && (
           <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3">
             <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-500" />
             <p className="text-sm font-semibold text-emerald-800">
-              Hash chain verified — {chainData?.length} entries, all intact.
+              Canonical hash chain verified — {verificationCounts.canonicalVerified} entries verified, 0 legacy, 0 invalid, 0 unclassifiable.
             </p>
           </div>
         )}
@@ -821,10 +986,26 @@ export function AuditLogPage() {
         {/* Summary stats */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
-            { label: 'Total Entries', value: logData?.count ?? '—', icon: FileText, color: 'text-gray-900' },
-            { label: 'Shown',         value: logData?.data.length ?? '—', icon: Eye, color: 'text-brand-700' },
-            { label: 'Verified',      value: showVerify ? (verificationUnavailable ? 'unavailable' : (chainData?.length ?? '—')) : '—', icon: CheckCircle2, color: verificationUnavailable ? 'text-amber-700' : 'text-emerald-700' },
-            { label: 'Violations',    value: showVerify ? (verificationUnavailable ? 'unavailable' : tamperCount) : '—', icon: AlertTriangle, color: verificationUnavailable ? 'text-amber-700' : tamperCount > 0 ? 'text-red-600' : 'text-gray-400' },
+            { label: 'Total Entries', value: logData?.count ?? '—', sub: null, icon: FileText, color: 'text-gray-900' },
+            { label: 'Shown',         value: logData?.data.length ?? '—', sub: null, icon: Eye, color: 'text-brand-700' },
+            {
+              label: 'Verified',
+              value: showVerify ? (verificationUnavailable ? 'unavailable' : verifiedTotalCount) : '—',
+              sub: showVerify && !verificationUnavailable && visibleChainData
+                ? `${verificationCounts.canonicalVerified} canonical · ${verificationCounts.legacyVerified} legacy`
+                : null,
+              icon: CheckCircle2,
+              color: verificationUnavailable ? 'text-amber-700' : 'text-emerald-700',
+            },
+            {
+              label: 'Violations',
+              value: showVerify ? (verificationUnavailable ? 'unavailable' : tamperCount) : '—',
+              sub: showVerify && !verificationUnavailable && visibleChainData
+                ? `${verificationCounts.invalid} invalid · ${verificationCounts.unclassifiable} unclassifiable`
+                : null,
+              icon: AlertTriangle,
+              color: verificationUnavailable ? 'text-amber-700' : tamperCount > 0 ? 'text-red-600' : 'text-gray-400',
+            },
           ].map((stat) => {
             const Icon = stat.icon;
             return (
@@ -834,6 +1015,7 @@ export function AuditLogPage() {
                   <p className="text-xs text-gray-500">{stat.label}</p>
                 </div>
                 <p className={cls('mt-1 text-xl font-bold', stat.color)}>{stat.value}</p>
+                {stat.sub && <p className="mt-0.5 text-[11px] text-gray-500">{stat.sub}</p>}
               </div>
             );
           })}
@@ -926,9 +1108,8 @@ export function AuditLogPage() {
             <div className="text-xs text-gray-500">
               <span className="font-semibold text-gray-700">IFRS Compliance: </span>
               This audit log is append-only and immutable at the database level via trigger enforcement.
-              Each entry is SHA-256 hash-chained to the previous entry — any tampering breaks the chain and is immediately detectable.
-              The log captures all INSERT, UPDATE, and DELETE operations on financial tables including journal entries, invoices, expenses, and payroll.
-              Export as CSV for external auditors or regulators.
+              Post-cutover entries follow one canonical business-wide SHA-256 hash chain; pre-cutover legacy entries and any historical anomalies are verified and reported distinctly (canonical verified, legacy verified, invalid, or unclassifiable) without rewriting history.
+              Export as CSV or PDF for external auditors or regulators.
             </div>
           </div>
         </div>
