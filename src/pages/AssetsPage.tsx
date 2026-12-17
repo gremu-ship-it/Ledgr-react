@@ -12,8 +12,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { resolveBranchScope } from '@/lib/branch/branchScope';
 import { repos } from '@/lib/repositories';
 import { ImportTemplateMenu } from '@/components/data/ImportTemplateMenu';
-import { CsvImportModal } from '@/components/common/CsvImportModal';
-import { importValidatedRows } from '@/services/nativeCsvImportService';
+import { ImportFixedAssetsModal } from '@/components/assets/ImportFixedAssetsModal';
 import { createLogger } from '@/lib/logger';
 import {
   isAssetDepreciable,
@@ -69,7 +68,6 @@ function formatCapitalisationWarning(error: unknown): string {
   return 'Could not post the capitalisation journal.';
 }
 import type { Row, InsertDto, DepreciationMethod, AssetStatus } from '@/dal/types/database';
-import type { Database } from '@/dal/types/database.generated';
 import {
   postAssetDepreciation, disposeAsset,
   syncAssetCapitalisation, backfillAssetCapitalisation,
@@ -1503,6 +1501,7 @@ function AssetRegisterTab({
   role,
   membershipBranchId,
   onNavigateToCategories,
+  onOpenImport,
 }: {
   businessId: string;
   userId: string;
@@ -1511,6 +1510,7 @@ function AssetRegisterTab({
   role: string | null | undefined;
   membershipBranchId: string | null | undefined;
   onNavigateToCategories: () => void;
+  onOpenImport: () => void;
 }) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
@@ -1599,74 +1599,13 @@ function AssetRegisterTab({
             className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
             <PlayCircle className="h-4 w-4" />Run Depreciation
           </button>
-          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
-            <input
-              type="file"
-              accept=".csv"
-              className="hidden"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                const text = await file.text();
-                const lines = text.trim().split(/\r?\n/);
-                const headers = lines[0].toLowerCase().split(',').map(h => h.trim());
-                const idx = (name: string) => headers.indexOf(name);
-
-                const categoryById = new Map(categories.map(c => [c.id, c]));
-                const categoryByName = new Map(categories.map(c => [c.name.trim().toLowerCase(), c]));
-
-                for (let i = 1; i < lines.length; i++) {
-                  const cols = lines[i].split(',').map(c => c.trim());
-                  if (!cols[idx('asset_number')]) continue;
-
-                  try {
-                    const rawCategoryId = cols[idx('category_id')] || cols[idx('category')] || '';
-                    let resolvedCategory: Row<'asset_categories'> | undefined;
-                    if (rawCategoryId) {
-                      resolvedCategory = categoryById.get(rawCategoryId) ?? categoryByName.get(rawCategoryId.toLowerCase());
-                    }
-
-                    const acquisitionCost = parseFloat(cols[idx('acquisition_cost')] || '0') || 0;
-                    const residualValue = parseFloat(cols[idx('residual_value')] || '0') || 0;
-                    const accumulatedDep = parseFloat(cols[idx('accumulated_depreciation')] || '0') || 0;
-                    const isDepreciable = resolvedCategory ? isAssetDepreciable({}, resolvedCategory) : true;
-
-                    await repos.asset['client'].from('fixed_assets').insert({
-                      business_id: businessId,
-                      asset_number: cols[idx('asset_number')],
-                      name: cols[idx('name')] || 'Imported Asset',
-                      category_id: resolvedCategory?.id ?? (rawCategoryId || null),
-                      acquisition_date: cols[idx('acquisition_date')] || today(),
-                      acquisition_cost: acquisitionCost,
-                      residual_value: residualValue,
-                      depreciation_method: (cols[idx('depreciation_method')] || resolvedCategory?.depreciation_method || 'straight_line') as Database['public']['Enums']['depreciation_method'],
-                      useful_life_years: parseInt(cols[idx('useful_life_years')] || String(resolvedCategory?.useful_life_years ?? '5')),
-                      depreciation_start_date: cols[idx('depreciation_start_date')] || cols[idx('acquisition_date')] || today(),
-                      accumulated_depreciation: accumulatedDep,
-                      // net_book_value is GENERATED ALWAYS in production
-                      // (acquisition_cost - accumulated_depreciation), so
-                      // sending it raises 428C9 and the whole row is rejected.
-                      is_depreciable: isDepreciable,
-                      status: 'active',
-                      is_active: true,
-                      asset_account_id: resolvedCategory?.asset_account_id ?? null,
-                      accumulated_dep_account_id: isDepreciable ? resolvedCategory?.accumulated_dep_account_id ?? null : null,
-                      dep_expense_account_id: isDepreciable ? resolvedCategory?.dep_expense_account_id ?? null : null,
-                      location: cols[idx('location')] || null,
-                      serial_number: cols[idx('serial_number')] || null,
-                      notes: cols[idx('notes')] || null,
-                    } as never);
-                  } catch (err) {
-                    log.error('CSV import row failed', err as Error);
-                  }
-                }
-                queryClient.invalidateQueries({ queryKey: ['assets'] });
-                queryClient.invalidateQueries({ queryKey: ['sofp'] });
-                e.target.value = '';
-              }}
-            />
-            <span>Import CSV</span>
-          </label>
+          <button
+            type="button"
+            onClick={onOpenImport}
+            className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+          >
+            <Upload className="h-4 w-4" />Import CSV
+          </button>
           <button onClick={() => { setEditing(undefined); setShowModal(true); }}
             className="flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600 transition-colors">
             <Plus className="h-4 w-4" />Add Asset
@@ -2050,7 +1989,6 @@ export function AssetsPage() {
   const userId = useAppStore((s) => s.currentUser?.id);
   const { canWrite, canDelete } = usePermissions();
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const [tab, setTab] = useState<'register' | 'categories'>('register');
   const [isCsvImportOpen, setIsCsvImportOpen] = useState(false);
 
@@ -2107,20 +2045,18 @@ export function AssetsPage() {
           role={currentBusiness.role}
           membershipBranchId={currentBusiness.branch_id}
           onNavigateToCategories={() => setTab('categories')}
+          onOpenImport={() => setIsCsvImportOpen(true)}
         />
       )}
       {tab === 'categories' && <CategoriesTab businessId={businessId} canWrite={canWrite} />}
 
-      <CsvImportModal
+      <ImportFixedAssetsModal
         isOpen={isCsvImportOpen}
         onClose={() => setIsCsvImportOpen(false)}
-        entityType="fixed_assets"
-        title={t('csvImport.modalTitle', { entity: t('csvImport.entityFixedAssets') })}
-        onImport={async (rows) => {
-          await importValidatedRows(businessId, 'fixed_assets', rows);
-          await queryClient.invalidateQueries({ queryKey: ['assets', businessId] });
-          await queryClient.invalidateQueries({ queryKey: ['asset_categories', businessId] });
-        }}
+        businessId={businessId}
+        canWrite={canWrite}
+        role={currentBusiness.role}
+        membershipBranchId={currentBusiness.branch_id}
       />
     </div>
   );

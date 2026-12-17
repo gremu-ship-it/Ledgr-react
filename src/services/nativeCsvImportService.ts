@@ -8,6 +8,8 @@
 import { supabase } from '@/lib/supabase';
 import type { InsertDto, UpdateDto } from '@/dal/types/database';
 import type { EntityImportType } from '@/lib/csv/nativeCsvParser';
+import type { FixedAssetRpcRow } from '@/lib/csv/fixedAssetImport';
+import { submitFixedAssetImport } from '@/services/fixedAssetImportService';
 
 type ValidRow = Record<string, unknown>;
 
@@ -113,90 +115,38 @@ async function importProducts(businessId: string, rows: ValidRow[]): Promise<num
   return rows.filter((row) => Boolean(text(row.name))).length;
 }
 
-async function resolveAssetCategoryId(
-  businessId: string,
-  requestedCategory: string | null,
-): Promise<string> {
-  const { data: categories, error } = await supabase
-    .from('asset_categories')
-    .select('id, name')
-    .eq('business_id', businessId)
-    .eq('is_active', true);
-  assertNoError(error);
-
-  const byName = new Map(
-    (categories ?? []).map((category) => [category.name.trim().toLowerCase(), category.id]),
-  );
-  const match = requestedCategory ? byName.get(requestedCategory.toLowerCase()) : undefined;
-  if (match) return match;
-  if (categories && categories.length > 0) return categories[0].id;
-
-  // A fresh business may not have a category yet; fixed_assets.category_id is
-  // required, so create the minimal non-depreciable bucket once.
-  const { data: created, error: createError } = await supabase
-    .from('asset_categories')
-    .insert({
-      business_id: businessId,
-      name: 'Imported',
-      is_active: true,
-      is_depreciable: false,
-      depreciation_method: 'straight_line',
-      useful_life_years: 5,
-      residual_percent: 0,
-    })
-    .select('id')
-    .single();
-  assertNoError(createError);
-  if (!created) throw new Error('Could not create an asset category for the import.');
-  return created.id;
-}
-
 async function importFixedAssets(businessId: string, rows: ValidRow[]): Promise<number> {
-  const categoryIds = new Map<string, string>();
-  const inserts: InsertDto<'fixed_assets'>[] = [];
-  const today = new Date().toISOString().slice(0, 10);
+  // Delegate straight to the single authoritative, strictly atomic RPC.
+  // Never invents categories, guesses dates, generates timestamp asset numbers,
+  // truncates amounts, or writes directly to public.fixed_assets.
+  const rpcRows: FixedAssetRpcRow[] = rows.map((row, index) => ({
+    row_number:
+      typeof row.row_number === 'number' && Number.isInteger(row.row_number) && row.row_number > 0
+        ? row.row_number
+        : index + 2,
+    asset_number: text(row.asset_number) ?? '',
+    name: text(row.name) ?? '',
+    category: text(row.category) ?? '',
+    branch: text(row.branch) ?? '',
+    acquisition_date: text(row.acquisition_date) ?? '',
+    acquisition_cost: text(row.acquisition_cost) ?? '',
+    residual_value: text(row.residual_value) ?? '',
+    useful_life_years: text(row.useful_life_years) ?? '',
+    depreciation_method: text(row.depreciation_method) ?? '',
+    accumulated_depreciation: text(row.accumulated_depreciation) ?? '',
+    location: text(row.location) ?? '',
+    serial_number: text(row.serial_number) ?? '',
+  }));
 
-  for (const row of rows) {
-    const name = text(row.name);
-    if (!name) continue;
-    const categoryName = text(row.category);
-    if (!categoryIds.has(categoryName ?? '__default__')) {
-      categoryIds.set(
-        categoryName ?? '__default__',
-        await resolveAssetCategoryId(businessId, categoryName),
-      );
-    }
-
-    const method = String(row.depreciation_method ?? 'straight_line');
-    const depreciationMethod = (method === 'reducing_balance' || method === 'declining_balance'
-      ? 'reducing_balance'
-      : method === 'units_of_production' || method === 'sum_of_years_digits'
-        ? method
-        : 'straight_line') as InsertDto<'fixed_assets'>['depreciation_method'];
-    const acquisitionDate = text(row.purchase_date) ?? today;
-
-    inserts.push({
-      business_id: businessId,
-      asset_number: text(row.asset_code) ?? `FA-${Date.now().toString().slice(-4)}`,
-      name,
-      category_id: categoryIds.get(categoryName ?? '__default__')!,
-      acquisition_date: acquisitionDate,
-      acquisition_cost: number(row.purchase_cost),
-      depreciation_start_date: acquisitionDate,
-      depreciation_method: depreciationMethod,
-      useful_life_years: number(row.useful_life_years, 5),
-      residual_value: number(row.salvage_value),
-      accumulated_depreciation: 0,
-      status: 'active',
-      is_active: true,
-      is_depreciable: false,
-    });
+  const result = await submitFixedAssetImport(businessId, rpcRows);
+  if (result.status === 'imported') {
+    return result.success;
   }
-
-  if (inserts.length === 0) return 0;
-  const { error } = await supabase.from('fixed_assets').insert(inserts);
-  assertNoError(error);
-  return inserts.length;
+  throw new Error(
+    result.uncertainMessage ??
+      result.errors[0]?.message ??
+      'Fixed-asset import failed. No assets were imported.',
+  );
 }
 
 async function importContacts(businessId: string, rows: ValidRow[]): Promise<number> {

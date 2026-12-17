@@ -76,27 +76,65 @@ describe('validateAndMapCsvRows', () => {
     expect(result.invalidRows[1].errors).toEqual(['Missing SKU']);
   });
 
-  it('maps fixed asset rows and rejects zero or invalid purchase costs', () => {
+  it('maps fixed asset rows using canonical template headers, preserves comma-formatted MWK, and never fabricates defaults', () => {
     const result = validateAndMapCsvRows(
-      ['asset_name', 'asset_code', 'purchase_cost', 'purchase_date', 'useful_life', 'salvage_value'],
       [
-        ['Delivery van', 'FA-001', '15000000', '2025-04-01', '5', '1000000'],
-        ['Invalid cost', 'FA-002', '0', '2025-04-01', '5', '0'],
+        'asset_number',
+        'name',
+        'category',
+        'branch',
+        'acquisition_date',
+        'acquisition_cost',
+        'residual_value',
+        'useful_life_years',
+        'depreciation_method',
+        'accumulated_depreciation',
+        'location',
+        'serial_number',
+      ],
+      [
+        [
+          'FA-001',
+          'Delivery van',
+          'Motor Vehicles',
+          'Head Office',
+          '2025-04-01',
+          '15,000,000.50',
+          '1,000,000',
+          '5',
+          'straight_line',
+          '500,000',
+          'Yard A',
+          'VIN-1',
+        ],
+        ['FA-002', 'Zero cost', 'Motor Vehicles', '', '2025-04-01', '0', '0', '5', 'straight_line', '0', '', ''],
+        ['', 'Missing required fields', '', '', '', '1,23', '', '3.5', 'bogus', '', '', ''],
       ],
       'fixed_assets',
     );
 
+    expect(result.validRows).toHaveLength(1);
     expect(result.validRows[0]).toMatchObject({
+      asset_number: 'FA-001',
       name: 'Delivery van',
-      asset_code: 'FA-001',
-      purchase_cost: 15000000,
-      purchase_date: '2025-04-01',
-      useful_life_years: 5,
-      salvage_value: 1000000,
+      category: 'Motor Vehicles',
+      branch: 'Head Office',
+      acquisition_date: '2025-04-01',
+      acquisition_cost: '15000000.50',
+      residual_value: '1000000',
+      useful_life_years: '5',
       depreciation_method: 'straight_line',
+      accumulated_depreciation: '500000',
+      location: 'Yard A',
+      serial_number: 'VIN-1',
     });
+    expect(result.invalidRows).toHaveLength(2);
     expect(result.invalidRows[0].rowNumber).toBe(3);
-    expect(result.invalidRows[0].errors).toEqual(['Invalid purchase cost']);
+    expect(result.invalidRows[0].errors[0]).toContain('Invalid acquisition cost');
+    expect(result.invalidRows[1].rowNumber).toBe(4);
+    expect(result.invalidRows[1].errors).toContain('Asset number is required.');
+    expect(result.invalidRows[1].errors).toContain('Category is required.');
+    expect(result.invalidRows[1].errors).toContain('Acquisition date is required (use YYYY-MM-DD).');
   });
 
   it('maps contacts with aliases and falls back invalid types to customer', () => {

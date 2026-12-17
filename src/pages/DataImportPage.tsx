@@ -7,8 +7,10 @@ import {
   CreditCard, FileSpreadsheet, Sparkles, Info
 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
+import { usePermissions } from '@/hooks/usePermissions';
 import { repos } from '@/lib/repositories';
 import { invalidateProductCaches } from '@/lib/products/productQueryKeys';
+import { FixedAssetImportWorkflow } from '@/components/assets/ImportFixedAssetsModal';
 import {
   IMPORT_TEMPLATES,
   parseCSVFile,
@@ -175,6 +177,7 @@ function FileDropZone({ onFile, accept = '.csv', isLoading }: {
 export function DataImportPage() {
   const currentBusiness = useAppStore(s => s.currentBusiness);
   const businessId = currentBusiness?.business?.id;
+  const { canWrite } = usePermissions();
   const queryClient = useQueryClient();
 
   // Check if this is a new business onboarding flow
@@ -429,8 +432,43 @@ export function DataImportPage() {
         </div>
       )}
 
+      {/* Unified Fixed Assets workflow (/import, /data-import, /onboarding/import) */}
+      {step !== 'select' && selectedEntity === 'fixed_assets' && (
+        <div className="mx-auto max-w-4xl rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+          <div className="mb-4 flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+              <Landmark className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-semibold text-gray-900">Fixed Assets</h2>
+              <p className="text-xs text-gray-500">
+                Import fixed asset register (strict all-or-nothing batch)
+              </p>
+            </div>
+          </div>
+          <FixedAssetImportWorkflow
+            businessId={businessId}
+            canWrite={canWrite}
+            role={currentBusiness?.role}
+            membershipBranchId={currentBusiness?.branch_id}
+            onBack={() => {
+              setStep('select');
+              setSelectedEntity(null);
+              setFile(null);
+              setPreview(null);
+              setImportResult(null);
+              setError(null);
+            }}
+            onViewRegister={() => {
+              window.location.href = '/assets';
+            }}
+            inputId="data-import-page-fixed-asset-csv-file"
+          />
+        </div>
+      )}
+
       {/* Step: Upload */}
-      {step === 'upload' && template && (
+      {step === 'upload' && template && selectedEntity !== 'fixed_assets' && (
         <div className="mx-auto max-w-2xl">
           <button
             onClick={() => setStep('select')}
@@ -538,7 +576,7 @@ export function DataImportPage() {
       )}
 
       {/* Step: Preview */}
-      {step === 'preview' && preview && template && (
+      {step === 'preview' && preview && template && selectedEntity !== 'fixed_assets' && (
         <div className="space-y-6">
           <button
             onClick={() => setStep('upload')}
@@ -650,7 +688,7 @@ export function DataImportPage() {
       )}
 
       {/* Step: Importing */}
-      {step === 'importing' && (
+      {step === 'importing' && selectedEntity !== 'fixed_assets' && (
         <div className="mx-auto max-w-lg rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50">
             <div className="h-6 w-6 animate-spin rounded-full border-2 border-brand-500 border-t-transparent" />
@@ -662,7 +700,7 @@ export function DataImportPage() {
       )}
 
       {/* Step: Result */}
-      {step === 'result' && importResult && (
+      {step === 'result' && importResult && selectedEntity !== 'fixed_assets' && (
         <div className="mx-auto max-w-lg">
           <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
             <div className="text-center">
@@ -723,7 +761,6 @@ export function DataImportPage() {
                     if (selectedEntity === 'chart_of_accounts') window.location.href = '/accounts';
                     else if (selectedEntity === 'contacts') window.location.href = '/contacts';
                     else if (selectedEntity === 'products') window.location.href = '/products';
-                    else if (selectedEntity === 'fixed_assets') window.location.href = '/assets';
                     else window.location.href = '/dashboard';
                   }}
                   className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600"
