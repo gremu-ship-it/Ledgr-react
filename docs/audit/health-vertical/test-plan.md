@@ -37,7 +37,7 @@
 8. **WP-13 (`MON-01` / `RECON-01` ONLY):** Minor-unit (or DB `numeric`) + largest-remainder allocation for `calculateSplitBill`, `applyCopayCap`, `calculateDoctorCommission`, backed by randomized property tests.
 9. **WP-15 (`DEF-03` — P0, Decision-Gated):** Full `branch_id` multi-site isolation across healthcare schema/services/UI.
 10. **WP-19a (Agent) & WP-19b (Ops) + Cloud Gate:** Idempotent `DO`-block `supabase_realtime` publication migration (`DEF-18a`) + `DEF-19` tax review (`WP-19a`); staging `realtime` recovery (`DEF-18b`) + SMTP configured & live-tested on **both staging and prod** + canonical `site_url` (`WP-19b`); staging `migration repair`, 8 Edge Functions, GoTrue, Realtime WS, and staging smoke once `authorization.md` is provided.
-11. **WP-20 (Post-Promotion Cleanup):** Remove temporary `isRpcMissingError` legacy non-atomic client fallback in `src/services/inpatientService.ts` (`DEF-04d`) after `20270118000000` is promoted and 72h hypercare completes.
+11. **WP-20 (Post-Promotion Cleanup):** PR #467 removes the `isRpcMissingError` legacy non-atomic ADT fallback (`DEF-04d`); verify the required RPCs and grants before deploying, and complete 72h hypercare separately.
 
 ---
 
