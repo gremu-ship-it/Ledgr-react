@@ -258,6 +258,10 @@ describe('manufacturing foundation migration contract', () => {
       '20270306000000',
       // B-15: expose the six command gate refusals as operator messages.
       '20270307000000',
+      // Correct reserve_next_document_number's 20270223000000 STABLE declaration;
+      // the forward ALTER restores VOLATILE so counter writes are not routed
+      // through a read-only PostgREST transaction (SQLSTATE 25006).
+      '20270308000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);
