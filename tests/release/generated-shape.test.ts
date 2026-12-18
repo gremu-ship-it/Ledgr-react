@@ -32,7 +32,7 @@
  * rather than by the command.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect } from 'vitest';
+import { afterAll, beforeAll, describe, expect, vi } from 'vitest';
 import { evidenceSuite } from './evidence';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore — ESM harness helper
@@ -313,6 +313,75 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
     expect(Number(after.amount_paid)).toBe(100);
     expect(Number(after.amount_due)).toBe(0);        // generated
     expect(after.status).toBe('paid');
+  });
+
+  test(meta('GENERATED-SHAPE.INSURANCE-FALLBACK',
+    'The insurance service missing-RPC fallback sends its actual update to a generated amount_due column, producing correct partial and paid balances',
+    'real disposable PostgreSQL17 generated invoice shape; actual insurance service with synthetic Supabase adapter; privileged fixture SQL, not PostgREST or RLS'), async () => {
+    let invoiceId = '';
+    const invoiceUpdates: Record<string, unknown>[] = [];
+    const fakeSupabase = {
+      rpc: async () => ({ data: null, error: { code: 'PGRST202', message: 'RPC unavailable' } }),
+      from: (table: string) => {
+        let operation = 'select';
+        let values: Record<string, unknown> = {};
+        const filters: Record<string, unknown> = {};
+        const resolve = async () => {
+          if (table === 'insurance_claims' && operation === 'select') {
+            return { data: { invoice_id: invoiceId, insurer_claim_amount: 90, status: 'submitted' }, error: null };
+          }
+          if (table === 'insurance_claims' && operation === 'update') return { data: null, error: null };
+          if (table === 'invoices' && operation === 'select') {
+            const row = await one('select id, total_amount, amount_paid, status from public.invoices where id=$1 and business_id=$2', [filters.id, filters.business_id]);
+            return { data: row, error: null };
+          }
+          if (table === 'invoices' && operation === 'update') {
+            invoiceUpdates.push(values);
+            const keys = Object.keys(values);
+            // Identifiers come from the service payload; reject anything unsafe.
+            if (keys.some((key) => !/^[a-z_]+$/.test(key))) throw new Error('Unsafe update column');
+            const assignments = keys.map((key, index) => `"${key}"=$${index + 1}`).join(', ');
+            await db.client.query(`update public.invoices set ${assignments} where id=$${keys.length + 1} and business_id=$${keys.length + 2}`,
+              [...keys.map((key) => values[key]), filters.id, filters.business_id]);
+            return { data: null, error: null };
+          }
+          throw new Error(`Unexpected synthetic request: ${table} ${operation}`);
+        };
+        const builder = {
+          select: () => builder,
+          update: (input: Record<string, unknown>) => { operation = 'update'; values = input; return builder; },
+          eq: (key: string, value: unknown) => { filters[key] = value; return builder; },
+          single: resolve,
+          then: (onFulfilled: (value: unknown) => unknown, onRejected: (reason: unknown) => unknown) =>
+            resolve().then(onFulfilled, onRejected),
+        };
+        return builder;
+      },
+    };
+    vi.doMock('@/lib/supabase', () => ({ supabase: fakeSupabase }));
+    try {
+      const { settleInsuranceClaim } = await import('../../src/services/insuranceService');
+      for (const [startingPaid, expectedPaid, expectedDue, expectedStatus] of [
+        [0, 90, 10, 'partially_paid'], [10, 100, 0, 'paid'],
+      ] as const) {
+        const invoice = await one(
+          `insert into public.invoices(business_id, invoice_number, invoice_type, status, contact_id,
+             issue_date, currency, exchange_rate, subtotal, discount_amount, discount_percent,
+             taxable_amount, vat_amount, wht_amount, total_amount, amount_paid, client_key)
+           values($1,$2,'invoice','sent',$3,current_date,'MWK',1,100,0,0,100,0,0,100,$4,gen_random_uuid()) returning id`,
+          [biz, `GEN-FALLBACK-${startingPaid}`, contact, startingPaid]);
+        invoiceId = invoice.id;
+        await settleInsuranceClaim(biz, randomUUID(), { settledAmount: 80, remittanceReference: 'TEST', disallowanceReason: 'tariff' });
+        const after = await one('select amount_paid, amount_due, status::text from public.invoices where id=$1', [invoiceId]);
+        expect(Number(after.amount_paid)).toBe(expectedPaid);
+        expect(Number(after.amount_due)).toBe(expectedDue);
+        expect(after.status).toBe(expectedStatus);
+      }
+      expect(invoiceUpdates).toHaveLength(2);
+      for (const update of invoiceUpdates) expect(update).not.toHaveProperty('amount_due');
+    } finally {
+      vi.doUnmock('@/lib/supabase');
+    }
   });
 
   test(meta('GENERATED-SHAPE.ASSIGNMENT-REJECTED',

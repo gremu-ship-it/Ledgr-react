@@ -921,7 +921,6 @@ export async function settleInsuranceClaim(
       );
       const nextDueMinor = Math.max(0, totalMinor - nextPaidMinor);
       const nextPaid = fromMinorUnits(nextPaidMinor);
-      const nextDue = fromMinorUnits(nextDueMinor);
       const nextStatus =
         nextDueMinor <= 0 && totalMinor > 0
           ? 'paid'
@@ -933,7 +932,6 @@ export async function settleInsuranceClaim(
         .from('invoices')
         .update({
           amount_paid: nextPaid,
-          amount_due: nextDue,
           status: nextStatus,
           updated_at: new Date().toISOString(),
         })
