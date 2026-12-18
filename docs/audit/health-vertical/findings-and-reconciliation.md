@@ -1,5 +1,7 @@
 # Health & Clinic Vertical — Detailed Findings & Worked Reconciliation
 
+> **WP-20 update:** PR #467 removes the legacy non-atomic ADT fallback from the proposed code. References below to the shim or WP-20 as pending are historical as of this document’s stated snapshot. Merge, deployment, target RPC/grant verification and operational hypercare are not certified by this note.
+
 **Branch / Commit:** `arena/0bc31ffb-ledgr-react` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5`  
 **Severity Rubric Applied:** **Patient Safety > Financial Integrity > Security/Privacy > Operational/Other**.
 

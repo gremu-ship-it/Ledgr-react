@@ -1,5 +1,7 @@
 # Health & Clinic Vertical — Master Defect Register (Locked SSOT v1.2)
 
+> **WP-20 update:** PR #467 removes the legacy non-atomic ADT fallback from the proposed code. References below to the shim or WP-20 as pending are historical as of this document’s stated snapshot. Merge, deployment, target RPC/grant verification and operational hypercare are not certified by this note.
+
 **Version:** `v1.2` (**LOCKED SSOT** — re-anchored to the release-qualification target)  
 **As-Of Branch:** `arena/863f6b60-ledgr-react` @ `7c6731d67296026b2bb4908defbe2ef90bf193fd` (HEAD of `main`, merge of PR #388). *Re-anchored from the original `arena/0bc31ffb-ledgr-react` @ `90dd633283a44efe7152c947f61d1cb9cdcaf7e5` after mechanical delta verification — see Changelog `v1.2` and `qualification/artifacts/17-delta-verification-verdict.md`.*  
 **Generated At:** `2026-12-04T07:11:16Z` (Authoritative `date -u` UTC clock). *Original `v1.1` generated `2026-12-03T13:55:00Z` (Live Gate v2 @ `f6b7d42`, Staging Cloud Inspection @ `1fcbbc3`, Production Read-Only Classification & Pre-Flight @ `2026-12-03` UTC).*  

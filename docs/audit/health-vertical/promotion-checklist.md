@@ -60,7 +60,7 @@
 
 > **MANDATORY DEPLOYMENT ORDER (`Migrations-Before-App`):**  
 > **Database migrations (`Step 2` / `Step 5a`) MUST be pushed and verified BEFORE deploying the new frontend bundle (`Step 5b`).**  
-> **Why (`ADT` & Claims RPCs):** The updated frontend calls `admit_patient_to_bed`, `transfer_patient_bed`, `discharge_patient` (`20270118000000`), `settle_insurance_claim` (`20270119000000`), and `WP-05`/`WP-08a` DB objects. `inpatientService.ts` temporarily retains the `isRpcMissingError` client-side shim **strictly** as a backwards-compatibility bridge during rollout; **it is NOT a runtime fallback for RPC errors** and will be deleted in **Post-Promotion Cleanup (`WP-20`)** once `20270118000000` is verified in production.
+> **Why (`ADT` & Claims RPCs):** The updated frontend calls `admit_patient_to_bed`, `transfer_patient_bed`, `discharge_patient` (`20270118000000`), `settle_insurance_claim` (`20270119000000`), and `WP-05`/`WP-08a` DB objects. PR #467 removes the legacy `isRpcMissingError` client-side ADT shim; these three RPCs are required and missing commands fail closed. Confirm the migrations and grants in each target environment before deploying that frontend. PR status, production readiness and 72-hour hypercare must be verified separately.
 
 - [ ] All remediation PRs (`WP-07` → `WP-08a` → `WP-05` → `WP-06` → `WP-14` → `WP-18` → `WP-12` → `WP-13` → `WP-15`) reviewed and green (`typecheck`, `lint`, `verify-excluded-audit-failures.mjs`, `npm run test`, `tests/release/healthcare-*.test.ts` on both shapes).
 - [ ] Single release tag created on `main` (`vYYYY.MM.DD-healthcare-r1`) after merge.
@@ -77,7 +77,7 @@
 | `20270115000000_fix_healthcare_sequence_rpc_auth.sql` | No (tightens auth) | None | **Compatible** for clinical staff; rejects `anon`/non-clinical callers. |
 | `20270116000000_harden_healthcare_rbac_accountant_auditor.sql` | No (tightens RLS) | None | **Tightening:** `accountant` writes & `auditor` PHI reads stay blocked (`42501`). |
 | `20270117000000_healthcare_appointment_and_visit_invoice_guards.sql` | Mixed | Pre-check prod for overlapping slots or duplicate active primary visit invoices | **Mostly compatible** (`23505`/`23P01` reject races). |
-| `20270118000000_fix_bed_allocation_uniqueness_and_atomic_adt_rpcs.sql` | Mixed | Pre-check prod for duplicate active `bed_allocations` | **Compatible** (ADT shim only temporary until `WP-20`). |
+| `20270118000000_fix_bed_allocation_uniqueness_and_atomic_adt_rpcs.sql` | Mixed | Pre-check prod for duplicate active `bed_allocations` | **Compatible** with older clients; the WP-20 frontend requires these ADT RPCs to be present. |
 | `20270119000000_insurance_claim_invoice_sync.sql` | Yes | Verify orphan `insurance_claims` have valid `business_id`/`invoice_id` | **Compatible**. |
 | `20270120000000_healthcare_triage_trigger_audit_and_force_rls.sql` | Yes | None (`FORCE RLS` + triage trigger + clinical audit triggers) | **Tightening:** non-`triage_write` vitals/stage updates blocked (`42501`). |
 | `20270121000000_healthcare_atomic_invoice_finalize_and_pay.sql` | Yes | None (adds `finalize_visit_invoice` & `finalize_and_pay_visit_invoice` RPCs) | **Compatible** (client retains fail-closed `isVisitInvoiceRpcMissingError` fallback until verified in prod). |
@@ -114,7 +114,7 @@
   - Any newly onboarded pilot clinic org(s).
 - [ ] **RPC & Runtime Error Dashboard (72h window):** `record_invoice_payment`, `dispense_prescription_item`, ADT RPCs (`admit`/`transfer`/`discharge`), `settle_insurance_claim`, sequence RPCs, `patient_visits` `triage_write` trigger (`WP-08a`), and SW/CacheStorage errors.
 - [ ] **Daily GL Tie-Outs (Day 1 / Day 2 / Day 3):** Trial Balance, Inventory vs GL `1141`, AR Subledger vs GL `1131`, Claims ↔ Invoices.
-- [ ] **Post-Promotion Cleanup (`WP-20`):** Once Step 6 completes cleanly with `20270118000000` live in production, open `WP-20` PR to **remove the temporary `isRpcMissingError` legacy non-atomic client fallback from `src/services/inpatientService.ts`**.
+- [ ] **Post-Promotion Cleanup (`WP-20`):** PR #467 removes the legacy non-atomic ADT fallback; confirm review, merge and deployment, verify target-environment RPCs and grants, and complete the 72-hour hypercare checks above. This checklist does not certify that those operational gates are complete.
 
 ---
 
