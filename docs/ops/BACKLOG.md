@@ -6,6 +6,22 @@ settle it. Newest first.
 
 ---
 
+## B-17 — Insurance settlement missing-RPC fallback is non-atomic
+
+**Status:** proposed · **Follows:** insurance generated-column fix, PR #466.
+
+For an invoice-linked claim, `settleInsuranceClaim` normally calls the atomic
+`settle_insurance_claim` RPC. If it considers the RPC missing, the legacy
+fallback posts any journal, updates the claim, and updates the invoice in
+separate requests. A later failure can leave a partial settlement; an invoice
+fetch failure is currently skipped. PR #466 stops the fallback assigning the
+production-generated `invoices.amount_due`, but does not make it atomic.
+Separately decide how to retire or replace this fallback and narrow its
+missing-RPC detection without losing retry safety; verify failure and retry
+behavior before changing it.
+
+---
+
 ## B-16 — Branch-bound `payroll_manager` branch filter dropdown on employee list
 
 **Status:** done · **Found:** 2026-12-15 · **Severity:** low
