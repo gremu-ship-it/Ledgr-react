@@ -21,15 +21,22 @@ const state = vi.hoisted(() => ({
   wards: [] as Row[],
   nextAdmission: 'ADM-2026-0007',
   idCounter: 0,
+  rpcResult: { data: { id: 'adm-1' } as unknown, error: null as unknown },
+  rpcCalls: [] as Array<{ name: string; args: Row }>,
+  writes: [] as Array<{ table: string; operation: string }>,
+  tables: [] as string[],
+  rpcRejection: null as Error | null,
 }));
 
 vi.mock('@/lib/supabase', () => {
   const makeBuilder = (table: string) => {
+    state.tables.push(table);
     let operation = 'select';
     let values: Row = {};
     const filters: Filter[] = [];
 
     const resolve = () => {
+      if (operation !== 'select') state.writes.push({ table, operation });
       if (table === 'patient_admissions' && operation === 'select') {
         const byId = filters.find((filter) => filter.column === 'id');
         if (byId) {
@@ -178,7 +185,12 @@ vi.mock('@/lib/supabase', () => {
   return {
     supabase: {
       from: makeBuilder,
-      rpc: async () => ({ data: state.nextAdmission, error: null }),
+      rpc: async (name: string, args: Row) => {
+        state.rpcCalls.push({ name, args });
+        if (state.rpcRejection) throw state.rpcRejection;
+        return name === 'next_admission_number'
+          ? { data: state.nextAdmission, error: null } : state.rpcResult;
+      },
     },
   };
 });
@@ -190,25 +202,14 @@ function reset(): void {
   state.careLogs.splice(0);
   state.wards.splice(0);
   state.idCounter = 0;
+  state.rpcCalls.length = 0;
+  state.writes.length = 0;
+  state.tables.length = 0;
+  state.rpcRejection = null;
+  state.rpcResult = { data: { id: 'adm-1' }, error: null };
 }
 
 beforeEach(reset);
-
-function seedBed(id: string, rate: number, extra: Row = {}): void {
-  state.wards.push({ id: 'ward-1', name: 'General Ward A', ward_type: 'general' });
-  state.beds.push({
-    id,
-    business_id: 'biz-1',
-    ward_id: 'ward-1',
-    bed_number: `Bed ${id.slice(-1)}`,
-    daily_rate: rate,
-    hourly_rate: 0,
-    status: 'available',
-    current_admission_id: null,
-    amenities: [],
-    ...extra,
-  });
-}
 
 describe('calculateBedNights', () => {
   it('bills a stay under 24 hours as one night', () => {
@@ -244,105 +245,71 @@ describe('admission numbering', () => {
   });
 });
 
-describe('admission, transfer and discharge state machine', () => {
-  it('admits a patient, occupies the bed and opens a rated allocation', async () => {
-    seedBed('bed-1', 50_000);
-    const admission = await admitPatientToBed({
-      businessId: 'biz-1',
-      visitId: 'visit-1',
-      patientId: 'patient-1',
-      bedId: 'bed-1',
-      admittingDoctorId: 'doc-1',
-      attendingDoctorId: 'doc-1',
-      admissionReason: 'Severe pneumonia',
-    });
+describe('atomic inpatient ADT commands', () => {
+  const admittedAt = '2026-01-01T08:00:00.000Z';
+  const commands = [
+    {
+      name: 'admit_patient_to_bed',
+      call: () => admitPatientToBed({ businessId: 'biz-1', visitId: 'visit-1', patientId: 'patient-1',
+        bedId: 'bed-1', admittingDoctorId: 'doc-1', attendingDoctorId: 'doc-2',
+        admissionReason: ' Observation ', expectedDischargeDate: '2026-01-03', admittedAt }),
+      args: { p_business_id: 'biz-1', p_visit_id: 'visit-1', p_patient_id: 'patient-1',
+        p_bed_id: 'bed-1', p_admitting_doctor_id: 'doc-1', p_attending_doctor_id: 'doc-2',
+        p_admission_reason: 'Observation', p_expected_discharge_date: '2026-01-03', p_admitted_at: admittedAt },
+    },
+    {
+      name: 'transfer_patient_bed',
+      call: () => transferPatientBed({ businessId: 'biz-1', admissionId: 'adm-1', newBedId: 'bed-2', reason: 'ICU', transferredAt: admittedAt }),
+      args: { p_business_id: 'biz-1', p_admission_id: 'adm-1', p_new_bed_id: 'bed-2', p_reason: 'ICU', p_transferred_at: admittedAt },
+    },
+    {
+      name: 'discharge_patient',
+      call: () => dischargePatient({ businessId: 'biz-1', admissionId: 'adm-1', dischargeSummary: ' Well ',
+        dischargeCondition: 'improved', dischargedAt: admittedAt, bedAlreadyClean: true }),
+      args: { p_business_id: 'biz-1', p_admission_id: 'adm-1', p_discharge_summary: 'Well',
+        p_discharge_condition: 'improved', p_discharged_at: admittedAt, p_bed_already_clean: true },
+    },
+  ];
 
-    expect(admission.status).toBe('admitted');
-    expect(admission.admission_number).toBe('ADM-2026-0007');
-    expect(state.beds[0]).toMatchObject({
-      status: 'occupied',
-      current_admission_id: admission.id,
-    });
-    expect(state.allocations).toHaveLength(1);
-    expect(state.allocations[0]).toMatchObject({
-      admission_id: admission.id,
-      bed_id: 'bed-1',
-      daily_rate_applied: 50_000,
-      released_at: null,
-    });
+  it.each(commands)('$name calls exactly one RPC and reads the returned admission', async ({ name, call, args }) => {
+    state.admissions.push({ id: 'adm-1', business_id: 'biz-1', status: 'admitted' });
+    const admission = await call();
+    expect(admission.id).toBe('adm-1');
+    expect(state.rpcCalls).toEqual([{ name, args }]);
+    expect(state.writes).toEqual([]);
   });
 
-  it('transfers to a new bed, closes the old allocation and applies the new rate', async () => {
-    seedBed('bed-1', 50_000);
-    seedBed('bed-2', 80_000);
-    const admission = await admitPatientToBed({
-      businessId: 'biz-1',
-      visitId: 'visit-1',
-      patientId: 'patient-1',
-      bedId: 'bed-1',
-      admittingDoctorId: 'doc-1',
-      attendingDoctorId: 'doc-1',
-      admissionReason: 'Observation',
-      admittedAt: '2026-01-01T08:00:00.000Z',
-    });
-
-    const transferred = await transferPatientBed({
-      businessId: 'biz-1',
-      admissionId: admission.id,
-      newBedId: 'bed-2',
-      reason: 'Needs ICU monitoring',
-      transferredAt: '2026-01-03T08:00:00.000Z',
-    });
-
-    expect(transferred.status).toBe('admitted');
-    expect(state.allocations).toHaveLength(2);
-    const [first, second] = state.allocations;
-    expect(first.released_at).toBe('2026-01-03T08:00:00.000Z');
-    expect(second).toMatchObject({
-      bed_id: 'bed-2',
-      daily_rate_applied: 80_000,
-      released_at: null,
-      transfer_reason: 'Needs ICU monitoring',
-    });
-    expect(state.beds.find((bed) => bed.id === 'bed-1')).toMatchObject({
-      status: 'cleaning',
-      current_admission_id: null,
-    });
-    expect(state.beds.find((bed) => bed.id === 'bed-2')).toMatchObject({
-      status: 'occupied',
-      current_admission_id: admission.id,
-    });
+  it.each(commands.flatMap((command) => [
+    { ...command, error: { code: 'PGRST202', message: 'RPC missing' } },
+    { ...command, error: { code: '42883', message: 'function does not exist' } },
+    { ...command, error: { code: '42501', message: 'not authorised' } },
+    { ...command, error: { code: '23505', message: 'bed occupied' } },
+    { ...command, error: { code: 'FETCH_ERROR', message: 'connection lost' } },
+  ]))('$name fails closed on $error.code without client writes', async ({ name, call, error }) => {
+    state.rpcResult = { data: null, error };
+    await expect(call()).rejects.toBe(error);
+    expect(state.rpcCalls.map((entry) => entry.name)).toEqual([name]);
+    expect(state.writes).toEqual([]);
+    expect(state.tables).toEqual([]);
   });
 
-  it('discharges the patient, releases the allocation and sends the bed to cleaning', async () => {
-    seedBed('bed-1', 50_000);
-    const admission = await admitPatientToBed({
-      businessId: 'biz-1',
-      visitId: 'visit-1',
-      patientId: 'patient-1',
-      bedId: 'bed-1',
-      admittingDoctorId: 'doc-1',
-      attendingDoctorId: 'doc-1',
-      admissionReason: 'Dehydration',
-      admittedAt: '2026-01-01T08:00:00.000Z',
-    });
-
-    const discharged = await dischargePatient({
-      businessId: 'biz-1',
-      admissionId: admission.id,
-      dischargeSummary: 'Rehydrated and stable.',
-      dischargeCondition: 'improved',
-      dischargedAt: '2026-01-03T08:00:00.000Z',
-    });
-
-    expect(discharged.status).toBe('discharged');
-    expect(discharged.discharge_condition).toBe('improved');
-    expect(state.allocations[0].released_at).toBe('2026-01-03T08:00:00.000Z');
-    expect(state.beds[0]).toMatchObject({
-      status: 'cleaning',
-      current_admission_id: null,
-    });
+  it.each(commands)('$name propagates a transport rejection without retry or table access', async ({ name, call }) => {
+    const error = new Error('connection lost');
+    state.rpcRejection = error;
+    await expect(call()).rejects.toBe(error);
+    expect(state.rpcCalls.map((entry) => entry.name)).toEqual([name]);
+    expect(state.tables).toEqual([]);
   });
+
+  it.each(commands.flatMap((command) => [null, {}, { id: '' }, { id: 7 }].map((data) => ({ ...command, data }))))(
+    '$name fails closed on malformed success without client writes', async ({ name, call, data }) => {
+      state.rpcResult = { data, error: null };
+      await expect(call()).rejects.toThrow(/outcome may be unknown; refresh/i);
+      expect(state.rpcCalls.map((entry) => entry.name)).toEqual([name]);
+      expect(state.writes).toEqual([]);
+      expect(state.tables).toEqual([]);
+    },
+  );
 });
 
 describe('multi-ward stay charging', () => {

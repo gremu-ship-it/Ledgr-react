@@ -4,10 +4,9 @@
  * Wards, beds, admissions/transfer/discharge (ADT), care logs and inpatient
  * stay charging for the Healthcare vertical (Phase 4).
  *
- * Every read and write is scoped on business_id. Bed state changes are applied
- * here because PostgREST cannot wrap them in a transaction from the browser;
- * the service therefore validates state first and rolls back the most harmful
- * partial transition (a failed transfer) on a best-effort basis.
+ * Reads are scoped on business_id. Admission, transfer and discharge changes
+ * run exclusively through transactional database RPCs; no client-side fallback
+ * can safely reproduce their atomic bed and allocation transitions.
  */
 
 import { supabase } from '@/lib/supabase';
@@ -633,11 +632,11 @@ export interface AdmitPatientToBedInput {
   admittedAt?: string;
 }
 
-function isRpcMissingError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const code = String((error as { code?: unknown }).code ?? '');
-  const msg = String((error as { message?: unknown }).message ?? '');
-  return code === 'PGRST202' || code === '42883' || /Could not find the function/i.test(msg);
+/** A malformed success may have committed. Never retry or issue client-side writes. */
+function admissionIdFromCommand(data: unknown): string {
+  if (data && typeof data === 'object' && 'id' in data &&
+      typeof data.id === 'string' && data.id.trim()) return data.id;
+  throw new Error('The inpatient command returned an unexpected response. Its outcome may be unknown; refresh the admission before retrying.');
 }
 
 export async function admitPatientToBed(input: AdmitPatientToBedInput): Promise<PatientAdmission> {
@@ -647,114 +646,19 @@ export async function admitPatientToBed(input: AdmitPatientToBedInput): Promise<
     throw new Error('Select the admitting and attending doctors');
   }
 
-  const admittedAt = isoOrNow(input.admittedAt, new Date());
-
-  if (typeof db.rpc === 'function') {
-    const { data, error } = await db.rpc('admit_patient_to_bed', {
-      p_business_id: input.businessId,
-      p_visit_id: input.visitId,
-      p_patient_id: input.patientId,
-      p_bed_id: input.bedId,
-      p_admitting_doctor_id: input.admittingDoctorId,
-      p_attending_doctor_id: input.attendingDoctorId,
-      p_admission_reason: reason,
-      p_expected_discharge_date: nullableText(input.expectedDischargeDate) ?? undefined,
-      p_admitted_at: admittedAt,
-    });
-    if (error && !isRpcMissingError(error)) throw error;
-    if (!error && data && typeof data === 'object' && 'id' in data && typeof (data as { id?: unknown }).id === 'string') {
-      return getAdmission(input.businessId, (data as { id: string }).id);
-    }
-  }
-
-  const { data: active, error: activeError } = await db
-    .from('patient_admissions')
-    .select('id, admission_number')
-    .eq('business_id', input.businessId)
-    .eq('patient_id', input.patientId)
-    .eq('status', 'admitted')
-    .limit(1)
-    .maybeSingle();
-  if (activeError) throw activeError;
-  if (active) throw new Error('This patient already has an open inpatient admission');
-
-  const { data: bedRow, error: bedError } = await db
-    .from('hospital_beds')
-    .select('*')
-    .eq('business_id', input.businessId)
-    .eq('id', input.bedId)
-    .single();
-  if (bedError) throw bedError;
-  const bed = normalizeBed(bedRow as Partial<HospitalBed>);
-  if (!bed) throw new Error('Bed not found');
-  if (bed.status !== 'available') throw new Error('The selected bed is not available');
-
-  const admissionNumber = await generateAdmissionNumber(input.businessId, new Date(admittedAt));
-
-  const { data: admissionRow, error: admissionError } = await db
-    .from('patient_admissions')
-    .insert({
-      business_id: input.businessId,
-      visit_id: input.visitId,
-      patient_id: input.patientId,
-      admission_number: admissionNumber,
-      admitting_doctor_id: input.admittingDoctorId,
-      attending_doctor_id: input.attendingDoctorId,
-      admission_reason: reason,
-      admitted_at: admittedAt,
-      expected_discharge_date: nullableText(input.expectedDischargeDate),
-      status: 'admitted',
-    })
-    .select(ADMISSION_SELECT)
-    .single();
-  if (admissionError) throw admissionError;
-  const admission = normalizeAdmission(admissionRow as Partial<PatientAdmission>);
-
-  try {
-    await insertAllocation(input.businessId, admission.id, bed, admittedAt, 'daily');
-    const { error: occupyError } = await db
-      .from('hospital_beds')
-      .update({
-        status: 'occupied',
-        current_admission_id: admission.id,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('business_id', input.businessId)
-      .eq('id', bed.id);
-    if (occupyError) throw occupyError;
-  } catch (error) {
-    // Best-effort compensation: remove the allocation and cancel the admission
-    // so a failed bed update never leaves an admitted patient without a bed.
-    await db.from('bed_allocations').delete().eq('admission_id', admission.id);
-    await db
-      .from('patient_admissions')
-      .update({ status: 'cancelled', updated_at: new Date().toISOString() })
-      .eq('business_id', input.businessId)
-      .eq('id', admission.id);
-    throw error;
-  }
-
-  return getAdmission(input.businessId, admission.id);
-}
-
-async function insertAllocation(
-  businessId: string,
-  admissionId: string,
-  bed: HospitalBed,
-  assignedAt: string,
-  billingMode: 'daily' | 'hourly',
-  transferReason?: string | null,
-): Promise<void> {
-  const { error } = await db.from('bed_allocations').insert({
-    business_id: businessId,
-    admission_id: admissionId,
-    bed_id: bed.id,
-    assigned_at: assignedAt,
-    daily_rate_applied: bed.daily_rate,
-    billing_mode: billingMode,
-    transfer_reason: transferReason ?? null,
+  const { data, error } = await db.rpc('admit_patient_to_bed', {
+    p_business_id: input.businessId,
+    p_visit_id: input.visitId,
+    p_patient_id: input.patientId,
+    p_bed_id: input.bedId,
+    p_admitting_doctor_id: input.admittingDoctorId,
+    p_attending_doctor_id: input.attendingDoctorId,
+    p_admission_reason: reason,
+    p_expected_discharge_date: nullableText(input.expectedDischargeDate) ?? undefined,
+    p_admitted_at: isoOrNow(input.admittedAt, new Date()),
   });
   if (error) throw error;
+  return getAdmission(input.businessId, admissionIdFromCommand(data));
 }
 
 export async function transferPatientBed(input: {
@@ -764,107 +668,15 @@ export async function transferPatientBed(input: {
   reason?: string | null;
   transferredAt?: string;
 }): Promise<PatientAdmission> {
-  const transferredAt = isoOrNow(input.transferredAt, new Date());
-
-  if (typeof db.rpc === 'function') {
-    const { data, error } = await db.rpc('transfer_patient_bed', {
-      p_business_id: input.businessId,
-      p_admission_id: input.admissionId,
-      p_new_bed_id: input.newBedId,
-      p_reason: input.reason ?? undefined,
-      p_transferred_at: transferredAt,
-    });
-    if (error && !isRpcMissingError(error)) throw error;
-    if (!error && data && typeof data === 'object' && 'id' in data && typeof (data as { id?: unknown }).id === 'string') {
-      return getAdmission(input.businessId, (data as { id: string }).id);
-    }
-  }
-
-  const admission = await getAdmission(input.businessId, input.admissionId);
-  if (admission.status !== 'admitted') throw new Error('Only admitted patients can be transferred');
-
-  const currentAllocation =
-    admission.allocations?.find((allocation) => !allocation.released_at) ?? null;
-  if (!currentAllocation) throw new Error('This admission has no open bed allocation');
-
-  const { data: bedRow, error: bedError } = await db
-    .from('hospital_beds')
-    .select('*')
-    .eq('business_id', input.businessId)
-    .eq('id', input.newBedId)
-    .single();
-  if (bedError) throw bedError;
-  const newBed = normalizeBed(bedRow as Partial<HospitalBed>);
-  if (!newBed) throw new Error('Bed not found');
-  if (newBed.id === currentAllocation.bed_id) throw new Error('Select a different bed');
-  if (newBed.status !== 'available') throw new Error('The selected bed is not available');
-
-  const { error: releaseError } = await db
-    .from('bed_allocations')
-    .update({ released_at: transferredAt })
-    .eq('business_id', input.businessId)
-    .eq('id', currentAllocation.id)
-    .is('released_at', null);
-  if (releaseError) throw releaseError;
-
-  const { error: cleanError } = await db
-    .from('hospital_beds')
-    .update({
-      status: 'cleaning',
-      current_admission_id: null,
-      updated_at: transferredAt,
-    })
-    .eq('business_id', input.businessId)
-    .eq('id', currentAllocation.bed_id);
-  if (cleanError) {
-    await db
-      .from('bed_allocations')
-      .update({ released_at: null })
-      .eq('business_id', input.businessId)
-      .eq('id', currentAllocation.id);
-    throw cleanError;
-  }
-
-  try {
-    await insertAllocation(
-      input.businessId,
-      admission.id,
-      newBed,
-      transferredAt,
-      'daily',
-      input.reason ?? null,
-    );
-    const { error: occupyError } = await db
-      .from('hospital_beds')
-      .update({
-        status: 'occupied',
-        current_admission_id: admission.id,
-        updated_at: transferredAt,
-      })
-      .eq('business_id', input.businessId)
-      .eq('id', newBed.id);
-    if (occupyError) throw occupyError;
-  } catch (error) {
-    // Re-open the old allocation and restore the old bed; otherwise the
-    // admission would be left unbilled and the old bed stranded in cleaning.
-    await db
-      .from('bed_allocations')
-      .update({ released_at: null })
-      .eq('business_id', input.businessId)
-      .eq('id', currentAllocation.id);
-    await db
-      .from('hospital_beds')
-      .update({
-        status: 'occupied',
-        current_admission_id: admission.id,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('business_id', input.businessId)
-      .eq('id', currentAllocation.bed_id);
-    throw error;
-  }
-
-  return getAdmission(input.businessId, admission.id);
+  const { data, error } = await db.rpc('transfer_patient_bed', {
+    p_business_id: input.businessId,
+    p_admission_id: input.admissionId,
+    p_new_bed_id: input.newBedId,
+    p_reason: input.reason ?? undefined,
+    p_transferred_at: isoOrNow(input.transferredAt, new Date()),
+  });
+  if (error) throw error;
+  return getAdmission(input.businessId, admissionIdFromCommand(data));
 }
 
 export async function dischargePatient(input: {
@@ -876,99 +688,16 @@ export async function dischargePatient(input: {
   /** When true, releases the bed as clean instead of dirty. */
   bedAlreadyClean?: boolean;
 }): Promise<PatientAdmission> {
-  const dischargedAt = isoOrNow(input.dischargedAt, new Date());
-
-  if (typeof db.rpc === 'function') {
-    const { data, error } = await db.rpc('discharge_patient', {
-      p_business_id: input.businessId,
-      p_admission_id: input.admissionId,
-      p_discharge_summary: nullableText(input.dischargeSummary) ?? undefined,
-      p_discharge_condition: input.dischargeCondition ?? 'stable',
-      p_discharged_at: dischargedAt,
-      p_bed_already_clean: Boolean(input.bedAlreadyClean),
-    });
-    if (error && !isRpcMissingError(error)) throw error;
-    if (!error && data && typeof data === 'object' && 'id' in data && typeof (data as { id?: unknown }).id === 'string') {
-      return getAdmission(input.businessId, (data as { id: string }).id);
-    }
-  }
-
-  const admission = await getAdmission(input.businessId, input.admissionId);
-  if (admission.status === 'discharged') throw new Error('This patient is already discharged');
-  if (admission.status === 'cancelled') throw new Error('This admission was cancelled');
-
-  const openAllocation =
-    admission.allocations?.find((allocation) => !allocation.released_at) ?? null;
-  const fallbackBedId =
-    openAllocation?.bed_id ??
-    ((admission as unknown as { current_bed_id?: string | null }).current_bed_id ?? null);
-
-  if (openAllocation || fallbackBedId) {
-    const releaseQuery = db
-      .from('bed_allocations')
-      .update({ released_at: dischargedAt })
-      .eq('business_id', input.businessId);
-    const { error: releaseError } = await (openAllocation
-      ? releaseQuery.eq('id', openAllocation.id)
-      : releaseQuery.eq('admission_id', admission.id)
-    ).is('released_at', null);
-    if (releaseError) throw releaseError;
-
-    const { error: bedError } = await db
-      .from('hospital_beds')
-      .update({
-        status: input.bedAlreadyClean ? 'available' : 'cleaning',
-        current_admission_id: null,
-        updated_at: dischargedAt,
-      })
-      .eq('business_id', input.businessId)
-      .eq('id', fallbackBedId!);
-    if (bedError) {
-      if (openAllocation) {
-        await db
-          .from('bed_allocations')
-          .update({ released_at: null })
-          .eq('business_id', input.businessId)
-          .eq('id', openAllocation.id);
-      }
-      throw bedError;
-    }
-  }
-
-  const { error: admissionError } = await db
-    .from('patient_admissions')
-    .update({
-      status: 'discharged',
-      discharged_at: dischargedAt,
-      discharge_summary: nullableText(input.dischargeSummary),
-      discharge_condition: input.dischargeCondition ?? 'stable',
-      updated_at: dischargedAt,
-    })
-    .eq('business_id', input.businessId)
-    .eq('id', admission.id);
-  if (admissionError) {
-    if (openAllocation) {
-      await db
-        .from('bed_allocations')
-        .update({ released_at: null })
-        .eq('business_id', input.businessId)
-        .eq('id', openAllocation.id);
-    }
-    if (fallbackBedId) {
-      await db
-        .from('hospital_beds')
-        .update({
-          status: 'occupied',
-          current_admission_id: admission.id,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('business_id', input.businessId)
-        .eq('id', fallbackBedId);
-    }
-    throw admissionError;
-  }
-
-  return getAdmission(input.businessId, admission.id);
+  const { data, error } = await db.rpc('discharge_patient', {
+    p_business_id: input.businessId,
+    p_admission_id: input.admissionId,
+    p_discharge_summary: nullableText(input.dischargeSummary) ?? undefined,
+    p_discharge_condition: input.dischargeCondition ?? 'stable',
+    p_discharged_at: isoOrNow(input.dischargedAt, new Date()),
+    p_bed_already_clean: Boolean(input.bedAlreadyClean),
+  });
+  if (error) throw error;
+  return getAdmission(input.businessId, admissionIdFromCommand(data));
 }
 
 const BED_STATUS_TRANSITIONS: Record<BedStatus, readonly BedStatus[]> = {
