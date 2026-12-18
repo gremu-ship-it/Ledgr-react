@@ -93,13 +93,21 @@ the six payroll/leave commands are redefined verbatim except for their gate.
 The three id-only commands (`post_pay_run`, `reverse_pay_run`,
 `approve_leave_request`) resolve authority through the target row's business
 BEFORE reading or locking it, so a missing row and a forbidden row both answer
-42501 (no P0002-versus-42501 oracle). Every refusal raises 42501 before any
-INSERT/UPDATE/DELETE, so a refused command mutates nothing. Grants are restated
-(`authenticated`, `service_role`; never `anon`/PUBLIC). UI note: 42501 is not
-in `operatorMessage`'s refusal codes, so a payroll-screen refusal shows the
-generic "failed with reference" sentence rather than the server sentence —
-same as the existing `reverse_invoice_payment` / `void_invoice` 42501 authority
-refusals.
+`P0001` (no P0002-versus-authority-refusal oracle). PR #465's
+`20270307000000_command_gate_operator_refusals.sql` changes the six command
+gates from `42501` to `P0001`, retaining their messages and predicates. These
+gate refusals occur before any INSERT/UPDATE/DELETE, so a refused command
+mutates nothing. Grants remain unchanged (`authenticated`, `service_role`;
+never `anon`/PUBLIC). Pay-run screens using `operatorMessage` can display the
+server refusal; direct RLS denials remain `42501`.
+
+### B-15 follow-up — leave refusal display
+
+**Status:** proposed · **Follows:** B-15 / PR #465.
+
+Leave-request and leave-accrual screens still show generic translated errors
+instead of the server's `P0001` refusal text. Provide safe, actionable refusal
+display on those screens separately; PR #465 changes the command gates only.
 
 ## B-14 — Per-period / multi-run view on the cost-centre payroll report
 
