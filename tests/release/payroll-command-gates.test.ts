@@ -9,7 +9,7 @@
  *   submit_leave_request / approve_leave_request
  *                                         owner, admin, accountant, or payroll_manager inside branch scope
  *
- * Refusals are SQLSTATE 42501 raised before any target row is read or written:
+ * Refusals are SQLSTATE P0001 raised before any target row is read or written:
  * a forbidden caller and a missing id answer identically for the three
  * id-only commands, and a refused command commits nothing.
  */
@@ -17,9 +17,11 @@ import { afterAll, beforeAll, expect } from 'vitest';
 import { hydrateLocalPlatformExtensionStubs } from './legacy-database-runner.mjs';
 import { createDatabaseFixture } from './database.mjs';
 import { evidenceSuite } from './evidence';
+import { operatorMessage } from '../../src/dal/errors/RepositoryError';
 
 const test = evidenceSuite('payroll-command-gates');
 const SOURCE = [
+  'supabase/migrations/20270307000000_command_gate_operator_refusals.sql',
   'supabase/migrations/20270228000001_employee_branch_command_gates.sql',
   'supabase/migrations/20270228000000_employee_branch_isolation_rls.sql',
 ].join('; ');
@@ -58,6 +60,12 @@ async function failure(run: () => Promise<unknown>): Promise<{ code: string; mes
   } catch (error) {
     return { code: (error as { code?: string }).code ?? 'error', message: (error as Error).message ?? '' };
   }
+}
+
+function assertOperatorRefusal(refused: { code: string; message: string }, message: string) {
+  expect(refused).toEqual({ code: 'P0001', message });
+  expect(operatorMessage(Object.assign(new Error(refused.message), { code: refused.code })))
+    .toEqual({ kind: 'refusal', message });
 }
 
 const call = (uid: string, sql: string, values: readonly unknown[] = []) =>
@@ -149,7 +157,7 @@ afterAll(async () => { await db?.cleanup?.(); });
 
 test(meta(
   'PAYROLL.GATES.CALCULATE-ROLES',
-  'calculate_pay_run succeeds for owner, admin, accountant and an unbranched payroll_manager; a branch-bound payroll_manager, supervisor, viewer and cashier are refused 42501 and create no run',
+  'calculate_pay_run succeeds for owner, admin, accountant and an unbranched payroll_manager; a branch-bound payroll_manager, supervisor, viewer and cashier are refused P0001 and create no run',
 ), async () => {
   for (const [uid, label] of [[ownerId, 'owner'], [adminId, 'admin'], [accountantId, 'accountant']] as const) {
     const result = await calculate(uid, '2026-03-01', '2026-03-31', true);
@@ -168,8 +176,8 @@ test(meta(
     [cashierId, 'cashier'],
   ] as const) {
     const refused = await failure(() => calculate(uid, '2026-05-01', '2026-05-31', true));
-    expect(refused.code, `${label} refused`).toBe('42501');
-    expect(refused.message.length, `${label} refusal is named`).toBeGreaterThan(0);
+    expect(refused.code, `${label} refused`).toBe('P0001');
+    assertOperatorRefusal(refused, 'You do not have permission to calculate payroll for this business.');
   }
   const runs = await q(`select count(*)::int n from public.pay_runs where business_id=$1
                            and period_start='2026-05-01' and period_end='2026-05-31'`, [businessId]);
@@ -178,7 +186,7 @@ test(meta(
 
 test(meta(
   'PAYROLL.GATES.ACCRUE-ROLES',
-  'accrue_leave succeeds for owner, admin, accountant and an unbranched payroll_manager; a branch-bound payroll_manager, supervisor and viewer are refused 42501 and change no balance',
+  'accrue_leave succeeds for owner, admin, accountant and an unbranched payroll_manager; a branch-bound payroll_manager, supervisor and viewer are refused P0001 and change no balance',
 ), async () => {
   for (const [uid, label] of [
     [ownerId, 'owner'], [adminId, 'admin'], [accountantId, 'accountant'], [unbranchedPmId, 'unbranched payroll_manager'],
@@ -196,14 +204,15 @@ test(meta(
     [supervisorId, 'supervisor'], [viewerId, 'viewer'],
   ] as const) {
     const refused = await failure(() => call(uid, `select public.accrue_leave($1,2027,2) result`, [businessId]));
-    expect(refused.code, `${label} refused`).toBe('42501');
+    expect(refused.code, `${label} refused`).toBe('P0001');
+    assertOperatorRefusal(refused, 'You do not have permission to accrue leave for this business.');
   }
   expect((await balances()).rows, 'refusals and rolled-back accruals left the balances untouched').toEqual(before);
 });
 
 test(meta(
   'PAYROLL.GATES.POST-REVERSE-ROLES',
-  'post_pay_run and reverse_pay_run admit only owner, admin and accountant: an already-posted run returns idempotently for those roles, owner can reverse it, and an unbranched or branch-bound payroll_manager, supervisor, viewer and cashier are refused 42501 without changing the run',
+  'post_pay_run and reverse_pay_run admit only owner, admin and accountant: an already-posted run returns idempotently for those roles, owner can reverse it, and an unbranched or branch-bound payroll_manager, supervisor, viewer and cashier are refused P0001 without changing the run',
 ), async () => {
   // Build one posted run as owner in a period of its own.
   const calc = await calculate(ownerId, '2026-08-01', '2026-08-31', true);
@@ -230,9 +239,11 @@ test(meta(
     [viewerId, 'viewer'], [cashierId, 'cashier'],
   ] as const) {
     const postRefused = await failure(() => call(uid, `select public.post_pay_run($1) result`, [runId]));
-    expect(postRefused.code, `${label} cannot post`).toBe('42501');
+    expect(postRefused.code, `${label} cannot post`).toBe('P0001');
+    assertOperatorRefusal(postRefused, 'You do not have permission to post payroll for this business.');
     const reverseRefused = await failure(() => call(uid, `select public.reverse_pay_run($1) result`, [runId]));
-    expect(reverseRefused.code, `${label} cannot reverse`).toBe('42501');
+    expect(reverseRefused.code, `${label} cannot reverse`).toBe('P0001');
+    assertOperatorRefusal(reverseRefused, 'You do not have permission to reverse payroll for this business.');
   }
   expect((await q(`select status::text status, journal_entry_id, reversal_journal_entry_id
                      from public.pay_runs where id=$1`, [runId])).rows[0],
@@ -250,7 +261,7 @@ test(meta(
 
 test(meta(
   'PAYROLL.GATES.LEAVE-ROLES',
-  'submit_leave_request and approve_leave_request admit owner, admin, accountant and a payroll_manager only for employees in their branch; out-of-branch, unbranched-scope failures and non-payroll roles are refused 42501 and change no leave row or balance',
+  'submit_leave_request and approve_leave_request admit owner, admin, accountant and a payroll_manager only for employees in their branch; out-of-branch, unbranched-scope failures and non-payroll roles are refused P0001 and change no leave row or balance',
 ), async () => {
   const submit = (uid: string, employeeId: string, start: string, end: string) =>
     call(uid, `select public.submit_leave_request($1,$2,$3,$4::date,$5::date,2,'gate') result`,
@@ -274,11 +285,12 @@ test(meta(
     const refused = await failure(() => db.commitAsRole('authenticated', uid,
       `select public.submit_leave_request($1,$2,$3,'2027-03-01'::date,'2027-03-02'::date,2,'gate') result`,
       [businessId, employeeId, leaveTypeId]));
-    expect(refused.code, `${label} refused`).toBe('42501');
+    expect(refused.code, `${label} refused`).toBe('P0001');
+    assertOperatorRefusal(refused, 'Permission denied.');
   }
-  // For a bound manager an unknown employee is refused the same way 42501.
+  // For a bound manager an unknown employee is refused the same way P0001.
   const unknown = await failure(() => submit(pmAId, MISSING, '2027-03-01', '2027-03-02'));
-  expect(unknown.code, 'pmA/unknown employee refused').toBe('42501');
+  expect(unknown.code, 'pmA/unknown employee refused').toBe('P0001');
   expect((await q(`select count(*)::int n from public.leave_requests
                      where business_id=$1 and reason='gate'`, [businessId])).rows[0].n,
     'refused submissions wrote nothing').toBe(0);
@@ -303,8 +315,12 @@ test(meta(
   ] as const) {
     const refused = await failure(() => db.commitAsRole('authenticated', uid,
       `select public.approve_leave_request($1,true) result`, [requestId]));
-    expect(refused.code, `${label} refused`).toBe('42501');
+    expect(refused.code, `${label} refused`).toBe('P0001');
+    assertOperatorRefusal(refused, 'Permission denied.');
   }
+  const missingApproval = await failure(() => call(pmAId, `select public.approve_leave_request($1,true) result`, [MISSING]));
+  const forbiddenApproval = await failure(() => call(pmAId, `select public.approve_leave_request($1,true) result`, [reqB]));
+  expect(forbiddenApproval).toEqual(missingApproval);
   expect((await q(`select count(*)::int n from public.leave_requests
                      where business_id=$1 and status <> 'pending'`, [businessId])).rows[0].n,
     'refused approvals changed no request').toBe(0);
@@ -319,7 +335,7 @@ test(meta(
   // Out-of-scope manager cannot approve the other branch's request afterwards.
   const stillRefused = await failure(() => db.commitAsRole('authenticated', pmAId,
     `select public.approve_leave_request($1,false) result`, [reqB]));
-  expect(stillRefused.code).toBe('42501');
+  expect(stillRefused.code).toBe('P0001');
   expect((await q(`select status::text status from public.leave_requests where id=$1`, [reqB])).rows[0].status)
     .toBe('pending');
   // An unbranched payroll_manager has org-wide branch scope (DEC-03), so it can
@@ -331,7 +347,7 @@ test(meta(
 
 test(meta(
   'PAYROLL.GATES.NOT-FOUND-NO-ORACLE',
-  'For the three id-only commands the authority gate joins the target row before it is read, so an unknown id answers 42501 for every role (owner included) and a forbidden caller sees byte-identical 42501 for an existing and a missing id — no P0002 enumeration oracle exists',
+  'For the three id-only commands the authority gate joins the target row before it is read, so an unknown id answers P0001 for every role (owner included) and a forbidden caller sees byte-identical P0001 for an existing and a missing id — no P0002 enumeration oracle exists',
 ), async () => {
   const sqlOf = (fn: string) =>
     `select public.${fn}($1${fn === 'approve_leave_request' ? ',$2::boolean' : ''}) result`;
@@ -346,7 +362,7 @@ test(meta(
       [supervisorId, 'supervisor'], [viewerId, 'viewer'],
     ] as const) {
       const missing = await failure(() => call(uid, sqlOf(fn), args));
-      expect(missing.code, `${label} ${fn} on an unknown id`).toBe('42501');
+      expect(missing.code, `${label} ${fn} on an unknown id`).toBe('P0001');
     }
   }
   // Existing target vs missing target: the forbidden caller sees the same refusal.
@@ -359,9 +375,9 @@ test(meta(
     expect(existing, `${fn} existing vs missing for a forbidden caller`).toEqual(missing);
   }
   // And an authorized caller never sees P0002 for an unknown id either: the
-  // gate is closed before the lock, so the answer is the same 42501.
+  // gate is closed before the lock, so the answer is the same P0001.
   const authorizedMissing = await failure(() => call(ownerId, sqlOf('post_pay_run'), [MISSING]));
-  expect(authorizedMissing.code).toBe('42501');
+  expect(authorizedMissing.code).toBe('P0001');
 });
 
 test(meta(

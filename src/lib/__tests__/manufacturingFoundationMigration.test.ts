@@ -256,6 +256,8 @@ describe('manufacturing foundation migration contract', () => {
       // atomic import_products_batch, import_contacts_batch, and
       // import_accounts_batch RPCs.
       '20270306000000',
+      // B-15: expose the six command gate refusals as operator messages.
+      '20270307000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);
