@@ -18,6 +18,7 @@ export const suites = {
   'construction-project-namespace.test.ts': 'construction-project-namespace.json',
   'construction-project-namespace-legacy.test.ts': 'construction-project-namespace-legacy.json',
   'database.test.ts': 'database.json',
+  'document-number-volatility.test.ts': 'document-number-volatility.json',
   'edge.test.ts': 'edge-handler-mocked-platform.json',
   'offline.test.ts': 'offline-indexeddb-postgres.json',
   'safety.test.ts': 'harness-safety.json',
