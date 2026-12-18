@@ -12,6 +12,8 @@ import {
   formatMrn,
   generateNextMrn,
   getPatientVisitBill,
+  getVisitLabOrders,
+  getVisitLabResults,
   mrnPrefix,
   nextSequenceNumber,
   recordTriageVitals,
@@ -31,25 +33,34 @@ import {
  */
 const hc = vi.hoisted(() => ({
   handlers: new Map<string, (operation: string, values: unknown) => { data?: unknown; error?: unknown }>(),
-  calls: [] as Array<{ table: string; operation: string; values: unknown }>,
+  calls: [] as Array<{
+    table: string;
+    operation: string;
+    values: unknown;
+    filters: Array<[string, unknown[]]>;
+  }>,
 }));
 
 vi.mock('@/lib/supabase', () => {
   const makeBuilder = (table: string) => {
     let operation = 'select';
     let values: unknown = null;
+    const filters: Array<[string, unknown[]]> = [];
 
     const resolve = () => {
-      hc.calls.push({ table, operation, values });
+      hc.calls.push({ table, operation, values, filters });
       const handler = hc.handlers.get(table);
       return handler ? handler(operation, values) : { data: null, error: null };
     };
 
     const builder: Record<string, unknown> = {};
-    const passthrough = () => builder;
+    const passthrough = (name: string) => (...args: unknown[]) => {
+      filters.push([name, args]);
+      return builder;
+    };
 
     Object.assign(builder, {
-      select: passthrough,
+      select: passthrough('select'),
       insert: (input: unknown) => {
         operation = 'insert';
         values = input;
@@ -69,15 +80,15 @@ vi.mock('@/lib/supabase', () => {
         operation = 'delete';
         return builder;
       },
-      eq: passthrough,
-      neq: passthrough,
-      in: passthrough,
-      ilike: passthrough,
-      or: passthrough,
-      is: passthrough,
-      not: passthrough,
-      order: passthrough,
-      limit: passthrough,
+      eq: passthrough('eq'),
+      neq: passthrough('neq'),
+      in: passthrough('in'),
+      ilike: passthrough('ilike'),
+      or: passthrough('or'),
+      is: passthrough('is'),
+      not: passthrough('not'),
+      order: passthrough('order'),
+      limit: passthrough('limit'),
       single: () => Promise.resolve(resolve()),
       maybeSingle: () => Promise.resolve(resolve()),
       then: (onFulfilled: (value: unknown) => unknown, onRejected?: (reason: unknown) => unknown) =>
@@ -655,6 +666,48 @@ describe('clearing an emptied order', () => {
       (call) => call.table === 'prescriptions' && call.operation === 'delete',
     );
     expect(deletion).toBeDefined();
+  });
+
+  it('keeps editable lab drafts ordered-only and returns all non-cancelled review states with items', async () => {
+    const rows = [
+      { id: 'order-1', status: 'ordered', items: [{ id: 'item-1', test_name: 'Test A' }] },
+      { id: 'order-2', status: 'sample_collected', items: [{ id: 'item-2', test_name: 'Test B' }] },
+      { id: 'order-3', status: 'completed', items: [{ id: 'item-3', test_name: 'Test C' }] },
+      { id: 'order-4', status: 'cancelled', items: [{ id: 'item-4', test_name: 'Test D' }] },
+    ];
+    let queryCount = 0;
+    hc.handlers.set('lab_orders', (operation) => {
+      queryCount += 1;
+      return {
+        data:
+          operation !== 'select'
+            ? null
+            : queryCount === 1
+              ? rows.filter((row) => row.status === 'ordered')
+              : rows.filter((row) => row.status !== 'cancelled'),
+        error: null,
+      };
+    });
+
+    const editable = await getVisitLabOrders(BUSINESS_ID, VISIT_ID);
+    const draftCall = hc.calls.at(-1);
+    expect(editable.map((order) => order.status)).toEqual(['ordered']);
+    expect(draftCall?.filters).toContainEqual(['eq', ['status', 'ordered']]);
+
+    const review = await getVisitLabResults(BUSINESS_ID, VISIT_ID);
+    const reviewCall = hc.calls.at(-1);
+    expect(review.map((order) => order.status)).toEqual(['ordered', 'sample_collected', 'completed']);
+    expect(review.every((order) => (order.items ?? []).length === 1)).toBe(true);
+    expect(reviewCall?.filters).toContainEqual(['neq', ['status', 'cancelled']]);
+    expect(reviewCall?.filters.find(([method]) => method === 'select')?.[1][0]).toBe(
+      '*, items:lab_order_items(*)',
+    );
+  });
+
+  it('surfaces a diagnostic lab query failure to its caller', async () => {
+    const failure = new Error('query unavailable');
+    hc.handlers.set('lab_orders', () => ({ data: null, error: failure }));
+    await expect(getVisitLabResults(BUSINESS_ID, VISIT_ID)).rejects.toBe(failure);
   });
 
   it('stamps the tenant on every laboratory item it creates', async () => {
