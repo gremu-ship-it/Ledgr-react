@@ -32,6 +32,7 @@ import { TriageVitalsModal } from '@/components/healthcare/TriageVitalsModal';
 import { AcuityBadge } from '@/components/healthcare/AcuityBadge';
 import { QueueTokenBadge } from '@/components/healthcare/QueueTokenBadge';
 import { MultiOrderSheet } from '@/components/healthcare/MultiOrderSheet';
+import { DiagnosticLabResults } from '@/components/healthcare/DiagnosticLabResults';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
 import {
@@ -46,6 +47,7 @@ import {
   getPatientVisit,
   getPatientVisitHistory,
   getVisitLabOrders,
+  getVisitLabResults,
   getVisitPrescriptions,
   listConsultationAddenda,
   listOpenVisits,
@@ -187,6 +189,13 @@ export function ConsultationRoomPage() {
     staleTime: 10_000,
   });
 
+  const labResultsQuery = useQuery({
+    queryKey: ['healthcare', 'labResults', businessId, visitId],
+    queryFn: () => getVisitLabResults(businessId as string, visitId as string),
+    enabled: Boolean(businessId && visitId),
+    staleTime: 10_000,
+  });
+
   const visit = visitQuery.data
     ?? visitsQuery.data?.find((candidate) => candidate.id === visitId)
     ?? null;
@@ -199,6 +208,7 @@ export function ConsultationRoomPage() {
       queryClient.invalidateQueries({ queryKey: ['healthcare', 'consultation', visitId] }),
       queryClient.invalidateQueries({ queryKey: ['healthcare', 'prescriptions', visitId] }),
       queryClient.invalidateQueries({ queryKey: ['healthcare', 'labOrders', visitId] }),
+      queryClient.invalidateQueries({ queryKey: ['healthcare', 'labResults', businessId, visitId] }),
     ]);
   };
 
@@ -488,6 +498,10 @@ export function ConsultationRoomPage() {
           consultation={consultationQuery.data ?? null}
           prescriptions={prescriptionsQuery.data ?? []}
           labOrders={labOrdersQuery.data ?? []}
+          diagnosticLabOrders={labResultsQuery.data ?? []}
+          diagnosticLabResultsLoading={labResultsQuery.isLoading}
+          diagnosticLabResultsError={labResultsQuery.isError}
+          onRetryDiagnosticLabResults={() => void labResultsQuery.refetch()}
           canWrite={canEditClinical}
           onRecordVitals={() => setTriageVisit(visit)}
           onSaved={async (message) => {
@@ -538,6 +552,10 @@ interface ConsultationEditorProps {
   consultation: ConsultationRecord | null;
   prescriptions: PrescriptionRecord[];
   labOrders: LabOrderRecord[];
+  diagnosticLabOrders: LabOrderRecord[];
+  diagnosticLabResultsLoading: boolean;
+  diagnosticLabResultsError: boolean;
+  onRetryDiagnosticLabResults: () => void;
   canWrite: boolean;
   onRecordVitals: () => void;
   onSaved: (message: string) => Promise<void>;
@@ -549,6 +567,10 @@ function ConsultationEditor({
   consultation,
   prescriptions,
   labOrders,
+  diagnosticLabOrders,
+  diagnosticLabResultsLoading,
+  diagnosticLabResultsError,
+  onRetryDiagnosticLabResults,
   canWrite,
   onRecordVitals,
   onSaved,
@@ -1791,54 +1813,12 @@ function ConsultationEditor({
         {insightsTab === 'diagnostics' ? (
           <div className="mt-3 space-y-4">
             {/* Lab results */}
-            <div>
-              <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500">
-                <FlaskConical className="h-3.5 w-3.5 text-amber-600" aria-hidden />
-                {t('healthcare.consultation.labResultsHeading')}
-              </h3>
-              {labOrders.length === 0 ? (
-                <p className="mt-1.5 text-xs text-gray-400">{t('healthcare.consultation.noLabResults')}</p>
-              ) : (
-                <div className="mt-2 overflow-x-auto">
-                  <table className="min-w-full divide-y divide-gray-100 text-xs">
-                    <thead>
-                      <tr className="text-left text-[10px] uppercase tracking-wide text-gray-400">
-                        <th className="py-1.5 pr-3">{t('healthcare.lab.test')}</th>
-                        <th className="py-1.5 pr-3">{t('healthcare.lab.resultColumn')}</th>
-                        <th className="py-1.5 pr-3">{t('healthcare.lab.reference')}</th>
-                        <th className="py-1.5">{t('healthcare.lab.status')}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                      {labOrders.flatMap((order) => order.items ?? []).map((item) => (
-                        <tr key={item.id}>
-                          <td className="py-1.5 pr-3 font-medium text-gray-800">{item.test_name}</td>
-                          <td className="py-1.5 pr-3 font-mono text-gray-900">
-                            {item.result_value ?? '—'}
-                          </td>
-                          <td className="py-1.5 pr-3 text-gray-500">{item.reference_range ?? '—'}</td>
-                          <td className="py-1.5">
-                            <span
-                              className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                                item.result_status === 'critical'
-                                  ? 'bg-red-100 text-red-800'
-                                  : item.result_status === 'abnormal'
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : item.result_status === 'normal'
-                                      ? 'bg-emerald-100 text-emerald-800'
-                                      : 'bg-gray-100 text-gray-600'
-                              }`}
-                            >
-                              {item.result_status ?? 'pending'}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+            <DiagnosticLabResults
+              orders={diagnosticLabOrders}
+              isLoading={diagnosticLabResultsLoading}
+              isError={diagnosticLabResultsError}
+              onRetry={onRetryDiagnosticLabResults}
+            />
 
             {/* Radiology findings */}
             <div>

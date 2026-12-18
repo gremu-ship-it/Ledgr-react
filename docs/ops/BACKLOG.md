@@ -6,6 +6,20 @@ settle it. Newest first.
 
 ---
 
+## B-18 — `lab_tech` verification needs an explicitly authorized atomic command
+
+**Status:** proposed · **Found:** 2026-12-18 · **Severity:** high before enabling `lab_tech` accounts.
+
+The current verification path reads radiology orders and updates
+`patient_visits.stage` / result-review flags without the corresponding
+`radiology_read` / `patients_write` permissions or affected-row checks. Do not
+enable `lab_tech` accounts on this path until verification is moved to an
+atomic RPC with explicit authorization, scoped row checks, and a test proving
+that denied or stale targets cause no partial mutation. This consultation
+results fix does not implement that RPC or change verification behavior.
+
+---
+
 ## B-17 — Insurance settlement missing-RPC fallback is non-atomic
 
 **Status:** proposed · **Follows:** insurance generated-column fix, PR #466.

@@ -1590,6 +1590,25 @@ export async function getVisitLabOrders(
   return (data ?? []) as unknown as LabOrderRecord[];
 }
 
+/** Read-only diagnostic records for clinician review. Include every supported
+ *  lab order state except cancelled; editable drafts continue using
+ *  getVisitLabOrders above. */
+export async function getVisitLabResults(
+  businessId: string,
+  visitId: string,
+): Promise<LabOrderRecord[]> {
+  const { data, error } = await db
+    .from('lab_orders')
+    .select('*, items:lab_order_items(*)')
+    .eq('business_id', businessId)
+    .eq('visit_id', visitId)
+    .neq('status', 'cancelled')
+    .order('created_at', { ascending: true });
+
+  if (error) throw error;
+  return (data ?? []) as unknown as LabOrderRecord[];
+}
+
 /** Replace the visit's open lab order with the supplied tests (same rationale
  *  as saveVisitPrescription: resaving a consultation must not double-bill). */
 export async function saveVisitLabOrder(input: {

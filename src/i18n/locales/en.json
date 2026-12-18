@@ -6029,6 +6029,8 @@
       "subtitle": "SOAP notes, prescriptions and laboratory orders for the selected visit",
       "selectVisitHint": "Choose an active visit to open the consultation room.",
       "loading": "Loading consultation…",
+      "loadingLabResults": "Loading laboratory results…",
+      "labResultsLoadError": "Laboratory results could not be loaded. Check your access and retry.",
       "loadError": "Could not load this consultation.",
       "noOpenVisits": "No active visits to consult",
       "goToPatients": "Go to the patients directory",
