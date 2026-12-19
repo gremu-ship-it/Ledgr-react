@@ -218,7 +218,7 @@ export function buildNavigation(options: BuildNavOptions = {}): NavSection[] {
             children: bankingChildren(),
           },
           { key: 'assets', labelKey: 'nav.medicalEquipment', defaultLabel: 'Medical Equipment & Assets', path: '/assets', icon: 'Boxes' },
-          { key: 'budgets', labelKey: 'nav.budgets', defaultLabel: 'Budgets', path: '/budgets', icon: 'PiggyBank' },
+          { key: 'budgets', labelKey: 'nav.budgets', defaultLabel: 'Budgets', path: '/budgets', icon: 'Wallet' },
         ],
       },
       {
@@ -336,7 +336,7 @@ export function buildNavigation(options: BuildNavOptions = {}): NavSection[] {
           icon: 'BookOpen',
           children: accountingChildren(),
         },
-        { key: 'budgets', labelKey: 'nav.budgets', defaultLabel: 'Budgets', path: '/budgets', icon: 'PiggyBank' },
+        { key: 'budgets', labelKey: 'nav.budgets', defaultLabel: 'Budgets', path: '/budgets', icon: 'Wallet' },
         { key: 'assets', labelKey: 'nav.assets', defaultLabel: 'Assets & Capital', path: '/assets', icon: 'Boxes' },
         {
           key: 'reports',
