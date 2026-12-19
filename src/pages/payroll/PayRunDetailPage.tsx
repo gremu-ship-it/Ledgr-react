@@ -22,6 +22,13 @@ function reversalUnavailable(error: unknown): boolean {
   return code === 'PGRST202' || code === '42883' || /reverse_pay_run|function.+does not exist|schema cache|could not find the function/i.test(message);
 }
 
+function isEmployerContribution(component: Row): boolean {
+  const payComponent = asRow(component.pay_component);
+  const code = text(payComponent.code).trim().toUpperCase();
+  const name = text(payComponent.name);
+  return code.endsWith('_ER') || /\bemployer\b/i.test(name);
+}
+
 export function PayRunDetailPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -151,8 +158,8 @@ export function PayRunDetailPage() {
   const canApprove = status === 'calculated';
   const printRun = () => printElementRef(printViewRef.current, {
     title: t('payroll.printablePayslips'),
-    subtitle: formatDate(run.period_start, i18n.language) + ' – ' + formatDate(run.period_end, i18n.language),
-    companyName: currentBusiness?.business?.name ?? undefined,
+    orientation: 'portrait',
+    layout: 'payslip',
   });
   const payslipLines = lines;
 
@@ -232,12 +239,14 @@ export function PayRunDetailPage() {
         </section>
       </main>
 
-      <section id="pay-run-print-view" ref={printViewRef} className="print-only" aria-label={t('payroll.printablePayslips')}>
+      <section id="pay-run-print-view" ref={printViewRef} hidden aria-label={t('payroll.printablePayslips')}>
         {payslipLines.map((line, index) => {
           const employee = asRow(line.employee);
           const components = asRows(line.components);
-          const earnings = components.filter((component) => component.is_earning === true);
-          const deductions = components.filter((component) => component.is_earning !== true);
+          const employerContributions = components.filter(isEmployerContribution);
+          const employeeComponents = components.filter((component) => !isEmployerContribution(component));
+          const earnings = employeeComponents.filter((component) => component.is_earning === true);
+          const deductions = employeeComponents.filter((component) => component.is_earning !== true);
           const name = employeeDisplayName(employee) || text(employee.employee_number, t('payroll.employee'));
           const componentName = (component: Row) => {
             const payComponent = asRow(component.pay_component);
@@ -251,37 +260,46 @@ export function PayRunDetailPage() {
           const totalDeductions = numeric(line.total_deductions);
           const otherDeductions = Math.max(0, totalDeductions - payeAmount - pensionAmount);
           return (
-            <article key={text(line.id, `${text(line.employee_id)}-${index}`)} className="payslip-page mx-auto max-w-3xl p-8 text-gray-900">
-              <header className="border-b-2 border-gray-900 pb-5">
-                <p className="text-sm font-semibold uppercase tracking-widest text-gray-500">{t('payroll.payslip')}</p>
-                <h1 className="mt-2 text-2xl font-bold">{text(currentBusiness?.business?.name, t('payroll.companyName'))}</h1>
-                <p className="mt-1 text-sm">{formatPayPeriod(run.period_start, i18n.language)} · {formatDate(run.period_start, i18n.language)} – {formatDate(run.period_end, i18n.language)}</p>
+            <article key={text(line.id, `${text(line.employee_id)}-${index}`)} className="payslip-page">
+              <header className="payslip-header">
+                <p className="payslip-eyebrow">{t('payroll.payslip')}</p>
+                <h1 className="payslip-company">{text(currentBusiness?.business?.name, t('payroll.companyName'))}</h1>
+                <p className="payslip-period">{formatPayPeriod(run.period_start, i18n.language)} · {formatDate(run.period_start, i18n.language)} – {formatDate(run.period_end, i18n.language)}</p>
               </header>
-              <div className="grid grid-cols-2 gap-4 border-b border-gray-300 py-5 text-sm">
-                <div><p className="text-gray-500">{t('payroll.employee')}</p><p className="mt-1 font-semibold">{name}</p></div>
-                <div><p className="text-gray-500">{t('payroll.employeeNumber')}</p><p className="mt-1 font-semibold">{text(employee.employee_number, '—')}</p></div>
-                <div><p className="text-gray-500">{t('payroll.payDate')}</p><p className="mt-1 font-semibold">{formatDate(run.pay_date, i18n.language)}</p></div>
-                <div><p className="text-gray-500">{t('payroll.daysWorked')}</p><p className="mt-1 font-semibold">{numeric(line.days_worked)}</p></div>
+              <div className="payslip-employee-grid">
+                <div><p className="payslip-detail-label">{t('payroll.employee')}</p><p className="payslip-detail-value">{name}</p></div>
+                <div><p className="payslip-detail-label">{t('payroll.employeeNumber')}</p><p className="payslip-detail-value">{text(employee.employee_number, '—')}</p></div>
+                <div><p className="payslip-detail-label">{t('payroll.payDate')}</p><p className="payslip-detail-value">{formatDate(run.pay_date, i18n.language)}</p></div>
+                <div><p className="payslip-detail-label">{t('payroll.daysWorked')}</p><p className="payslip-detail-value">{numeric(line.days_worked)}</p></div>
               </div>
-              <div className="space-y-6 py-5">
+              <div className="payslip-components">
                 <PayslipComponents title={t('payroll.earnings')} items={earnings} nameFor={componentName} currency={currency} locale={i18n.language} noItems={t('payroll.noComponentDetails')} />
                 <PayslipComponents title={t('payroll.deductions')} items={deductions} nameFor={componentName} currency={currency} locale={i18n.language} noItems={t('payroll.noComponentDetails')} />
+                {employerContributions.length > 0 && (
+                  <PayslipComponents
+                    className="payslip-employer-contributions"
+                    title={t('payroll.employerContributions')}
+                    items={employerContributions}
+                    nameFor={componentName}
+                    currency={currency}
+                    locale={i18n.language}
+                    noItems={t('payroll.noComponentDetails')}
+                  />
+                )}
               </div>
-              <dl className="ml-auto max-w-sm space-y-2 border-t border-gray-300 pt-4 text-sm">
-                <div className="flex justify-between"><dt>{t('payroll.grossPay')}</dt><dd>{formatPayRunMoney(line.gross_pay, currency, i18n.language)}</dd></div>
-                <div className="flex justify-between"><dt>{t('payroll.payeAmount')}</dt><dd>{formatPayRunMoney(payeAmount, currency, i18n.language)}</dd></div>
-                <div className="flex justify-between"><dt>{t('payroll.pensionEmployee')}</dt><dd>{formatPayRunMoney(pensionAmount, currency, i18n.language)}</dd></div>
-                <div className="flex justify-between"><dt>{t('payroll.otherDeductions')}</dt><dd>{formatPayRunMoney(otherDeductions, currency, i18n.language)}</dd></div>
-                <div className="flex justify-between border-t border-gray-300 pt-2 font-semibold"><dt>{t('payroll.totalDeductions')}</dt><dd>{formatPayRunMoney(totalDeductions, currency, i18n.language)}</dd></div>
-                <div className="flex justify-between border-t border-gray-400 pt-2 text-base font-bold"><dt>{t('payroll.netPay')}</dt><dd>{formatPayRunMoney(line.net_pay, currency, i18n.language)}</dd></div>
+              <dl className="payslip-totals">
+                <div className="payslip-total-row payslip-gross-pay"><dt>{t('payroll.grossPay')}</dt><dd>{formatPayRunMoney(line.gross_pay, currency, i18n.language)}</dd></div>
+                <div className="payslip-total-row"><dt>{t('payroll.payeAmount')}</dt><dd>{formatPayRunMoney(payeAmount, currency, i18n.language)}</dd></div>
+                <div className="payslip-total-row"><dt>{t('payroll.pensionEmployee')}</dt><dd>{formatPayRunMoney(pensionAmount, currency, i18n.language)}</dd></div>
+                <div className="payslip-total-row"><dt>{t('payroll.otherDeductions')}</dt><dd>{formatPayRunMoney(otherDeductions, currency, i18n.language)}</dd></div>
+                <div className="payslip-total-row"><dt>{t('payroll.totalDeductions')}</dt><dd>{formatPayRunMoney(totalDeductions, currency, i18n.language)}</dd></div>
+                <div className="payslip-total-row payslip-net-pay"><dt>{t('payroll.netPay')}</dt><dd>{formatPayRunMoney(line.net_pay, currency, i18n.language)}</dd></div>
               </dl>
-              <p className="mt-10 border-t border-gray-200 pt-3 text-xs text-gray-500">{t('payroll.payslipFooter')}</p>
+              <p className="payslip-footer">{t('payroll.payslipFooter')}</p>
             </article>
           );
         })}
       </section>
-
-      <style>{`\n        .print-only { display: none; }\n        @media print {\n          @page { margin: 14mm; }\n          body * { visibility: hidden !important; }\n          .no-print { display: none !important; }\n          .print-only, .print-only * { visibility: visible !important; }\n          .print-only { display: block !important; position: absolute; inset: 0; width: 100%; max-width: none; margin: 0; background: white; }\n          .payslip-page { break-after: page; page-break-after: always; }\n          .payslip-page:last-child { break-after: auto; page-break-after: auto; }\n        }\n      `}</style>
 
       {confirmReverse && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4" role="presentation">
@@ -308,6 +326,7 @@ function PayslipComponents({
   currency,
   locale,
   noItems,
+  className = 'payslip-component-section',
 }: {
   title: string;
   items: Row[];
@@ -315,13 +334,21 @@ function PayslipComponents({
   currency: string;
   locale: string;
   noItems: string;
+  className?: string;
 }) {
   return (
-    <section>
-      <h2 className="mb-2 border-b border-gray-300 pb-2 text-sm font-bold uppercase tracking-wide">{title}</h2>
-      {items.length ? <ul className="space-y-2 text-sm">
-        {items.map((item, index) => <li key={text(item.id, `${title}-${index}`)} className="flex justify-between gap-4"><span>{nameFor(item)}</span><span>{formatPayRunMoney(item.amount, currency, locale)}</span></li>)}
-      </ul> : <p className="text-sm text-gray-500">{noItems}</p>}
+    <section className={className}>
+      <h2 className="payslip-section-heading">{title}</h2>
+      {items.length ? (
+        <ul className="payslip-component-list">
+          {items.map((item, index) => (
+            <li key={text(item.id, `${title}-${index}`)} className="payslip-component-row">
+              <span>{nameFor(item)}</span>
+              <span className="payslip-component-amount">{formatPayRunMoney(item.amount, currency, locale)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="payslip-component-empty">{noItems}</p>}
     </section>
   );
 }
