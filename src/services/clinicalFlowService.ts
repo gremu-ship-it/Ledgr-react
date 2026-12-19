@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 import { getAssignedHealthcareBranchId } from '@/services/healthcareBranch';
 import {
   generateNextVisitNumber,
+  getPendingVisitDiagnostics,
   type PatientVisit,
   type VisitStage,
 } from '@/services/healthcareService';
@@ -68,6 +69,7 @@ export interface NurseTriageInput {
 
 export interface CheckInPatientInput {
   patientId: string;
+  branchId?: string | null;
   visitType?: VisitType | 'outpatient' | 'emergency' | 'follow_up' | 'routine_checkup';
   acuityLevel?: AcuityLevel | null;
   attendingDoctorId?: string | null;
@@ -167,7 +169,7 @@ export async function checkInPatient(
     .eq('id', input.patientId)
     .single();
   if (patientError) throw patientError;
-  const branchId =
+  const branchId = input.branchId ??
     (patient?.branch_id as string | null | undefined) ??
     (await getAssignedHealthcareBranchId(businessId));
   if (!branchId) throw new Error('A healthcare branch is required to check in a patient.');
@@ -334,19 +336,6 @@ export async function submitNurseTriage(
 
 // ── Diagnostic loop-back ───────────────────────────────────────────────────
 
-async function pendingDiagnostics(
-  businessId: string, visitId: string, labAlreadyComplete = false,
-): Promise<{ lab: number; radiology: number; procedure: number }> {
-  const [labResult, radiologyResult, procedureResult] = await Promise.all([
-    labAlreadyComplete ? Promise.resolve({ data: [] as unknown[], error: null }) : db.from('lab_orders').select('id,status').eq('business_id',businessId).eq('visit_id',visitId).not('status','in','(completed,cancelled)'),
-    db.from('radiology_orders').select('id,status').eq('business_id',businessId).eq('visit_id',visitId).not('status','in','(completed,cancelled)'),
-    db.from('clinical_procedure_orders').select('id,status').eq('business_id',businessId).eq('visit_id',visitId).not('status','in','(completed,cancelled)'),
-  ]);
-  if (labResult.error) throw labResult.error;
-  if (radiologyResult.error) throw radiologyResult.error;
-  if (procedureResult.error) throw procedureResult.error;
-  return { lab:(labResult.data ?? []).length, radiology:(radiologyResult.data ?? []).length, procedure:(procedureResult.data ?? []).length };
-}
 
 /**
  * After a lab or scan is completed, check the other track. Once neither track
@@ -372,7 +361,7 @@ export async function checkAndTriggerResultsReview(
   }
   if (!tenantId) throw new Error('Patient visit not found');
 
-  const pending = await pendingDiagnostics(
+  const pending = await getPendingVisitDiagnostics(
     tenantId,
     visitId,
     Boolean(options.labAlreadyComplete),

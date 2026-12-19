@@ -12,6 +12,8 @@ import {
 } from '@/components/healthcare/healthcareUi';
 import { PatientRegistrationModal } from '@/components/healthcare/PatientRegistrationModal';
 import { useHealthcareStationPermission } from '@/hooks/usePermissions';
+import { useHealthcareBranchSelection } from '@/hooks/useHealthcareBranchSelection';
+import { HealthcareBranchSelect } from '@/components/healthcare/HealthcareBranchSelect';
 import { useAppStore } from '@/store/useAppStore';
 import {
   checkInPatientVisit,
@@ -31,6 +33,7 @@ export function PatientsPage() {
   const queryClient = useQueryClient();
   const businessId = useAppStore((state) => state.currentBusiness?.business?.id ?? null);
   const canWrite = useHealthcareStationPermission('patients_write');
+  const branchSelection = useHealthcareBranchSelection(businessId);
 
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
@@ -53,6 +56,10 @@ export function PatientsPage() {
   const checkIn = async (patient: PatientRecord, mode: 'clinic' | 'virtual' = 'clinic') => {
     if (!businessId || !patient.id) return;
     setActionError(null);
+    if (branchSelection.requiresSelection && !branchSelection.branchId) {
+      setActionError(t('healthcare.branch.required', 'Select a healthcare branch before continuing.'));
+      return;
+    }
     setCheckingInId(patient.id);
     setCheckingInMode(mode);
     try {
@@ -61,8 +68,9 @@ export function PatientsPage() {
           ? await checkInPatient(businessId, {
               patientId: patient.id,
               visitType: 'telemedicine',
+              branchId: branchSelection.branchId,
             })
-          : await checkInPatientVisit(businessId, patient.id, 'outpatient');
+          : await checkInPatientVisit(businessId, patient.id, 'outpatient', new Date(), branchSelection.branchId);
       setStatusMessage(
         t('healthcare.patients.checkInSuccess', {
           patient: patientDisplayName(patient),
@@ -110,6 +118,8 @@ export function PatientsPage() {
           </Button>
         )}
       </header>
+      {branchSelection.error && <ErrorNotice message={branchSelection.error instanceof Error ? branchSelection.error.message : t('healthcare.branch.loadError', 'Could not load branches.')} />}
+      {canWrite && <HealthcareBranchSelect branches={branchSelection.branches} value={branchSelection.branchId} required={branchSelection.requiresSelection} disabled={branchSelection.isLoading || branchSelection.locked} onChange={branchSelection.setBranchId} />}
 
       <div className="relative mb-4 max-w-md">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden />

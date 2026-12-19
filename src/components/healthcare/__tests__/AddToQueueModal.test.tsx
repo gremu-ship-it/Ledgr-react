@@ -26,6 +26,10 @@ vi.mock('@/services/clinicalFlowService', () => ({
   findOpenVisitToday: findOpenVisitTodayMock,
 }));
 
+vi.mock('@/hooks/useHealthcareBranchSelection', () => ({
+  useHealthcareBranchSelection: () => ({ branches: [], branchId: 'branch-1', requiresSelection: false, locked: false, isLoading: false, error: null, setBranchId: vi.fn() }),
+}));
+
 import { AddToQueueModal } from '../AddToQueueModal';
 
 const PATIENT_A = {
@@ -108,7 +112,7 @@ describe('AddToQueueModal', () => {
     fireEvent.click(submitButton());
 
     await waitFor(() => {
-      expect(checkInPatientMock).toHaveBeenCalledWith('biz-1', { patientId: 'p-1' });
+      expect(checkInPatientMock).toHaveBeenCalledWith('biz-1', { patientId: 'p-1', branchId: 'branch-1' });
       expect(onAdded).toHaveBeenCalledWith(VISIT);
     });
     expect(onClose).not.toHaveBeenCalled();

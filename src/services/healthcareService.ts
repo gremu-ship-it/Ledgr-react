@@ -1196,7 +1196,51 @@ export async function recordTriageVitals(
   if (error) throw error;
 }
 
+export async function getPendingVisitDiagnostics(
+  businessId: string, visitId: string, labAlreadyComplete = false,
+): Promise<{ lab: number; radiology: number; procedure: number }> {
+  const [labResult, radiologyResult, procedureResult] = await Promise.all([
+    labAlreadyComplete ? Promise.resolve({ data: [] as unknown[], error: null }) : db.from('lab_orders').select('id,status').eq('business_id', businessId).eq('visit_id', visitId).not('status', 'in', '(completed,cancelled)'),
+    db.from('radiology_orders').select('id,status').eq('business_id', businessId).eq('visit_id', visitId).not('status', 'in', '(completed,cancelled)'),
+    db.from('clinical_procedure_orders').select('id,status').eq('business_id', businessId).eq('visit_id', visitId).not('status', 'in', '(completed,cancelled)'),
+  ]);
+  if (labResult.error) throw labResult.error;
+  if (radiologyResult.error) throw radiologyResult.error;
+  if (procedureResult.error) throw procedureResult.error;
+  return { lab: (labResult.data ?? []).length, radiology: (radiologyResult.data ?? []).length, procedure: (procedureResult.data ?? []).length };
+}
+
 export async function advanceVisitStage(visitId: string, stage: VisitStage): Promise<void> {
+  const { data: visit, error: visitError } = await db.from('patient_visits')
+    .select('business_id, stage, invoice_id, copay_invoice_id').eq('id', visitId).single();
+  if (visitError) throw visitError;
+  if (!visit) throw new Error('Patient visit not found.');
+  const businessId = String(visit.business_id);
+  const currentStage = String(visit.stage) as VisitStage;
+  if (currentStage === 'admitted' && stage !== 'admitted') {
+    throw new Error('This visit is admitted. Discharge the patient through Admissions before advancing the queue.');
+  }
+  const resultReviewIndex = VISIT_STAGE_SEQUENCE.indexOf('results_review');
+  if (VISIT_STAGE_SEQUENCE.indexOf(stage) > resultReviewIndex) {
+    const pending = await getPendingVisitDiagnostics(businessId, visitId);
+    if (pending.lab || pending.radiology || pending.procedure) {
+      throw new Error('Complete all open lab, radiology, and procedure orders, then review results before advancing this visit.');
+    }
+  }
+  if (stage === 'completed') {
+    const [{ data: admissions, error: admissionError }, { data: invoices, error: invoiceError }] = await Promise.all([
+      db.from('patient_admissions').select('id').eq('business_id', businessId).eq('visit_id', visitId).not('status', 'in', '(discharged,cancelled)'),
+      db.from('invoices').select('id,status,amount_due,deleted_at').eq('business_id', businessId).eq('visit_id', visitId),
+    ]);
+    if (admissionError) throw admissionError;
+    if (invoiceError) throw invoiceError;
+    if ((admissions ?? []).length) throw new Error('Discharge the patient through Admissions before completing this visit.');
+    const activeInvoices = (invoices ?? []).filter((invoice) => !invoice.deleted_at && !['void', 'credit_note'].includes(String(invoice.status)));
+    if (!activeInvoices.length) throw new Error('Complete billing for this visit before marking it completed.');
+    if (activeInvoices.some((invoice) => String(invoice.status) === 'draft' || Number(invoice.amount_due ?? 0) > 0.01)) {
+      throw new Error('Finalize and settle all linked invoices before marking this visit completed.');
+    }
+  }
   const { error } = await db
     .from('patient_visits')
     .update({
@@ -2883,6 +2927,7 @@ export async function rescheduleHealthcareAppointment(input: {
 /** Auto check-in a scheduled appointment: creates a live patient visit and marks checked_in. */
 export async function checkInAppointment(
   appointment: import('@/types/healthcare').HealthcareAppointment,
+  branchId?: string | null,
 ): Promise<PatientVisit> {
   if (!appointment.business_id || !appointment.id) {
     throw new Error('Business and appointment identifiers are required.');
@@ -2890,7 +2935,7 @@ export async function checkInAppointment(
   if (!['scheduled', 'confirmed', 'checked_in'].includes(appointment.status)) {
     throw new Error(`Cannot check in an appointment with status "${appointment.status}".`);
   }
-  const branchId = appointment.branch_id ?? null;
+  const resolvedBranchId = appointment.branch_id ?? branchId ?? await getAssignedHealthcareBranchId(appointment.business_id);
   const meetingUrl =
     appointment.visit_type === 'telemedicine'
       ? buildTelemedicineRoomUrl(appointment.business_id, appointment.id)
@@ -2900,7 +2945,7 @@ export async function checkInAppointment(
   }).rpc('check_in_appointment', {
     p_business_id: appointment.business_id,
     p_appointment_id: appointment.id,
-    p_branch_id: branchId,
+    p_branch_id: resolvedBranchId,
     p_meeting_url: meetingUrl,
   });
   if (error) throw error;

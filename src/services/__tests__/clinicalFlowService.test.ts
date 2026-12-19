@@ -81,6 +81,7 @@ vi.mock('@/lib/supabase', () => {
 import {
   checkAndTriggerResultsReview,
   checkInPatient,
+  completeClinicalProcedureOrder,
   formatQueueToken,
   generateQueueToken,
   parseQueueToken,
@@ -245,6 +246,15 @@ describe('nurse triage', () => {
         vitals: {},
       }),
     ).rejects.toThrow('Record at least one vital sign');
+  });
+});
+
+describe('clinical procedure completion', () => {
+  it('calls the atomic procedure completion RPC and returns the completed order', async () => {
+    const completed = { id: 'proc-1', status: 'completed', procedure_name: 'Dressing' };
+    hc.rpcValues.set('complete_clinical_procedure_order', { data: completed, error: null });
+    await expect(completeClinicalProcedureOrder(BUSINESS_ID, 'proc-1', 'doctor-1')).resolves.toEqual(completed);
+    expect(hc.rpcCalls.at(-1)).toMatchObject({ name: 'complete_clinical_procedure_order', args: { p_business_id: BUSINESS_ID, p_procedure_id: 'proc-1', p_performed_by: 'doctor-1' } });
   });
 });
 

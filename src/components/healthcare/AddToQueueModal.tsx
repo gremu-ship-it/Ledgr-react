@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Search, Ticket, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ErrorNotice, LoadingNotice } from '@/components/healthcare/healthcareUi';
+import { HealthcareBranchSelect } from '@/components/healthcare/HealthcareBranchSelect';
+import { useHealthcareBranchSelection } from '@/hooks/useHealthcareBranchSelection';
 import {
   checkInPatient,
   findOpenVisitToday,
@@ -32,6 +34,7 @@ export function AddToQueueModal({ businessId, onClose, onAdded }: AddToQueueModa
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const branchSelection = useHealthcareBranchSelection(businessId);
 
   const deferredSearch = useDeferredValue(search);
 
@@ -59,6 +62,14 @@ export function AddToQueueModal({ businessId, onClose, onAdded }: AddToQueueModa
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    if (branchSelection.requiresSelection && !branchSelection.branchId) {
+      setError(t('healthcare.branch.required', 'Select a healthcare branch before continuing.'));
+      return;
+    }
+    if (branchSelection.error) {
+      setError(branchSelection.error instanceof Error ? branchSelection.error.message : t('healthcare.branch.loadError', 'Could not load branches.'));
+      return;
+    }
     if (!selectedPatient?.id) {
       setError(t('healthcare.addToQueue.selectFirst'));
       return;
@@ -67,7 +78,7 @@ export function AddToQueueModal({ businessId, onClose, onAdded }: AddToQueueModa
 
     setIsSubmitting(true);
     try {
-      const visit = await checkInPatient(businessId, { patientId: selectedPatient.id });
+      const visit = await checkInPatient(businessId, { patientId: selectedPatient.id, branchId: branchSelection.branchId });
       await onAdded(visit);
     } catch (submitError) {
       setError(
@@ -114,7 +125,9 @@ export function AddToQueueModal({ businessId, onClose, onAdded }: AddToQueueModa
         </div>
 
         <div className="px-5 pt-4">
-          <div className="relative">
+          {branchSelection.error && <ErrorNotice message={branchSelection.error instanceof Error ? branchSelection.error.message : t('healthcare.branch.loadError', 'Could not load branches.')} />}
+          <HealthcareBranchSelect branches={branchSelection.branches} value={branchSelection.branchId} required={branchSelection.requiresSelection} disabled={branchSelection.isLoading || branchSelection.locked} onChange={branchSelection.setBranchId} />
+          <div className="relative mt-3">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
               aria-hidden

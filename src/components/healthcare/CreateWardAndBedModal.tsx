@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Building2, Save } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ErrorNotice, Field } from '@/components/healthcare/healthcareUi';
+import { HealthcareBranchSelect } from '@/components/healthcare/HealthcareBranchSelect';
+import { useHealthcareBranchSelection } from '@/hooks/useHealthcareBranchSelection';
 import { HealthcareModal } from '@/components/healthcare/HealthcareModal';
 import { repos } from '@/lib/repositories';
 import { createWardAndBeds } from '@/services/inpatientService';
@@ -56,6 +58,7 @@ function CreateWardAndBedModalBody({
   const [existingDepartmentId, setExistingDepartmentId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const branchSelection = useHealthcareBranchSelection(businessId);
 
   const departmentsQuery = useQuery({
     queryKey: ['departments', businessId],
@@ -68,6 +71,14 @@ function CreateWardAndBedModalBody({
   const submit = async () => {
     if (!businessId) return;
     setError(null);
+    if (branchSelection.requiresSelection && !branchSelection.branchId) {
+      setError(t('healthcare.branch.required', 'Select a healthcare branch before continuing.'));
+      return;
+    }
+    if (branchSelection.error) {
+      setError(branchSelection.error instanceof Error ? branchSelection.error.message : t('healthcare.branch.loadError', 'Could not load branches.'));
+      return;
+    }
     if (!name.trim()) {
       setError(t('healthcare.wards.configure.nameRequired'));
       return;
@@ -101,6 +112,7 @@ function CreateWardAndBedModalBody({
         createCostCentre: costCentreMode === 'auto',
         parentDepartmentId: costCentreMode === 'auto' ? parentDepartmentId || null : null,
         costCentreCode: costCentreMode === 'auto' ? costCentreCode.trim() || null : null,
+        branchId: branchSelection.branchId,
       });
       onCreated(ward);
       onClose();
@@ -139,6 +151,8 @@ function CreateWardAndBedModalBody({
       }
     >
       <div className="space-y-4">
+        {branchSelection.error && <ErrorNotice message={branchSelection.error instanceof Error ? branchSelection.error.message : t('healthcare.branch.loadError', 'Could not load branches.')} />}
+        <HealthcareBranchSelect branches={branchSelection.branches} value={branchSelection.branchId} required={branchSelection.requiresSelection} disabled={branchSelection.isLoading || branchSelection.locked} onChange={branchSelection.setBranchId} />
         <div className="flex items-start gap-2 rounded-xl border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs text-indigo-800">
           <Building2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <span>{t('healthcare.wards.configure.hint')}</span>

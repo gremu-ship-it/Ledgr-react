@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  advanceVisitStage,
   buildBillItems,
   calculateBmi,
   checkInAppointment,
@@ -206,6 +207,23 @@ beforeEach(() => {
   hc.rpcResult = { data: null, error: null };
   hc.invoiceRpcResult = { data: { invoice: { id: 'invoice-1', invoice_number: 'INV-0042', total_amount: 15000 } }, error: null };
   reserveInvoiceNumber.mockClear();
+});
+
+describe('queue stage advance guard', () => {
+  it('requires discharge before advancing an admitted visit from the queue', async () => {
+    hc.handlers.set('patient_visits', (operation) => operation === 'select'
+      ? { data: { id: VISIT_ID, business_id: BUSINESS_ID, stage: 'admitted', invoice_id: null, copay_invoice_id: null }, error: null }
+      : { data: null, error: null });
+    await expect(advanceVisitStage(VISIT_ID, 'completed')).rejects.toThrow(/Discharge.*Admissions/);
+  });
+
+  it('blocks advancing beyond results review while diagnostics remain open', async () => {
+    hc.handlers.set('patient_visits', (operation) => operation === 'select'
+      ? { data: { id: VISIT_ID, business_id: BUSINESS_ID, stage: 'results_review', invoice_id: null, copay_invoice_id: null }, error: null }
+      : { data: null, error: null });
+    hc.handlers.set('lab_orders', () => ({ data: [{ id: 'lab-1', status: 'ordered' }], error: null }));
+    await expect(advanceVisitStage(VISIT_ID, 'at_pharmacy')).rejects.toThrow(/Complete all open lab/);
+  });
 });
 
 describe('MRN and document numbering', () => {

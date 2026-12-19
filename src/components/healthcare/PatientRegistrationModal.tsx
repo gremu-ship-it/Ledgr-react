@@ -4,6 +4,8 @@ import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ErrorNotice, Field } from '@/components/healthcare/healthcareUi';
 import { useHealthcareStationPermission } from '@/hooks/usePermissions';
+import { useHealthcareBranchSelection } from '@/hooks/useHealthcareBranchSelection';
+import { HealthcareBranchSelect } from '@/components/healthcare/HealthcareBranchSelect';
 import { savePatient, updatePatient, type BillingType, type PatientRecord } from '@/services/healthcareService';
 
 const INPUT_CLASS =
@@ -136,11 +138,20 @@ export function PatientRegistrationModal({
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canWritePatients = useHealthcareStationPermission('patients_write');
+  const branchSelection = useHealthcareBranchSelection(businessId);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
     if (!canWritePatients) return;
+    if (!isEditing && branchSelection.requiresSelection && !branchSelection.branchId) {
+      setError(t('healthcare.branch.required', 'Select a healthcare branch before continuing.'));
+      return;
+    }
+    if (branchSelection.error) {
+      setError(branchSelection.error instanceof Error ? branchSelection.error.message : t('healthcare.branch.loadError', 'Could not load branches.'));
+      return;
+    }
 
     if (!firstName.trim() || !lastName.trim()) {
       setError(t('healthcare.registration.requiredName'));
@@ -177,6 +188,7 @@ export function PatientRegistrationModal({
           ? await updatePatient(businessId, patient.id, payload)
           : await savePatient({
               business_id: businessId,
+              branch_id: branchSelection.branchId,
               mrn: '',
               ...payload,
               status: 'active',
@@ -230,6 +242,8 @@ export function PatientRegistrationModal({
         </div>
 
         {error && <ErrorNotice message={error} />}
+        {branchSelection.error && <ErrorNotice message={branchSelection.error instanceof Error ? branchSelection.error.message : t('healthcare.branch.loadError', 'Could not load branches.')} />}
+        {!isEditing && <HealthcareBranchSelect branches={branchSelection.branches} value={branchSelection.branchId} required={branchSelection.requiresSelection} disabled={branchSelection.isLoading || branchSelection.locked} onChange={branchSelection.setBranchId} />}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('healthcare.registration.firstName')} htmlFor="patient-first-name">

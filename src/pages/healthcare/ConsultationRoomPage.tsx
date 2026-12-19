@@ -34,6 +34,8 @@ import { QueueTokenBadge } from '@/components/healthcare/QueueTokenBadge';
 import { MultiOrderSheet } from '@/components/healthcare/MultiOrderSheet';
 import { DiagnosticLabResults } from '@/components/healthcare/DiagnosticLabResults';
 import { useHealthcareStationPermission, usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareBranchSelection } from '@/hooks/useHealthcareBranchSelection';
+import { HealthcareBranchSelect } from '@/components/healthcare/HealthcareBranchSelect';
 import { useAppStore } from '@/store/useAppStore';
 import {
   addConsultationAddendum,
@@ -66,6 +68,7 @@ import {
 import { listHealthcareCatalogue } from '@/services/healthcareCatalogueService';
 import { listRadiologyOrders } from '@/services/radiologyService';
 import {
+  completeClinicalProcedureOrder,
   listVisitProcedureOrders,
   markResultsReviewed,
   sortVisitsByAcuity,
@@ -144,6 +147,7 @@ export function ConsultationRoomPage() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [startingVisit, setStartingVisit] = useState(false);
+  const branchSelection = useHealthcareBranchSelection(businessId);
   const [queueTab, setQueueTab] = useState<'waiting' | 'review' | 'all'>('waiting');
   const [multiOrderOpen, setMultiOrderOpen] = useState(false);
   const [reviewingResults, setReviewingResults] = useState(false);
@@ -230,9 +234,13 @@ export function ConsultationRoomPage() {
   const startVisit = async (patient: PatientRecord) => {
     if (!businessId || !patient.id) return;
     setStartError(null);
+    if (branchSelection.requiresSelection && !branchSelection.branchId) {
+      setStartError(t('healthcare.branch.required', 'Select a healthcare branch before continuing.'));
+      return;
+    }
     setStartingVisit(true);
     try {
-      const created = await checkInPatientVisit(businessId, patient.id, 'outpatient');
+      const created = await checkInPatientVisit(businessId, patient.id, 'outpatient', new Date(), branchSelection.branchId);
       if (created.id) {
         setSearchParams({ visitId: created.id });
       }
@@ -286,6 +294,8 @@ export function ConsultationRoomPage() {
             <h1 className="text-lg font-semibold text-gray-900">{patientDisplayName(patient)}</h1>
             <p className="mt-1 font-mono text-xs text-gray-500">{patient.mrn}</p>
             <p className="mt-3 text-sm text-gray-600">{t('healthcare.consultation.noActiveVisit')}</p>
+            {branchSelection.error && <ErrorNotice message={branchSelection.error instanceof Error ? branchSelection.error.message : t('healthcare.branch.loadError', 'Could not load branches.')} />}
+            <div className="mt-3"><HealthcareBranchSelect branches={branchSelection.branches} value={branchSelection.branchId} required={branchSelection.requiresSelection} disabled={branchSelection.isLoading || branchSelection.locked} onChange={branchSelection.setBranchId} /></div>
             {startError && <div className="mt-3"><ErrorNotice message={startError} /></div>}
             <Button
               className="mt-4"
@@ -577,6 +587,10 @@ function ConsultationEditor({
   onSaved,
 }: ConsultationEditorProps) {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const canCompleteProcedures = useHealthcareStationPermission('procedure_write');
+  const [completingProcedureId, setCompletingProcedureId] = useState<string | null>(null);
+  const [procedureCompletionError, setProcedureCompletionError] = useState<string | null>(null);
   const doctorId = useAppStore((state) => state.currentUser?.id ?? null);
   const patient = visit.patient ?? null;
 
@@ -670,6 +684,23 @@ function ConsultationEditor({
     enabled: Boolean(businessId && visit.id),
     staleTime: 10_000,
   });
+
+  const completeProcedure = async (procedureId: string) => {
+    setProcedureCompletionError(null);
+    setCompletingProcedureId(procedureId);
+    try {
+      await completeClinicalProcedureOrder(businessId, procedureId, doctorId);
+      await Promise.all([
+        procedureOrdersQuery.refetch(),
+        queryClient.invalidateQueries({ queryKey: ['healthcare', 'queue', businessId] }),
+        queryClient.invalidateQueries({ queryKey: ['healthcare', 'visit', visit.id] }),
+      ]);
+    } catch (completionError) {
+      setProcedureCompletionError(completionError instanceof Error ? completionError.message : t('healthcare.consultation.procedureCompleteError', 'Could not complete procedure.'));
+    } finally {
+      setCompletingProcedureId(null);
+    }
+  };
 
   const historyQuery = useQuery({
     queryKey: ['healthcare', 'patientHistory', businessId, visit.patient_id, visit.id],
@@ -1875,6 +1906,7 @@ function ConsultationEditor({
                 <Syringe className="h-3.5 w-3.5 text-violet-600" aria-hidden />
                 {t('healthcare.consultation.proceduresHeading')}
               </h3>
+              {procedureCompletionError && <ErrorNotice message={procedureCompletionError} />}
               {(procedureOrdersQuery.data ?? []).length === 0 ? (
                 <p className="mt-1.5 text-xs text-gray-400">{t('healthcare.consultation.noProcedureOrders')}</p>
               ) : (
@@ -1882,9 +1914,14 @@ function ConsultationEditor({
                   {(procedureOrdersQuery.data ?? []).map((proc) => (
                     <li key={proc.id} className="flex items-center justify-between gap-2 px-3 py-2">
                       <span className="font-medium text-gray-800">{proc.procedure_name}</span>
-                      <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-violet-800">
-                        {proc.status}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-violet-800">{proc.status}</span>
+                        {proc.status !== 'completed' && proc.status !== 'cancelled' && canCompleteProcedures && proc.id && (
+                          <Button size="sm" variant="secondary" disabled={completingProcedureId === proc.id} onClick={() => void completeProcedure(proc.id!)}>
+                            {completingProcedureId === proc.id ? t('common.saving', 'Saving…') : t('healthcare.common.complete', 'Complete')}
+                          </Button>
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ul>
