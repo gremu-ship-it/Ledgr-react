@@ -335,36 +335,17 @@ export async function submitNurseTriage(
 // ── Diagnostic loop-back ───────────────────────────────────────────────────
 
 async function pendingDiagnostics(
-  businessId: string,
-  visitId: string,
-  labAlreadyComplete = false,
-): Promise<{ lab: number; radiology: number }> {
-  const [labResult, radiologyResult] = await Promise.all([
-    labAlreadyComplete
-      ? Promise.resolve({ data: [] as unknown[], error: null })
-      : db
-          .from('lab_orders')
-          .select('id, status')
-          .eq('business_id', businessId)
-          .eq('visit_id', visitId)
-          .neq('status', 'completed')
-          .neq('status', 'cancelled'),
-    db
-      .from('radiology_orders')
-      .select('id, status')
-      .eq('business_id', businessId)
-      .eq('visit_id', visitId)
-      .neq('status', 'completed')
-      .neq('status', 'cancelled'),
+  businessId: string, visitId: string, labAlreadyComplete = false,
+): Promise<{ lab: number; radiology: number; procedure: number }> {
+  const [labResult, radiologyResult, procedureResult] = await Promise.all([
+    labAlreadyComplete ? Promise.resolve({ data: [] as unknown[], error: null }) : db.from('lab_orders').select('id,status').eq('business_id',businessId).eq('visit_id',visitId).not('status','in','(completed,cancelled)'),
+    db.from('radiology_orders').select('id,status').eq('business_id',businessId).eq('visit_id',visitId).not('status','in','(completed,cancelled)'),
+    db.from('clinical_procedure_orders').select('id,status').eq('business_id',businessId).eq('visit_id',visitId).not('status','in','(completed,cancelled)'),
   ]);
-
   if (labResult.error) throw labResult.error;
   if (radiologyResult.error) throw radiologyResult.error;
-
-  return {
-    lab: (labResult.data ?? []).length,
-    radiology: (radiologyResult.data ?? []).length,
-  };
+  if (procedureResult.error) throw procedureResult.error;
+  return { lab:(labResult.data ?? []).length, radiology:(radiologyResult.data ?? []).length, procedure:(procedureResult.data ?? []).length };
 }
 
 /**
@@ -398,13 +379,15 @@ export async function checkAndTriggerResultsReview(
   );
   const pendingLab = pending.lab > 0;
   const pendingRadiology = pending.radiology > 0;
+  const pendingProcedure = pending.procedure > 0;
 
-  if (pendingLab || pendingRadiology) {
+  if (pendingLab || pendingRadiology || pendingProcedure) {
     const { error } = await db
       .from('patient_visits')
       .update({
         has_pending_lab: pendingLab,
         has_pending_radiology: pendingRadiology,
+        has_pending_procedure: pendingProcedure,
         results_ready_for_review: false,
       })
       .eq('id', visitId)
@@ -454,37 +437,16 @@ export async function markResultsReviewed(
 
 // ── Treatment-room procedures ──────────────────────────────────────────────
 
-export async function createClinicalProcedureOrder(
-  input: ClinicalProcedureOrderInput,
-): Promise<ClinicalProcedureOrder> {
+export async function createClinicalProcedureOrder(input: ClinicalProcedureOrderInput): Promise<ClinicalProcedureOrder> {
   if (!input.procedureName.trim()) throw new Error('Procedure name is required');
-
-  const { data, error } = await db
-    .from('clinical_procedure_orders')
-    .insert({
-      business_id: input.businessId,
-      visit_id: input.visitId,
-      patient_id: input.patientId,
-      doctor_id: input.doctorId,
-      procedure_code: input.procedureCode ?? null,
-      procedure_name: input.procedureName.trim(),
-      category: input.category ?? 'other',
-      status: 'ordered',
-      unit_price: Number(input.unitPrice ?? 0) || 0,
-      notes: input.notes ?? null,
-    })
-    .select('*')
-    .single();
-
+  const { data, error } = await (db as unknown as { rpc: (name: string, args: Record<string, unknown>) => Promise<{data: unknown; error: unknown}> }).rpc('create_clinical_procedure_order', {
+    p_business_id: input.businessId, p_visit_id: input.visitId, p_patient_id: input.patientId, p_doctor_id: input.doctorId,
+    p_procedure_name: input.procedureName.trim(), p_procedure_code: input.procedureCode ?? null,
+    p_category: input.category ?? 'other', p_unit_price: Number(input.unitPrice ?? 0) || 0, p_notes: input.notes ?? null,
+  });
   if (error) throw error;
-
-  await db
-    .from('patient_visits')
-    .update({ has_pending_procedure: true })
-    .eq('business_id', input.businessId)
-    .eq('id', input.visitId);
-
-  return data as unknown as ClinicalProcedureOrder;
+  if (!data || typeof data !== 'object') throw new Error('Procedure order creation returned no order.');
+  return data as ClinicalProcedureOrder;
 }
 
 export async function listVisitProcedureOrders(
@@ -502,23 +464,11 @@ export async function listVisitProcedureOrders(
   return (data ?? []) as unknown as ClinicalProcedureOrder[];
 }
 
-export async function completeClinicalProcedureOrder(
-  businessId: string,
-  procedureId: string,
-  performedBy?: string | null,
-): Promise<ClinicalProcedureOrder> {
-  const { data, error } = await db
-    .from('clinical_procedure_orders')
-    .update({
-      status: 'completed',
-      performed_by: performedBy ?? null,
-      performed_at: new Date().toISOString(),
-    })
-    .eq('business_id', businessId)
-    .eq('id', procedureId)
-    .select('*')
-    .single();
-
+export async function completeClinicalProcedureOrder(businessId: string, procedureId: string, performedBy?: string | null): Promise<ClinicalProcedureOrder> {
+  const { data, error } = await (db as unknown as { rpc: (name: string, args: Record<string, unknown>) => Promise<{data: unknown; error: unknown}> }).rpc('complete_clinical_procedure_order', {
+    p_business_id: businessId, p_procedure_id: procedureId, p_performed_by: performedBy ?? null,
+  });
   if (error) throw error;
-  return data as unknown as ClinicalProcedureOrder;
+  if (!data || typeof data !== 'object') throw new Error('Procedure completion returned no order.');
+  return data as ClinicalProcedureOrder;
 }

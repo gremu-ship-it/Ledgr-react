@@ -1425,165 +1425,29 @@ export async function getVisitPrescriptions(
  * pending prescription instead.
  */
 export async function saveVisitPrescription(input: {
-  businessId: string;
-  visitId: string;
-  patientId: string;
-  doctorId: string;
-  notes?: string | null;
-  patientAllergies?: readonly string[] | null;
-  allergyConfirmed?: boolean;
-  interactionConfirmed?: boolean;
-  overrideReason?: string | null;
-  items: PrescriptionItemInput[];
+  businessId: string; visitId: string; patientId: string; doctorId: string; notes?: string | null;
+  patientAllergies?: readonly string[] | null; allergyConfirmed?: boolean; interactionConfirmed?: boolean;
+  overrideReason?: string | null; items: PrescriptionItemInput[];
 }): Promise<PrescriptionRecord | null> {
   const items = input.items.filter((item) => item.medication_name.trim() !== '');
-
-  const safetyCheck =
-    items.length > 0
-      ? assertPrescriptionSafetyConfirmed(
-          items.map((item) => item.medication_name),
-          {
-            patientAllergies: input.patientAllergies,
-            allergyConfirmed: input.allergyConfirmed,
-            interactionConfirmed: input.interactionConfirmed,
-            overrideReason: input.overrideReason,
-          },
-        )
-      : { overrideSummary: null };
-
-  const effectiveNotes = [input.notes?.trim() || null, safetyCheck.overrideSummary]
-    .filter(Boolean)
-    .join('\n') || null;
-
-  const { data: existing, error: existingError } = await db
-    .from('prescriptions')
-    .select('id')
-    .eq('business_id', input.businessId)
-    .eq('visit_id', input.visitId)
-    .eq('status', 'pending')
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (existingError) throw existingError;
-
-  // Clearing every medication line must clear the pending prescription too;
-  // otherwise a removed drug stays on the bill. A dispensed prescription is
-  // never deleted.
-  if (items.length === 0) {
-    if (existing?.id) {
-      const { error: deleteError } = await db
-        .from('prescriptions')
-        .delete()
-        .eq('id', existing.id as string)
-        .eq('business_id', input.businessId);
-      if (deleteError) throw deleteError;
-    }
-    return null;
-  }
-
-  let prescriptionId: string;
-  if (existing?.id) {
-    prescriptionId = existing.id as string;
-    const { error: updateError } = await db
-      .from('prescriptions')
-      .update({
-        notes: effectiveNotes,
-        doctor_id: input.doctorId,
-        updated_at: new Date().toISOString(),
-        // DEF-10a server guard (20270129000000): the trigger validates the
-        // justification, stamps the actor from auth.uid() and snapshots the
-        // warnings server-side. safety_confirmed_by is deliberately nulled so
-        // the stamp re-attaches to the CURRENT authenticated actor (a re-save
-        // by a different clinician re-confirms as themselves). A clean re-save
-        // clears the whole confirmation state explicitly.
-        ...(safetyCheck.overrideSummary
-          ? {
-              safety_confirmed_by: null,
-              safety_override_reason: (input.overrideReason ?? '').trim(),
-            }
-          : {
-              safety_confirmed_by: null,
-              safety_confirmed_at: null,
-              safety_override_reason: null,
-              safety_warnings: null,
-            }),
-      })
-      .eq('id', prescriptionId)
-      .eq('business_id', input.businessId);
-    if (updateError) throw updateError;
-
-    const { error: clearError } = await db
-      .from('prescription_items')
-      .delete()
-      .eq('prescription_id', prescriptionId);
-    if (clearError) throw clearError;
-  } else {
-    const { data: created, error: createError } = await db
-      .from('prescriptions')
-      .insert({
-        business_id: input.businessId,
-        visit_id: input.visitId,
-        patient_id: input.patientId,
-        doctor_id: input.doctorId,
-        status: 'pending',
-        notes: effectiveNotes,
-        // DEF-10a server guard: justification only — the trigger stamps the
-        // authenticated actor, the confirmation time and the warning snapshot.
-        ...(safetyCheck.overrideSummary
-          ? {
-              safety_confirmed_by: null,
-              safety_override_reason: (input.overrideReason ?? '').trim(),
-            }
-          : {}),
-      })
-      .select('id')
-      .single();
-    if (createError) throw createError;
-    prescriptionId = created.id as string;
-  }
-
-  const { error: itemsError } = await db.from('prescription_items').insert(
-    items.map((item) => ({
-      prescription_id: prescriptionId,
-      product_id: item.product_id ?? null,
-      medication_name: item.medication_name.trim(),
-      dosage: item.dosage.trim(),
-      frequency: item.frequency.trim(),
+  const safety = items.length > 0 ? assertPrescriptionSafetyConfirmed(items.map((item) => item.medication_name), {
+    patientAllergies: input.patientAllergies, allergyConfirmed: input.allergyConfirmed,
+    interactionConfirmed: input.interactionConfirmed, overrideReason: input.overrideReason,
+  }) : { overrideSummary: null };
+  const notes = [input.notes?.trim() || null, safety.overrideSummary].filter(Boolean).join('\n') || null;
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('save_visit_prescription', {
+    p_business_id: input.businessId, p_visit_id: input.visitId, p_patient_id: input.patientId,
+    p_doctor_id: input.doctorId, p_notes: notes,
+    p_safety_override_reason: safety.overrideSummary ? (input.overrideReason ?? '').trim() : null,
+    p_items: items.map((item) => ({ ...item, medication_name: item.medication_name.trim(),
+      dosage: item.dosage.trim(), frequency: item.frequency.trim(),
       duration_days: Math.max(1, Math.trunc(toNumber(item.duration_days, 1))),
-      quantity: Math.max(1, Math.trunc(toNumber(item.quantity, 1))),
-      unit_price: roundMoney(toNumber(item.unit_price)),
-      instructions: item.instructions || null,
-      is_dispensed: Boolean(item.is_dispensed),
-    })),
-  );
-  if (itemsError) throw itemsError;
-
-  // DEF-10a server guard: re-stamp the confirmation AFTER the final medication
-  // set exists, so the dispense-time warning snapshot covers the saved lines
-  // (the header stamp above was computed before the lines were replaced). The
-  // trigger re-validates the justification, re-stamps the actor and recomputes
-  // the snapshot; a stale confirmation is refused at dispensing (P0001).
-  if (safetyCheck.overrideSummary) {
-    const { error: restampError } = await db
-      .from('prescriptions')
-      .update({
-        safety_confirmed_by: null,
-        safety_override_reason: (input.overrideReason ?? '').trim(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', prescriptionId)
-      .eq('business_id', input.businessId);
-    if (restampError) throw restampError;
-  }
-
-  const { data, error } = await db
-    .from('prescriptions')
-    .select('*, items:prescription_items(*)')
-    .eq('id', prescriptionId)
-    .single();
+      quantity: Math.max(1, Math.trunc(toNumber(item.quantity, 1))), unit_price: roundMoney(toNumber(item.unit_price)) })),
+  });
   if (error) throw error;
-  return data as unknown as PrescriptionRecord;
+  return data as PrescriptionRecord | null;
 }
 
 // ── Lab orders ──────────────────────────────────────────────────────────────
@@ -1628,96 +1492,20 @@ export async function getVisitLabResults(
 /** Replace the visit's open lab order with the supplied tests (same rationale
  *  as saveVisitPrescription: resaving a consultation must not double-bill). */
 export async function saveVisitLabOrder(input: {
-  businessId: string;
-  visitId: string;
-  patientId: string;
-  doctorId: string;
-  clinicalIndication?: string | null;
-  items: LabOrderItemInput[];
+  businessId: string; visitId: string; patientId: string; doctorId: string;
+  clinicalIndication?: string | null; items: LabOrderItemInput[];
 }): Promise<LabOrderRecord | null> {
   const items = input.items.filter((item) => item.test_name.trim() !== '');
-
-  const { data: existing, error: existingError } = await db
-    .from('lab_orders')
-    .select('id')
-    .eq('business_id', input.businessId)
-    .eq('visit_id', input.visitId)
-    .eq('status', 'ordered')
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (existingError) throw existingError;
-
-  // Same clearing rule as prescriptions: an order that was emptied must stop
-  // billing its tests. Collected/completed orders are clinical records and are
-  // left untouched.
-  if (items.length === 0) {
-    if (existing?.id) {
-      const { error: deleteError } = await db
-        .from('lab_orders')
-        .delete()
-        .eq('id', existing.id as string)
-        .eq('business_id', input.businessId);
-      if (deleteError) throw deleteError;
-    }
-    return null;
-  }
-
-  let labOrderId: string;
-  if (existing?.id) {
-    labOrderId = existing.id as string;
-    const { error: updateError } = await db
-      .from('lab_orders')
-      .update({
-        doctor_id: input.doctorId,
-        clinical_indication: input.clinicalIndication || null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', labOrderId)
-      .eq('business_id', input.businessId);
-    if (updateError) throw updateError;
-
-    const { error: clearError } = await db
-      .from('lab_order_items')
-      .delete()
-      .eq('lab_order_id', labOrderId);
-    if (clearError) throw clearError;
-  } else {
-    const { data: created, error: createError } = await db
-      .from('lab_orders')
-      .insert({
-        business_id: input.businessId,
-        visit_id: input.visitId,
-        patient_id: input.patientId,
-        doctor_id: input.doctorId,
-        status: 'ordered',
-        clinical_indication: input.clinicalIndication || null,
-      })
-      .select('id')
-      .single();
-    if (createError) throw createError;
-    labOrderId = created.id as string;
-  }
-
-  const { error: itemsError } = await db.from('lab_order_items').insert(
-    items.map((item) => ({
-      business_id: input.businessId,
-      lab_order_id: labOrderId,
-      test_name: item.test_name.trim(),
-      test_code: item.test_code?.trim() || null,
-      unit_price: roundMoney(toNumber(item.unit_price)),
-      result_status: item.result_status ?? 'pending',
-    })),
-  );
-  if (itemsError) throw itemsError;
-
-  const { data, error } = await db
-    .from('lab_orders')
-    .select('*, items:lab_order_items(*)')
-    .eq('id', labOrderId)
-    .single();
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('save_visit_lab_order', {
+    p_business_id: input.businessId, p_visit_id: input.visitId, p_patient_id: input.patientId,
+    p_doctor_id: input.doctorId, p_clinical_indication: input.clinicalIndication ?? null,
+    p_items: items.map((item) => ({ ...item, test_name: item.test_name.trim(), test_code: item.test_code?.trim() || null,
+      unit_price: roundMoney(toNumber(item.unit_price)) })),
+  });
   if (error) throw error;
-  return data as unknown as LabOrderRecord;
+  return data as LabOrderRecord | null;
 }
 
 // ── Medications & consultation tariff catalogue ─────────────────────────────

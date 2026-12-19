@@ -21,7 +21,6 @@
  */
 
 import { supabase } from '@/lib/supabase';
-import { checkAndTriggerResultsReview } from '@/services/clinicalFlowService';
 import type {
   CollectSpecimenInput,
   LabOrder,
@@ -171,12 +170,6 @@ export async function generateSpecimenBarcode(
   return data;
 }
 
-function isUniqueViolation(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const code = (error as { code?: string }).code;
-  return code === '23505';
-}
-
 async function getCurrentUserId(): Promise<string | null> {
   try {
     const { data } = await supabase.auth.getUser();
@@ -299,63 +292,14 @@ export function splitLabWorklist(orders: readonly LabOrder[]): LabWorklist {
 export async function collectSpecimen(input: CollectSpecimenInput): Promise<LabSpecimen> {
   if (!input.businessId) throw new Error('A business is required.');
   if (!input.labOrderId) throw new Error('A laboratory order is required.');
-  if (!SPECIMEN_TYPES.includes(input.specimenType)) {
-    throw new Error('A valid specimen type is required.');
-  }
-
-  const { data: order, error: orderError } = await db
-    .from('lab_orders')
-    .select('id')
-    .eq('id', input.labOrderId)
-    .eq('business_id', input.businessId)
-    .maybeSingle();
-  if (orderError) throw orderError;
-  if (!order) throw new Error('Laboratory order not found.');
-
-  const collectedBy = input.collectedBy ?? (await getCurrentUserId());
-  let lastError: unknown = null;
-
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const barcode = await generateSpecimenBarcode(input.businessId);
-    const { data, error } = await db
-      .from('lab_specimens')
-      .insert({
-        business_id: input.businessId,
-        lab_order_id: input.labOrderId,
-        specimen_barcode: barcode,
-        specimen_type: input.specimenType,
-        status: 'collected',
-        collected_at: new Date().toISOString(),
-        collected_by: collectedBy,
-        notes: input.notes?.trim() || null,
-      })
-      .select('*')
-      .single();
-
-    if (!error) {
-      const specimen = data as unknown as LabSpecimen;
-
-      await db
-        .from('lab_order_items')
-        .update({ specimen_id: specimen.id })
-        .eq('lab_order_id', input.labOrderId)
-        .eq('business_id', input.businessId);
-
-      await db
-        .from('lab_orders')
-        .update({ status: 'sample_collected' })
-        .eq('id', input.labOrderId)
-        .eq('business_id', input.businessId)
-        .eq('status', 'ordered');
-
-      return specimen;
-    }
-
-    lastError = error;
-    if (!isUniqueViolation(error)) throw error;
-  }
-
-  throw lastError ?? new Error('Could not allocate a specimen barcode.');
+  if (!SPECIMEN_TYPES.includes(input.specimenType)) throw new Error('A valid specimen type is required.');
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('collect_lab_specimen', { p_business_id: input.businessId, p_lab_order_id: input.labOrderId,
+    p_specimen_type: input.specimenType, p_notes: input.notes?.trim() || null, p_specimen_barcode: null });
+  if (error) throw error;
+  if (!data || typeof data !== 'object') throw new Error('Specimen collection returned no specimen.');
+  return data as LabSpecimen;
 }
 
 export async function markSpecimenInAnalysis(
@@ -495,68 +439,15 @@ export async function recordLabResult(
  * Sign off an order. Every result must be present; the update stamps each item
  * and the header, then returns the visit to the doctor for the plan.
  */
-export async function verifyLabOrder(
-  businessId: string,
-  labOrderId: string,
-  technicianId?: string | null,
-): Promise<LabOrder> {
+export async function verifyLabOrder(businessId: string, labOrderId: string, technicianId?: string | null): Promise<LabOrder> {
   if (!businessId || !labOrderId) throw new Error('A laboratory order is required.');
-
-  const { data: items, error: itemsError } = await db
-    .from('lab_order_items')
-    .select('id, result_status')
-    .eq('lab_order_id', labOrderId)
-    .eq('business_id', businessId);
-
-  if (itemsError) throw itemsError;
-  const rows = (items ?? []) as Array<{ id: string; result_status: ResultStatus }>;
-  if (rows.length === 0) throw new Error('This order has no laboratory tests.');
-
-  const pending = rows.filter((row) => isResultPending(row.result_status));
-  if (pending.length > 0) {
-    throw new Error(
-      `${pending.length} result${pending.length === 1 ? '' : 's'} still pending; enter every result before verifying.`,
-    );
-  }
-
-  const verifier = technicianId ?? (await getCurrentUserId());
-  const now = new Date().toISOString();
-
-  const { error: stampError } = await db
-    .from('lab_order_items')
-    .update({ verified_at: now, technician_id: verifier, updated_at: now })
-    .eq('lab_order_id', labOrderId)
-    .eq('business_id', businessId);
-
-  if (stampError) throw stampError;
-
-  const { data: order, error: orderError } = await db
-    .from('lab_orders')
-    .update({ status: 'completed', verified_at: now, verified_by: verifier, updated_at: now })
-    .eq('id', labOrderId)
-    .eq('business_id', businessId)
-    .select('id, visit_id')
-    .single();
-
-  if (orderError) throw orderError;
-
-  const visitId = (order as { visit_id?: string }).visit_id;
-  if (visitId) {
-    // The lab track is done, but imaging may still be open. Park the visit in
-    // diagnostics and let the loop-back check decide whether it returns to the
-    // doctor now or after the radiology order is signed off.
-    await db
-      .from('patient_visits')
-      .update({ stage: 'in_diagnostics' })
-      .eq('id', visitId)
-      .eq('business_id', businessId)
-      .eq('stage', 'in_lab');
-    await checkAndTriggerResultsReview(visitId, businessId, { labAlreadyComplete: true });
-  }
-
-  const refreshed = await getLabOrder(businessId, labOrderId);
-  if (!refreshed) throw new Error('Laboratory order not found after verification.');
-  return refreshed;
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('verify_lab_order', { p_business_id: businessId, p_lab_order_id: labOrderId,
+    p_technician_id: technicianId ?? null });
+  if (error) throw error;
+  if (!data || typeof data !== 'object') throw new Error('Lab verification returned no order.');
+  return data as LabOrder;
 }
 
 // ── Reference defaults ──────────────────────────────────────────────────────

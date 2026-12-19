@@ -112,6 +112,7 @@ vi.mock('@/lib/supabase', () => {
       if (name === 'next_patient_visit_number') return Promise.resolve({ data: 'VST-2026-0005', error: null });
       if (name === 'next_healthcare_queue_token') return Promise.resolve({ data: 'Q-007', error: null });
       if (name === 'check_in_appointment') return Promise.resolve(hc.rpcResult);
+      if (name === 'save_visit_prescription' || name === 'save_visit_lab_order') return Promise.resolve({ data: null, error: null });
       return Promise.resolve({ data: null, error: null });
     },
   } };
@@ -661,10 +662,6 @@ describe('patient bill calculation', () => {
 
 describe('clearing an emptied order', () => {
   it('deletes the pending prescription when every medication row is removed', async () => {
-    hc.handlers.set('prescriptions', (operation) => {
-      if (operation === 'select') return { data: { id: 'rx-1' }, error: null };
-      return { data: null, error: null };
-    });
 
     await expect(
       saveVisitPrescription({
@@ -676,10 +673,7 @@ describe('clearing an emptied order', () => {
       }),
     ).resolves.toBeNull();
 
-    const deletion = hc.calls.find(
-      (call) => call.table === 'prescriptions' && call.operation === 'delete',
-    );
-    expect(deletion).toBeDefined();
+    expect(hc.rpcCalls.at(-1)).toMatchObject({ name: 'save_visit_prescription', args: { p_items: [] } });
   });
 
   it('keeps editable lab drafts ordered-only and returns all non-cancelled review states with items', async () => {
@@ -740,24 +734,12 @@ describe('clearing an emptied order', () => {
       items: [{ test_name: 'Random Blood Sugar', unit_price: 5000 }],
     });
 
-    const insert = hc.calls.find(
-      (call) => call.table === 'lab_order_items' && call.operation === 'insert',
-    );
-    expect(insert?.values).toEqual([
-      expect.objectContaining({
-        business_id: BUSINESS_ID,
-        lab_order_id: 'lab-1',
-        test_name: 'Random Blood Sugar',
-      }),
-    ]);
+    expect(hc.rpcCalls.at(-1)).toMatchObject({ name: 'save_visit_lab_order', args: {
+      p_business_id: BUSINESS_ID, p_items: [expect.objectContaining({ test_name: 'Random Blood Sugar' })],
+    } });
   });
 
   it('deletes the open lab order when every test is removed', async () => {
-    hc.handlers.set('lab_orders', (operation) => {
-      if (operation === 'select') return { data: { id: 'lab-1' }, error: null };
-      return { data: null, error: null };
-    });
-
     await expect(
       saveVisitLabOrder({
         businessId: BUSINESS_ID,
@@ -768,10 +750,7 @@ describe('clearing an emptied order', () => {
       }),
     ).resolves.toBeNull();
 
-    const deletion = hc.calls.find(
-      (call) => call.table === 'lab_orders' && call.operation === 'delete',
-    );
-    expect(deletion).toBeDefined();
+    expect(hc.rpcCalls.at(-1)).toMatchObject({ name: 'save_visit_lab_order', args: { p_items: [] } });
   });
 });
 
@@ -1028,11 +1007,10 @@ describe('WP-07 prescription safety override enforcement', () => {
       ],
     });
 
-    const insert = hc.calls.find(
-      (call) => call.table === 'prescriptions' && call.operation === 'insert',
-    );
-    expect((insert?.values as { notes?: string })?.notes).toContain('[Safety Override Confirmed]');
-    expect((insert?.values as { notes?: string })?.notes).toContain('Mild past rash');
+    const rpc = hc.rpcCalls.find((call) => call.name === 'save_visit_prescription');
+    expect(rpc?.args.p_notes).toContain('[Safety Override Confirmed]');
+    expect(rpc?.args.p_notes).toContain('Mild past rash');
+    expect(rpc?.args.p_safety_override_reason).toBe('Mild past rash; patient monitored in clinic');
   });
 });
 
