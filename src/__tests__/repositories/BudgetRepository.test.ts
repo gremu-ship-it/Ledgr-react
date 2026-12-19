@@ -52,9 +52,10 @@ const budgetLine = (accountId: string, accountType: 'income' | 'expense', amount
 describe('BudgetRepository', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('lists tenant budgets and calculates their budgeted totals', async () => {
+  it('lists tenant budgets and falls back to monthly buckets for legacy NULL annual totals', async () => {
+    const legacyLine = { ...budgetLine('income-1', 'income', 0), annual_total: null, m01_amount: 100 };
     const { client, calls } = createClient((table, action) => table === 'budgets' && action === 'select'
-      ? { data: [{ ...budget, status: 'draft', budget_lines: [{ annual_total: 100 }, { annual_total: 250 }] }] }
+      ? { data: [{ ...budget, status: 'draft', budget_lines: [legacyLine, { annual_total: 250 }] }] }
       : { data: [] });
     const repo = new BudgetRepository(client);
     const result = await repo.list('biz-1', { status: 'draft' });
@@ -86,7 +87,103 @@ describe('BudgetRepository', () => {
     });
     expect(created.status).toBe('draft');
     expect(inserted[0]).toMatchObject({ fiscal_year: '2026', status: 'draft', is_active: false });
-    expect(inserted[1]).toMatchObject({ m01_amount: 333.33, m02_amount: 333.33, m03_amount: 333.34, m04_amount: 0 });
+    expect(inserted[1]).toMatchObject({
+      annual_total: 1000,
+      m01_amount: 333.33,
+      m02_amount: 333.33,
+      m03_amount: 333.34,
+      m04_amount: 0,
+    });
+  });
+
+  it('round-trips annual totals through create, list, reopen, edit, and save', async () => {
+    let storedBudget: Record<string, unknown> | null = null;
+    let storedLine: Record<string, unknown> | null = null;
+    const account = { id: 'income-roundtrip', business_id: 'biz-1', account_type: 'income', code: '4000', name: 'Sales' };
+    const { client } = createClient((table, action, payload, calls) => {
+      if (table === 'accounts') return { data: account };
+      if (table === 'budgets' && action === 'insert') {
+        storedBudget = {
+          ...budget,
+          ...(payload as Record<string, unknown>),
+          id: 'budget-roundtrip',
+          status: 'draft',
+          is_active: false,
+        };
+        return { data: storedBudget };
+      }
+      if (table === 'budgets' && action === 'select') {
+        const selectCall = [...calls].reverse().find(([calledTable, method]) => calledTable === 'budgets' && method === 'select');
+        const selection = selectCall?.[2];
+        return {
+          data: typeof selection === 'string' && selection.includes('budget_lines(')
+            ? [{ ...storedBudget, budget_lines: storedLine ? [storedLine] : [] }]
+            : storedBudget,
+        };
+      }
+      if (table === 'budget_lines' && action === 'insert') {
+        storedLine = {
+          ...(payload as Record<string, unknown>),
+          id: 'line-roundtrip',
+          branch_id: null,
+          department_id: null,
+          created_at: '2026-01-01T00:00:00.000Z',
+        };
+        return { data: storedLine };
+      }
+      if (table === 'budget_lines' && action === 'select') {
+        return { data: storedLine ? [{ ...storedLine, accounts: account }] : [] };
+      }
+      if (table === 'budget_lines' && action === 'update') {
+        storedLine = { ...(storedLine ?? {}), ...(payload as Record<string, unknown>) };
+        return { data: storedLine };
+      }
+      return { data: [] };
+    });
+    const repo = new BudgetRepository(client);
+
+    const created = await repo.create('biz-1', {
+      name: 'Round-trip plan',
+      periodStart: '2026-01-01',
+      periodEnd: '2026-03-31',
+      lines: [{ accountId: account.id, amount: 1000 }],
+    });
+    expect(created.lines[0]?.annual_total).toBe(1000);
+    expect((await repo.list('biz-1'))[0]?.total_budgeted).toBe(1000);
+    expect((await repo.getById('biz-1', 'budget-roundtrip'))?.lines[0]?.annual_total).toBe(1000);
+
+    const saved = await repo.updateLine('biz-1', 'budget-roundtrip', 'line-roundtrip', {
+      accountId: account.id,
+      amount: 1250,
+    });
+    expect(saved).toMatchObject({ annual_total: 1250, m01_amount: 416.66, m02_amount: 416.66, m03_amount: 416.68 });
+    expect((await repo.list('biz-1'))[0]?.total_budgeted).toBe(1250);
+    expect((await repo.getById('biz-1', 'budget-roundtrip'))?.lines[0]?.annual_total).toBe(1250);
+  });
+
+  it('reopens and reallocates legacy draft lines from monthly totals when annual_total is NULL', async () => {
+    const legacyLine = { ...budgetLine('income-1', 'income', 100), annual_total: null };
+    let lineUpdate: unknown;
+    const { client } = createClient((table, action, payload) => {
+      if (table === 'budgets' && action === 'update') return { data: { ...budget, status: 'draft', ...(payload as object) } };
+      if (table === 'budgets') return { data: { ...budget, status: 'draft' } };
+      if (table === 'budget_lines' && action === 'select') return { data: [legacyLine] };
+      if (table === 'budget_lines' && action === 'update') {
+        lineUpdate = payload;
+        return { data: { ...legacyLine, ...(payload as object) } };
+      }
+      return { data: [] };
+    });
+    const repo = new BudgetRepository(client);
+
+    const reopened = await repo.getById('biz-1', 'budget-1');
+    expect(reopened?.lines[0]?.annual_total).toBe(1200);
+
+    await repo.update('biz-1', 'budget-1', { periodStart: '2026-02-01', periodEnd: '2026-04-30' });
+    expect(lineUpdate).toMatchObject({ annual_total: 1200, m01_amount: 400, m02_amount: 400, m03_amount: 400, m04_amount: 0 });
+    const savedMonthlyTotal = ['m01_amount', 'm02_amount', 'm03_amount', 'm04_amount', 'm05_amount', 'm06_amount', 'm07_amount', 'm08_amount', 'm09_amount', 'm10_amount', 'm11_amount', 'm12_amount']
+      .reduce((sum, field) => sum + Number((lineUpdate as Record<string, unknown>)[field] ?? 0), 0);
+    expect(savedMonthlyTotal).toBe(1200);
   });
 
   it('computes income and expense actuals with correct normal-balance signs and excludes reversals in the query', async () => {
