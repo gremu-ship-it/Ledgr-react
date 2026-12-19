@@ -17,6 +17,7 @@
  */
 
 import { supabase } from '@/lib/supabase';
+import { getAssignedHealthcareBranchId } from '@/services/healthcareBranch';
 import { nextEntryNumber, postKeyedEntry } from '@/services/journalService';
 import type {
   DispensationRecord,
@@ -216,19 +217,6 @@ export async function listMedicationBatches(
   return getMedicationBatches(businessId, undefined, options);
 }
 
-function isReceiveBatchRpcMissingError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const candidate = error as { code?: unknown; message?: unknown };
-  const code = typeof candidate.code === 'string' ? candidate.code : '';
-  const message = typeof candidate.message === 'string' ? candidate.message : '';
-  return (
-    code === 'PGRST202' ||
-    code === '42883' ||
-    /could not find the function/i.test(message) ||
-    /function\s+.*receive_medication_batch.*does not exist/i.test(message)
-  );
-}
-
 export async function createMedicationBatch(
   input: MedicationBatchInput,
 ): Promise<MedicationBatch> {
@@ -246,99 +234,28 @@ export async function createMedicationBatch(
   const unitCost = Math.round(toNumber(input.unitCost) * 1000) / 1000;
   if (unitCost < 0) throw new Error('Unit cost cannot be negative.');
 
+  const branchId = input.branchId ?? (await getAssignedHealthcareBranchId(input.businessId));
+  if (!branchId) throw new Error('Select an active healthcare branch before receiving stock.');
   const receivedDate = input.receivedDate ?? toDateKey();
-
-  if (typeof (db as { rpc?: unknown }).rpc === 'function') {
-    const { data: rpcData, error: rpcError } = await (
-      db as unknown as {
-        rpc: (
-          fn: string,
-          args: Record<string, unknown>,
-        ) => Promise<{ data: unknown; error: unknown }>;
-      }
-    ).rpc('receive_medication_batch', {
-      p_business_id: input.businessId,
-      p_medication_name: input.medicationName.trim(),
-      p_batch_number: input.batchNumber.trim(),
-      p_quantity_received: quantity,
-      p_expiry_date: input.expiryDate,
-      p_product_id: input.productId ?? null,
-      p_unit_cost: unitCost,
-      p_received_date: receivedDate,
-      p_supplier_name: input.supplierName?.trim() || null,
-      p_storage_location: input.storageLocation?.trim() || null,
-      p_notes: input.notes?.trim() || null,
-      p_branch_id: input.branchId ?? null,
-    });
-
-    if (rpcError && !isReceiveBatchRpcMissingError(rpcError)) {
-      throw rpcError;
-    }
-    if (
-      !rpcError &&
-      rpcData &&
-      typeof rpcData === 'object' &&
-      !Array.isArray(rpcData) &&
-      'id' in rpcData
-    ) {
-      return rpcData as unknown as MedicationBatch;
-    }
-  }
-
-  const { data, error } = await db
-    .from('medication_batches')
-    .insert({
-      business_id: input.businessId,
-      ...(input.branchId !== undefined ? { branch_id: input.branchId } : {}),
-      product_id: input.productId ?? null,
-      medication_name: input.medicationName.trim(),
-      batch_number: input.batchNumber.trim(),
-      quantity_received: quantity,
-      quantity_on_hand: quantity,
-      unit_cost: unitCost,
-      expiry_date: input.expiryDate,
-      received_date: receivedDate,
-      supplier_name: input.supplierName?.trim() || null,
-      storage_location: input.storageLocation?.trim() || null,
-      notes: input.notes?.trim() || null,
-    })
-    .select('*')
-    .single();
-
+  const { data, error } = await db.rpc('receive_medication_batch', {
+    p_business_id: input.businessId,
+    p_medication_name: input.medicationName.trim(),
+    p_batch_number: input.batchNumber.trim(),
+    p_quantity_received: quantity,
+    p_expiry_date: input.expiryDate,
+    p_product_id: input.productId ?? null,
+    p_unit_cost: unitCost,
+    p_received_date: receivedDate,
+    p_supplier_name: input.supplierName?.trim() || null,
+    p_storage_location: input.storageLocation?.trim() || null,
+    p_notes: input.notes?.trim() || null,
+    p_branch_id: branchId,
+  });
   if (error) throw error;
-  const created = data as unknown as MedicationBatch;
-
-  // Bridge stock receipt to inventory subledger + GL (Dr 1141 Inventory / Cr 2114 GRNI)
-  // when a linked product and COA accounts exist. Fail closed and roll back the batch if
-  // stock movement or GL posting fails (DEF-04e).
-  if (created?.id && quantity > 0) {
-    try {
-      await syncBatchReceiptToStockAndGl(created, quantity, unitCost);
-    } catch (syncError) {
-      try {
-        await db
-          .from('stock_movements')
-          .delete()
-          .eq('business_id', input.businessId)
-          .eq('source_type', 'medication_batch')
-          .eq('source_id', created.id);
-      } catch {
-        // Best-effort cleanup before rethrowing original sync failure.
-      }
-      try {
-        await db
-          .from('medication_batches')
-          .delete()
-          .eq('id', created.id)
-          .eq('business_id', input.businessId);
-      } catch {
-        // Best-effort cleanup before rethrowing original sync failure.
-      }
-      throw syncError;
-    }
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !('id' in data)) {
+    throw new Error('Medication batch receipt did not return a confirmation.');
   }
-
-  return created;
+  return data as unknown as MedicationBatch;
 }
 
 async function resolvePharmacyAccounts(
@@ -391,121 +308,6 @@ async function resolvePharmacyAccounts(
     grniAccountId: byCode.get('2114') ?? null,
     departmentId,
   };
-}
-
-async function syncBatchReceiptToStockAndGl(
-  batch: MedicationBatch,
-  quantity: number,
-  unitCost: number,
-): Promise<void> {
-  let productId = batch.product_id ?? null;
-  if (!productId) {
-    const { data: matched, error: matchError } = await db
-      .from('products')
-      .select('id')
-      .eq('business_id', batch.business_id)
-      .ilike('name', batch.medication_name.trim())
-      .is('deleted_at', null)
-      .limit(1)
-      .maybeSingle();
-    if (matchError) throw matchError;
-    productId = (matched as { id?: string } | null)?.id ?? null;
-  }
-
-  if (productId) {
-    const { data: location, error: locError } = await db
-      .from('inventory_locations')
-      .select('id')
-      .eq('business_id', batch.business_id)
-      .eq('is_active', true)
-      .order('is_default', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (locError) throw locError;
-
-    const locationId = (location as { id?: string } | null)?.id ?? null;
-    if (locationId) {
-      const { error: moveError } = await db.from('stock_movements').insert({
-        business_id: batch.business_id,
-        product_id: productId,
-        location_id: locationId,
-        movement_type: 'purchase',
-        movement_date: batch.received_date || toDateKey(),
-        quantity,
-        unit_cost: unitCost,
-        reference: `BATCH-${batch.batch_number}`,
-        notes: `Medication batch received: ${batch.medication_name}`,
-        source_type: 'medication_batch',
-        source_id: batch.id,
-      });
-      if (moveError) throw moveError;
-    }
-  }
-
-  const totalCost = Math.round(quantity * unitCost * 100) / 100;
-  if (totalCost <= 0) return;
-
-  const { inventoryAccountId, grniAccountId, departmentId } = await resolvePharmacyAccounts(
-    batch.business_id,
-    productId,
-  );
-  if (!inventoryAccountId || !grniAccountId) return;
-
-  const entryNumber = await nextEntryNumber(batch.business_id);
-  const entry = await postKeyedEntry(
-    {
-      business_id: batch.business_id,
-      entry_number: entryNumber,
-      entry_date: batch.received_date || toDateKey(),
-      description: `Pharmacy stock receipt: ${batch.medication_name} (${batch.batch_number})`,
-      source_type: 'medication_batch',
-      source_id: batch.id,
-      posting_key: `med_batch:${batch.id}:receipt`,
-      currency: 'MWK',
-      exchange_rate: 1,
-      status: 'draft',
-      department_id: departmentId,
-    },
-    [
-      {
-        line_number: 1,
-        account_id: inventoryAccountId,
-        is_debit: true,
-        amount: totalCost,
-        amount_base: totalCost,
-        currency: 'MWK',
-        exchange_rate: 1,
-        tax_code: 'none',
-        tax_amount: 0,
-        reconciled: false,
-        description: `Pharmacy inventory received (${batch.batch_number})`,
-        department_id: departmentId ?? null,
-      },
-      {
-        line_number: 2,
-        account_id: grniAccountId,
-        is_debit: false,
-        amount: totalCost,
-        amount_base: totalCost,
-        currency: 'MWK',
-        exchange_rate: 1,
-        tax_code: 'none',
-        tax_amount: 0,
-        reconciled: false,
-        description: `GRNI — ${batch.medication_name} (${batch.batch_number})`,
-        department_id: departmentId ?? null,
-      },
-    ],
-  );
-
-  if (entry?.id) {
-    const { error: updateError } = await db
-      .from('medication_batches')
-      .update({ journal_entry_id: entry.id })
-      .eq('id', batch.id)
-      .eq('business_id', batch.business_id);
-    if (updateError) throw updateError;
-  }
 }
 
 async function postPharmacyDispenseCogs(

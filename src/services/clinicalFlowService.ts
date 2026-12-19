@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { getAssignedHealthcareBranchId } from '@/services/healthcareBranch';
 import {
   generateNextVisitNumber,
   type PatientVisit,
@@ -157,6 +158,17 @@ export async function checkInPatient(
 
   const now = input.now ?? new Date();
   const visitType = input.visitType ?? 'in_person';
+  const { data: patient, error: patientError } = await db
+    .from('patients')
+    .select('branch_id')
+    .eq('business_id', businessId)
+    .eq('id', input.patientId)
+    .single();
+  if (patientError) throw patientError;
+  const branchId =
+    patient?.branch_id === null
+      ? await getAssignedHealthcareBranchId(businessId)
+      : (patient?.branch_id as string | undefined) ?? null;
   let lastError: unknown = null;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -174,6 +186,7 @@ export async function checkInPatient(
       .from('patient_visits')
       .insert({
         business_id: businessId,
+        branch_id: branchId,
         patient_id: input.patientId,
         visit_number: visitNumber,
         visit_date: todayIso(now),

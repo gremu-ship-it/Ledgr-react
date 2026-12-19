@@ -16,6 +16,7 @@
  */
 
 import { supabase } from '@/lib/supabase';
+import { getAssignedHealthcareBranchId } from '@/services/healthcareBranch';
 import { repos } from '@/lib/repositories';
 import { deriveClientKey, isUuid } from '@/lib/clientKeys';
 import type { Database, InsertDto, UpdateDto } from '@/dal/types/database';
@@ -906,8 +907,10 @@ export async function generateNextMrn(businessId: string, now = new Date()): Pro
 
 /** Create or update a patient. MRNs are generated once and never reissued. */
 export async function savePatient(patient: PatientRecord): Promise<PatientRecord> {
+  const assignedBranchId = patient.branch_id ?? await getAssignedHealthcareBranchId(patient.business_id);
   const payload: InsertDto<'patients'> = {
     ...patient,
+    branch_id: assignedBranchId,
     mrn: patient.mrn?.trim() || (await generateNextMrn(patient.business_id)),
     first_name: patient.first_name.trim(),
     last_name: patient.last_name.trim(),
@@ -1064,6 +1067,18 @@ export async function checkInPatientVisit(
   now = new Date(),
   branchId?: string | null,
 ): Promise<PatientVisit> {
+  const { data: patientBranch, error: patientBranchError } = await db
+    .from('patients')
+    .select('branch_id')
+    .eq('business_id', businessId)
+    .eq('id', patientId)
+    .single();
+  if (patientBranchError) throw patientBranchError;
+  const resolvedBranchId =
+    branchId ??
+    (patientBranch?.branch_id === null
+      ? await getAssignedHealthcareBranchId(businessId)
+      : (patientBranch?.branch_id as string | undefined) ?? null);
   let lastError: unknown = null;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -1085,7 +1100,7 @@ export async function checkInPatientVisit(
       .from('patient_visits')
       .insert({
         business_id: businessId,
-        ...(branchId !== undefined ? { branch_id: branchId } : {}),
+        branch_id: resolvedBranchId,
         patient_id: patientId,
         visit_number: visitNumber,
         visit_date: visitDate,

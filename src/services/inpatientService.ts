@@ -10,6 +10,7 @@
  */
 
 import { supabase } from '@/lib/supabase';
+import { getAssignedHealthcareBranchId } from '@/services/healthcareBranch';
 import type { InsertDto, UpdateDto } from '@/dal/types/database';
 import { calculateAccommodationCoverage } from '@/lib/healthcare/accommodation';
 import type {
@@ -405,8 +406,10 @@ export async function createWard(
 ): Promise<HospitalWard> {
   const name = input.name.trim();
   if (!name) throw new Error('Ward name is required');
+  const branchId = input.branchId ?? await getAssignedHealthcareBranchId(businessId);
   const payload: InsertDto<'hospital_wards'> = {
     business_id: businessId,
+    branch_id: branchId,
     name,
     ward_type: input.wardType,
     floor_number: nullableText(input.floorNumber),
@@ -414,9 +417,6 @@ export async function createWard(
     total_capacity: Math.max(1, Math.trunc(input.totalCapacity ?? 1)),
     is_active: true,
   };
-  if (input.branchId !== undefined) {
-    payload.branch_id = nullableText(input.branchId);
-  }
   if (input.departmentId !== undefined) {
     payload.department_id = nullableText(input.departmentId);
   }
