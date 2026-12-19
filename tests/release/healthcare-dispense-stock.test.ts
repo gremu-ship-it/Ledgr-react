@@ -9,6 +9,7 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
   let bizId: string;
   let ownerId: string;
   let pharmacistId: string;
+  let mainBranchId: string;
   let locationId: string;
   let productId: string;
   let batchEarlyId: string;
@@ -45,9 +46,13 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
       )
     ).rows[0].id;
 
+    mainBranchId = (await db.client.query(
+      "insert into public.branches(business_id, name, code, is_active) values($1, 'WP16 Dispensary', 'WP16', true) returning id",
+      [bizId],
+    )).rows[0].id as string;
     await db.client.query(
-      "insert into public.business_users(business_id, user_id, role, clinical_role, is_active) values($1, $2, 'viewer', 'pharmacist', true)",
-      [bizId, pharmacistId],
+      "insert into public.business_users(business_id, user_id, role, clinical_role, branch_id, is_active) values($1, $2, 'supervisor', 'pharmacist', $3, true)",
+      [bizId, pharmacistId, mainBranchId],
     );
 
     // Mirror LocationRepository.setDefault: clear the business's existing default.
@@ -57,8 +62,8 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
     );
     locationId = (
       await db.client.query(
-        "insert into public.inventory_locations(business_id, name, is_default, is_active) values($1, 'Main Dispensary', true, true) returning id",
-        [bizId],
+        "insert into public.inventory_locations(business_id, branch_id, name, is_default, is_active) values($1, $2, 'Main Dispensary', true, true) returning id",
+        [bizId, mainBranchId],
       )
     ).rows[0].id;
     const defaults = await db.client.query(
@@ -82,15 +87,15 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
 
     batchEarlyId = (
       await db.client.query(
-        "insert into public.medication_batches(business_id, product_id, medication_name, batch_number, expiry_date, quantity_on_hand, unit_cost) values($1, $2, 'Amoxicillin 500mg', 'AMOX-EARLY', '2027-06-01', 10, 40) returning id",
-        [bizId, productId],
+        "insert into public.medication_batches(business_id, branch_id, product_id, medication_name, batch_number, expiry_date, quantity_on_hand, unit_cost) values($1, $2, $3, 'Amoxicillin 500mg', 'AMOX-EARLY', '2027-06-01', 10, 40) returning id",
+        [bizId, mainBranchId, productId],
       )
     ).rows[0].id;
 
     batchLateId = (
       await db.client.query(
-        "insert into public.medication_batches(business_id, product_id, medication_name, batch_number, expiry_date, quantity_on_hand, unit_cost) values($1, $2, 'Amoxicillin 500mg', 'AMOX-LATE', '2028-12-31', 10, 40) returning id",
-        [bizId, productId],
+        "insert into public.medication_batches(business_id, branch_id, product_id, medication_name, batch_number, expiry_date, quantity_on_hand, unit_cost) values($1, $2, $3, 'Amoxicillin 500mg', 'AMOX-LATE', '2028-12-31', 10, 40) returning id",
+        [bizId, mainBranchId, productId],
       )
     ).rows[0].id;
 
@@ -99,8 +104,8 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
       [patientId, bizId],
     );
     await db.client.query(
-      "insert into public.patient_visits(id, business_id, patient_id, visit_number, stage) values($1, $2, $3, 'VIS-WP16-1', 'at_pharmacy')",
-      [visitId, bizId, patientId],
+      "insert into public.patient_visits(id, business_id, branch_id, patient_id, visit_number, stage) values($1, $2, $3, $4, 'VIS-WP16-1', 'at_pharmacy')",
+      [visitId, bizId, mainBranchId, patientId],
     );
     await db.client.query(
       "insert into public.prescriptions(id, business_id, visit_id, patient_id, doctor_id, status) values($1, $2, $3, $4, $5, 'pending')",
@@ -126,8 +131,8 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
     );
     raceBatchId = (
       await db.client.query(
-        "insert into public.medication_batches(business_id, product_id, medication_name, batch_number, expiry_date, quantity_on_hand, unit_cost) values($1, $2, 'Ceftriaxone 1g', 'CEF-RACE-1', '2028-06-01', 2, 50) returning id",
-        [bizId, raceProdId],
+        "insert into public.medication_batches(business_id, branch_id, product_id, medication_name, batch_number, expiry_date, quantity_on_hand, unit_cost) values($1, $2, $3, 'Ceftriaxone 1g', 'CEF-RACE-1', '2028-06-01', 2, 50) returning id",
+        [bizId, mainBranchId, raceProdId],
       )
     ).rows[0].id;
     await db.client.query(
@@ -314,7 +319,7 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
       await expect(
         c2.commitAsRole('authenticated', pharmacistId, (c: any) =>
           c.query(
-            'select public.receive_medication_batch($1, $2, $3, $4, $5, $6, $7, $8)',
+            'select public.receive_medication_batch($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)',
             [
               bizId,
               'Amoxicillin 500mg',
@@ -324,6 +329,10 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
               productId,
               40,
               '2025-01-15',
+              null,
+              null,
+              null,
+              mainBranchId,
             ],
           ),
         ),
@@ -346,7 +355,7 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
         ).rows[0].cnt,
       ).toBe(0);
 
-      // 2. Open period succeeds atomically for pharmacist (viewer + pharmacy_write), updating batch, subledger, and GL.
+      // 2. Open period succeeds atomically for branch-assigned pharmacist, updating batch, subledger, and GL.
       const beforeQty = Number(
         (
           await db.client.query(
@@ -359,7 +368,7 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
       const received = (
         await c2.commitAsRole('authenticated', pharmacistId, (c: any) =>
           c.query(
-            'select public.receive_medication_batch($1, $2, $3, $4, $5, $6, $7, $8) as res',
+            'select public.receive_medication_batch($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) as res',
             [
               bizId,
               'Amoxicillin 500mg',
@@ -369,6 +378,10 @@ describe('WP-16 (DEF-15): dispense_prescription_item stock_movements & FEFO/COGS
               productId,
               40,
               today,
+              null,
+              null,
+              null,
+              mainBranchId,
             ],
           ),
         )

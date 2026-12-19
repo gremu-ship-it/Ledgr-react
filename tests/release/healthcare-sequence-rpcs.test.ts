@@ -66,14 +66,14 @@ describe('WP-17 (DEF-16): Healthcare sequence RPC clinical authority matrix', ()
     }
 
     const clinicalDefs: Array<[string, string]> = [
-      ['medical_director', 'viewer'],
-      ['clinician', 'viewer'],
-      ['nurse', 'viewer'],
-      ['lab_tech', 'viewer'],
-      ['radiologist', 'viewer'],
-      ['pharmacist', 'viewer'],
+      ['medical_director', 'supervisor'],
+      ['clinician', 'supervisor'],
+      ['nurse', 'supervisor'],
+      ['lab_tech', 'supervisor'],
+      ['radiologist', 'supervisor'],
+      ['pharmacist', 'supervisor'],
       ['reception', 'cashier'],
-      ['billing_clerk', 'cashier'],
+      ['billing_clerk', 'sales_clerk'],
     ];
     for (const [clinicalRole, baseRole] of clinicalDefs) {
       const uid = await makeUser(clinicalRole);
