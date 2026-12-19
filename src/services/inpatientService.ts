@@ -513,53 +513,33 @@ export async function createWardAndBeds(
     createCostCentre?: boolean;
     parentDepartmentId?: string | null;
     costCentreCode?: string | null;
+    branchId?: string | null;
   },
 ): Promise<HospitalWard> {
   const bedCount = Math.max(1, Math.trunc(input.bedCount));
-  let resolvedDepartmentId = nullableText(input.departmentId);
-
-  if (!resolvedDepartmentId && input.createCostCentre) {
-    const wardName = input.name.trim();
-    const costCentre = nullableText(input.costCentreCode)?.toUpperCase() ?? suggestWardCostCentreCode(wardName);
-    const shortCode = wardName
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, '')
-      .slice(0, 10) || 'WARD';
-    const { data: createdDept, error: deptError } = await db
-      .from('departments')
-      .insert({
-        business_id: businessId,
-        name: wardName,
-        code: shortCode,
-        cost_centre: costCentre,
-        centre_type: 'ward',
-        parent_department_id: nullableText(input.parentDepartmentId),
-        is_active: true,
-      })
-      .select('id')
-      .single();
-    if (deptError) throw deptError;
-    resolvedDepartmentId = createdDept?.id ? String(createdDept.id) : null;
-  }
-
-  const ward = await createWard(businessId, {
-    name: input.name,
-    wardType: input.wardType,
-    floorNumber: input.floorNumber,
-    genderRestriction: input.genderRestriction,
-    totalCapacity: bedCount,
-    departmentId: resolvedDepartmentId,
+  const branchId = input.branchId ?? await getAssignedHealthcareBranchId(businessId);
+  if (!branchId) throw new Error('A healthcare branch is required to create a ward.');
+  const wardName = input.name.trim();
+  if (!wardName) throw new Error('Ward name is required.');
+  if (!Number.isFinite(input.dailyRate) || input.dailyRate < 0) throw new Error('Daily rate must be zero or more.');
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('create_ward_and_beds', {
+    p_business_id: businessId, p_branch_id: branchId, p_name: wardName,
+    p_ward_type: input.wardType, p_floor_number: input.floorNumber ?? null,
+    p_gender_restriction: input.genderRestriction ?? 'mixed', p_bed_count: bedCount,
+    p_daily_rate: roundMoney(input.dailyRate), p_bed_prefix: input.bedPrefix?.trim() || 'Bed',
+    p_department_id: nullableText(input.departmentId), p_create_cost_centre: Boolean(input.createCostCentre),
+    p_parent_department_id: nullableText(input.parentDepartmentId),
+    p_cost_centre_code: nullableText(input.costCentreCode)?.toUpperCase() ?? suggestWardCostCentreCode(wardName),
   });
-  const prefix = input.bedPrefix?.trim() || 'Bed';
-  for (let index = 1; index <= bedCount; index += 1) {
-    await createBed(businessId, {
-      wardId: ward.id,
-      bedNumber: `${prefix} ${index}`,
-      dailyRate: input.dailyRate,
-    });
-  }
+  if (error) throw error;
+  if (!data || typeof data !== 'object' || !('id' in data)) throw new Error('Ward creation returned no ward.');
+  const createdWard = data as { id: string };
   const wards = await getWardsAndBeds(businessId);
-  return wards.find((item) => item.id === ward.id) ?? ward;
+  const ward = wards.find((item) => item.id === createdWard.id);
+  if (!ward) throw new Error('Created ward could not be loaded.');
+  return ward;
 }
 
 export async function listAdmissions(

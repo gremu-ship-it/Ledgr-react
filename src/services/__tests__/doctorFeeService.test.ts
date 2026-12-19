@@ -352,97 +352,31 @@ describe('contracts and accruals', () => {
 });
 
 describe('ledger postings', () => {
-  it('posts a balanced accrual journal and marks the earnings posted', async () => {
-    doc.handlers.set('doctor_fee_earnings', (operation) =>
-      operation === 'select'
-        ? {
-            data: [
-              { id: EARNING_A, earned_commission: '4500', status: 'pending' },
-              { id: EARNING_B, earned_commission: '5500', status: 'pending' },
-            ],
-            error: null,
-          }
-        : { data: null, error: null },
-    );
+  it('calls the atomic commission posting RPC with the requested rows and accounts', async () => {
     doc.rpc = { data: 'journal-1', error: null };
-
-    const journalId = await postDoctorCommissionsToLedger(
-      BUSINESS_ID,
-      [EARNING_A, EARNING_B],
-      'account-expense',
-      'account-payable',
-    );
-
-    expect(journalId).toBe('journal-1');
-    expect(doc.rpcCalls[0].name).toBe('post_financial_journal');
-    const args = doc.rpcCalls[0].args;
-    expect(args.p_lines).toEqual([
-      expect.objectContaining({
-        account_id: 'account-expense',
-        debit: 10_000,
-        credit: 0,
-      }),
-      expect.objectContaining({
-        account_id: 'account-payable',
-        debit: 0,
-        credit: 10_000,
-      }),
-    ]);
-    expect(args.p_source_type).toBe('doctor_commission');
-    expect(String(args.p_posting_key)).toContain('doctor-commission:');
-
-    const update = doc.calls.find(
-      (call) => call.table === 'doctor_fee_earnings' && call.operation === 'update',
-    );
-    expect(update?.values).toMatchObject({
-      status: 'posted',
-      journal_entry_id: 'journal-1',
-    });
-    expect(update?.filters).toContainEqual(['in', ['id', [EARNING_A, EARNING_B]]]);
+    const result = await postDoctorCommissionsToLedger(BUSINESS_ID, [EARNING_A, EARNING_B], 'account-expense', 'account-payable');
+    expect(result).toBe('journal-1');
+    expect(doc.rpcCalls).toEqual([{ name: 'post_doctor_commissions_to_ledger', args: {
+      p_business_id: BUSINESS_ID, p_earning_ids: [EARNING_A, EARNING_B],
+      p_expense_account_id: 'account-expense', p_payable_account_id: 'account-payable',
+    } }]);
+    expect(doc.calls).toHaveLength(0);
   });
 
-  it('rejects posting without pending earnings', async () => {
-    doc.handlers.set('doctor_fee_earnings', () => ({ data: [], error: null }));
-    await expect(
-      postDoctorCommissionsToLedger(
-        BUSINESS_ID,
-        [EARNING_A],
-        'account-expense',
-        'account-payable',
-      ),
-    ).rejects.toThrow('No pending doctor earnings selected.');
+  it('rejects commission posting without selected earnings', async () => {
+    await expect(postDoctorCommissionsToLedger(BUSINESS_ID, [], 'expense', 'payable')).rejects.toThrow('No pending doctor earnings selected.');
     expect(doc.rpcCalls).toHaveLength(0);
   });
 
-  it('posts a payout journal after clearing the payable', async () => {
-    doc.handlers.set('doctor_fee_earnings', (operation) =>
-      operation === 'select'
-        ? { data: [{ id: EARNING_A, earned_commission: 3_000, status: 'posted' }], error: null }
-        : { data: null, error: null },
-    );
+  it('calls the atomic payout posting RPC with the requested rows and accounts', async () => {
     doc.rpc = { data: 'journal-2', error: null };
-
-    const journalId = await postDoctorPayoutToLedger(
-      BUSINESS_ID,
-      [EARNING_A],
-      'account-payable',
-      'account-bank',
-    );
-
-    expect(journalId).toBe('journal-2');
-    const args = doc.rpcCalls[0].args;
-    expect(args.p_lines).toEqual([
-      expect.objectContaining({ account_id: 'account-payable', debit: 3_000 }),
-      expect.objectContaining({ account_id: 'account-bank', credit: 3_000 }),
-    ]);
-    expect(args.p_source_type).toBe('doctor_payout');
-    const update = doc.calls.find(
-      (call) => call.table === 'doctor_fee_earnings' && call.operation === 'update',
-    );
-    expect(update?.values).toMatchObject({
-      status: 'paid',
-      payout_journal_entry_id: 'journal-2',
-    });
+    const result = await postDoctorPayoutToLedger(BUSINESS_ID, [EARNING_A], 'account-payable', 'account-bank');
+    expect(result).toBe('journal-2');
+    expect(doc.rpcCalls).toEqual([{ name: 'post_doctor_payout_to_ledger', args: {
+      p_business_id: BUSINESS_ID, p_earning_ids: [EARNING_A],
+      p_payable_account_id: 'account-payable', p_payment_account_id: 'account-bank',
+    } }]);
+    expect(doc.calls).toHaveLength(0);
   });
 
   it('builders reject zero amounts and missing accounts', () => {

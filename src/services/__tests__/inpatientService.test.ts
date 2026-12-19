@@ -3,6 +3,7 @@ import {
   admitPatientToBed,
   calculateBedNights,
   calculateInpatientStayCharges,
+  createWardAndBeds,
   dischargePatient,
   formatAdmissionNumber,
   generateAdmissionNumber,
@@ -414,5 +415,20 @@ describe('HMO accommodation coverage', () => {
     const coverage = calculateAccommodationCoverage([charge], { copayPercent: 20 });
     expect(coverage.patientShare).toBe(48_000);
     expect(coverage.insurerShare).toBe(192_000);
+  });
+});
+
+describe('createWardAndBeds atomic RPC', () => {
+  it('uses one branch-scoped RPC and propagates RPC failures without table-write fallbacks', async () => {
+    state.rpcRejection = new Error('ward creation failed');
+    await expect(createWardAndBeds('biz-1', {
+      name: 'North Ward', wardType: 'general', bedCount: 3, dailyRate: 5000, branchId: 'branch-1',
+    })).rejects.toThrow('ward creation failed');
+    expect(state.rpcCalls).toHaveLength(1);
+    expect(state.rpcCalls[0]).toMatchObject({
+      name: 'create_ward_and_beds',
+      args: { p_business_id: 'biz-1', p_branch_id: 'branch-1', p_bed_count: 3 },
+    });
+    expect(state.writes).toHaveLength(0);
   });
 });
