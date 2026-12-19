@@ -292,28 +292,12 @@ export function normalizeClaim(row: Partial<InsuranceClaim>): InsuranceClaim {
 
 /** Claim numbers are `CLM-YYYY-NNNN`, scoped to a business and calendar year. */
 export async function generateClaimNumber(businessId: string): Promise<string> {
-  const year = new Date().getFullYear();
-  const prefix = `${CLAIM_NUMBER_PREFIX}-${year}-`;
-
-  const { data, error } = await db
-    .from('insurance_claims')
-    .select('claim_number')
-    .eq('business_id', businessId)
-    .like('claim_number', `${prefix}%`)
-    .order('claim_number', { ascending: false })
-    .limit(1);
-
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('next_claim_number', { p_business_id: businessId });
   if (error) throw error;
-
-  let nextSequence = 1;
-  const latest = (data?.[0] as { claim_number?: string } | undefined)?.claim_number;
-  if (latest) {
-    const parts = String(latest).split('-');
-    const currentSequence = Number.parseInt(parts[parts.length - 1] ?? '', 10);
-    if (Number.isFinite(currentSequence)) nextSequence = currentSequence + 1;
-  }
-
-  return `${prefix}${String(Math.max(1, nextSequence)).padStart(4, '0')}`;
+  if (typeof data !== 'string') throw new Error('Claim-number allocation returned no number.');
+  return data;
 }
 
 export async function getInsuranceProviders(businessId: string): Promise<InsuranceProvider[]> {

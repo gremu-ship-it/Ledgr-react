@@ -33,6 +33,8 @@ import {
  */
 const hc = vi.hoisted(() => ({
   handlers: new Map<string, (operation: string, values: unknown) => { data?: unknown; error?: unknown }>(),
+  rpcResult: { data: null as unknown, error: null as unknown },
+  rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
   calls: [] as Array<{
     table: string;
     operation: string;
@@ -50,7 +52,10 @@ vi.mock('@/lib/supabase', () => {
     const resolve = () => {
       hc.calls.push({ table, operation, values, filters });
       const handler = hc.handlers.get(table);
-      return handler ? handler(operation, values) : { data: null, error: null };
+      if (handler) return handler(operation, values);
+      if (table === 'business_users') return { data: { branch_id: 'branch-1', role: 'owner', clinical_role: null }, error: null };
+      if (table === 'branches') return { data: [{ id: 'branch-1' }], error: null };
+      return { data: null, error: null };
     };
 
     const builder: Record<string, unknown> = {};
@@ -98,7 +103,18 @@ vi.mock('@/lib/supabase', () => {
     return builder;
   };
 
-  return { supabase: { from: makeBuilder } };
+  return { supabase: {
+    from: makeBuilder,
+    auth: { getUser: async () => ({ data: { user: { id: 'staff-1' } }, error: null }) },
+    rpc: (name: string, args: Record<string, unknown>) => {
+      hc.rpcCalls.push({ name, args });
+      if (name === 'next_patient_mrn') return Promise.resolve(hc.rpcResult.data !== null ? hc.rpcResult : { data: 'PAT-2026-0001', error: null });
+      if (name === 'next_patient_visit_number') return Promise.resolve({ data: 'VST-2026-0005', error: null });
+      if (name === 'next_healthcare_queue_token') return Promise.resolve({ data: 'Q-007', error: null });
+      if (name === 'check_in_appointment') return Promise.resolve(hc.rpcResult);
+      return Promise.resolve({ data: null, error: null });
+    },
+  } };
 });
 
 const { reserveInvoiceNumber, createInvoiceWithLines, recordInvoicePayment } = vi.hoisted(() => ({
@@ -180,6 +196,8 @@ function visitRow(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   hc.handlers.clear();
   hc.calls.length = 0;
+  hc.rpcCalls.length = 0;
+  hc.rpcResult = { data: null, error: null };
   reserveInvoiceNumber.mockClear();
 });
 
@@ -198,18 +216,14 @@ describe('MRN and document numbering', () => {
   });
 
   it('generates the next MRN from the tenant maximum for the current year', async () => {
-    hc.handlers.set('patients', (operation) => {
-      if (operation !== 'select') return { data: null, error: null };
-      return { data: [{ mrn: 'PAT-2026-0007' }], error: null };
-    });
-
+    hc.rpcResult = { data: 'PAT-2026-0008', error: null };
     const mrn = await generateNextMrn(BUSINESS_ID, new Date('2026-11-27T10:00:00Z'));
     expect(mrn).toBe('PAT-2026-0008');
-    expect(hc.calls[0]).toMatchObject({ table: 'patients', operation: 'select' });
+    expect(hc.rpcCalls[0]).toMatchObject({ name: 'next_patient_mrn', args: { p_business_id: BUSINESS_ID, p_year: 2026 } });
   });
 
   it('starts a new tenant registry at PAT-YYYY-0001', async () => {
-    hc.handlers.set('patients', () => ({ data: [], error: null }));
+    hc.rpcResult = { data: 'PAT-2026-0001', error: null };
     await expect(generateNextMrn(BUSINESS_ID, new Date('2026-01-04T08:00:00Z')))
       .resolves.toBe('PAT-2026-0001');
   });
@@ -242,7 +256,7 @@ describe('visit check-in and triage', () => {
       visit_date: '2026-11-27',
       visit_type: 'outpatient',
       stage: 'registered',
-      queue_token: 'Q-001',
+      queue_token: 'Q-007',
     });
   });
 
@@ -1085,6 +1099,34 @@ describe('WP-14 patient update & appointment reschedule/check-in guards', () => 
         startTime: '10:30',
       }),
     ).rejects.toThrow(/can be rescheduled/i);
+  });
+
+  it('uses the atomic check-in RPC and returns its linked visit', async () => {
+    hc.rpcResult = { data: visitRow({ id: VISIT_ID, attending_doctor_id: 'doctor-1' }), error: null };
+    const visit = await checkInAppointment({
+      id: 'appt-1',
+      business_id: BUSINESS_ID,
+      patient_id: PATIENT_ID,
+      doctor_id: 'doctor-1',
+      appointment_date: '2026-12-03',
+      start_time: '09:00',
+      end_time: null,
+      visit_type: 'outpatient',
+      reason: 'Cough',
+      status: 'scheduled',
+      reminder_channel: 'none',
+      reminder_sent_at: null,
+      visit_id: null,
+      notes: null,
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+    });
+    expect(visit.id).toBe(VISIT_ID);
+    expect(hc.rpcCalls.at(-1)).toMatchObject({
+      name: 'check_in_appointment',
+      args: { p_business_id: BUSINESS_ID, p_appointment_id: 'appt-1' },
+    });
+    expect(hc.calls.some((call) => call.table === 'patient_visits' && call.operation === 'insert')).toBe(false);
   });
 
   it('rejects checking in a cancelled appointment', async () => {

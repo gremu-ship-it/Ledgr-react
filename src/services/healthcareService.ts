@@ -17,6 +17,7 @@
 
 import { supabase } from '@/lib/supabase';
 import { getAssignedHealthcareBranchId } from '@/services/healthcareBranch';
+import { buildTelemedicineRoomUrl } from '@/services/telemedicineService';
 import { repos } from '@/lib/repositories';
 import { deriveClientKey, isUuid } from '@/lib/clientKeys';
 import type { Database, InsertDto, UpdateDto } from '@/dal/types/database';
@@ -28,7 +29,6 @@ import {
   getVisitBedStayCharges,
   toAccommodationBillItems,
 } from '@/services/inpatientService';
-import { nextQueueToken } from '@/lib/healthcare/queue';
 import { fromMinorUnits, sumMinorUnits, toMinorUnits } from '@/lib/healthcare/money';
 import {
   applyHealthcareBillTaxes,
@@ -891,18 +891,12 @@ export function computeBillTotals(items: readonly BillItem[], tax = 0): {
  * (business_id, mrn) is the final guard against a concurrent writer.
  */
 export async function generateNextMrn(businessId: string, now = new Date()): Promise<string> {
-  const prefix = mrnPrefix(now.getFullYear());
-
-  const { data, error } = await db
-    .from('patients')
-    .select('mrn')
-    .eq('business_id', businessId)
-    .ilike('mrn', `${prefix}%`)
-    .order('mrn', { ascending: false })
-    .limit(1);
-
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('next_patient_mrn', { p_business_id: businessId, p_year: now.getFullYear() });
   if (error) throw error;
-  return nextSequenceNumber(prefix, (data?.[0] as { mrn?: string } | undefined)?.mrn);
+  if (typeof data !== 'string') throw new Error('MRN allocation returned no number.');
+  return data;
 }
 
 /** Create or update a patient. MRNs are generated once and never reissued. */
@@ -1045,18 +1039,23 @@ export async function getPatient(businessId: string, patientId: string): Promise
 
 // ── Visits & queue ──────────────────────────────────────────────────────────
 
-export async function generateNextVisitNumber(businessId: string, now = new Date()): Promise<string> {
-  const prefix = visitNumberPrefix(now.getFullYear());
-  const { data, error } = await db
-    .from('patient_visits')
-    .select('visit_number')
-    .eq('business_id', businessId)
-    .ilike('visit_number', `${prefix}%`)
-    .order('visit_number', { ascending: false })
-    .limit(1);
-
+export async function generateNextVisitNumber(
+  businessId: string,
+  now = new Date(),
+  branchId?: string | null,
+): Promise<string> {
+  const resolvedBranchId = branchId ?? (await getAssignedHealthcareBranchId(businessId));
+  if (!resolvedBranchId) throw new Error('A healthcare branch is required to allocate a visit number.');
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('next_patient_visit_number', {
+    p_business_id: businessId,
+    p_branch_id: resolvedBranchId,
+    p_year: now.getFullYear(),
+  });
   if (error) throw error;
-  return nextSequenceNumber(prefix, (data?.[0] as { visit_number?: string } | undefined)?.visit_number);
+  if (typeof data !== 'string') throw new Error('Visit-number allocation returned no number.');
+  return data;
 }
 
 /** Register a new visit and place the patient in the triage queue. */
@@ -1076,25 +1075,27 @@ export async function checkInPatientVisit(
   if (patientBranchError) throw patientBranchError;
   const resolvedBranchId =
     branchId ??
-    (patientBranch?.branch_id === null
+    (patientBranch?.branch_id === null || patientBranch?.branch_id === undefined
       ? await getAssignedHealthcareBranchId(businessId)
-      : (patientBranch?.branch_id as string | undefined) ?? null);
+      : (patientBranch.branch_id as string));
   let lastError: unknown = null;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const visitDate = now.toISOString().slice(0, 10);
+    const branchForAllocation = resolvedBranchId;
+    if (!branchForAllocation) throw new Error('A healthcare branch is required to check in a visit.');
     const [visitNumber, tokenResult] = await Promise.all([
-      generateNextVisitNumber(businessId, now),
-      db
-        .from('patient_visits')
-        .select('queue_token')
-        .eq('business_id', businessId)
-        .eq('visit_date', visitDate)
-        .not('queue_token', 'is', null)
-        .order('created_at', { ascending: false })
-        .limit(200),
+      generateNextVisitNumber(businessId, now, branchForAllocation),
+      (db as unknown as {
+        rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+      }).rpc('next_healthcare_queue_token', {
+        p_business_id: businessId,
+        p_branch_id: branchForAllocation,
+        p_visit_date: visitDate,
+      }),
     ]);
     if (tokenResult.error) throw tokenResult.error;
+    if (typeof tokenResult.data !== 'string') throw new Error('Queue-token allocation returned no token.');
 
     const { data, error } = await db
       .from('patient_visits')
@@ -1106,7 +1107,7 @@ export async function checkInPatientVisit(
         visit_date: visitDate,
         visit_type: visitType,
         stage: 'registered',
-        queue_token: nextQueueToken(tokenResult.data),
+        queue_token: tokenResult.data,
       })
       .select('*, patient:patients(*)')
       .single();
@@ -2977,43 +2978,30 @@ export async function rescheduleHealthcareAppointment(input: {
 export async function checkInAppointment(
   appointment: import('@/types/healthcare').HealthcareAppointment,
 ): Promise<PatientVisit> {
-  if (appointment.status !== 'scheduled' && appointment.status !== 'confirmed') {
-    throw new Error(
-      `Cannot check in an appointment with status "${appointment.status}".`,
-    );
+  if (!appointment.business_id || !appointment.id) {
+    throw new Error('Business and appointment identifiers are required.');
   }
-  const visitType =
-    appointment.visit_type === 'follow_up' ||
-    appointment.visit_type === 'emergency' ||
-    appointment.visit_type === 'telemedicine' ||
-    appointment.visit_type === 'outpatient'
-      ? appointment.visit_type
-      : 'outpatient';
-  const visit = await checkInPatientVisit(
-    appointment.business_id,
-    appointment.patient_id,
-    visitType,
-    new Date(),
-    appointment.branch_id ?? undefined,
-  );
-  if (visit.id && (appointment.doctor_id || appointment.reason)) {
-    await db
-      .from('patient_visits')
-      .update({
-        ...(appointment.doctor_id ? { attending_doctor_id: appointment.doctor_id } : {}),
-        ...(appointment.reason ? { triage_notes: appointment.reason } : {}),
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', visit.id)
-      .eq('business_id', appointment.business_id);
+  if (!['scheduled', 'confirmed', 'checked_in'].includes(appointment.status)) {
+    throw new Error(`Cannot check in an appointment with status "${appointment.status}".`);
   }
-  await updateHealthcareAppointmentStatus(
-    appointment.business_id,
-    appointment.id,
-    'checked_in',
-    { visitId: visit.id ?? null },
-  );
-  return visit;
+  const branchId = appointment.branch_id ?? null;
+  const meetingUrl =
+    appointment.visit_type === 'telemedicine'
+      ? buildTelemedicineRoomUrl(appointment.business_id, appointment.id)
+      : null;
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('check_in_appointment', {
+    p_business_id: appointment.business_id,
+    p_appointment_id: appointment.id,
+    p_branch_id: branchId,
+    p_meeting_url: meetingUrl,
+  });
+  if (error) throw error;
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !('id' in data)) {
+    throw new Error('Appointment check-in did not return a visit.');
+  }
+  return data as unknown as PatientVisit;
 }
 
 /** Operational analytics payload for clinical diagnoses & visit turnaround times. */

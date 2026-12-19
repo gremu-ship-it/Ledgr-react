@@ -142,7 +142,7 @@ beforeEach(() => {
   ins.handlers.clear();
   ins.calls.length = 0;
   ins.rpcCalls.length = 0;
-  ins.rpc = { data: null, error: null };
+  ins.rpc = { data: `CLM-${new Date().getFullYear()}-0001`, error: null };
 });
 
 describe('split-billing math', () => {
@@ -281,20 +281,15 @@ describe('split-billing math', () => {
 describe('claim numbering and directory', () => {
   it('continues the CLM-YYYY-NNNN sequence for the year', async () => {
     const year = new Date().getFullYear();
-    ins.handlers.set('insurance_claims', () => ({
-      data: [{ claim_number: `CLM-${year}-0041` }],
-      error: null,
-    }));
-
+    ins.rpc = { data: `CLM-${year}-0042`, error: null };
     await expect(generateClaimNumber(BUSINESS_ID)).resolves.toBe(`CLM-${year}-0042`);
-    const query = ins.calls.find((call) => call.table === 'insurance_claims');
-    expect(query?.filters).toContainEqual(['eq', ['business_id', BUSINESS_ID]]);
-    expect(query?.filters).toContainEqual(['like', ['claim_number', `CLM-${year}-%`]]);
+    expect(ins.rpcCalls[0]).toEqual({ name: 'next_claim_number', args: { p_business_id: BUSINESS_ID } });
+    expect(ins.calls).toHaveLength(0);
   });
 
   it('starts at 0001 when the business has no claim this year', async () => {
     const year = new Date().getFullYear();
-    ins.handlers.set('insurance_claims', () => ({ data: [], error: null }));
+    ins.rpc = { data: `CLM-${year}-0001`, error: null };
     await expect(generateClaimNumber(BUSINESS_ID)).resolves.toBe(`CLM-${year}-0001`);
   });
 

@@ -301,6 +301,7 @@ describe('getMedicationBatches', () => {
 describe('createMedicationBatch', () => {
   const input = {
     businessId: BUSINESS_ID,
+    branchId: 'branch-1',
     medicationName: '  Amoxicillin 500mg ',
     batchNumber: ' AMX-99 ',
     quantityReceived: 120,
@@ -309,20 +310,19 @@ describe('createMedicationBatch', () => {
     supplierName: '  Pharma Ltd ',
   };
 
-  it('receives a batch into both received and on-hand stock', async () => {
-    ph.handlers.set('medication_batches', () => ({ data: batch({ id: 'new' }), error: null }));
+  it('receives stock through the branch-scoped atomic RPC', async () => {
+    ph.rpc = { data: batch({ id: 'new' }), error: null };
     await createMedicationBatch(input);
-    const insert = ph.calls[0].values as Record<string, unknown>;
-    expect(insert).toMatchObject({
-      business_id: BUSINESS_ID,
-      medication_name: 'Amoxicillin 500mg',
-      batch_number: 'AMX-99',
-      quantity_received: 120,
-      quantity_on_hand: 120,
-      unit_cost: 115.5,
-      expiry_date: '2027-05-31',
-      supplier_name: 'Pharma Ltd',
+    expect(ph.rpcCalls[0]).toMatchObject({
+      name: 'receive_medication_batch',
+      args: expect.objectContaining({
+        p_business_id: BUSINESS_ID,
+        p_branch_id: 'branch-1',
+        p_medication_name: 'Amoxicillin 500mg',
+        p_quantity_received: 120,
+      }),
     });
+    expect(ph.calls).toHaveLength(0);
   });
 
   it('refuses expired stock before touching the database', async () => {
@@ -347,6 +347,7 @@ describe('createMedicationBatch', () => {
       name: 'receive_medication_batch',
       args: expect.objectContaining({
         p_business_id: BUSINESS_ID,
+        p_branch_id: 'branch-1',
         p_medication_name: 'Amoxicillin 500mg',
         p_batch_number: 'AMX-99',
         p_quantity_received: 120,
@@ -359,31 +360,10 @@ describe('createMedicationBatch', () => {
     expect(ph.calls).toHaveLength(0);
   });
 
-  it('rolls back the batch and rethrows when client fallback stock_movements sync fails (DEF-04e)', async () => {
-    ph.rpc = { data: null, error: null };
-    ph.handlers.set('medication_batches', (operation) => {
-      if (operation === 'insert') {
-        return {
-          data: batch({ id: 'rollback-batch-1', product_id: 'prod-1' }),
-          error: null,
-        };
-      }
-      return { data: null, error: null };
-    });
-    ph.handlers.set('inventory_locations', () => ({ data: { id: 'loc-1' }, error: null }));
-    ph.handlers.set('stock_movements', () => ({
-      data: null,
-      error: new Error('Period is closed for stock movements'),
-    }));
-
-    await expect(createMedicationBatch({ ...input, productId: 'prod-1' })).rejects.toThrow(
-      /Period is closed/i,
-    );
-    expect(
-      ph.calls.some(
-        (call) => call.table === 'medication_batches' && call.operation === 'delete',
-      ),
-    ).toBe(true);
+  it('does not fall back to direct inserts if the RPC is missing or errors', async () => {
+    ph.rpc = { data: null, error: new Error('function receive_medication_batch does not exist') };
+    await expect(createMedicationBatch({ ...input, productId: 'prod-1' })).rejects.toThrow(/does not exist/i);
+    expect(ph.calls).toHaveLength(0);
   });
 });
 

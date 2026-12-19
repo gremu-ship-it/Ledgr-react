@@ -159,23 +159,16 @@ export function nextSpecimenSequence(
  */
 export async function generateSpecimenBarcode(
   businessId: string,
-  now: Date = new Date(),
+  _now: Date = new Date(),
 ): Promise<string> {
   if (!businessId) throw new Error('A business is required.');
-  const year = now.getFullYear();
-
-  const { data, error } = await db
-    .from('lab_specimens')
-    .select('specimen_barcode')
-    .eq('business_id', businessId)
-    .like('specimen_barcode', `SMP-${year}-%`)
-    .order('specimen_barcode', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
+  void _now; // The authoritative barcode year is allocated by the database.
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('next_specimen_barcode', { p_business_id: businessId });
   if (error) throw error;
-  const existing = (data as { specimen_barcode?: string } | null)?.specimen_barcode;
-  return formatSpecimenBarcode(year, nextSpecimenSequence(existing ? [existing] : [], year));
+  if (typeof data !== 'string') throw new Error('Specimen-barcode allocation returned no barcode.');
+  return data;
 }
 
 function isUniqueViolation(error: unknown): boolean {

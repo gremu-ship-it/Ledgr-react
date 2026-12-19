@@ -6,7 +6,7 @@ import {
   type VisitStage,
 } from '@/services/healthcareService';
 import { buildTelemedicineRoomUrl } from '@/services/telemedicineService';
-import { nextQueueToken, parseQueueToken } from '@/lib/healthcare/queue';
+import { parseQueueToken } from '@/lib/healthcare/queue';
 import type {
   AcuityLevel,
   ClinicalProcedureOrder,
@@ -131,18 +131,20 @@ function todayIso(now: Date): string {
 export async function generateQueueToken(
   businessId: string,
   now = new Date(),
+  requestedBranchId?: string | null,
 ): Promise<string> {
-  const { data, error } = await db
-    .from('patient_visits')
-    .select('queue_token')
-    .eq('business_id', businessId)
-    .eq('visit_date', todayIso(now))
-    .not('queue_token', 'is', null)
-    .order('created_at', { ascending: false })
-    .limit(200);
-
+  const branchId = requestedBranchId ?? (await getAssignedHealthcareBranchId(businessId));
+  if (!branchId) throw new Error('A healthcare branch is required to allocate a queue token.');
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('next_healthcare_queue_token', {
+    p_business_id: businessId,
+    p_branch_id: branchId,
+    p_visit_date: todayIso(now),
+  });
   if (error) throw error;
-  return nextQueueToken(data);
+  if (typeof data !== 'string') throw new Error('Queue-token allocation returned no token.');
+  return data;
 }
 
 /**
@@ -166,15 +168,15 @@ export async function checkInPatient(
     .single();
   if (patientError) throw patientError;
   const branchId =
-    patient?.branch_id === null
-      ? await getAssignedHealthcareBranchId(businessId)
-      : (patient?.branch_id as string | undefined) ?? null;
+    (patient?.branch_id as string | null | undefined) ??
+    (await getAssignedHealthcareBranchId(businessId));
+  if (!branchId) throw new Error('A healthcare branch is required to check in a patient.');
   let lastError: unknown = null;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const [visitNumber, queueToken] = await Promise.all([
-      generateNextVisitNumber(businessId, now),
-      generateQueueToken(businessId, now),
+      generateNextVisitNumber(businessId, now, branchId),
+      generateQueueToken(businessId, now, branchId),
     ]);
 
     const meetingUrl =

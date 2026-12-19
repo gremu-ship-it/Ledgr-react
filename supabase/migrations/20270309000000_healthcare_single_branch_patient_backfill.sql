@@ -8,6 +8,7 @@ SET search_path = public, pg_temp
 AS $function$
 DECLARE
   v_branch_id uuid;
+  v_active_branch_count integer;
 BEGIN
   IF TG_OP = 'UPDATE' THEN
     IF NEW.operating_models IS NOT DISTINCT FROM OLD.operating_models THEN
@@ -29,11 +30,13 @@ BEGIN
     VALUES (NEW.id, 'Main Branch', 'MAIN', true)
     RETURNING id INTO v_branch_id;
   ELSE
-    SELECT b.id INTO v_branch_id
+    SELECT (array_agg(b.id ORDER BY b.created_at, b.id))[1], count(*)::integer
+      INTO v_branch_id, v_active_branch_count
       FROM public.branches b
-     WHERE b.business_id = NEW.id AND b.is_active IS TRUE AND b.deleted_at IS NULL
-     ORDER BY b.created_at, b.id
-     LIMIT 1;
+     WHERE b.business_id = NEW.id AND b.is_active IS TRUE AND b.deleted_at IS NULL;
+    IF v_active_branch_count <> 1 THEN
+      v_branch_id := NULL;
+    END IF;
   END IF;
 
   IF v_branch_id IS NOT NULL THEN

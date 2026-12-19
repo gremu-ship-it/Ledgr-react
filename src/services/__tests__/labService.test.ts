@@ -16,6 +16,9 @@ const lab = vi.hoisted(() => ({
     filters: Array<[string, unknown[]]>;
   }>,
   user: { id: 'tech-1' } as { id: string } | null,
+  rpcData: 'SMP-2026-0001' as unknown,
+  rpcQueue: [] as string[],
+  rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
 }));
 
 vi.mock('@/lib/supabase', () => {
@@ -77,6 +80,10 @@ vi.mock('@/lib/supabase', () => {
     supabase: {
       from: makeBuilder,
       auth: { getUser: async () => ({ data: { user: lab.user } }) },
+      rpc: (name: string, args: Record<string, unknown>) => {
+        lab.rpcCalls.push({ name, args });
+        return Promise.resolve({ data: lab.rpcQueue.length ? lab.rpcQueue.shift() : lab.rpcData, error: null });
+      },
     },
   };
 });
@@ -127,6 +134,9 @@ beforeEach(() => {
   lab.handlers.clear();
   lab.calls.length = 0;
   lab.user = { id: 'tech-1' };
+  lab.rpcData = 'SMP-2026-0001';
+  lab.rpcQueue = [];
+  lab.rpcCalls.length = 0;
 });
 
 describe('evaluateResultStatus', () => {
@@ -238,17 +248,12 @@ describe('specimen barcodes', () => {
   });
 
   it('reads the latest barcode for the business', async () => {
-    lab.handlers.set('lab_specimens', () => ({
-      data: { specimen_barcode: 'SMP-2026-0004' },
-      error: null,
-    }));
+    lab.rpcData = 'SMP-2026-0005';
     await expect(generateSpecimenBarcode(BUSINESS_ID, new Date('2026-06-15T00:00:00'))).resolves.toBe(
       'SMP-2026-0005',
     );
-    const [call] = lab.calls;
-    expect(call.filters).toContainEqual(['eq', ['business_id', BUSINESS_ID]]);
-    expect(call.filters).toContainEqual(['like', ['specimen_barcode', 'SMP-2026-%']]);
-    expect(call.filters).toContainEqual(['order', ['specimen_barcode', { ascending: false }]]);
+    expect(lab.rpcCalls[0]).toEqual({ name: 'next_specimen_barcode', args: { p_business_id: BUSINESS_ID } });
+    expect(lab.calls).toHaveLength(0);
   });
 });
 
@@ -311,6 +316,7 @@ describe('collectSpecimen', () => {
   });
 
   it('retries a barcode collision', async () => {
+    lab.rpcQueue = ['SMP-2026-0001', 'SMP-2026-0002'];
     lab.handlers.set('lab_orders', (operation) =>
       operation === 'select' ? { data: { id: ORDER_ID }, error: null } : { error: null },
     );

@@ -49,11 +49,15 @@ BEGIN
     RAISE EXCEPTION 'You do not have permission to receive pharmacy stock for this business.'
       USING ERRCODE = '42501';
   END IF;
+  IF p_branch_id IS NULL THEN
+    RAISE EXCEPTION 'A target healthcare branch is required to receive pharmacy stock.'
+      USING ERRCODE = '22023';
+  END IF;
   IF NOT public.can_access_healthcare_branch(p_business_id, p_branch_id) THEN
     RAISE EXCEPTION 'You do not have permission to receive pharmacy stock for this branch.'
       USING ERRCODE = '42501';
   END IF;
-  IF p_branch_id IS NOT NULL AND NOT EXISTS (
+  IF NOT EXISTS (
     SELECT 1 FROM public.branches br
      WHERE br.id = p_branch_id
        AND br.business_id = p_business_id
@@ -107,7 +111,7 @@ BEGIN
     INTO v_location_id
     FROM public.inventory_locations AS il
    WHERE il.business_id = p_business_id
-     AND il.branch_id IS NOT DISTINCT FROM p_branch_id
+     AND il.branch_id = p_branch_id
      AND il.is_active IS TRUE
    ORDER BY il.is_default DESC, il.created_at ASC
    LIMIT 1;
