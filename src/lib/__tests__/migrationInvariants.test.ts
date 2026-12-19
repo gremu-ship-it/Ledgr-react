@@ -115,13 +115,19 @@ describe('supabase/migrations invariants', () => {
       const problems: string[] = [];
       const bare: [RegExp, string][] = [
         [/^CREATE TABLE (?!IF NOT EXISTS)public\./m, 'CREATE TABLE without IF NOT EXISTS'],
-        [/^CREATE (?:UNIQUE )?INDEX (?!IF NOT EXISTS)/m, 'CREATE INDEX without IF NOT EXISTS'],
         [/^CREATE FUNCTION public\./m, 'CREATE FUNCTION without OR REPLACE'],
         [/^ALTER TABLE public\.[a-z_]+ ADD COLUMN (?!IF NOT EXISTS)/m, 'ADD COLUMN without IF NOT EXISTS'],
         [/^ALTER TABLE public\.[a-z_]+ ADD CONSTRAINT /m, 'ADD CONSTRAINT outside a guarded DO block'],
         [/^ALTER TYPE [\w.]+ ADD VALUE (?!IF NOT EXISTS)/m, 'ALTER TYPE ADD VALUE without IF NOT EXISTS'],
       ];
       for (const [pattern, label] of bare) if (pattern.test(sql)) problems.push(label);
+      // Replacing an index via DROP INDEX IF EXISTS followed by CREATE INDEX is
+      // intentionally rerunnable even though CREATE INDEX has no IF NOT EXISTS.
+      for (const match of sql.matchAll(/^CREATE (?:UNIQUE )?INDEX (?!IF NOT EXISTS)(\w+)/gm)) {
+        const indexName = match[1];
+        const dropPattern = new RegExp(`^DROP INDEX IF EXISTS (?:public\\.)?${indexName}\\s*;`, 'm');
+        if (!dropPattern.test(sql)) problems.push(`CREATE INDEX ${indexName} without IF NOT EXISTS`);
+      }
       // CREATE POLICY / CREATE TRIGGER have no IF NOT EXISTS: each one must be
       // preceded by a DROP ... IF EXISTS naming the same object.
       const paired: [string, RegExp, RegExp][] = [

@@ -125,12 +125,16 @@ describe('WP-01: Typed Supabase schema & healthcare drift elimination', () => {
   });
 
   it('services send real schema column/table/status names over the wire', async () => {
-    const visitPatches: Array<Record<string, unknown>> = [];
+    let checkInRpcArgs: Record<string, unknown> | null = null;
     const requestedTables: string[] = [];
     let doctorFeeSelect = '';
     let aiClaimsSelect = '';
 
     restore = captureFetch((req) => {
+      if (req.pathname.includes('/rest/v1/rpc/check_in_appointment')) {
+        checkInRpcArgs = (req.body ?? {}) as Record<string, unknown>;
+        return { data: { id: 'visit-1', visit_number: 'VST-2026-0001' } };
+      }
       if (req.pathname.includes('/rest/v1/rpc/ai_context')) {
         return {
           data: {
@@ -156,10 +160,7 @@ describe('WP-01: Typed Supabase schema & healthcare drift elimination', () => {
       }
       if (table === 'patient_visits') {
         if (req.method === 'POST') return { data: { id: 'visit-1', visit_number: 'VST-2026-0001' } };
-        if (req.method === 'PATCH') {
-          visitPatches.push((req.body ?? {}) as Record<string, unknown>);
-          return { data: {} };
-        }
+        if (req.method === 'PATCH') return { data: {} };
         return { data: [], count: 0 };
       }
       if (table === 'doctor_fee_earnings') {
@@ -206,13 +207,18 @@ describe('WP-01: Typed Supabase schema & healthcare drift elimination', () => {
       start_time: '09:00',
       visit_type: 'outpatient',
       status: 'scheduled',
+      branch_id: 'branch-1',
       reason: 'Persistent fever',
       reminder_channel: 'none',
       created_at: '2026-12-02T08:00:00Z',
       updated_at: '2026-12-02T08:00:00Z',
     });
-    expect(visitPatches.some((p) => 'chief_complaint' in p)).toBe(false);
-    expect(visitPatches.some((p) => p.triage_notes === 'Persistent fever')).toBe(true);
+    expect(checkInRpcArgs).toMatchObject({
+      p_business_id: 'biz-1',
+      p_appointment_id: 'appt-1',
+      p_branch_id: 'branch-1',
+    });
+    expect(checkInRpcArgs).not.toHaveProperty('chief_complaint');
 
     const dashboard = await getHealthcarePlatformDashboard('biz-1', 30);
     expect(doctorFeeSelect).toContain('earned_commission');
