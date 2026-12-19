@@ -20,7 +20,7 @@ import { InpatientCareLogModal } from '@/components/healthcare/InpatientCareLogM
 import { TransferBedModal } from '@/components/healthcare/TransferBedModal';
 import { BedStatusBadge } from '@/components/healthcare/BedStatusBadge';
 import { ErrorNotice, LoadingNotice } from '@/components/healthcare/healthcareUi';
-import { usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareStationPermission } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
 import { repos } from '@/lib/repositories';
 import { listClinicDoctors } from '@/services/doctorFeeService';
@@ -60,7 +60,7 @@ export function WardsAndBedsStation() {
   const business = useAppStore((state) => state.currentBusiness?.business ?? null);
   const businessId = business?.id ?? null;
   const currency = business?.base_currency ?? 'MWK';
-  const { canWrite } = usePermissions();
+  const canWrite = useHealthcareStationPermission('inpatient_write');
 
   const [statusFilter, setStatusFilter] = useState<BedStatus | 'all'>('all');
   const [createOpen, setCreateOpen] = useState(false);

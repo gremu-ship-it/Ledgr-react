@@ -33,7 +33,7 @@ import { AcuityBadge } from '@/components/healthcare/AcuityBadge';
 import { QueueTokenBadge } from '@/components/healthcare/QueueTokenBadge';
 import { MultiOrderSheet } from '@/components/healthcare/MultiOrderSheet';
 import { DiagnosticLabResults } from '@/components/healthcare/DiagnosticLabResults';
-import { usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareStationPermission, usePermissions } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
 import {
   addConsultationAddendum,
@@ -137,7 +137,8 @@ export function ConsultationRoomPage() {
 
   const businessId = useAppStore((state) => state.currentBusiness?.business?.id ?? null);
   const doctorId = useAppStore((state) => state.currentUser?.id ?? null);
-  const { canWrite, canWriteClinicalNotes } = usePermissions();
+  const { canWriteClinicalNotes } = usePermissions();
+  const canWrite = useHealthcareStationPermission('prescription_write');
   const canEditClinical = canWrite && (canWriteClinicalNotes ?? canWrite);
   const [triageVisit, setTriageVisit] = useState<PatientVisit | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);

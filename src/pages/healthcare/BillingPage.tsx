@@ -20,7 +20,7 @@ import {
 } from '@/components/healthcare/healthcareUi';
 import { SplitBillingCard } from '@/components/healthcare/SplitBillingCard';
 import { ContactModal } from '@/components/contacts/ContactModal';
-import { usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareStationPermission } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
 import { repos } from '@/lib/repositories';
 import { newSaveClientKey } from '@/services/quickSaveService';
@@ -77,7 +77,7 @@ export function BillingPage() {
   const business = useAppStore((state) => state.currentBusiness?.business ?? null);
   const businessId = business?.id ?? null;
   const currency = business?.base_currency ?? 'MWK';
-  const { canWrite } = usePermissions();
+  const canWrite = useHealthcareStationPermission('billing_station_write');
 
   const [contactId, setContactId] = useState('');
   const [copayContactId, setCopayContactId] = useState('');

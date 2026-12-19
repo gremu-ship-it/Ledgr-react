@@ -489,11 +489,12 @@ export function usePermissions(): Permissions {
     : ['owner', 'admin'].includes(role);
 
   if (clinicalProfile && !isClinicPrivileged) {
+    const isHealthcareBusiness = currentBusiness.business.operating_models?.includes('HEALTHCARE') ?? false;
     return {
       ...base,
-      // Clinical practitioners/clerks can write in their assigned stations,
-      // EXCEPT read-only base roles (viewer / auditor) must never escalate to canWrite=true.
-      canWrite: isReadOnlyBaseRole ? false : true,
+      // Healthcare write access is station-specific; a clinical profile must not
+      // elevate a non-writer base role into global write authority.
+      canWrite: isHealthcareBusiness ? base.canWrite : (isReadOnlyBaseRole ? false : true),
       canViewFinance: clinicalProfile.canViewFinance,
       canViewInventory: clinicalProfile.canViewInventory,
       canViewReports: clinicalProfile.canViewReports,
@@ -514,6 +515,46 @@ export function usePermissions(): Permissions {
     canReadClinicalNotes,
     canWriteClinicalNotes,
   };
+}
+
+export type HealthcareStationAction =
+  | 'patients_read' | 'patients_write' | 'triage_write'
+  | 'procedure_read' | 'procedure_write' | 'lab_read' | 'lab_write' | 'lab_station_write'
+  | 'radiology_read' | 'radiology_write' | 'pharmacy_read' | 'pharmacy_write' | 'prescription_write'
+  | 'inpatient_read' | 'inpatient_write' | 'billing_read' | 'billing_write' | 'billing_station_write'
+  | 'commissions_read' | 'commissions_write';
+
+/** Client-side mirror of can_access_healthcare_station for UI affordances only. */
+export function canAccessHealthcareStationForRole(
+  action: HealthcareStationAction, role: string | null, clinicalRole?: string | null, isPlatformAdmin = false,
+): boolean {
+  if (isPlatformAdmin) return true;
+  if (!role) return false;
+  if (role === 'owner' || role === 'admin') return true;
+  const clinical = normalizeClinicalRole(clinicalRole);
+  if (!clinical) return false;
+  if (action.endsWith('_write') && (role === 'viewer' || role === 'auditor')) return false;
+  if (clinical === 'billing_clerk' && !['owner', 'admin', 'accountant', 'sales_clerk'].includes(role)) return false;
+  if (clinical === 'medical_director') return true;
+  const allowed: Record<HealthcareStationAction, readonly string[]> = {
+    patients_read: ['reception','nurse','clinician','lab_tech','radiologist','pharmacist','billing_clerk'],
+    patients_write: ['reception','nurse','clinician','billing_clerk'],
+    triage_write: ['nurse','clinician'], procedure_read: ['clinician','nurse','billing_clerk'],
+    procedure_write: ['clinician','nurse'], lab_read: ['clinician','lab_tech','billing_clerk'],
+    lab_write: ['clinician','lab_tech'], lab_station_write: ['clinician','lab_tech'],
+    radiology_read: ['clinician','radiologist','billing_clerk'], radiology_write: ['clinician','radiologist'],
+    pharmacy_read: ['clinician','pharmacist','billing_clerk'], pharmacy_write: ['pharmacist'],
+    prescription_write: ['clinician','medical_director'], inpatient_read: ['clinician','nurse','billing_clerk'],
+    inpatient_write: ['clinician','nurse'], billing_read: ['billing_clerk'], billing_write: ['billing_clerk'],
+    billing_station_write: ['billing_clerk'], commissions_read: ['billing_clerk'], commissions_write: ['billing_clerk'],
+  };
+  return allowed[action].includes(clinical);
+}
+
+export function useHealthcareStationPermission(action: HealthcareStationAction): boolean {
+  const membership = useAppStore((state) => state.currentBusiness);
+  const isPlatformAdmin = useAppStore((state) => state.currentUser?.profile?.is_platform_admin === true);
+  return canAccessHealthcareStationForRole(action, membership?.role ?? null, membership?.clinical_role, isPlatformAdmin);
 }
 
 export function isHealthcarePathAllowedForRole(

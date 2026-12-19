@@ -11,7 +11,7 @@ import {
   LoadingNotice,
 } from '@/components/healthcare/healthcareUi';
 import { PatientRegistrationModal } from '@/components/healthcare/PatientRegistrationModal';
-import { usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareStationPermission } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
 import {
   checkInPatientVisit,
@@ -30,7 +30,7 @@ export function PatientsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const businessId = useAppStore((state) => state.currentBusiness?.business?.id ?? null);
-  const { canWrite } = usePermissions();
+  const canWrite = useHealthcareStationPermission('patients_write');
 
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);

@@ -805,6 +805,9 @@ export function HealthcareWorkspacePage() {
 
       {hubTab === 'analytics' && (
         <div className="mt-5 space-y-4">
+          {(analyticsWardsQuery.isError || analyticsBatchesQuery.isError || analyticsClaimsQuery.isError || analyticsConsultsQuery.isError) ? (
+            <ErrorNotice message={t('healthcare.analytics.loadError', 'Unable to load analytics. Please retry.')} />
+          ) : <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
               <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">
@@ -909,6 +912,7 @@ export function HealthcareWorkspacePage() {
               )}
             </section>
           </div>
+          </>}
         </div>
       )}
 

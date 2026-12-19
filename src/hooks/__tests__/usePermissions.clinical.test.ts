@@ -8,6 +8,7 @@ const mockState = vi.hoisted(() => ({
   role: 'viewer' as string,
   clinicalRole: null as string | null,
   businessType: 'clinic' as string,
+  healthcare: true,
   orgCapabilities: [] as string[],
 }));
 
@@ -21,6 +22,7 @@ vi.mock('@/store/useAppStore', () => ({
           id: 'biz-hc-1',
           business_type: mockState.businessType,
           healthcare_enabled: true,
+          operating_models: mockState.healthcare ? ['HEALTHCARE'] : [],
         },
         orgCapabilities: mockState.orgCapabilities,
       },
@@ -28,6 +30,7 @@ vi.mock('@/store/useAppStore', () => ({
 }));
 
 import {
+  canAccessHealthcareStationForRole,
   getHomePathForRole,
   isHealthcarePathAllowedForRole,
   isPathAllowedForRole,
@@ -38,10 +41,39 @@ afterEach(() => {
   mockState.role = 'viewer';
   mockState.clinicalRole = null;
   mockState.businessType = 'clinic';
+  mockState.healthcare = true;
   mockState.orgCapabilities = [];
 });
 
 describe('Healthcare Clinical Role RBAC', () => {
+  it('matches station write intersections and clinical profiles', () => {
+    expect(canAccessHealthcareStationForRole('patients_write', 'viewer', 'clinician')).toBe(false);
+    expect(canAccessHealthcareStationForRole('patients_write', 'auditor', 'clinician')).toBe(false);
+    for (const profile of ['lab_tech', 'radiologist', 'pharmacist']) {
+      expect(canAccessHealthcareStationForRole('patients_write', 'supervisor', profile)).toBe(false);
+    }
+    expect(canAccessHealthcareStationForRole('prescription_write', 'supervisor', 'clinician')).toBe(true);
+    expect(canAccessHealthcareStationForRole('pharmacy_write', 'supervisor', 'clinician')).toBe(false);
+    expect(canAccessHealthcareStationForRole('billing_station_write', 'supervisor', 'billing_clerk')).toBe(false);
+    expect(canAccessHealthcareStationForRole('billing_station_write', 'cashier', 'billing_clerk')).toBe(false);
+    expect(canAccessHealthcareStationForRole('billing_station_write', 'accountant', 'billing_clerk')).toBe(true);
+    expect(canAccessHealthcareStationForRole('billing_station_write', 'sales_clerk', 'billing_clerk')).toBe(true);
+  });
+
+  it('does not elevate non-writer base roles globally only for healthcare memberships', () => {
+    mockState.clinicalRole = 'clinician';
+    for (const role of ['board_member', 'payroll_manager', 'stock_clerk']) {
+      mockState.role = role;
+      const { result, unmount } = renderHook(() => usePermissions());
+      expect(result.current.canWrite).toBe(false);
+      unmount();
+    }
+    mockState.role = 'stock_clerk';
+    mockState.healthcare = false;
+    const { result } = renderHook(() => usePermissions());
+    expect(result.current.canWrite).toBe(true);
+  });
+
   it('normalizes doctor/physician aliases to clinician', () => {
     expect(normalizeClinicalRole('doctor')).toBe('clinician');
     expect(normalizeClinicalRole('Doctor')).toBe('clinician');
@@ -205,6 +237,14 @@ describe('Healthcare Clinical Role RBAC', () => {
     expect(isHealthcarePathAllowedForRole('supervisor', '/healthcare/consultation', 'pharmacist')).toBe(false);
     // Owner keeps full access across stations regardless of clinical role
     expect(isHealthcarePathAllowedForRole('owner', '/healthcare/billing', 'clinician')).toBe(true);
+  });
+
+  it('blocks auditor clinical-note reads even with an otherwise readable clinical profile', () => {
+    mockState.role = 'auditor';
+    mockState.clinicalRole = 'clinician';
+    const { result } = renderHook(() => usePermissions());
+    expect(result.current.canReadClinicalNotes).toBe(false);
+    expect(result.current.canWriteClinicalNotes).toBe(false);
   });
 
   it('does not escalate read-only viewer or auditor base roles to canWrite even when clinical_role is set', () => {

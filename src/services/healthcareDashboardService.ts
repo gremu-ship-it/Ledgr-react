@@ -194,7 +194,7 @@ export async function getHealthcarePlatformDashboard(
       .select('id, status, appointment_date')
       .eq('business_id', businessId)
       .eq('appointment_date', today),
-    getWardsAndBeds(businessId).catch(() => []),
+    getWardsAndBeds(businessId),
     db
       .from('patient_admissions')
       .select('id, status')
@@ -218,8 +218,8 @@ export async function getHealthcarePlatformDashboard(
       .eq('business_id', businessId)
       .order('created_at', { ascending: false })
       .limit(200),
-    listMedicationBatches(businessId).catch(() => []),
-    listInsuranceClaims(businessId).catch(() => []),
+    listMedicationBatches(businessId),
+    listInsuranceClaims(businessId),
     db
       .from('doctor_fee_earnings')
       .select('status, earned_commission, consultation_amount, lab_amount, radiology_amount, procedure_amount, accommodation_amount')
@@ -232,6 +232,10 @@ export async function getHealthcarePlatformDashboard(
       .order('created_at', { ascending: false })
       .limit(200),
   ]);
+
+  const failedRead = [visitsRes, apptsRes, admissionsRes, labOrdersRes, radiologyOrdersRes, prescriptionsRes, commissionsRes, consultsRes]
+    .find((result) => result.error);
+  if (failedRead?.error) throw failedRead.error;
 
   // ── 1. Queue & Encounters ────────────────────────────────────────────────
   const visits = (visitsRes.data ?? []) as Array<{

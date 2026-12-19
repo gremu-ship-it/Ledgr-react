@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ErrorNotice, Field } from '@/components/healthcare/healthcareUi';
+import { useHealthcareStationPermission } from '@/hooks/usePermissions';
 import { savePatient, updatePatient, type BillingType, type PatientRecord } from '@/services/healthcareService';
 
 const INPUT_CLASS =
@@ -134,10 +135,12 @@ export function PatientRegistrationModal({
   const [insuranceMemberId, setInsuranceMemberId] = useState(patient?.insurance_member_id ?? '');
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const canWritePatients = useHealthcareStationPermission('patients_write');
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    if (!canWritePatients) return;
 
     if (!firstName.trim() || !lastName.trim()) {
       setError(t('healthcare.registration.requiredName'));
@@ -189,6 +192,8 @@ export function PatientRegistrationModal({
       setIsSaving(false);
     }
   };
+
+  if (!canWritePatients) return null;
 
   return (
     <div

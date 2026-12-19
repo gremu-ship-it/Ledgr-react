@@ -1700,22 +1700,22 @@ export async function getPatientVisitBill(
   ] = await Promise.all([
     db
       .from('lab_orders')
-      .select('id, status, items:lab_order_items(*)')
+      .select('id, status, items:lab_order_items(id, lab_order_id, test_name, test_code, unit_price, result_status, created_at)')
       .eq('visit_id', visitId)
       .neq('status', 'cancelled'),
     db
       .from('prescriptions')
-      .select('id, status, items:prescription_items(*)')
+      .select('id, status, items:prescription_items(id, prescription_id, medication_name, dosage, frequency, duration_days, quantity, quantity_dispensed, unit_price, product_id, is_dispensed, created_at)')
       .eq('visit_id', visitId)
       .neq('status', 'cancelled'),
     db
       .from('radiology_orders')
-      .select('id, status, items:radiology_order_items(*)')
+      .select('id, status, items:radiology_order_items(id, radiology_order_id, modality, procedure_name, body_site, unit_price, status, created_at)')
       .eq('visit_id', visitId)
       .neq('status', 'cancelled'),
     db
       .from('clinical_procedure_orders')
-      .select('*')
+      .select('id, business_id, visit_id, patient_id, doctor_id, procedure_code, procedure_name, category, status, unit_price, performed_by, performed_at, created_at')
       .eq('visit_id', visitId)
       .neq('status', 'cancelled'),
     consultGatedOff
@@ -2920,7 +2920,7 @@ export async function getHealthcareAnalyticsStats(businessId: string): Promise<{
     stage?: string | null;
   }>;
 }> {
-  const [{ data: consults }, { data: recentVisits }] = await Promise.all([
+  const [{ data: consults, error: consultsError }, { data: recentVisits, error: visitsError }] = await Promise.all([
     db
       .from('clinical_consultations')
       .select('icd10_code, diagnosis')
@@ -2934,6 +2934,8 @@ export async function getHealthcareAnalyticsStats(businessId: string): Promise<{
       .order('created_at', { ascending: false })
       .limit(200),
   ]);
+  if (consultsError) throw consultsError;
+  if (visitsError) throw visitsError;
   return {
     consults: (consults ?? []) as Array<{ icd10_code?: string | null; diagnosis?: string | null }>,
     recentVisits: (recentVisits ?? []) as Array<{

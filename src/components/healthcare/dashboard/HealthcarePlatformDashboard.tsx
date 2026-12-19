@@ -186,12 +186,14 @@ export function HealthcarePlatformDashboard() {
 
   useHealthcareRealtime(businessId || undefined);
 
-  const { data, isLoading, isError, isFetching, refetch } = useQuery({
+  const { data: queryData, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['healthcare-platform-dashboard', businessId, windowDays],
     queryFn: () => getHealthcarePlatformDashboard(businessId, windowDays),
     enabled: Boolean(businessId),
     staleTime: 30_000,
   });
+
+  const data = isError ? undefined : queryData;
 
   const authorizedStations = useMemo(
     () => STATION_CARDS.filter((s) => isHealthcarePathAllowedForRole(role, s.path, clinicalRole)),
