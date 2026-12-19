@@ -12,6 +12,7 @@ type MonthlyBudgetFields = Pick<BudgetLineRow,
   | 'm05_amount' | 'm06_amount' | 'm07_amount' | 'm08_amount'
   | 'm09_amount' | 'm10_amount' | 'm11_amount' | 'm12_amount'
 >;
+type BudgetLineTotalFields = Pick<BudgetLineRow, 'annual_total'> & Partial<MonthlyBudgetFields>;
 
 const MONTH_FIELDS = [
   'm01_amount', 'm02_amount', 'm03_amount', 'm04_amount',
@@ -131,6 +132,14 @@ function buildMonthlyAmounts(amount: number, count: number): MonthlyBudgetFields
   return Object.fromEntries(MONTH_FIELDS.map((field, index) => [field, values[index]])) as MonthlyBudgetFields;
 }
 
+function sumMonthlyAmounts(amounts: Partial<MonthlyBudgetFields>): number {
+  return roundMoney(MONTH_FIELDS.reduce((sum, field) => sum + Number(amounts[field] ?? 0), 0));
+}
+
+function annualTotalForLine(line: BudgetLineTotalFields): number {
+  return line.annual_total == null ? sumMonthlyAmounts(line) : roundMoney(Number(line.annual_total));
+}
+
 function monthOffset(periodStart: string, date: string): number {
   const start = new Date(`${periodStart}T00:00:00.000Z`);
   const value = new Date(`${date}T00:00:00.000Z`);
@@ -160,7 +169,7 @@ export class BudgetRepository {
   async list(businessId: string, filters: BudgetFilters = {}): Promise<BudgetListItem[]> {
     let query = this.client
       .from('budgets')
-      .select('*, budget_lines(annual_total)')
+      .select('*, budget_lines(annual_total, m01_amount, m02_amount, m03_amount, m04_amount, m05_amount, m06_amount, m07_amount, m08_amount, m09_amount, m10_amount, m11_amount, m12_amount)')
       .eq('business_id', businessId)
       .order('period_start', { ascending: false });
     if (filters.status) query = query.eq('status', filters.status);
@@ -169,10 +178,10 @@ export class BudgetRepository {
     const { data, error } = await query;
     if (error) throw toRepositoryError('budgets', error);
     return (data ?? []).map((raw) => {
-      const item = raw as unknown as BudgetRow & { budget_lines?: Array<{ annual_total: number | null }> };
+      const item = raw as unknown as BudgetRow & { budget_lines?: BudgetLineTotalFields[] };
       return {
         ...item,
-        total_budgeted: (item.budget_lines ?? []).reduce((sum, line) => sum + Number(line.annual_total ?? 0), 0),
+        total_budgeted: roundMoney((item.budget_lines ?? []).reduce((sum, line) => sum + annualTotalForLine(line), 0)),
       };
     });
   }
@@ -197,10 +206,11 @@ export class BudgetRepository {
     return {
       ...data,
       lines: (lines ?? []).map((line) => {
-        const { accounts, ...rest } = line as unknown as BudgetLineRow & {
+        const lineWithAccount = line as unknown as BudgetLineRow & {
           accounts: BudgetLineWithAccount['account'];
         };
-        return { ...rest, account: accounts };
+        const { accounts, ...rest } = lineWithAccount;
+        return { ...rest, annual_total: annualTotalForLine(lineWithAccount), account: accounts };
       }),
     };
   }
@@ -271,14 +281,15 @@ export class BudgetRepository {
     if (updates.periodStart !== undefined || updates.periodEnd !== undefined) {
       const { data: lines, error: lineError } = await this.client
         .from('budget_lines')
-        .select('id, annual_total')
+        .select('id, annual_total, m01_amount, m02_amount, m03_amount, m04_amount, m05_amount, m06_amount, m07_amount, m08_amount, m09_amount, m10_amount, m11_amount, m12_amount')
         .eq('business_id', businessId)
         .eq('budget_id', budgetId);
       if (lineError) throw toRepositoryError('budget_lines', lineError);
       for (const line of lines ?? []) {
+        const monthlyAmounts = buildMonthlyAmounts(annualTotalForLine(line), count);
         const { error: updateLineError } = await this.client
           .from('budget_lines')
-          .update(buildMonthlyAmounts(Number(line.annual_total ?? 0), count))
+          .update({ ...monthlyAmounts, annual_total: sumMonthlyAmounts(monthlyAmounts) })
           .eq('business_id', businessId)
           .eq('budget_id', budgetId)
           .eq('id', line.id);
@@ -303,9 +314,10 @@ export class BudgetRepository {
     const count = validatePeriod(budget.period_start, budget.period_end);
     const amount = validateAmount(updates.amount);
     if (updates.accountId) await this.assertBudgetAccount(businessId, updates.accountId);
+    const monthlyAmounts = buildMonthlyAmounts(amount, count);
     const { data, error } = await this.client
       .from('budget_lines')
-      .update({ ...(updates.accountId ? { account_id: updates.accountId } : {}), ...buildMonthlyAmounts(amount, count), ...(updates.notes !== undefined ? { notes: updates.notes?.trim() || null } : {}) })
+      .update({ ...(updates.accountId ? { account_id: updates.accountId } : {}), ...monthlyAmounts, annual_total: sumMonthlyAmounts(monthlyAmounts), ...(updates.notes !== undefined ? { notes: updates.notes?.trim() || null } : {}) })
       .eq('business_id', businessId)
       .eq('budget_id', budgetId)
       .eq('id', lineId)
@@ -491,11 +503,13 @@ export class BudgetRepository {
     if (!account || (account.account_type !== 'income' && account.account_type !== 'expense')) {
       throw new Error('Budget lines may only use income or expense accounts.');
     }
+    const monthlyAmounts = buildMonthlyAmounts(amount, months);
     const dto: Database['public']['Tables']['budget_lines']['Insert'] = {
       business_id: businessId,
       budget_id: budget.id,
       account_id: line.accountId,
-      ...buildMonthlyAmounts(amount, months),
+      ...monthlyAmounts,
+      annual_total: sumMonthlyAmounts(monthlyAmounts),
       notes: line.notes?.trim() || null,
     };
     const { data, error } = await this.client.from('budget_lines').insert(dto).select('*').single();
