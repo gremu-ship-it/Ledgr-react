@@ -46,6 +46,7 @@ describe('buildPrintDocument', () => {
     expect(doc).toMatch(/Confidential/);
     expect(doc).toContain('thead { display: table-header-group; }');
     expect(doc).toContain('break-inside: avoid');
+    expect(doc).not.toContain('.payslip-page');
   });
 
   it('defaults to portrait and omits optional header rows', () => {
@@ -54,6 +55,25 @@ describe('buildPrintDocument', () => {
     expect(doc).toContain('size: A4 portrait');
     expect(doc).not.toContain('class="subtitle"');
     expect(doc).toContain('<p>Body</p>');
+  });
+
+  it('builds self-contained A4 portrait payslip pages with page breaks and no generic report chrome', () => {
+    const doc = buildPrintDocument('<article class="payslip-page">Payslip body</article>', {
+      title: 'Payslips',
+      orientation: 'landscape',
+      layout: 'payslip',
+    });
+
+    expect(doc).toContain('size: A4 portrait');
+    expect(doc).toContain('margin: 12mm;');
+    expect(doc).toContain('<body class="payslip-print-document">');
+    expect(doc).toContain('.payslip-page {');
+    expect(doc).toContain('break-after: page;');
+    expect(doc).toContain('page-break-after: always;');
+    expect(doc).toContain('.payslip-page:last-child');
+    expect(doc).toContain('Payslip body');
+    expect(doc).not.toContain('<div class="header">');
+    expect(doc).not.toContain('<div class="footer">');
   });
 
   it('renders the localised generated-at label, footer and confidentiality notice', () => {
@@ -121,6 +141,26 @@ describe('printHtmlContent', () => {
     expect(body).toContain('Acme Traders Ltd');
     expect(body).toContain('Cash');
     expect(body).toContain('Generated securely by Ledgr ERP');
+  });
+
+  it('writes the standalone payslip CSS and page-break rules into the isolated iframe', () => {
+    printHtmlContent('<article class="payslip-page">Test payslip</article>', {
+      title: 'Payslips',
+      orientation: 'landscape',
+      layout: 'payslip',
+    });
+
+    const printFrame = frame();
+    const documentHtml = printFrame?.contentDocument?.documentElement.outerHTML ?? '';
+    expect(printFrame?.getAttribute('aria-hidden')).toBe('true');
+    expect(documentHtml).toContain('size: A4 portrait');
+    expect(documentHtml).toContain('class="payslip-print-document"');
+    expect(documentHtml).toContain('.payslip-page {');
+    expect(documentHtml).toContain('break-after: page;');
+    expect(documentHtml).toContain('page-break-after: always;');
+    expect(documentHtml).toContain('Test payslip');
+    expect(documentHtml).not.toContain('<div class="header">');
+    expect(documentHtml).not.toContain('<div class="footer">');
   });
 
   it('calls print() on the frame window once the document has painted', async () => {

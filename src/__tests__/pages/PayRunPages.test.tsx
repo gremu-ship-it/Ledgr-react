@@ -51,7 +51,9 @@ vi.mock('@/store/useAppStore', () => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string) => key === 'payroll.employerContributions'
+      ? 'Employer Contributions — not included in gross/net pay'
+      : key,
     i18n: { language: 'en' },
   }),
 }));
@@ -80,9 +82,9 @@ const run = {
       days_worked: 22,
       status: 'included',
       employee: {
-        first_name: 'Janet',
-        last_name: 'Banda',
-        employee_number: 'EMP-01',
+        first_name: 'Test',
+        last_name: 'Employee',
+        employee_number: 'SYN-001',
       },
       components: [
         {
@@ -213,7 +215,7 @@ describe('pay-run pages', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /payroll.calculatePayRun/ }));
     expect(await screen.findByText('payroll.reviewPayRun')).toBeTruthy();
-    expect(await screen.findByText('Janet Banda')).toBeTruthy();
+    expect(await screen.findByText('Test Employee')).toBeTruthy();
     expect(mocks.calculatePayRun).toHaveBeenCalledWith(
       'business-1',
       expect.any(String),
@@ -247,7 +249,7 @@ describe('pay-run pages', () => {
     await waitFor(() => expect(mocks.calculatePayRun).toHaveBeenCalledTimes(1));
   });
 
-  it('prints payslips for an approved pay run with the required employee and deduction details', async () => {
+  it('keeps PENSION_ER out of employee earnings and prints it as an employer contribution', async () => {
     const approvedRun = {
       ...run,
       status: 'approved',
@@ -256,7 +258,8 @@ describe('pay-run pages', () => {
         pension_employee: 10000,
         components: [
           ...run.lines[0].components,
-          { id: 'pension-1', amount: 10000, is_earning: false, pay_component: { name: 'Employee pension' } },
+          { id: 'pension-ee', amount: 10000, is_earning: false, pay_component: { code: 'PENSION_EE', name: 'Employee pension' } },
+          { id: 'pension-er', amount: 20000, is_earning: true, pay_component: { code: 'PENSION_ER', name: 'Employer pension' } },
         ],
       }],
     };
@@ -268,12 +271,26 @@ describe('pay-run pages', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'payroll.printPayslips' }));
     expect(mocks.printElementRef).toHaveBeenCalledTimes(1);
     // The printed source is the payslip print view itself, not the app shell.
-    expect(mocks.printElementRef.mock.calls[0][0]).toBe(document.querySelector('#pay-run-print-view'));
-    const printable = document.querySelector('#pay-run-print-view')?.textContent ?? '';
+    const [printElement, printOptions] = mocks.printElementRef.mock.calls[0];
+    const printRoot = document.querySelector('#pay-run-print-view');
+    expect(printElement).toBe(printRoot);
+    expect(printOptions).toMatchObject({ layout: 'payslip', orientation: 'portrait' });
+
+    const printable = printRoot?.textContent ?? '';
     for (const content of [
-      'Janet Banda', 'payroll.grossPay', 'payroll.payeAmount', 'payroll.pensionEmployee',
+      'Test Employee', 'payroll.grossPay', 'payroll.payeAmount', 'payroll.pensionEmployee',
       'payroll.otherDeductions', 'payroll.totalDeductions', 'payroll.netPay',
     ]) expect(printable).toContain(content);
+
+    const earnings = Array.from(printRoot?.querySelectorAll('.payslip-component-section') ?? [])
+      .find((section) => section.querySelector('h2')?.textContent === 'payroll.earnings');
+    const employerContributions = printRoot?.querySelector('.payslip-employer-contributions');
+    expect(earnings?.textContent).toContain('Basic salary');
+    expect(earnings?.textContent).not.toContain('Employer pension');
+    expect(employerContributions?.textContent).toContain('Employer Contributions — not included in gross/net pay');
+    expect(employerContributions?.textContent).toContain('Employer pension');
+    expect(printRoot?.querySelector('.payslip-gross-pay')?.textContent).toContain('500,000.00');
+    expect(printRoot?.querySelector('.payslip-net-pay')?.textContent).toContain('450,000.00');
   });
 
   it('prints payslips for a posted pay run', async () => {
