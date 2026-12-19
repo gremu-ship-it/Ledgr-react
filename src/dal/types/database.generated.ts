@@ -6532,6 +6532,93 @@ export type Database = {
           },
         ]
       }
+      healthcare_document_counters: {
+        Row: {
+          business_id: string
+          counter_name: string
+          last_value: number
+          period_key: string
+          scope_key: string
+          updated_at: string
+        }
+        Insert: {
+          business_id: string
+          counter_name: string
+          last_value: number
+          period_key: string
+          scope_key?: string
+          updated_at?: string
+        }
+        Update: {
+          business_id?: string
+          counter_name?: string
+          last_value?: number
+          period_key?: string
+          scope_key?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "healthcare_document_counters_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      healthcare_visit_billed_items: {
+        Row: {
+          business_id: string
+          created_at: string
+          id: string
+          invoice_id: string
+          is_copay: boolean
+          source_key: string
+          visit_id: string
+        }
+        Insert: {
+          business_id: string
+          created_at?: string
+          id?: string
+          invoice_id: string
+          is_copay?: boolean
+          source_key: string
+          visit_id: string
+        }
+        Update: {
+          business_id?: string
+          created_at?: string
+          id?: string
+          invoice_id?: string
+          is_copay?: boolean
+          source_key?: string
+          visit_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "healthcare_visit_billed_items_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_visit_billed_items_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_visit_billed_items_visit_id_fkey"
+            columns: ["visit_id"]
+            isOneToOne: false
+            referencedRelation: "patient_visits"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       hospital_beds: {
         Row: {
           amenities: string[] | null
@@ -7624,6 +7711,7 @@ export type Database = {
           invoice_number: string
           invoice_type: string
           is_copay: boolean
+          is_supplemental: boolean
           issue_date: string
           journal_entry_id: string | null
           lpo_number: string | null
@@ -7678,6 +7766,7 @@ export type Database = {
           invoice_number: string
           invoice_type: string
           is_copay?: boolean
+          is_supplemental?: boolean
           issue_date: string
           journal_entry_id?: string | null
           lpo_number?: string | null
@@ -7732,6 +7821,7 @@ export type Database = {
           invoice_number?: string
           invoice_type?: string
           is_copay?: boolean
+          is_supplemental?: boolean
           issue_date?: string
           journal_entry_id?: string | null
           lpo_number?: string | null
@@ -14666,6 +14756,30 @@ export type Database = {
         Args: { p_date: string; p_start: string; p_end: string | null }
         Returns: unknown
       }
+      _hc_invoice_branch_read_allowed: {
+        Args: { p_business_id: string; p_visit_id: string | null; p_branch_id: string }
+        Returns: boolean
+      }
+      _hc_invoice_branch_write_allowed: {
+        Args: { p_business_id: string; p_visit_id: string | null; p_branch_id: string | null }
+        Returns: boolean
+      }
+      _hc_invoice_id_read_allowed: {
+        Args: { p_invoice_id: string }
+        Returns: boolean
+      }
+      _hc_invoice_id_write_allowed: {
+        Args: { p_invoice_id: string }
+        Returns: boolean
+      }
+      _hc_reconcile_visit_diagnostics: {
+        Args: { p_business_id: string; p_visit_id: string }
+        Returns: Json
+      }
+      _hc_reserve_document_counter: {
+        Args: { p_business_id: string; p_counter_name: string; p_scope_key: string; p_period_key: string; p_existing_max: number | null }
+        Returns: number
+      }
       _ledgr_account_by_code: {
         Args: { p_business_id: string; p_code: string }
         Returns: string
@@ -15042,7 +15156,7 @@ export type Database = {
         Returns: undefined
       }
       admit_patient_to_bed: {
-        Args: { p_business_id: string; p_visit_id: string | null; p_patient_id: string; p_bed_id: string; p_admitting_doctor_id: string | null; p_attending_doctor_id: string | null; p_admission_reason: string | null; p_expected_discharge_date?: string | null; p_admitted_at?: string | null }
+        Args: { p_business_id: string | null; p_visit_id: string | null; p_patient_id: string | null; p_bed_id: string | null; p_admitting_doctor_id: string | null; p_attending_doctor_id: string | null; p_admission_reason: string | null; p_expected_discharge_date?: string | null; p_admitted_at?: string | null }
         Returns: Json
       }
       ai_context:
@@ -15250,6 +15364,10 @@ export type Database = {
         Args: { p_certificate_id: string }
         Returns: string
       }
+      check_in_appointment: {
+        Args: { p_business_id: string | null; p_appointment_id: string | null; p_branch_id?: string | null; p_meeting_url?: string | null }
+        Returns: Json
+      }
       clear_grni_on_supplier_bill: {
         Args: { p_expense_id: string; p_cleared_by?: string | null }
         Returns: Json
@@ -15264,6 +15382,14 @@ export type Database = {
       }
       close_pos_shift_command: {
         Args: { p_payload: Json | null }
+        Returns: Json
+      }
+      collect_lab_specimen: {
+        Args: { p_business_id: string | null; p_lab_order_id: string | null; p_specimen_type: string; p_notes?: string | null; p_specimen_barcode?: string | null }
+        Returns: Json
+      }
+      complete_clinical_procedure_order: {
+        Args: { p_business_id: string | null; p_procedure_id: string | null; p_performed_by?: string | null }
         Returns: Json
       }
       complete_production_run: {
@@ -15330,6 +15456,14 @@ export type Database = {
         Args: { p_valuation_id: string | null; p_retention_percentage?: number | null; p_advance_recovery?: number | null; p_penalty_deductions?: number | null; p_other_deductions?: number | null }
         Returns: string
       }
+      create_claim_for_visit: {
+        Args: { p_business_id: string | null; p_visit_id: string | null; p_patient_id: string | null; p_provider_id: string | null; p_invoice_id?: string | null; p_copay_invoice_id?: string | null; p_claim_number?: string | null; p_policy_number?: string | null; p_member_id?: string | null; p_pre_auth_code?: string | null; p_total_bill_amount?: number | null; p_patient_copay_amount?: number | null; p_insurer_claim_amount?: number | null; p_items?: Json | null }
+        Returns: Json
+      }
+      create_clinical_procedure_order: {
+        Args: { p_business_id: string | null; p_visit_id: string | null; p_patient_id: string | null; p_doctor_id: string | null; p_procedure_name: string | null; p_procedure_code?: string | null; p_category?: string | null; p_unit_price?: number | null; p_notes?: string | null }
+        Returns: Json
+      }
       create_construction_purchase_order: {
         Args: { p_payload: Json | null; p_client_key: string | null }
         Returns: Json
@@ -15343,6 +15477,10 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      create_insurance_visit_billing: {
+        Args: { p_business_id: string | null; p_visit_id: string | null; p_insurer_invoice: Json | null; p_insurer_lines: Json | null; p_copay_invoice?: Json | null; p_copay_lines?: Json | null; p_claim?: Json | null; p_finalize_insurer?: boolean | null }
+        Returns: Json
       }
       create_invoice_with_lines: {
         Args: { p_invoice: Json | null; p_lines: Json | null; p_client_key?: string | null }
@@ -15364,6 +15502,14 @@ export type Database = {
       }
       create_valuation: {
         Args: { p_project_id: string; p_valuation_date: string | null; p_period_start: string | null; p_period_end: string | null; p_lines: Json; p_notes?: string | null }
+        Returns: Json
+      }
+      create_visit_invoice: {
+        Args: { p_business_id: string | null; p_visit_id: string | null; p_invoice: Json | null; p_lines: Json | null; p_is_copay?: boolean | null; p_client_key?: string | null; p_commission_items?: Json | null }
+        Returns: Json
+      }
+      create_ward_and_beds: {
+        Args: { p_business_id: string | null; p_branch_id: string | null; p_name: string; p_ward_type: string; p_floor_number: string | null; p_gender_restriction: string | null; p_bed_count: number | null; p_daily_rate: number | null; p_bed_prefix: string | null; p_department_id?: string | null; p_create_cost_centre?: boolean | null; p_parent_department_id?: string | null; p_cost_centre_code?: string | null }
         Returns: Json
       }
       create_work_order_from_bom: {
@@ -15764,15 +15910,27 @@ export type Database = {
         Returns: string
       }
       next_claim_number: {
-        Args: { p_business_id: string }
+        Args: { p_business_id: string | null }
+        Returns: string
+      }
+      next_healthcare_queue_token: {
+        Args: { p_business_id: string | null; p_branch_id: string | null; p_visit_date?: string | null }
         Returns: string
       }
       next_journal_entry_number: {
         Args: { p_business_id?: string | null }
         Returns: string
       }
+      next_patient_mrn: {
+        Args: { p_business_id: string | null; p_year?: number | null }
+        Returns: string
+      }
+      next_patient_visit_number: {
+        Args: { p_business_id: string | null; p_branch_id: string | null; p_year?: number | null }
+        Returns: string
+      }
       next_specimen_barcode: {
-        Args: { p_business_id: string }
+        Args: { p_business_id: string | null }
         Returns: string
       }
       open_pos_shift_command: {
@@ -15794,6 +15952,14 @@ export type Database = {
       post_construction_receipt_movement: {
         Args: { p_grn_id: string | null }
         Returns: Json
+      }
+      post_doctor_commissions_to_ledger: {
+        Args: { p_business_id: string | null; p_earning_ids: string[] | null; p_expense_account_id: string; p_payable_account_id: string }
+        Returns: string
+      }
+      post_doctor_payout_to_ledger: {
+        Args: { p_business_id: string | null; p_earning_ids: string[] | null; p_payable_account_id: string; p_payment_account_id: string }
+        Returns: string
       }
       post_draft_financial_journal: {
         Args: { p_entry_id: string | null; p_posted_by?: string | null }
@@ -16029,6 +16195,14 @@ export type Database = {
         Args: { p_payload: Json | null }
         Returns: Json
       }
+      save_visit_lab_order: {
+        Args: { p_business_id: string | null; p_visit_id: string | null; p_patient_id: string | null; p_doctor_id: string | null; p_clinical_indication: string | null; p_items: Json | null }
+        Returns: Json
+      }
+      save_visit_prescription: {
+        Args: { p_business_id: string | null; p_visit_id: string | null; p_patient_id: string | null; p_doctor_id: string | null; p_notes: string | null; p_items: Json | null; p_safety_override_reason?: string | null }
+        Returns: Json
+      }
       seed_new_business: {
         Args: { p_biz: Json | null }
         Returns: undefined
@@ -16186,6 +16360,10 @@ export type Database = {
       verify_audit_chain: {
         Args: { p_business_id: string; p_resource_type?: string | null }
         Returns: { id: number; occurred_at: string; resource_type: string; resource_id: string; event_type: string; entry_hash: string; prev_hash: string; chain_valid: boolean; verification_status: string }[]
+      }
+      verify_lab_order: {
+        Args: { p_business_id: string | null; p_lab_order_id: string | null; p_technician_id?: string | null }
+        Returns: Json
       }
       void_cash_deposit: {
         Args: { p_deposit_id: string; p_reason: string }

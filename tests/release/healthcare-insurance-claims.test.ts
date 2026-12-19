@@ -50,11 +50,6 @@ describe('WP-10: Insurance claim tie-out & settlement sync to claim.invoice_id',
       "update public.businesses set operating_models = ARRAY['HEALTHCARE']::text[], plan_tier = 'enterprise', plan_expires_at = '2099-01-01'::date where id = $1",
       [bizId],
     );
-    await db.client.query(
-      "insert into public.business_users(business_id, user_id, role, clinical_role, is_active) values($1, $2, 'cashier', 'billing_clerk', true)",
-      [bizId, billingClerkId],
-    );
-
     const accts = await db.client.query(
       "select id, code, account_type from public.accounts where business_id=$1 and is_active=true and is_group=false and deleted_at is null",
       [bizId],
@@ -66,6 +61,10 @@ describe('WP-10: Insurance claim tie-out & settlement sync to claim.invoice_id',
     branchId = (
       await db.client.query("insert into public.branches(business_id, name, code) values($1, 'Main', 'M1') returning id", [bizId])
     ).rows[0].id;
+    await db.client.query(
+      "insert into public.business_users(business_id, user_id, role, clinical_role, branch_id, is_active) values($1, $2, 'sales_clerk', 'billing_clerk', $3, true)",
+      [bizId, billingClerkId, branchId],
+    );
     contactId = (
       await db.client.query(
         "insert into public.contacts(business_id, name, contact_type, is_active, wht_exempt) values($1, 'MASM Insurer', 'customer', true, false) returning id",
@@ -74,14 +73,14 @@ describe('WP-10: Insurance claim tie-out & settlement sync to claim.invoice_id',
     ).rows[0].id;
     patientId = (
       await db.client.query(
-        "insert into public.patients(business_id, mrn, first_name, last_name) values($1, 'MRN-WP10-1', 'Kondwani', 'Mwale') returning id",
-        [bizId],
+        "insert into public.patients(business_id, branch_id, mrn, first_name, last_name) values($1, $2, 'MRN-WP10-1', 'Kondwani', 'Mwale') returning id",
+        [bizId, branchId],
       )
     ).rows[0].id;
     visitId = (
       await db.client.query(
-        "insert into public.patient_visits(business_id, patient_id, visit_number, visit_type, stage, visit_date) values($1, $2, 'VIS-WP10-1', 'outpatient', 'in_billing', current_date) returning id",
-        [bizId, patientId],
+        "insert into public.patient_visits(business_id, branch_id, patient_id, visit_number, visit_type, stage, visit_date) values($1, $2, $3, 'VIS-WP10-1', 'outpatient', 'in_billing', current_date) returning id",
+        [bizId, branchId, patientId],
       )
     ).rows[0].id;
 

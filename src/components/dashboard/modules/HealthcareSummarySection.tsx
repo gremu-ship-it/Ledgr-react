@@ -12,13 +12,14 @@ export function HealthcareSummarySection() {
   const businessId = business?.id;
   const currencyCode = business?.base_currency || 'MWK';
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data: queryData, isLoading, isError, refetch } = useQuery({
     queryKey: ['dashboard', 'healthcare-summary', businessId],
     queryFn: () => getHealthcarePlatformDashboard(businessId!, 30),
     enabled: Boolean(businessId),
     staleTime: 60_000,
   });
 
+  const data = isError ? undefined : queryData;
   const hasActivity = Boolean(
     data && (
       data.queue.activeTotal > 0 ||

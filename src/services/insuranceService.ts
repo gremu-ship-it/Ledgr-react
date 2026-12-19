@@ -292,28 +292,12 @@ export function normalizeClaim(row: Partial<InsuranceClaim>): InsuranceClaim {
 
 /** Claim numbers are `CLM-YYYY-NNNN`, scoped to a business and calendar year. */
 export async function generateClaimNumber(businessId: string): Promise<string> {
-  const year = new Date().getFullYear();
-  const prefix = `${CLAIM_NUMBER_PREFIX}-${year}-`;
-
-  const { data, error } = await db
-    .from('insurance_claims')
-    .select('claim_number')
-    .eq('business_id', businessId)
-    .like('claim_number', `${prefix}%`)
-    .order('claim_number', { ascending: false })
-    .limit(1);
-
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('next_claim_number', { p_business_id: businessId });
   if (error) throw error;
-
-  let nextSequence = 1;
-  const latest = (data?.[0] as { claim_number?: string } | undefined)?.claim_number;
-  if (latest) {
-    const parts = String(latest).split('-');
-    const currentSequence = Number.parseInt(parts[parts.length - 1] ?? '', 10);
-    if (Number.isFinite(currentSequence)) nextSequence = currentSequence + 1;
-  }
-
-  return `${prefix}${String(Math.max(1, nextSequence)).padStart(4, '0')}`;
+  if (typeof data !== 'string') throw new Error('Claim-number allocation returned no number.');
+  return data;
 }
 
 export async function getInsuranceProviders(businessId: string): Promise<InsuranceProvider[]> {
@@ -469,14 +453,6 @@ export async function setInsuranceProviderActive(
   return updateInsuranceProvider(businessId, providerId, { is_active: isActive });
 }
 
-function isUniqueViolation(error: unknown): boolean {
-  return Boolean(
-    error &&
-      typeof error === 'object' &&
-      'code' in error &&
-      String((error as { code?: unknown }).code) === '23505',
-  );
-}
 
 function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
@@ -506,73 +482,37 @@ export async function createClaimForVisit(
   payload: CreateClaimForVisitInput,
 ): Promise<InsuranceClaim> {
   const breakdown = payload.splitBreakdown;
-  if (!breakdown.items.length) {
-    throw new Error('A claim needs at least one billable line.');
-  }
-
-  let claim: Record<string, unknown> | null = null;
-  let claimError: unknown = null;
-
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const claimNumber = await generateClaimNumber(businessId);
-    const response = await db
-      .from('insurance_claims')
-      .insert({
-        business_id: businessId,
-        visit_id: payload.visitId,
-        patient_id: payload.patientId,
-        provider_id: payload.providerId,
-        claim_number: claimNumber,
-        policy_number: payload.policyNumber,
-        member_id: payload.memberId,
-        pre_auth_code: payload.preAuthCode,
-        total_bill_amount: toMoney(breakdown.totalGross),
-        patient_copay_amount: toMoney(breakdown.patientCopay),
-        insurer_claim_amount: toMoney(breakdown.insurerClaim),
-        status: 'submitted',
-        submission_date: todayIsoDate(),
-        ...(payload.invoiceId ? { invoice_id: payload.invoiceId } : {}),
-        ...(payload.copayInvoiceId ? { copay_invoice_id: payload.copayInvoiceId } : {}),
-      })
-      .select()
-      .single();
-
-    if (!response.error) {
-      claim = response.data as Record<string, unknown>;
-      claimError = null;
-      break;
-    }
-
-    claimError = response.error;
-    if (!isUniqueViolation(response.error)) break;
-  }
-
-  if (!claim) throw claimError ?? new Error('Could not create the insurance claim.');
-
-  const claimId = String(claim.id);
-  const claimLines = breakdown.items.map((item) => ({
-    business_id: businessId,
-    claim_id: claimId,
-    service_category: item.category,
-    item_description: item.description,
-    gross_amount: toMoney(item.grossAmount),
-    patient_share: toMoney(item.patientShare),
-    insurer_share: toMoney(item.insurerShare),
-    status: 'approved',
+  if (!breakdown.items.length) throw new Error('A claim needs at least one billable line.');
+  const items = breakdown.items.map((item) => ({
+    category: item.category,
+    description: item.description,
+    grossAmount: toMoney(item.grossAmount),
+    patientShare: toMoney(item.patientShare),
+    insurerShare: toMoney(item.insurerShare),
   }));
-
-  const { error: lineError } = await db.from('insurance_claim_items').insert(claimLines);
-  if (lineError) {
-    // Compensating delete: a header without lines cannot be settled and would
-    // block the claim number until someone cleaned it up by hand.
-    await db.from('insurance_claims').delete().eq('id', claimId).eq('business_id', businessId);
-    throw lineError;
-  }
-
-  return normalizeClaim({
-    ...(claim as unknown as InsuranceClaim),
-    ...(payload.invoiceId ? { invoice_id: payload.invoiceId } : {}),
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('create_claim_for_visit', {
+    p_business_id: businessId,
+    p_visit_id: payload.visitId,
+    p_patient_id: payload.patientId,
+    p_provider_id: payload.providerId,
+    p_invoice_id: payload.invoiceId ?? null,
+    p_copay_invoice_id: payload.copayInvoiceId ?? null,
+    p_claim_number: null,
+    p_policy_number: payload.policyNumber ?? null,
+    p_member_id: payload.memberId ?? null,
+    p_pre_auth_code: payload.preAuthCode ?? null,
+    p_total_bill_amount: toMoney(breakdown.totalGross),
+    p_patient_copay_amount: toMoney(breakdown.patientCopay),
+    p_insurer_claim_amount: toMoney(breakdown.insurerClaim),
+    p_items: items,
   });
+  if (error) throw error;
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !('id' in data)) {
+    throw new Error('Claim creation returned no claim.');
+  }
+  return normalizeClaim(data as Partial<InsuranceClaim>);
 }
 
 const CLAIM_SELECT =

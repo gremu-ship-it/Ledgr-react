@@ -17,7 +17,7 @@ import { AddToQueueModal } from '@/components/healthcare/AddToQueueModal';
 import { PatientFlightBoard } from '@/components/healthcare/PatientFlightBoard';
 import { QueueTokenBadge } from '@/components/healthcare/QueueTokenBadge';
 import { ErrorNotice, Field, LoadingNotice } from '@/components/healthcare/healthcareUi';
-import { usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareStationPermission } from '@/hooks/usePermissions';
 import { useHealthcareRealtime } from '@/hooks/useHealthcareRealtime';
 import { useAppStore } from '@/store/useAppStore';
 import { calculateBmi, evaluateVitalRedFlags } from '@/services/healthcareService';
@@ -96,7 +96,7 @@ export function TriageStation() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const businessId = useAppStore((state) => state.currentBusiness?.business?.id ?? null);
-  const { canWrite } = usePermissions();
+  const canWrite = useHealthcareStationPermission('triage_write');
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);

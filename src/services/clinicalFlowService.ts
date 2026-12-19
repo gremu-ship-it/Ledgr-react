@@ -1,11 +1,13 @@
 import { supabase } from '@/lib/supabase';
+import { getAssignedHealthcareBranchId } from '@/services/healthcareBranch';
 import {
   generateNextVisitNumber,
+  getPendingVisitDiagnostics,
   type PatientVisit,
   type VisitStage,
 } from '@/services/healthcareService';
 import { buildTelemedicineRoomUrl } from '@/services/telemedicineService';
-import { nextQueueToken, parseQueueToken } from '@/lib/healthcare/queue';
+import { parseQueueToken } from '@/lib/healthcare/queue';
 import type {
   AcuityLevel,
   ClinicalProcedureOrder,
@@ -67,6 +69,7 @@ export interface NurseTriageInput {
 
 export interface CheckInPatientInput {
   patientId: string;
+  branchId?: string | null;
   visitType?: VisitType | 'outpatient' | 'emergency' | 'follow_up' | 'routine_checkup';
   acuityLevel?: AcuityLevel | null;
   attendingDoctorId?: string | null;
@@ -130,18 +133,20 @@ function todayIso(now: Date): string {
 export async function generateQueueToken(
   businessId: string,
   now = new Date(),
+  requestedBranchId?: string | null,
 ): Promise<string> {
-  const { data, error } = await db
-    .from('patient_visits')
-    .select('queue_token')
-    .eq('business_id', businessId)
-    .eq('visit_date', todayIso(now))
-    .not('queue_token', 'is', null)
-    .order('created_at', { ascending: false })
-    .limit(200);
-
+  const branchId = requestedBranchId ?? (await getAssignedHealthcareBranchId(businessId));
+  if (!branchId) throw new Error('A healthcare branch is required to allocate a queue token.');
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('next_healthcare_queue_token', {
+    p_business_id: businessId,
+    p_branch_id: branchId,
+    p_visit_date: todayIso(now),
+  });
   if (error) throw error;
-  return nextQueueToken(data);
+  if (typeof data !== 'string') throw new Error('Queue-token allocation returned no token.');
+  return data;
 }
 
 /**
@@ -157,12 +162,23 @@ export async function checkInPatient(
 
   const now = input.now ?? new Date();
   const visitType = input.visitType ?? 'in_person';
+  const { data: patient, error: patientError } = await db
+    .from('patients')
+    .select('branch_id')
+    .eq('business_id', businessId)
+    .eq('id', input.patientId)
+    .single();
+  if (patientError) throw patientError;
+  const branchId = input.branchId ??
+    (patient?.branch_id as string | null | undefined) ??
+    (await getAssignedHealthcareBranchId(businessId));
+  if (!branchId) throw new Error('A healthcare branch is required to check in a patient.');
   let lastError: unknown = null;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const [visitNumber, queueToken] = await Promise.all([
-      generateNextVisitNumber(businessId, now),
-      generateQueueToken(businessId, now),
+      generateNextVisitNumber(businessId, now, branchId),
+      generateQueueToken(businessId, now, branchId),
     ]);
 
     const meetingUrl =
@@ -174,6 +190,7 @@ export async function checkInPatient(
       .from('patient_visits')
       .insert({
         business_id: businessId,
+        branch_id: branchId,
         patient_id: input.patientId,
         visit_number: visitNumber,
         visit_date: todayIso(now),
@@ -319,38 +336,6 @@ export async function submitNurseTriage(
 
 // ── Diagnostic loop-back ───────────────────────────────────────────────────
 
-async function pendingDiagnostics(
-  businessId: string,
-  visitId: string,
-  labAlreadyComplete = false,
-): Promise<{ lab: number; radiology: number }> {
-  const [labResult, radiologyResult] = await Promise.all([
-    labAlreadyComplete
-      ? Promise.resolve({ data: [] as unknown[], error: null })
-      : db
-          .from('lab_orders')
-          .select('id, status')
-          .eq('business_id', businessId)
-          .eq('visit_id', visitId)
-          .neq('status', 'completed')
-          .neq('status', 'cancelled'),
-    db
-      .from('radiology_orders')
-      .select('id, status')
-      .eq('business_id', businessId)
-      .eq('visit_id', visitId)
-      .neq('status', 'completed')
-      .neq('status', 'cancelled'),
-  ]);
-
-  if (labResult.error) throw labResult.error;
-  if (radiologyResult.error) throw radiologyResult.error;
-
-  return {
-    lab: (labResult.data ?? []).length,
-    radiology: (radiologyResult.data ?? []).length,
-  };
-}
 
 /**
  * After a lab or scan is completed, check the other track. Once neither track
@@ -376,20 +361,22 @@ export async function checkAndTriggerResultsReview(
   }
   if (!tenantId) throw new Error('Patient visit not found');
 
-  const pending = await pendingDiagnostics(
+  const pending = await getPendingVisitDiagnostics(
     tenantId,
     visitId,
     Boolean(options.labAlreadyComplete),
   );
   const pendingLab = pending.lab > 0;
   const pendingRadiology = pending.radiology > 0;
+  const pendingProcedure = pending.procedure > 0;
 
-  if (pendingLab || pendingRadiology) {
+  if (pendingLab || pendingRadiology || pendingProcedure) {
     const { error } = await db
       .from('patient_visits')
       .update({
         has_pending_lab: pendingLab,
         has_pending_radiology: pendingRadiology,
+        has_pending_procedure: pendingProcedure,
         results_ready_for_review: false,
       })
       .eq('id', visitId)
@@ -439,37 +426,16 @@ export async function markResultsReviewed(
 
 // ── Treatment-room procedures ──────────────────────────────────────────────
 
-export async function createClinicalProcedureOrder(
-  input: ClinicalProcedureOrderInput,
-): Promise<ClinicalProcedureOrder> {
+export async function createClinicalProcedureOrder(input: ClinicalProcedureOrderInput): Promise<ClinicalProcedureOrder> {
   if (!input.procedureName.trim()) throw new Error('Procedure name is required');
-
-  const { data, error } = await db
-    .from('clinical_procedure_orders')
-    .insert({
-      business_id: input.businessId,
-      visit_id: input.visitId,
-      patient_id: input.patientId,
-      doctor_id: input.doctorId,
-      procedure_code: input.procedureCode ?? null,
-      procedure_name: input.procedureName.trim(),
-      category: input.category ?? 'other',
-      status: 'ordered',
-      unit_price: Number(input.unitPrice ?? 0) || 0,
-      notes: input.notes ?? null,
-    })
-    .select('*')
-    .single();
-
+  const { data, error } = await (db as unknown as { rpc: (name: string, args: Record<string, unknown>) => Promise<{data: unknown; error: unknown}> }).rpc('create_clinical_procedure_order', {
+    p_business_id: input.businessId, p_visit_id: input.visitId, p_patient_id: input.patientId, p_doctor_id: input.doctorId,
+    p_procedure_name: input.procedureName.trim(), p_procedure_code: input.procedureCode ?? null,
+    p_category: input.category ?? 'other', p_unit_price: Number(input.unitPrice ?? 0) || 0, p_notes: input.notes ?? null,
+  });
   if (error) throw error;
-
-  await db
-    .from('patient_visits')
-    .update({ has_pending_procedure: true })
-    .eq('business_id', input.businessId)
-    .eq('id', input.visitId);
-
-  return data as unknown as ClinicalProcedureOrder;
+  if (!data || typeof data !== 'object') throw new Error('Procedure order creation returned no order.');
+  return data as ClinicalProcedureOrder;
 }
 
 export async function listVisitProcedureOrders(
@@ -487,23 +453,11 @@ export async function listVisitProcedureOrders(
   return (data ?? []) as unknown as ClinicalProcedureOrder[];
 }
 
-export async function completeClinicalProcedureOrder(
-  businessId: string,
-  procedureId: string,
-  performedBy?: string | null,
-): Promise<ClinicalProcedureOrder> {
-  const { data, error } = await db
-    .from('clinical_procedure_orders')
-    .update({
-      status: 'completed',
-      performed_by: performedBy ?? null,
-      performed_at: new Date().toISOString(),
-    })
-    .eq('business_id', businessId)
-    .eq('id', procedureId)
-    .select('*')
-    .single();
-
+export async function completeClinicalProcedureOrder(businessId: string, procedureId: string, performedBy?: string | null): Promise<ClinicalProcedureOrder> {
+  const { data, error } = await (db as unknown as { rpc: (name: string, args: Record<string, unknown>) => Promise<{data: unknown; error: unknown}> }).rpc('complete_clinical_procedure_order', {
+    p_business_id: businessId, p_procedure_id: procedureId, p_performed_by: performedBy ?? null,
+  });
   if (error) throw error;
-  return data as unknown as ClinicalProcedureOrder;
+  if (!data || typeof data !== 'object') throw new Error('Procedure completion returned no order.');
+  return data as ClinicalProcedureOrder;
 }

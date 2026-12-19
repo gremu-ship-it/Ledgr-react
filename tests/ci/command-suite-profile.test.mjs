@@ -376,8 +376,11 @@ test('no command assigns a column that is generated on production', () => {
   for (const name of readdirSync(migrationDir).filter((n) => n.endsWith('.sql')).sort()) {
     const source = readFileSync(join(migrationDir, name), 'utf8');
     // The body is between the dollar quotes, not the signature before them.
-    for (const m of source.matchAll(/create\s+(?:or\s+replace\s+)?function\s+([\w.]+)[\s\S]*?\bas\s+\$\$([\s\S]*?)\$\$/gi)) {
-      effective.set(m[1], { file: name, body: m[2] });
+    // Match both the default $$ delimiter and named delimiters such as
+    // $function$. A $$-only matcher can pair a function signature with a later
+    // function's body, producing false positives in effective-definition scans.
+    for (const m of source.matchAll(/create\s+(?:or\s+replace\s+)?function\s+([\w.]+)[\s\S]*?\bas\s+(\$[A-Za-z_][\w]*\$|\$\$)([\s\S]*?)\2/gi)) {
+      effective.set(m[1], { file: name, body: m[3] });
     }
   }
 

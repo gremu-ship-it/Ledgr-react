@@ -262,6 +262,10 @@ describe('manufacturing foundation migration contract', () => {
       // the forward ALTER restores VOLATILE so counter writes are not routed
       // through a read-only PostgREST transaction (SQLSTATE 25006).
       '20270308000000',
+      // Healthcare financial journal parity restoration with line-level branch guards.
+      '20270319000000',
+      // Fix finalize-and-pay's active-invoice guard to use only valid invoice_status labels.
+      '20270320000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

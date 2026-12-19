@@ -47,6 +47,7 @@ type HcTable = (typeof HEALTHCARE_TABLES)[number];
 describe('WP-04 (DEF-02): Healthcare RBAC/RLS least-privilege matrix', () => {
   let db: Awaited<ReturnType<typeof createDatabaseFixture>>;
   let bizA: string;
+  let mainBranchId: string;
   const users: Record<string, string> = {};
   const seed: Record<string, string> = {};
 
@@ -77,6 +78,10 @@ describe('WP-04 (DEF-02): Healthcare RBAC/RLS least-privilege matrix', () => {
       "update public.businesses set operating_models = ARRAY['HEALTHCARE']::text[], plan_tier = 'enterprise', plan_expires_at = '2099-01-01'::date where id = $1",
       [bizA],
     );
+    mainBranchId = (await db.client.query(
+      "select id from public.branches where business_id = $1 and name = 'Main Branch' and is_active and deleted_at is null limit 1",
+      [bizA],
+    )).rows[0].id as string;
 
     for (const r of ['admin', 'accountant', 'auditor', 'viewer'] as const) {
       const uid = await makeUser(r);
@@ -87,18 +92,18 @@ describe('WP-04 (DEF-02): Healthcare RBAC/RLS least-privilege matrix', () => {
     }
 
     for (const [cr, base] of [
-      ['medical_director', 'viewer'],
-      ['clinician', 'viewer'],
-      ['nurse', 'viewer'],
-      ['lab_tech', 'viewer'],
-      ['pharmacist', 'viewer'],
-      ['billing_clerk', 'cashier'],
+      ['medical_director', 'supervisor'],
+      ['clinician', 'supervisor'],
+      ['nurse', 'supervisor'],
+      ['lab_tech', 'supervisor'],
+      ['pharmacist', 'supervisor'],
+      ['billing_clerk', 'sales_clerk'],
       ['reception', 'cashier'],
     ] as const) {
       const uid = await makeUser(cr);
       await db.client.query(
-        'insert into public.business_users(business_id, user_id, role, clinical_role, is_active) values($1, $2, $3, $4, true)',
-        [bizA, uid, base, cr],
+        'insert into public.business_users(business_id, user_id, role, clinical_role, branch_id, is_active) values($1, $2, $3, $4, $5, true)',
+        [bizA, uid, base, cr, cr === 'medical_director' ? null : mainBranchId],
       );
     }
 
@@ -112,16 +117,16 @@ describe('WP-04 (DEF-02): Healthcare RBAC/RLS least-privilege matrix', () => {
       [bizA],
     );
     seed.medication_batches = await q1(
-      "insert into public.medication_batches(business_id, product_id, medication_name, batch_number, expiry_date, quantity_on_hand, unit_cost, received_date) values($1, $2, 'Amox', 'B1', $3, 10, 15, $4) returning id",
-      [bizA, prodId, expiry, day],
+      "insert into public.medication_batches(business_id, branch_id, product_id, medication_name, batch_number, expiry_date, quantity_on_hand, unit_cost, received_date) values($1, $2, $3, 'Amox', 'B1', $4, 10, 15, $5) returning id",
+      [bizA, mainBranchId, prodId, expiry, day],
     );
     seed.patients = await q1(
-      "insert into public.patients(business_id, mrn, first_name, last_name, gender, date_of_birth, phone) values($1, 'MRN-WP04-1', 'Jane', 'Doe', 'female', '1990-01-01', '+265991000001') returning id",
-      [bizA],
+      "insert into public.patients(business_id, branch_id, mrn, first_name, last_name, gender, date_of_birth, phone) values($1, $2, 'MRN-WP04-1', 'Jane', 'Doe', 'female', '1990-01-01', '+265991000001') returning id",
+      [bizA, mainBranchId],
     );
     seed.patient_visits = await q1(
-      "insert into public.patient_visits(business_id, patient_id, visit_number, visit_type, stage, visit_date) values($1, $2, 'VIS-WP04-1', 'outpatient', 'with_doctor', $3) returning id",
-      [bizA, seed.patients, day],
+      "insert into public.patient_visits(business_id, branch_id, patient_id, visit_number, visit_type, stage, visit_date) values($1, $2, $3, 'VIS-WP04-1', 'outpatient', 'with_doctor', $4) returning id",
+      [bizA, mainBranchId, seed.patients, day],
     );
     seed.clinical_consultations = await q1(
       "insert into public.clinical_consultations(business_id, visit_id, patient_id, doctor_id, chief_complaint, diagnosis) values($1, $2, $3, $4, 'Fever', 'Malaria') returning id",
@@ -358,8 +363,8 @@ describe('WP-04 (DEF-02): Healthcare RBAC/RLS least-privilege matrix', () => {
         users.nurse,
         async (c: any) =>
           c.query(
-            "insert into public.patient_visits(business_id, patient_id, visit_number, visit_type, stage, triage_notes, triaged_at, triaged_by) values($1, $2, 'VIS-WP08A-1', 'outpatient', 'triaged', 'Fever', now(), $3) returning id",
-            [bizA, seed.patients, users.nurse],
+            "insert into public.patient_visits(business_id, branch_id, patient_id, visit_number, visit_type, stage, triage_notes, triaged_at, triaged_by) values($1, $2, $3, 'VIS-WP08A-1', 'outpatient', 'triaged', 'Fever', now(), $4) returning id",
+            [bizA, mainBranchId, seed.patients, users.nurse],
           ),
         [],
         true,

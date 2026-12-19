@@ -142,7 +142,7 @@ beforeEach(() => {
   ins.handlers.clear();
   ins.calls.length = 0;
   ins.rpcCalls.length = 0;
-  ins.rpc = { data: null, error: null };
+  ins.rpc = { data: `CLM-${new Date().getFullYear()}-0001`, error: null };
 });
 
 describe('split-billing math', () => {
@@ -281,20 +281,15 @@ describe('split-billing math', () => {
 describe('claim numbering and directory', () => {
   it('continues the CLM-YYYY-NNNN sequence for the year', async () => {
     const year = new Date().getFullYear();
-    ins.handlers.set('insurance_claims', () => ({
-      data: [{ claim_number: `CLM-${year}-0041` }],
-      error: null,
-    }));
-
+    ins.rpc = { data: `CLM-${year}-0042`, error: null };
     await expect(generateClaimNumber(BUSINESS_ID)).resolves.toBe(`CLM-${year}-0042`);
-    const query = ins.calls.find((call) => call.table === 'insurance_claims');
-    expect(query?.filters).toContainEqual(['eq', ['business_id', BUSINESS_ID]]);
-    expect(query?.filters).toContainEqual(['like', ['claim_number', `CLM-${year}-%`]]);
+    expect(ins.rpcCalls[0]).toEqual({ name: 'next_claim_number', args: { p_business_id: BUSINESS_ID } });
+    expect(ins.calls).toHaveLength(0);
   });
 
   it('starts at 0001 when the business has no claim this year', async () => {
     const year = new Date().getFullYear();
-    ins.handlers.set('insurance_claims', () => ({ data: [], error: null }));
+    ins.rpc = { data: `CLM-${year}-0001`, error: null };
     await expect(generateClaimNumber(BUSINESS_ID)).resolves.toBe(`CLM-${year}-0001`);
   });
 
@@ -503,73 +498,28 @@ describe('claim numbering and directory', () => {
 });
 
 describe('claims lifecycle', () => {
-  it('creates a submitted claim and its line breakdown', async () => {
+  it('creates a submitted claim and its line breakdown through the atomic RPC', async () => {
     const year = new Date().getFullYear();
-    ins.handlers.set('insurance_claims', (operation) => {
-      if (operation === 'select') return { data: [], error: null };
-      return {
-        data: {
-          id: CLAIM_ID,
-          business_id: BUSINESS_ID,
-          visit_id: 'visit-1',
-          patient_id: 'patient-1',
-          provider_id: 'provider-1',
-          claim_number: `CLM-${year}-0001`,
-          total_bill_amount: 10_000,
-          patient_copay_amount: 1_000,
-          insurer_claim_amount: 9_000,
-          status: 'submitted',
-          created_at: '',
-          updated_at: '',
-        },
-        error: null,
-      };
-    });
-    ins.handlers.set('insurance_claim_items', () => ({ data: null, error: null }));
-
+    ins.rpc = { data: {
+      id: CLAIM_ID, business_id: BUSINESS_ID, visit_id: 'visit-1', patient_id: 'patient-1', provider_id: 'provider-1',
+      claim_number: `CLM-${year}-0001`, total_bill_amount: 10_000, patient_copay_amount: 1_000,
+      insurer_claim_amount: 9_000, status: 'submitted', created_at: '', updated_at: '',
+    }, error: null };
     const result = await createClaimForVisit(BUSINESS_ID, {
-      visitId: 'visit-1',
-      patientId: 'patient-1',
-      providerId: 'provider-1',
-      policyNumber: 'POL-1',
-      memberId: 'MEM-1',
-      splitBreakdown: calculateSplitBill(
-        [{ category: 'consultation', description: 'Consultation', amount: 10_000 }],
-        10,
-      ),
+      visitId: 'visit-1', patientId: 'patient-1', providerId: 'provider-1', policyNumber: 'POL-1', memberId: 'MEM-1',
+      splitBreakdown: calculateSplitBill([{ category: 'consultation', description: 'Consultation', amount: 10_000 }], 10),
     });
-
     expect(result.claim_number).toBe(`CLM-${year}-0001`);
     expect(result.status).toBe('submitted');
-
-    const header = ins.calls.find(
-      (call) => call.table === 'insurance_claims' && call.operation === 'insert',
-    );
-    expect(header?.values).toMatchObject({
-      business_id: BUSINESS_ID,
-      visit_id: 'visit-1',
-      patient_id: 'patient-1',
-      provider_id: 'provider-1',
-      policy_number: 'POL-1',
-      member_id: 'MEM-1',
-      total_bill_amount: 10_000,
-      patient_copay_amount: 1_000,
-      insurer_claim_amount: 9_000,
-      status: 'submitted',
-    });
-    expect(header?.values).toHaveProperty('submission_date');
-
-    const lines = ins.calls.find((call) => call.table === 'insurance_claim_items');
-    expect(lines?.values).toEqual([
-      expect.objectContaining({
-        business_id: BUSINESS_ID,
-        claim_id: CLAIM_ID,
-        service_category: 'consultation',
-        gross_amount: 10_000,
-        patient_share: 1_000,
-        insurer_share: 9_000,
-      }),
-    ]);
+    expect(ins.rpcCalls).toHaveLength(1);
+    expect(ins.rpcCalls[0]).toMatchObject({ name: 'create_claim_for_visit', args: {
+      p_business_id: BUSINESS_ID, p_visit_id: 'visit-1', p_patient_id: 'patient-1', p_provider_id: 'provider-1',
+      p_claim_number: null, p_policy_number: 'POL-1', p_member_id: 'MEM-1',
+      p_total_bill_amount: 10_000, p_patient_copay_amount: 1_000, p_insurer_claim_amount: 9_000,
+      p_items: [expect.objectContaining({ category: 'consultation', description: 'Consultation', grossAmount: 10_000,
+        patientShare: 1_000, insurerShare: 9_000 })],
+    } });
+    expect(ins.calls).toHaveLength(0);
   });
 
   it('settles a shortfall and records the disallowance', async () => {

@@ -26,7 +26,7 @@ import {
   DispensePrescriptionModal,
   type DispenseTarget,
 } from '@/components/healthcare/DispensePrescriptionModal';
-import { usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareStationPermission } from '@/hooks/usePermissions';
 import { useHealthcareRealtime } from '@/hooks/useHealthcareRealtime';
 import { useAppStore } from '@/store/useAppStore';
 import { formatCurrency } from '@/lib/formatters';
@@ -62,7 +62,7 @@ export function PharmacyStation() {
   const business = useAppStore((state) => state.currentBusiness?.business ?? null);
   const businessId = business?.id ?? null;
   const currency = business?.base_currency ?? 'MWK';
-  const { canWrite } = usePermissions();
+  const canWrite = useHealthcareStationPermission('pharmacy_write');
 
   const [tab, setTab] = useState<PharmacyTab>('queue');
   const [query, setQuery] = useState('');

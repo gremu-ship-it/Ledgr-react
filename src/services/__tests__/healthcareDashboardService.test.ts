@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   tables: {} as Record<string, unknown[]>,
+  errors: {} as Record<string, Error>,
   wards: [] as unknown[],
   batches: [] as unknown[],
   claims: [] as unknown[],
@@ -14,8 +15,8 @@ function makeQuery(tableName: string) {
     eq: () => chain,
     order: () => chain,
     limit: () => chain,
-    then: (resolve: (val: { data: unknown[]; error: null }) => void) =>
-      Promise.resolve(resolve({ data: rows, error: null })),
+    then: (resolve: (val: { data: unknown[]; error: Error | null }) => void) =>
+      Promise.resolve(resolve({ data: rows, error: mocks.errors[tableName] ?? null })),
   };
   return chain;
 }
@@ -48,6 +49,7 @@ import { getHealthcarePlatformDashboard } from '../healthcareDashboardService';
 
 describe('getHealthcarePlatformDashboard', () => {
   beforeEach(() => {
+    mocks.errors = {};
     mocks.tables = {
       patient_visits: [
         {
@@ -209,5 +211,11 @@ describe('getHealthcarePlatformDashboard', () => {
         'alert-doctor-payouts',
       ]),
     );
+  });
+
+  it('propagates failed dashboard reads rather than presenting empty metrics', async () => {
+    const failure = new Error('dashboard read denied');
+    mocks.errors.patient_visits = failure;
+    await expect(getHealthcarePlatformDashboard('biz-1', 30, new Date('2026-12-02T12:00:00Z'))).rejects.toBe(failure);
   });
 });

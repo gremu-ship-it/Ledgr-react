@@ -15,7 +15,7 @@ import { AcuityBadge } from '@/components/healthcare/AcuityBadge';
 import { QueueTokenBadge } from '@/components/healthcare/QueueTokenBadge';
 import { RadiologyReportPdfModal } from '@/components/healthcare/RadiologyReportPdfModal';
 import { ErrorNotice, Field, LoadingNotice } from '@/components/healthcare/healthcareUi';
-import { usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareStationPermission } from '@/hooks/usePermissions';
 import { useHealthcareRealtime } from '@/hooks/useHealthcareRealtime';
 import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { useAppStore } from '@/store/useAppStore';
@@ -70,7 +70,7 @@ export function RadiologyStation() {
   const business = useAppStore((state) => state.currentBusiness?.business ?? null);
   const businessId = business?.id ?? null;
   const currentUser = useAppStore((state) => state.currentUser);
-  const { canWrite } = usePermissions();
+  const canWrite = useHealthcareStationPermission('radiology_write');
   const { businessName } = useBrandTheme();
 
   const doctorName = currentUser?.profile?.full_name || currentUser?.email || null;

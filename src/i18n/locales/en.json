@@ -6152,7 +6152,8 @@
       "safetyOverrideReasonPlaceholder": "Document clinical rationale for overriding the allergy or drug interaction alert",
       "allergyOverrideRequired": "Confirm the allergy conflict override and provide a clinical reason before saving.",
       "interactionOverrideRequired": "Confirm the drug interaction override and provide a clinical reason before saving.",
-      "safetyOverrideReasonRequired": "Enter a clinical override justification before prescribing despite an active safety alert."
+      "safetyOverrideReasonRequired": "Enter a clinical override justification before prescribing despite an active safety alert.",
+      "procedureCompleteError": "Could not complete the procedure."
     },
     "billing": {
       "title": "Patient Billing",
@@ -6225,7 +6226,8 @@
       "cancel": "Cancel",
       "notRecorded": "Not recorded",
       "readOnly": "Your role can view this station but cannot make clinical changes.",
-      "save": "Save"
+      "save": "Save",
+      "complete": "Complete"
     },
     "pharmacy": {
       "title": "Pharmacy Dispensary",
@@ -7436,6 +7438,7 @@
       }
     },
     "appointments": {
+      "checkInError": "Could not check in this appointment.",
       "scheduleTitle": "Book Appointment",
       "patient": "Patient",
       "selectPatient": "Select patient…",
@@ -7480,7 +7483,8 @@
       "claims": "Claims",
       "rejectionRate": "Rejection %",
       "disallowed": "Disallowed",
-      "noData": "Not enough clinic records yet."
+      "noData": "Not enough clinic records yet.",
+      "loadError": "Could not load healthcare analytics."
     },
     "print": {
       "visitSummaryTitle": "Consultation Summary & Prescription",
@@ -7563,6 +7567,12 @@
         "insurance": "HMO & Claims",
         "doctorFees": "Doctor Commissions"
       }
+    },
+    "branch": {
+      "choose": "Choose a branch",
+      "loadError": "Could not load healthcare branches.",
+      "required": "Select a healthcare branch before continuing.",
+      "select": "Select branch"
     }
   }
 }

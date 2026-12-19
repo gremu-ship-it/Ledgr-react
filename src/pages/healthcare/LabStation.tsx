@@ -28,7 +28,7 @@ import {
   SpecimenBarcodeLabel,
   type SpecimenLabelPayload,
 } from '@/components/healthcare/SpecimenBarcodeLabel';
-import { usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareStationPermission } from '@/hooks/usePermissions';
 import { useHealthcareRealtime } from '@/hooks/useHealthcareRealtime';
 import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { useAppStore } from '@/store/useAppStore';
@@ -68,7 +68,7 @@ export function LabStation() {
   const { businessName, logoUrl } = useBrandTheme();
   const business = useAppStore((state) => state.currentBusiness?.business ?? null);
   const businessId = business?.id ?? null;
-  const { canWrite } = usePermissions();
+  const canWrite = useHealthcareStationPermission('lab_write');
 
   const [tab, setTab] = useState<LabTab>('worklist');
   const [collectTarget, setCollectTarget] = useState<LabOrder | null>(null);

@@ -16,6 +16,9 @@ const lab = vi.hoisted(() => ({
     filters: Array<[string, unknown[]]>;
   }>,
   user: { id: 'tech-1' } as { id: string } | null,
+  rpcData: 'SMP-2026-0001' as unknown,
+  rpcQueue: [] as string[],
+  rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
 }));
 
 vi.mock('@/lib/supabase', () => {
@@ -77,6 +80,12 @@ vi.mock('@/lib/supabase', () => {
     supabase: {
       from: makeBuilder,
       auth: { getUser: async () => ({ data: { user: lab.user } }) },
+      rpc: (name: string, args: Record<string, unknown>) => {
+        lab.rpcCalls.push({ name, args });
+        if (name === 'collect_lab_specimen') return Promise.resolve({ data: { id: 'specimen-1', specimen_barcode: 'SMP-2026-0001', status: 'collected', collected_by: lab.user?.id }, error: null });
+        if (name === 'verify_lab_order') return Promise.resolve({ data: { id: 'order-1', status: 'completed' }, error: null });
+        return Promise.resolve({ data: lab.rpcQueue.length ? lab.rpcQueue.shift() : lab.rpcData, error: null });
+      },
     },
   };
 });
@@ -127,6 +136,9 @@ beforeEach(() => {
   lab.handlers.clear();
   lab.calls.length = 0;
   lab.user = { id: 'tech-1' };
+  lab.rpcData = 'SMP-2026-0001';
+  lab.rpcQueue = [];
+  lab.rpcCalls.length = 0;
 });
 
 describe('evaluateResultStatus', () => {
@@ -238,129 +250,27 @@ describe('specimen barcodes', () => {
   });
 
   it('reads the latest barcode for the business', async () => {
-    lab.handlers.set('lab_specimens', () => ({
-      data: { specimen_barcode: 'SMP-2026-0004' },
-      error: null,
-    }));
+    lab.rpcData = 'SMP-2026-0005';
     await expect(generateSpecimenBarcode(BUSINESS_ID, new Date('2026-06-15T00:00:00'))).resolves.toBe(
       'SMP-2026-0005',
     );
-    const [call] = lab.calls;
-    expect(call.filters).toContainEqual(['eq', ['business_id', BUSINESS_ID]]);
-    expect(call.filters).toContainEqual(['like', ['specimen_barcode', 'SMP-2026-%']]);
-    expect(call.filters).toContainEqual(['order', ['specimen_barcode', { ascending: false }]]);
+    expect(lab.rpcCalls[0]).toEqual({ name: 'next_specimen_barcode', args: { p_business_id: BUSINESS_ID } });
+    expect(lab.calls).toHaveLength(0);
   });
 });
 
 describe('collectSpecimen', () => {
-  it('registers the specimen, links the order items and advances the order', async () => {
-    lab.handlers.set('lab_orders', (operation) =>
-      operation === 'select' ? { data: { id: ORDER_ID }, error: null } : { error: null },
-    );
-    lab.handlers.set('lab_specimens', (operation) => {
-      if (operation === 'select') return { data: null, error: null };
-      return {
-        data: {
-          id: 'specimen-1',
-          business_id: BUSINESS_ID,
-          lab_order_id: ORDER_ID,
-          specimen_barcode: 'SMP-2026-0001',
-          specimen_type: 'blood',
-          status: 'collected',
-          collected_at: '2026-06-15T09:00:00Z',
-          collected_by: 'tech-1',
-        },
-        error: null,
-      };
-    });
-    lab.handlers.set('lab_order_items', () => ({ error: null }));
-    lab.handlers.set('patient_visits', () => ({ error: null }));
-
-    const specimen = await collectSpecimen({
-      businessId: BUSINESS_ID,
-      labOrderId: ORDER_ID,
-      specimenType: 'blood',
-    });
-
-    expect(specimen.specimen_barcode).toBe('SMP-2026-0001');
-    expect(specimen.status).toBe('collected');
-    expect(specimen.collected_by).toBe('tech-1');
-
-    const insert = lab.calls.find(
-      (call) => call.table === 'lab_specimens' && call.operation === 'insert',
-    );
-    expect(insert?.values).toMatchObject({
-      business_id: BUSINESS_ID,
-      lab_order_id: ORDER_ID,
-      specimen_type: 'blood',
-      status: 'collected',
-      collected_by: 'tech-1',
-    });
-
-    const itemLink = lab.calls.find(
-      (call) => call.table === 'lab_order_items' && call.operation === 'update',
-    );
-    expect(itemLink?.values).toEqual({ specimen_id: 'specimen-1' });
-    expect(itemLink?.filters).toContainEqual(['eq', ['lab_order_id', ORDER_ID]]);
-
-    const orderUpdate = lab.calls.find(
-      (call) => call.table === 'lab_orders' && call.operation === 'update',
-    );
-    expect(orderUpdate?.values).toEqual({ status: 'sample_collected' });
-    expect(orderUpdate?.filters).toContainEqual(['eq', ['status', 'ordered']]);
+  it('calls the atomic collection RPC with the requested specimen details', async () => {
+    const specimen = await collectSpecimen({ businessId: BUSINESS_ID, labOrderId: ORDER_ID, specimenType: 'blood', notes: 'drawn' });
+    expect(specimen).toMatchObject({ id: 'specimen-1', status: 'collected' });
+    expect(lab.rpcCalls.at(-1)).toEqual({ name: 'collect_lab_specimen', args: {
+      p_business_id: BUSINESS_ID, p_lab_order_id: ORDER_ID, p_specimen_type: 'blood', p_notes: 'drawn', p_specimen_barcode: null,
+    } });
+    expect(lab.calls).toHaveLength(0);
   });
-
-  it('retries a barcode collision', async () => {
-    lab.handlers.set('lab_orders', (operation) =>
-      operation === 'select' ? { data: { id: ORDER_ID }, error: null } : { error: null },
-    );
-    let inserts = 0;
-    lab.handlers.set('lab_specimens', (operation) => {
-      if (operation === 'select') {
-        return { data: { specimen_barcode: 'SMP-2026-0001' }, error: null };
-      }
-      inserts += 1;
-      if (inserts === 1) return { error: { code: '23505' } };
-      return {
-        data: {
-          id: 'specimen-2',
-          business_id: BUSINESS_ID,
-          lab_order_id: ORDER_ID,
-          specimen_barcode: 'SMP-2026-0002',
-          specimen_type: 'urine',
-          status: 'collected',
-        },
-        error: null,
-      };
-    });
-    lab.handlers.set('lab_order_items', () => ({ error: null }));
-
-    const specimen = await collectSpecimen({
-      businessId: BUSINESS_ID,
-      labOrderId: ORDER_ID,
-      specimenType: 'urine',
-      collectedBy: 'tech-2',
-    });
-    expect(inserts).toBe(2);
-    expect(specimen.id).toBe('specimen-2');
-  });
-
-  it('refuses an order that does not belong to the tenant', async () => {
-    lab.handlers.set('lab_orders', () => ({ data: null, error: null }));
-    await expect(
-      collectSpecimen({ businessId: BUSINESS_ID, labOrderId: ORDER_ID, specimenType: 'blood' }),
-    ).rejects.toThrow(/not found/i);
-  });
-
-  it('rejects an unknown specimen type before reading anything', async () => {
-    await expect(
-      collectSpecimen({
-        businessId: BUSINESS_ID,
-        labOrderId: ORDER_ID,
-        // @ts-expect-error runtime guard covers untyped callers
-        specimenType: 'saliva',
-      }),
-    ).rejects.toThrow(/specimen type/i);
+  it('rejects invalid specimen type before calling the RPC', async () => {
+    await expect(collectSpecimen({ businessId: BUSINESS_ID, labOrderId: ORDER_ID, specimenType: 'invalid' as never })).rejects.toThrow(/valid specimen/i);
+    expect(lab.rpcCalls).toHaveLength(0);
   });
 });
 
@@ -487,67 +397,17 @@ describe('specimen rejection', () => {
 });
 
 describe('verifyLabOrder', () => {
-  it('refuses to verify while a result is still pending', async () => {
-    lab.handlers.set('lab_order_items', () => ({
-      data: [
-        { id: 'item-1', result_status: 'normal' },
-        { id: 'item-2', result_status: 'pending' },
-      ],
-      error: null,
-    }));
-    await expect(verifyLabOrder(BUSINESS_ID, ORDER_ID)).rejects.toThrow(/1 result still pending/i);
-    expect(lab.calls.some((call) => call.table === 'lab_orders')).toBe(false);
+  it('uses the atomic verification RPC and returns its order result', async () => {
+    const verified = await verifyLabOrder(BUSINESS_ID, ORDER_ID, 'tech-1');
+    expect(verified).toMatchObject({ id: 'order-1', status: 'completed' });
+    expect(lab.rpcCalls.at(-1)).toEqual({ name: 'verify_lab_order', args: {
+      p_business_id: BUSINESS_ID, p_lab_order_id: ORDER_ID, p_technician_id: 'tech-1',
+    } });
+    expect(lab.calls).toHaveLength(0);
   });
-
-  it('stamps every item, completes the order and returns the visit to the doctor', async () => {
-    lab.handlers.set('lab_order_items', (operation) =>
-      operation === 'select'
-        ? {
-            data: [
-              { id: 'item-1', result_status: 'normal' },
-              { id: 'item-2', result_status: 'critical' },
-            ],
-            error: null,
-          }
-        : { error: null },
-    );
-    lab.handlers.set('lab_orders', (operation) => {
-      if (operation === 'update') {
-        return { data: { id: ORDER_ID, visit_id: 'visit-1' }, error: null };
-      }
-      return { data: order({ status: 'completed', verified_at: '2026-06-15T10:00:00Z' }), error: null };
-    });
-    lab.handlers.set('patient_visits', () => ({ error: null }));
-
-    const verified = await verifyLabOrder(BUSINESS_ID, ORDER_ID);
-    expect(verified.status).toBe('completed');
-
-    const itemUpdate = lab.calls.filter(
-      (call) => call.table === 'lab_order_items' && call.operation === 'update',
-    )[0];
-    expect(itemUpdate.values).toMatchObject({ technician_id: 'tech-1' });
-    expect(itemUpdate.values).toHaveProperty('verified_at');
-    expect(itemUpdate.filters).toContainEqual(['eq', ['lab_order_id', ORDER_ID]]);
-
-    const orderUpdate = lab.calls.find(
-      (call) => call.table === 'lab_orders' && call.operation === 'update',
-    );
-    expect(orderUpdate?.values).toMatchObject({
-      status: 'completed',
-      verified_by: 'tech-1',
-    });
-
-    const visitUpdates = lab.calls.filter(
-      (call) => call.table === 'patient_visits' && call.operation === 'update',
-    );
-    expect(visitUpdates[0]?.values).toEqual({ stage: 'in_diagnostics' });
-    expect(visitUpdates[0]?.filters).toContainEqual(['eq', ['stage', 'in_lab']]);
-    // Imaging has no open order in this fixture, so the patient loops straight
-    // back to the doctor for results review.
-    expect(visitUpdates[1]?.values).toMatchObject({
-      stage: 'results_review',
-      results_ready_for_review: true,
-    });
+  it('requires business and order before calling the RPC', async () => {
+    await expect(verifyLabOrder('', ORDER_ID)).rejects.toThrow(/order/i);
+    expect(lab.rpcCalls).toHaveLength(0);
   });
 });
 

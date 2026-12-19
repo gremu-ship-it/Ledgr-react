@@ -37,6 +37,8 @@ import { AddToQueueModal } from '@/components/healthcare/AddToQueueModal';
 import { PatientRegistrationModal } from '@/components/healthcare/PatientRegistrationModal';
 import { TriageVitalsModal } from '@/components/healthcare/TriageVitalsModal';
 import { isPathAllowedForRole, usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareBranchSelection } from '@/hooks/useHealthcareBranchSelection';
+import { HealthcareBranchSelect } from '@/components/healthcare/HealthcareBranchSelect';
 import { useAppStore } from '@/store/useAppStore';
 import { supabase } from '@/lib/supabase';
 import {
@@ -94,6 +96,7 @@ export function HealthcareWorkspacePage() {
   const businessId = business?.id ?? null;
   const { canWrite, clinicalRole } = usePermissions();
   const canOpenDashboard = isPathAllowedForRole(currentBusiness?.role ?? null, '/dashboard', clinicalRole);
+  const branchSelection = useHealthcareBranchSelection(businessId);
 
   const [showRegistration, setShowRegistration] = useState(false);
   const [showAddToQueue, setShowAddToQueue] = useState(false);
@@ -493,6 +496,9 @@ export function HealthcareWorkspacePage() {
 
       {hubTab === 'appointments' && (
         <div className="mt-5 space-y-4">
+          {advanceError && <ErrorNotice message={advanceError} />}
+          {branchSelection.error && <ErrorNotice message={branchSelection.error instanceof Error ? branchSelection.error.message : t('healthcare.branch.loadError', 'Could not load branches.')} />}
+          <HealthcareBranchSelect branches={branchSelection.branches} value={branchSelection.branchId} required={branchSelection.requiresSelection} disabled={branchSelection.isLoading || branchSelection.locked} onChange={branchSelection.setBranchId} />
           <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
               <CalendarDays className="h-4 w-4 text-brand-600" aria-hidden />
@@ -679,17 +685,23 @@ export function HealthcareWorkspacePage() {
                           <Button
                             size="sm"
                             variant="secondary"
-                            onClick={() =>
-                              void checkInAppointment(appt).then(async () => {
+                            onClick={() => void (async () => {
+                              setAdvanceError(null);
+                              if (!appt.branch_id && branchSelection.requiresSelection && !branchSelection.branchId) {
+                                setAdvanceError(t('healthcare.branch.required', 'Select a healthcare branch before continuing.'));
+                                return;
+                              }
+                              try {
+                                await checkInAppointment(appt, branchSelection.branchId);
                                 setStatusMessage(t('healthcare.appointments.checkedInSuccess'));
                                 await Promise.all([
                                   invalidateClinic(),
-                                  queryClient.invalidateQueries({
-                                    queryKey: ['healthcare', 'appointments', businessId],
-                                  }),
+                                  queryClient.invalidateQueries({ queryKey: ['healthcare', 'appointments', businessId] }),
                                 ]);
-                              })
-                            }
+                              } catch (error) {
+                                setAdvanceError(error instanceof Error ? error.message : t('healthcare.appointments.checkInError', 'Could not check in appointment.'));
+                              }
+                            })()}
                           >
                             <UserCheck className="h-3.5 w-3.5" aria-hidden />
                             {t('healthcare.appointments.checkIn')}
@@ -805,6 +817,9 @@ export function HealthcareWorkspacePage() {
 
       {hubTab === 'analytics' && (
         <div className="mt-5 space-y-4">
+          {(analyticsWardsQuery.isError || analyticsBatchesQuery.isError || analyticsClaimsQuery.isError || analyticsConsultsQuery.isError) ? (
+            <ErrorNotice message={t('healthcare.analytics.loadError', 'Unable to load analytics. Please retry.')} />
+          ) : <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
               <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">
@@ -909,6 +924,7 @@ export function HealthcareWorkspacePage() {
               )}
             </section>
           </div>
+          </>}
         </div>
       )}
 

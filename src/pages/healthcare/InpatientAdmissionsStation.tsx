@@ -21,7 +21,7 @@ import { DischargePatientModal } from '@/components/healthcare/DischargePatientM
 import { InpatientCareLogModal } from '@/components/healthcare/InpatientCareLogModal';
 import { TransferBedModal } from '@/components/healthcare/TransferBedModal';
 import { ErrorNotice, LoadingNotice } from '@/components/healthcare/healthcareUi';
-import { usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareStationPermission } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
 import { listClinicDoctors } from '@/services/doctorFeeService';
 import { listOpenVisits } from '@/services/healthcareService';
@@ -53,7 +53,7 @@ export function InpatientAdmissionsStation() {
   const business = useAppStore((state) => state.currentBusiness?.business ?? null);
   const businessId = business?.id ?? null;
   const currency = business?.base_currency ?? 'MWK';
-  const { canWrite } = usePermissions();
+  const canWrite = useHealthcareStationPermission('inpatient_write');
 
   const [filter, setFilter] = useState<RegistryFilter>('admitted');
   const [search, setSearch] = useState('');

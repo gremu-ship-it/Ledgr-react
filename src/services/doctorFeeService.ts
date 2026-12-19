@@ -446,62 +446,18 @@ export function buildDoctorCommissionLines(
  * retry after a failed status update returns the existing journal.
  */
 export async function postDoctorCommissionsToLedger(
-  businessId: string,
-  earningIds: string[],
-  expenseAccountId: string,
-  payableAccountId: string,
+  businessId: string, earningIds: string[], expenseAccountId: string, payableAccountId: string,
 ): Promise<string> {
-  const uniqueIds = [...new Set(earningIds.filter(Boolean))];
-  if (uniqueIds.length === 0) throw new Error('No pending doctor earnings selected.');
-
-  const { data: earnings, error: fetchError } = await db
-    .from('doctor_fee_earnings')
-    .select('*')
-    .in('id', uniqueIds)
-    .eq('business_id', businessId)
-    .eq('status', 'pending');
-
-  if (fetchError) throw fetchError;
-  const pending = (earnings ?? []) as Array<{ id: string; earned_commission?: number }>;
-  if (pending.length === 0) throw new Error('No pending doctor earnings selected.');
-
-  const totalAmount = fromMinorUnits(
-    sumMinorUnits(pending.map((earning) => toMinorUnits(earning.earned_commission))),
-  );
-  const lines = buildDoctorCommissionLines(totalAmount, expenseAccountId, payableAccountId);
-  const postingKey = `doctor-commission:${pending.map((earning) => earning.id).sort().join(',')}`;
-
-  const { data: journalId, error: rpcError } = await db.rpc('post_financial_journal', {
-    p_business_id: businessId,
-    p_entry_date: new Date().toISOString().slice(0, 10),
-    p_description: `Accrued Doctor Fees for ${pending.length} clinical visits`,
-    p_reference: `DOC-COMM-${Date.now()}`,
-    p_source_type: 'doctor_commission',
-    p_source_id: pending[0]?.id ?? null,
-    p_lines: lines.map((line) => ({
-      account_id: line.account_id,
-      debit: line.debit,
-      credit: line.credit,
-      description: line.description,
-    })),
-    p_posting_key: postingKey,
+  if (earningIds.length === 0) throw new Error('No pending doctor earnings selected.');
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('post_doctor_commissions_to_ledger', {
+    p_business_id: businessId, p_earning_ids: earningIds,
+    p_expense_account_id: expenseAccountId, p_payable_account_id: payableAccountId,
   });
-
-  if (rpcError) throw rpcError;
-  if (!journalId) throw new Error('The commission journal was not posted.');
-
-  const { error: updateError } = await db
-    .from('doctor_fee_earnings')
-    .update({
-      status: 'posted',
-      journal_entry_id: String(journalId),
-      posted_at: new Date().toISOString(),
-    })
-    .in('id', pending.map((earning) => earning.id))
-    .eq('business_id', businessId);
-
-  if (updateError) throw updateError;
-  return String(journalId);
+  if (error) throw error;
+  if (typeof data !== 'string' || !data) throw new Error('The commission journal was not posted.');
+  return data;
 }
 
 /** Balanced payout journal: Dr payable, Cr bank/cash. */
@@ -533,62 +489,18 @@ export function buildDoctorPayoutLines(
 
 /** Pay posted earnings and post the settlement journal. */
 export async function postDoctorPayoutToLedger(
-  businessId: string,
-  earningIds: string[],
-  payableAccountId: string,
-  paymentAccountId: string,
+  businessId: string, earningIds: string[], payableAccountId: string, paymentAccountId: string,
 ): Promise<string> {
-  const uniqueIds = [...new Set(earningIds.filter(Boolean))];
-  if (uniqueIds.length === 0) throw new Error('No posted doctor earnings selected.');
-
-  const { data: earnings, error: fetchError } = await db
-    .from('doctor_fee_earnings')
-    .select('*')
-    .in('id', uniqueIds)
-    .eq('business_id', businessId)
-    .eq('status', 'posted');
-
-  if (fetchError) throw fetchError;
-  const posted = (earnings ?? []) as Array<{ id: string; earned_commission?: number }>;
-  if (posted.length === 0) throw new Error('No posted doctor earnings selected.');
-
-  const totalAmount = fromMinorUnits(
-    sumMinorUnits(posted.map((earning) => toMinorUnits(earning.earned_commission))),
-  );
-  const lines = buildDoctorPayoutLines(totalAmount, payableAccountId, paymentAccountId);
-  const postingKey = `doctor-payout:${posted.map((earning) => earning.id).sort().join(',')}`;
-
-  const { data: journalId, error: rpcError } = await db.rpc('post_financial_journal', {
-    p_business_id: businessId,
-    p_entry_date: new Date().toISOString().slice(0, 10),
-    p_description: `Doctor commission payout for ${posted.length} accruals`,
-    p_reference: `DOC-PAY-${Date.now()}`,
-    p_source_type: 'doctor_payout',
-    p_source_id: posted[0]?.id ?? null,
-    p_lines: lines.map((line) => ({
-      account_id: line.account_id,
-      debit: line.debit,
-      credit: line.credit,
-      description: line.description,
-    })),
-    p_posting_key: postingKey,
+  if (earningIds.length === 0) throw new Error('No posted doctor earnings selected.');
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('post_doctor_payout_to_ledger', {
+    p_business_id: businessId, p_earning_ids: earningIds,
+    p_payable_account_id: payableAccountId, p_payment_account_id: paymentAccountId,
   });
-
-  if (rpcError) throw rpcError;
-  if (!journalId) throw new Error('The payout journal was not posted.');
-
-  const { error: updateError } = await db
-    .from('doctor_fee_earnings')
-    .update({
-      status: 'paid',
-      payout_journal_entry_id: String(journalId),
-      paid_at: new Date().toISOString(),
-    })
-    .in('id', posted.map((earning) => earning.id))
-    .eq('business_id', businessId);
-
-  if (updateError) throw updateError;
-  return String(journalId);
+  if (error) throw error;
+  if (typeof data !== 'string' || !data) throw new Error('The payout journal was not posted.');
+  return data;
 }
 
 /** Mark already-paid earnings without a journal (for externally paid cases). */

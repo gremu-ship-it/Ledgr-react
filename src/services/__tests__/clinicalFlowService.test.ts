@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const hc = vi.hoisted(() => ({
   handlers: new Map<string, (operation: string, values: unknown) => { data?: unknown; error?: unknown }>(),
   calls: [] as Array<{ table: string; operation: string; values: unknown }>,
+  rpcValues: new Map<string, { data: unknown; error: unknown }>(),
+  rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
 }));
 
 vi.mock('@/lib/supabase', () => {
@@ -13,7 +15,10 @@ vi.mock('@/lib/supabase', () => {
     const resolve = () => {
       hc.calls.push({ table, operation, values });
       const handler = hc.handlers.get(table);
-      return handler ? handler(operation, values) : { data: null, error: null };
+      if (handler) return handler(operation, values);
+      if (table === 'business_users') return { data: { branch_id: 'branch-1', role: 'owner', clinical_role: null }, error: null };
+      if (table === 'branches') return { data: [{ id: 'branch-1' }], error: null };
+      return { data: null, error: null };
     };
 
     const builder: Record<string, unknown> = {};
@@ -59,12 +64,24 @@ vi.mock('@/lib/supabase', () => {
     return builder;
   };
 
-  return { supabase: { from: makeBuilder } };
+  return { supabase: {
+    from: makeBuilder,
+    auth: { getUser: async () => ({ data: { user: { id: 'staff-1' } }, error: null }) },
+    rpc: (name: string, args: Record<string, unknown>) => {
+      hc.rpcCalls.push({ name, args });
+      const preset = hc.rpcValues.get(name);
+      if (preset) return Promise.resolve(preset);
+      if (name === 'next_patient_visit_number') return Promise.resolve({ data: 'VST-2026-0007', error: null });
+      if (name === 'next_healthcare_queue_token') return Promise.resolve({ data: 'Q-007', error: null });
+      return Promise.resolve({ data: null, error: null });
+    },
+  } };
 });
 
 import {
   checkAndTriggerResultsReview,
   checkInPatient,
+  completeClinicalProcedureOrder,
   formatQueueToken,
   generateQueueToken,
   parseQueueToken,
@@ -88,6 +105,8 @@ const PATIENT = {
 beforeEach(() => {
   hc.handlers.clear();
   hc.calls.length = 0;
+  hc.rpcCalls.length = 0;
+  hc.rpcValues.clear();
 });
 
 describe('queue tokens', () => {
@@ -102,14 +121,7 @@ describe('queue tokens', () => {
   });
 
   it('reserves the next token from the highest token already issued today', async () => {
-    hc.handlers.set('patient_visits', (operation) =>
-      operation === 'select'
-        ? {
-            data: [{ queue_token: 'Q-003' }, { queue_token: 'Q-011' }, { queue_token: 'Q-007' }],
-            error: null,
-          }
-        : { data: null, error: null },
-    );
+    hc.rpcValues.set('next_healthcare_queue_token', { data: 'Q-012', error: null });
 
     await expect(generateQueueToken(BUSINESS_ID, new Date('2026-11-27T08:00:00Z'))).resolves.toBe(
       'Q-012',
@@ -234,6 +246,15 @@ describe('nurse triage', () => {
         vitals: {},
       }),
     ).rejects.toThrow('Record at least one vital sign');
+  });
+});
+
+describe('clinical procedure completion', () => {
+  it('calls the atomic procedure completion RPC and returns the completed order', async () => {
+    const completed = { id: 'proc-1', status: 'completed', procedure_name: 'Dressing' };
+    hc.rpcValues.set('complete_clinical_procedure_order', { data: completed, error: null });
+    await expect(completeClinicalProcedureOrder(BUSINESS_ID, 'proc-1', 'doctor-1')).resolves.toEqual(completed);
+    expect(hc.rpcCalls.at(-1)).toMatchObject({ name: 'complete_clinical_procedure_order', args: { p_business_id: BUSINESS_ID, p_procedure_id: 'proc-1', p_performed_by: 'doctor-1' } });
   });
 });
 

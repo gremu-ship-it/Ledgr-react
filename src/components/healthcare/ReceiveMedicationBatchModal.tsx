@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { PackagePlus } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ErrorNotice } from '@/components/healthcare/healthcareUi';
+import { HealthcareBranchSelect } from '@/components/healthcare/HealthcareBranchSelect';
+import { useHealthcareBranchSelection } from '@/hooks/useHealthcareBranchSelection';
 import { HealthcareModal } from '@/components/healthcare/HealthcareModal';
 import {
   addDaysToDateKey,
@@ -65,16 +67,26 @@ function ReceiveBatchBody({
   const [notes, setNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const branchSelection = useHealthcareBranchSelection(businessId);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!businessId) return;
     setError(null);
+    if (branchSelection.requiresSelection && !branchSelection.branchId) {
+      setError(t('healthcare.branch.required', 'Select a healthcare branch before continuing.'));
+      return;
+    }
+    if (branchSelection.error) {
+      setError(branchSelection.error instanceof Error ? branchSelection.error.message : t('healthcare.branch.loadError', 'Could not load branches.'));
+      return;
+    }
     setIsSaving(true);
     try {
       const batch = await createMedicationBatch({
         businessId,
         productId: defaultProductId,
+        branchId: branchSelection.branchId,
         medicationName,
         batchNumber,
         quantityReceived: Number(quantity),
@@ -121,6 +133,8 @@ function ReceiveBatchBody({
     >
       <form id="receive-batch-form" onSubmit={submit} className="space-y-4">
         {error ? <ErrorNotice message={error} /> : null}
+        {branchSelection.error && <ErrorNotice message={branchSelection.error instanceof Error ? branchSelection.error.message : t('healthcare.branch.loadError', 'Could not load branches.')} />}
+        <HealthcareBranchSelect branches={branchSelection.branches} value={branchSelection.branchId} required={branchSelection.requiresSelection} disabled={branchSelection.isLoading || branchSelection.locked} onChange={branchSelection.setBranchId} />
         {!canWrite ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
             {t('healthcare.pharmacy.receive.readOnly')}

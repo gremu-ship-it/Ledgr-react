@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  advanceVisitStage,
   buildBillItems,
   calculateBmi,
   checkInAppointment,
   checkInPatientVisit,
   computeBillTotals,
+  createInsuranceVisitBilling,
   createInvoiceForVisit,
   describeAllergyWarnings,
   finalizeAndPayVisitInvoice,
@@ -33,6 +35,10 @@ import {
  */
 const hc = vi.hoisted(() => ({
   handlers: new Map<string, (operation: string, values: unknown) => { data?: unknown; error?: unknown }>(),
+  rpcResult: { data: null as unknown, error: null as unknown },
+  invoiceRpcResult: { data: null as unknown, error: null as unknown },
+  insuranceRpcResult: { data: null as unknown, error: null as unknown },
+  rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
   calls: [] as Array<{
     table: string;
     operation: string;
@@ -50,7 +56,10 @@ vi.mock('@/lib/supabase', () => {
     const resolve = () => {
       hc.calls.push({ table, operation, values, filters });
       const handler = hc.handlers.get(table);
-      return handler ? handler(operation, values) : { data: null, error: null };
+      if (handler) return handler(operation, values);
+      if (table === 'business_users') return { data: { branch_id: 'branch-1', role: 'owner', clinical_role: null }, error: null };
+      if (table === 'branches') return { data: [{ id: 'branch-1' }], error: null };
+      return { data: null, error: null };
     };
 
     const builder: Record<string, unknown> = {};
@@ -98,7 +107,21 @@ vi.mock('@/lib/supabase', () => {
     return builder;
   };
 
-  return { supabase: { from: makeBuilder } };
+  return { supabase: {
+    from: makeBuilder,
+    auth: { getUser: async () => ({ data: { user: { id: 'staff-1' } }, error: null }) },
+    rpc: (name: string, args: Record<string, unknown>) => {
+      hc.rpcCalls.push({ name, args });
+      if (name === 'next_patient_mrn') return Promise.resolve(hc.rpcResult.data !== null ? hc.rpcResult : { data: 'PAT-2026-0001', error: null });
+      if (name === 'next_patient_visit_number') return Promise.resolve({ data: 'VST-2026-0005', error: null });
+      if (name === 'next_healthcare_queue_token') return Promise.resolve({ data: 'Q-007', error: null });
+      if (name === 'check_in_appointment') return Promise.resolve(hc.rpcResult);
+      if (name === 'create_visit_invoice') return Promise.resolve(hc.invoiceRpcResult);
+      if (name === 'create_insurance_visit_billing') return Promise.resolve(hc.insuranceRpcResult);
+      if (name === 'save_visit_prescription' || name === 'save_visit_lab_order') return Promise.resolve({ data: null, error: null });
+      return Promise.resolve({ data: null, error: null });
+    },
+  } };
 });
 
 const { reserveInvoiceNumber, createInvoiceWithLines, recordInvoicePayment } = vi.hoisted(() => ({
@@ -180,7 +203,27 @@ function visitRow(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   hc.handlers.clear();
   hc.calls.length = 0;
+  hc.rpcCalls.length = 0;
+  hc.rpcResult = { data: null, error: null };
+  hc.invoiceRpcResult = { data: { invoice: { id: 'invoice-1', invoice_number: 'INV-0042', total_amount: 15000 } }, error: null };
   reserveInvoiceNumber.mockClear();
+});
+
+describe('queue stage advance guard', () => {
+  it('requires discharge before advancing an admitted visit from the queue', async () => {
+    hc.handlers.set('patient_visits', (operation) => operation === 'select'
+      ? { data: { id: VISIT_ID, business_id: BUSINESS_ID, stage: 'admitted', invoice_id: null, copay_invoice_id: null }, error: null }
+      : { data: null, error: null });
+    await expect(advanceVisitStage(VISIT_ID, 'completed')).rejects.toThrow(/Discharge.*Admissions/);
+  });
+
+  it('blocks advancing beyond results review while diagnostics remain open', async () => {
+    hc.handlers.set('patient_visits', (operation) => operation === 'select'
+      ? { data: { id: VISIT_ID, business_id: BUSINESS_ID, stage: 'results_review', invoice_id: null, copay_invoice_id: null }, error: null }
+      : { data: null, error: null });
+    hc.handlers.set('lab_orders', () => ({ data: [{ id: 'lab-1', status: 'ordered' }], error: null }));
+    await expect(advanceVisitStage(VISIT_ID, 'at_pharmacy')).rejects.toThrow(/Complete all open lab/);
+  });
 });
 
 describe('MRN and document numbering', () => {
@@ -198,18 +241,14 @@ describe('MRN and document numbering', () => {
   });
 
   it('generates the next MRN from the tenant maximum for the current year', async () => {
-    hc.handlers.set('patients', (operation) => {
-      if (operation !== 'select') return { data: null, error: null };
-      return { data: [{ mrn: 'PAT-2026-0007' }], error: null };
-    });
-
+    hc.rpcResult = { data: 'PAT-2026-0008', error: null };
     const mrn = await generateNextMrn(BUSINESS_ID, new Date('2026-11-27T10:00:00Z'));
     expect(mrn).toBe('PAT-2026-0008');
-    expect(hc.calls[0]).toMatchObject({ table: 'patients', operation: 'select' });
+    expect(hc.rpcCalls[0]).toMatchObject({ name: 'next_patient_mrn', args: { p_business_id: BUSINESS_ID, p_year: 2026 } });
   });
 
   it('starts a new tenant registry at PAT-YYYY-0001', async () => {
-    hc.handlers.set('patients', () => ({ data: [], error: null }));
+    hc.rpcResult = { data: 'PAT-2026-0001', error: null };
     await expect(generateNextMrn(BUSINESS_ID, new Date('2026-01-04T08:00:00Z')))
       .resolves.toBe('PAT-2026-0001');
   });
@@ -242,7 +281,7 @@ describe('visit check-in and triage', () => {
       visit_date: '2026-11-27',
       visit_type: 'outpatient',
       stage: 'registered',
-      queue_token: 'Q-001',
+      queue_token: 'Q-007',
     });
   });
 
@@ -484,6 +523,29 @@ describe('patient bill calculation', () => {
     });
   });
 
+  it('creates split insurance invoices and claim through one atomic RPC', async () => {
+    hc.rpcCalls.length = 0;
+    hc.insuranceRpcResult = { data: {
+      invoice: { invoice: { id: 'ins-1', invoice_number: 'INV-I', total_amount: 90 } },
+      copay_invoice: { invoice: { id: 'copay-1', invoice_number: 'INV-C', total_amount: 10 } },
+      claim: { id: 'claim-1', business_id: BUSINESS_ID, visit_id: VISIT_ID, patient_id: 'patient-1', provider_id: 'provider-1', claim_number: 'CLM-1', status: 'submitted' },
+    }, error: null };
+    const result = await createInsuranceVisitBilling({
+      businessId: BUSINESS_ID, visitId: VISIT_ID, patientId: 'patient-1', providerId: 'provider-1',
+      insurerContactId: 'insurer-1', copayContactId: 'patient-contact', currency: 'MWK',
+      insurerLines: [{ sourceKey: 'lab:1', description: 'Lab', category: 'laboratory', quantity: 1, unitPrice: 90, total: 90 }],
+      copayLines: [{ sourceKey: 'lab:1', description: 'Lab copay', category: 'laboratory', quantity: 1, unitPrice: 10, total: 10 }],
+      totalBillAmount: 100, patientCopayAmount: 10, insurerClaimAmount: 90,
+      claimItems: [{ category: 'laboratory', description: 'Lab', grossAmount: 100, patientShare: 10, insurerShare: 90 }],
+    });
+    expect(result.invoice).toEqual({ invoiceId: 'ins-1', invoiceNumber: 'INV-I', total: 90 });
+    expect(result.copayInvoice?.invoiceId).toBe('copay-1');
+    expect(result.claim.id).toBe('claim-1');
+    const calls = hc.rpcCalls.filter((call) => call.name === 'create_insurance_visit_billing');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args.p_copay_lines).toEqual([expect.objectContaining({ source_key: 'lab:1' })]);
+  });
+
   it('posts the bill to Ledgr Invoicing as a VAT-exempt draft and links the visit', async () => {
     createInvoiceWithLines.mockClear();
     hc.handlers.set('patient_visits', (operation) => {
@@ -492,10 +554,7 @@ describe('patient bill calculation', () => {
     });
     hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
     hc.handlers.set('prescriptions', () => ({ data: [], error: null }));
-    createInvoiceWithLines.mockResolvedValueOnce({
-      invoice: { id: 'invoice-1', invoice_number: 'INV-0042', total_amount: 15_000 },
-      lines: [],
-    });
+    hc.invoiceRpcResult = { data: { invoice: { id: 'invoice-1', invoice_number: 'INV-0042', total_amount: 15_000 } }, error: null }
 
     const created = await createInvoiceForVisit({
       businessId: BUSINESS_ID,
@@ -507,21 +566,16 @@ describe('patient bill calculation', () => {
 
     expect(reserveInvoiceNumber).toHaveBeenCalledWith(BUSINESS_ID);
     expect(created).toEqual({ invoiceId: 'invoice-1', invoiceNumber: 'INV-0042', total: 15_000 });
-    expect(createInvoiceWithLines).toHaveBeenCalledTimes(1);
-
-    const [, invoiceLinesArg] = createInvoiceWithLines.mock.calls[0];
-    expect(invoiceLinesArg).toEqual([
-      expect.objectContaining({
-        tax_code: 'vat_exempt',
-        tax_amount: 0,
-        line_total: 15_000,
-      }),
-    ]);
-
-    const visitUpdate = hc.calls.find(
-      (call) => call.table === 'patient_visits' && call.operation === 'update',
-    );
-    expect(visitUpdate?.values).toMatchObject({ invoice_id: 'invoice-1' });
+    const rpc = hc.rpcCalls.find((call) => call.name === 'create_visit_invoice');
+    expect(rpc).toBeDefined();
+    expect(rpc?.args.p_lines).toEqual([expect.objectContaining({
+      source_key: `consultation:${VISIT_ID}`, billing_category: 'consultation',
+      tax_code: 'vat_exempt', tax_amount: 0, line_total: 15_000,
+    })]);
+    expect(rpc?.args.p_commission_items).toEqual([expect.objectContaining({
+      source_key: `consultation:${VISIT_ID}`, category: 'consultation', amount: 15_000,
+    })]);
+    expect(hc.calls.some((call) => call.table === 'patient_visits' && call.operation === 'update')).toBe(false);
   });
 
   it('propagates cost-centre department_id from invoiceLines onto invoice_lines and omits header department when split across units', async () => {
@@ -532,10 +586,7 @@ describe('patient bill calculation', () => {
     });
     hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
     hc.handlers.set('prescriptions', () => ({ data: [], error: null }));
-    createInvoiceWithLines.mockResolvedValueOnce({
-      invoice: { id: 'invoice-2', invoice_number: 'INV-0043', total_amount: 65_000 },
-      lines: [],
-    });
+    hc.invoiceRpcResult = { data: { invoice: { id: 'invoice-2', invoice_number: 'INV-0043', total_amount: 65_000 } }, error: null }
 
     await createInvoiceForVisit({
       businessId: BUSINESS_ID,
@@ -562,17 +613,17 @@ describe('patient bill calculation', () => {
       ],
     });
 
-    expect(createInvoiceWithLines).toHaveBeenCalledTimes(1);
-    const [invoiceHeaderArg, invoiceLinesArg] = createInvoiceWithLines.mock.calls[0];
-    expect(invoiceHeaderArg).toMatchObject({ department_id: null });
-    expect(invoiceLinesArg).toEqual([
-      expect.objectContaining({ description: 'Medical Consultation & Clinical Assessment', department_id: 'dept-opd' }),
-      expect.objectContaining({ description: 'Bed stay: Labour Ward - Bed 1 (1 night)', department_id: 'dept-labour-ward' }),
+    const rpc = hc.rpcCalls.find((call) => call.name === 'create_visit_invoice');
+    expect(rpc?.args.p_invoice).toMatchObject({ department_id: null });
+    expect(rpc?.args.p_lines).toEqual([
+      expect.objectContaining({ description: 'Medical Consultation & Clinical Assessment', department_id: 'dept-opd', source_key: `consultation:${VISIT_ID}` }),
+      expect.objectContaining({ description: 'Bed stay: Labour Ward - Bed 1 (1 night)', department_id: 'dept-labour-ward', source_key: expect.stringContaining('admission_bed:') }),
     ]);
   });
 
-  it('rejects duplicate primary and co-pay invoices on the same visit (DEF-04b)', async () => {
+  it('surfaces active duplicate visit invoices from the atomic RPC (DEF-04b)', async () => {
     createInvoiceWithLines.mockClear();
+    hc.invoiceRpcResult = { data: null, error: new Error('An active invoice has already been generated for this visit.') };
     hc.handlers.set('patient_visits', () => ({
       data: visitRow({ invoice_id: 'existing-inv-1', copay_invoice_id: 'existing-copay-1' }),
       error: null,
@@ -589,6 +640,7 @@ describe('patient bill calculation', () => {
       }),
     ).rejects.toThrow(/already been generated/i);
 
+    hc.invoiceRpcResult = { data: null, error: new Error('An active co-pay invoice has already been generated for this visit.') };
     await expect(
       createInvoiceForVisit({
         businessId: BUSINESS_ID,
@@ -647,10 +699,6 @@ describe('patient bill calculation', () => {
 
 describe('clearing an emptied order', () => {
   it('deletes the pending prescription when every medication row is removed', async () => {
-    hc.handlers.set('prescriptions', (operation) => {
-      if (operation === 'select') return { data: { id: 'rx-1' }, error: null };
-      return { data: null, error: null };
-    });
 
     await expect(
       saveVisitPrescription({
@@ -662,10 +710,7 @@ describe('clearing an emptied order', () => {
       }),
     ).resolves.toBeNull();
 
-    const deletion = hc.calls.find(
-      (call) => call.table === 'prescriptions' && call.operation === 'delete',
-    );
-    expect(deletion).toBeDefined();
+    expect(hc.rpcCalls.at(-1)).toMatchObject({ name: 'save_visit_prescription', args: { p_items: [] } });
   });
 
   it('keeps editable lab drafts ordered-only and returns all non-cancelled review states with items', async () => {
@@ -726,24 +771,12 @@ describe('clearing an emptied order', () => {
       items: [{ test_name: 'Random Blood Sugar', unit_price: 5000 }],
     });
 
-    const insert = hc.calls.find(
-      (call) => call.table === 'lab_order_items' && call.operation === 'insert',
-    );
-    expect(insert?.values).toEqual([
-      expect.objectContaining({
-        business_id: BUSINESS_ID,
-        lab_order_id: 'lab-1',
-        test_name: 'Random Blood Sugar',
-      }),
-    ]);
+    expect(hc.rpcCalls.at(-1)).toMatchObject({ name: 'save_visit_lab_order', args: {
+      p_business_id: BUSINESS_ID, p_items: [expect.objectContaining({ test_name: 'Random Blood Sugar' })],
+    } });
   });
 
   it('deletes the open lab order when every test is removed', async () => {
-    hc.handlers.set('lab_orders', (operation) => {
-      if (operation === 'select') return { data: { id: 'lab-1' }, error: null };
-      return { data: null, error: null };
-    });
-
     await expect(
       saveVisitLabOrder({
         businessId: BUSINESS_ID,
@@ -754,10 +787,7 @@ describe('clearing an emptied order', () => {
       }),
     ).resolves.toBeNull();
 
-    const deletion = hc.calls.find(
-      (call) => call.table === 'lab_orders' && call.operation === 'delete',
-    );
-    expect(deletion).toBeDefined();
+    expect(hc.rpcCalls.at(-1)).toMatchObject({ name: 'save_visit_lab_order', args: { p_items: [] } });
   });
 });
 
@@ -1014,11 +1044,10 @@ describe('WP-07 prescription safety override enforcement', () => {
       ],
     });
 
-    const insert = hc.calls.find(
-      (call) => call.table === 'prescriptions' && call.operation === 'insert',
-    );
-    expect((insert?.values as { notes?: string })?.notes).toContain('[Safety Override Confirmed]');
-    expect((insert?.values as { notes?: string })?.notes).toContain('Mild past rash');
+    const rpc = hc.rpcCalls.find((call) => call.name === 'save_visit_prescription');
+    expect(rpc?.args.p_notes).toContain('[Safety Override Confirmed]');
+    expect(rpc?.args.p_notes).toContain('Mild past rash');
+    expect(rpc?.args.p_safety_override_reason).toBe('Mild past rash; patient monitored in clinic');
   });
 });
 
@@ -1085,6 +1114,34 @@ describe('WP-14 patient update & appointment reschedule/check-in guards', () => 
         startTime: '10:30',
       }),
     ).rejects.toThrow(/can be rescheduled/i);
+  });
+
+  it('uses the atomic check-in RPC and returns its linked visit', async () => {
+    hc.rpcResult = { data: visitRow({ id: VISIT_ID, attending_doctor_id: 'doctor-1' }), error: null };
+    const visit = await checkInAppointment({
+      id: 'appt-1',
+      business_id: BUSINESS_ID,
+      patient_id: PATIENT_ID,
+      doctor_id: 'doctor-1',
+      appointment_date: '2026-12-03',
+      start_time: '09:00',
+      end_time: null,
+      visit_type: 'outpatient',
+      reason: 'Cough',
+      status: 'scheduled',
+      reminder_channel: 'none',
+      reminder_sent_at: null,
+      visit_id: null,
+      notes: null,
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+    });
+    expect(visit.id).toBe(VISIT_ID);
+    expect(hc.rpcCalls.at(-1)).toMatchObject({
+      name: 'check_in_appointment',
+      args: { p_business_id: BUSINESS_ID, p_appointment_id: 'appt-1' },
+    });
+    expect(hc.calls.some((call) => call.table === 'patient_visits' && call.operation === 'insert')).toBe(false);
   });
 
   it('rejects checking in a cancelled appointment', async () => {
@@ -1200,10 +1257,7 @@ describe('WP-12 (DEF-09): dispensed-quantity pharmacy billing & consultation-fee
     hc.handlers.set('prescriptions', () => ({ data: [], error: null }));
     hc.handlers.set('products', () => ({ data: [], error: null }));
     hc.handlers.set('departments', () => ({ data: [], error: null }));
-    createInvoiceWithLines.mockResolvedValueOnce({
-      invoice: { id: 'invoice-branch-1', invoice_number: 'INV-0099', total_amount: 15_000 },
-      lines: [],
-    });
+    hc.invoiceRpcResult = { data: { invoice: { id: 'invoice-branch-1', invoice_number: 'INV-0099', total_amount: 15_000 } }, error: null }
 
     const created = await createInvoiceForVisit({
       businessId: BUSINESS_ID,
@@ -1213,9 +1267,8 @@ describe('WP-12 (DEF-09): dispensed-quantity pharmacy billing & consultation-fee
     });
 
     expect(created.invoiceId).toBe('invoice-branch-1');
-    expect(createInvoiceWithLines).toHaveBeenCalledTimes(1);
-    const [headerArg] = createInvoiceWithLines.mock.calls[0];
-    expect(headerArg.branch_id).toBe(BRANCH_ID);
+    const rpc = hc.rpcCalls.find((call) => call.name === 'create_visit_invoice');
+    expect((rpc?.args.p_invoice as { branch_id?: string }).branch_id).toBe(BRANCH_ID);
   });
 });
 
@@ -1470,11 +1523,9 @@ describe('WP-19a (DEF-19): configurable healthcare billing tax policy', () => {
       consultationFee: 15_000,
     });
 
-    expect(createInvoiceWithLines).toHaveBeenCalledTimes(1);
-    const [header, lines] = createInvoiceWithLines.mock.calls[0] as [
-      Record<string, unknown>,
-      Array<Record<string, unknown>>,
-    ];
+    const rpc = hc.rpcCalls.find((call) => call.name === 'create_visit_invoice');
+    const header = rpc?.args.p_invoice as Record<string, unknown>;
+    const lines = rpc?.args.p_lines as Array<Record<string, unknown>>;
     expect(header.subtotal).toBe(27_000);
     expect(header.taxable_amount).toBe(10_000);
     expect(header.vat_amount).toBe(1_600);
