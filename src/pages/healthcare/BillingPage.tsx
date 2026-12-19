@@ -25,9 +25,9 @@ import { useAppStore } from '@/store/useAppStore';
 import { repos } from '@/lib/repositories';
 import { newSaveClientKey } from '@/services/quickSaveService';
 import {
+  createInsuranceVisitBilling,
   createInvoiceForVisit,
   finalizeAndPayVisitInvoice,
-  finalizeVisitInvoice,
   getPatientVisitBill,
   listOpenVisits,
   type BillItem,
@@ -239,6 +239,7 @@ export function BillingPage() {
       .map((item, idx) => {
         const sourceBillItem = bill?.items[idx];
         return {
+          sourceKey: sourceBillItem?.sourceKey,
           description: item.description,
           category: categoryForInvoice(item.category),
           quantity: 1,
@@ -267,6 +268,7 @@ export function BillingPage() {
       .map((item, idx) => {
         const sourceBillItem = bill?.items[idx];
         return {
+          sourceKey: sourceBillItem?.sourceKey,
           description: `${item.description} (Patient Co-Pay)`,
           category: categoryForInvoice(item.category),
           quantity: 1,
@@ -388,43 +390,29 @@ export function BillingPage() {
 
     setIsCreating(true);
     try {
-      const invoice = await createInvoiceForVisit({
+      const result = await createInsuranceVisitBilling({
         businessId,
-        visitId,
-        contactId,
-        currency,
-        dueInDays: selectedProvider.credit_period_days,
-        invoiceLines: insurerInvoiceLines,
-      });
-      await finalizeVisitInvoice(businessId, invoice.invoiceId);
-      setCreatedInvoice(invoice);
-
-      let copayInv: CreatedInvoice | null = null;
-      if (copayContactId && splitBreakdown.patientCopay > 0 && copayInvoiceLines.length > 0) {
-        copayInv = await createInvoiceForVisit({
-          businessId,
-          visitId,
-          contactId: copayContactId,
-          currency,
-          dueInDays: 0,
-          invoiceLines: copayInvoiceLines,
-          isCopay: true,
-        });
-        setCreatedCopayInvoice(copayInv);
-      }
-
-      const claim = await createClaimForVisit(businessId, {
         visitId,
         patientId: bill.patientId ?? selectedVisit?.patient_id ?? '',
         providerId: selectedProvider.id,
-        invoiceId: invoice.invoiceId,
-        ...(copayInv ? { copayInvoiceId: copayInv.invoiceId } : {}),
+        insurerContactId: contactId,
+        copayContactId,
+        currency,
+        branchId: selectedVisit?.branch_id ?? bill.branchId ?? null,
+        insurerDueInDays: selectedProvider.credit_period_days,
+        insurerLines: insurerInvoiceLines,
+        copayLines: copayInvoiceLines,
         policyNumber: policyNumber.trim() || bill.insurancePolicyNumber || undefined,
         memberId: memberId.trim() || bill.insuranceMemberId || undefined,
         preAuthCode: preAuthCode.trim() || undefined,
-        splitBreakdown,
+        totalBillAmount: splitBreakdown.totalGross,
+        patientCopayAmount: splitBreakdown.patientCopay,
+        insurerClaimAmount: splitBreakdown.insurerClaim,
+        claimItems: splitBreakdown.items,
       });
-      setCreatedClaim(claim);
+      setCreatedInvoice(result.invoice);
+      setCreatedCopayInvoice(result.copayInvoice);
+      setCreatedClaim(result.claim);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['healthcare', 'bill', visitId] }),
         queryClient.invalidateQueries({ queryKey: ['healthcare', 'openVisits', businessId] }),

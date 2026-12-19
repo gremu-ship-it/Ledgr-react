@@ -22,9 +22,9 @@ import { repos } from '@/lib/repositories';
 import { deriveClientKey, isUuid } from '@/lib/clientKeys';
 import type { Database, InsertDto, UpdateDto } from '@/dal/types/database';
 import { Constants } from '@/dal/types/database.generated';
-import { accrueDoctorEarnings } from '@/services/doctorFeeService';
 import { createInvoiceReceivableEntry } from '@/services/journalService';
 import { newSaveClientKey } from '@/services/quickSaveService';
+import { normalizeClaim } from '@/services/insuranceService';
 import {
   getVisitBedStayCharges,
   toAccommodationBillItems,
@@ -40,6 +40,7 @@ import type { TaxRatePeriod } from '@/lib/tax/taxConfiguration';
 import type {
   AcuityLevel,
   DrugInteractionWarning,
+  InsuranceClaim,
   InpatientAccommodationBillItem,
   TelemedicineStatus,
   VitalRedFlag,
@@ -241,6 +242,7 @@ export interface PrescriptionItemInput {
 
 export interface PrescriptionItemRecord extends PrescriptionItemInput {
   id: string;
+  quantity_dispensed?: number | string | null;
   prescription_id: string;
   created_at?: string;
 }
@@ -290,6 +292,8 @@ export interface LabOrderRecord {
 }
 
 export interface BillItem {
+  /** Stable source identifier for the healthcare-only billed-item ledger. */
+  sourceKey?: string;
   description: string;
   category: BillingCategory;
   quantity: number;
@@ -1743,6 +1747,7 @@ export async function getPatientVisitBill(
   const radiologyItems = (
     (radiologyOrders ?? []) as Array<{
       items?: Array<{
+        id?: string;
         procedure_name?: string;
         modality?: string;
         unit_price?: number | string | null;
@@ -1757,6 +1762,7 @@ export async function getPatientVisitBill(
       (
         item,
       ): item is {
+        id?: string;
         procedure_name: string;
         modality?: string;
         unit_price?: number | string | null;
@@ -1764,23 +1770,58 @@ export async function getPatientVisitBill(
       } => Boolean(item.procedure_name),
     );
   const procedureItems = ((procedureOrders ?? []) as Array<{
+    id?: string;
     procedure_name?: string;
     unit_price?: number | string | null;
   }>).filter(
-    (procedure): procedure is { procedure_name: string; unit_price?: number | string | null } =>
+    (procedure): procedure is { id?: string; procedure_name: string; unit_price?: number | string | null } =>
       Boolean(procedure.procedure_name),
   );
 
   // Inpatient bed-stay lines are computed from the admission's allocation
   // history, so a transfer produces one line per ward at its applied rate.
   const bedStayCharges = await getVisitBedStayCharges(typedVisit.business_id, visitId);
-  const rawItems = buildBillItems({
+  const baseRawItems = buildBillItems({
     consultationFee: resolvedConsult.fee,
     labItems,
     radiologyItems,
     procedureItems,
     prescriptionItems,
     bedStayItems: toAccommodationBillItems(bedStayCharges),
+  });
+  const sourceKeysByDescription = new Map<string, string[]>();
+  const registerSource = (description: string, key: string) => {
+    const keys = sourceKeysByDescription.get(description) ?? [];
+    keys.push(key);
+    sourceKeysByDescription.set(description, keys);
+  };
+  registerSource('Medical Consultation & Clinical Assessment', `consultation:${visitId}`);
+  for (const [index, item] of labItems.entries()) registerSource(`Lab Test: ${item.test_name}`, `lab_item:${item.id ?? `${visitId}:${index}`}`);
+  for (const [index, item] of radiologyItems.entries()) {
+    const modality = item.modality ? ` (${item.modality.toUpperCase()})` : '';
+    registerSource(`Imaging: ${item.procedure_name}${modality}`, `rad_item:${item.id ?? `${visitId}:${index}`}`);
+  }
+  for (const [index, item] of procedureItems.entries()) registerSource(`Procedure: ${item.procedure_name}`, `procedure:${item.id ?? `${visitId}:${index}`}`);
+  for (const [index, item] of prescriptionItems.entries()) {
+    if (toNumber(item.quantity_dispensed, 0) > 0) {
+      const dosage = item.dosage ? ` (${item.dosage})` : '';
+      registerSource(`Rx: ${item.medication_name}${dosage}`, `dispensation:${item.id ?? `${visitId}:${index}`}`);
+    }
+  }
+  for (const [index, stay] of bedStayCharges.entries()) {
+    const nights = Math.max(1, Math.trunc(toNumber(stay.nights, 1)));
+    if (nights > 0 && stay.dailyRate > 0 && stay.totalCharge > 0) {
+      const bed = stay.bedNumber ? ` - ${stay.bedNumber}` : '';
+      const nightLabel = nights === 1 ? 'night' : 'nights';
+      registerSource(`Bed stay: ${stay.wardName || 'Ward'}${bed} (${nights} ${nightLabel})`,
+        `admission_bed:${stay.bedId ?? `${visitId}:${index}`}:${stay.assignedAt}`);
+    }
+  }
+  const rawItems = baseRawItems.map((item) => {
+    const sourceKeys = sourceKeysByDescription.get(item.description);
+    const sourceKey = sourceKeys?.shift();
+    if (!sourceKey) throw new Error(`Unable to resolve stable billed-item source for ${item.description}`);
+    return { ...item, sourceKey };
   });
   if (rawItems[0] && rawItems[0].category === 'consultation') {
     rawItems[0].description = resolvedConsult.label;
@@ -2105,17 +2146,20 @@ export async function createInvoiceForVisit(input: {
     ...(input.taxRate !== undefined ? { taxRate: input.taxRate } : {}),
     ...(input.taxPolicy ? { taxPolicy: input.taxPolicy } : {}),
   });
-  if (!input.isCopay && bill.invoiceId) {
-    throw new Error('An invoice has already been generated for this visit.');
-  }
-  if (input.isCopay && bill.copayInvoiceId) {
-    throw new Error('A co-pay invoice has already been generated for this visit.');
-  }
   if (bill.items.length === 0) throw new Error('This visit has no billable items');
 
-  const invoiceItems = (input.invoiceLines ?? bill.items).filter(
-    (item) => Number.isFinite(item.total) && item.total > 0,
-  );
+  const invoiceItems = (input.invoiceLines ?? bill.items)
+    .map((item) => {
+      if (item.sourceKey) return item;
+      const normalizedDescription = item.description.replace(/ \(Patient Co-Pay\)$/, '');
+      const source = bill.items.find((candidate) => candidate.description === normalizedDescription);
+      if (source?.sourceKey) return { ...item, sourceKey: source.sourceKey };
+      const fallbackKey = item.category === 'accommodation'
+        ? `admission_bed:${input.visitId}:${normalizedDescription}`
+        : `${item.category}:${input.visitId}:${normalizedDescription}`;
+      return { ...item, sourceKey: fallbackKey };
+    })
+    .filter((item) => Number.isFinite(item.total) && item.total > 0);
   if (invoiceItems.length === 0) throw new Error('This visit has no billable items');
 
   const resolvedLineRows = invoiceItems.map((item, index) => {
@@ -2135,6 +2179,8 @@ export async function createInvoiceForVisit(input: {
     const lineTotal = roundMoney(item.total + lineTaxAmount);
     return {
       line_number: index + 1,
+      source_key: item.sourceKey,
+      billing_category: item.category,
       description: item.description,
       quantity: item.quantity,
       unit_price: item.unitPrice,
@@ -2182,90 +2228,162 @@ export async function createInvoiceForVisit(input: {
       ? distinctDepartments[0]
       : null;
 
-  const { invoice } = await repos.invoice.createWithLines(
-    {
-      business_id: input.businessId,
-      branch_id: input.branchId ?? bill.branchId ?? null,
-      contact_id: input.contactId,
-      visit_id: input.visitId,
-      is_copay: Boolean(input.isCopay),
-      invoice_number: invoiceNumber,
-      invoice_type: 'invoice',
-      status: 'draft',
-      issue_date: issueDate.toISOString().slice(0, 10),
-      due_date: dueDate.toISOString().slice(0, 10),
-      currency: input.currency,
-      exchange_rate: 1,
-      rate_is_stale: false,
-      template: 'professional',
-      subtotal: invoiceSubtotal,
-      discount_amount: 0,
-      discount_percent: 0,
-      taxable_amount: invoiceTaxableAmount,
-      vat_amount: invoiceTax,
-      wht_amount: 0,
-      total_amount: invoiceTotal,
-      amount_paid: 0,
-      amount_due: invoiceTotal,
-      department_id: headerDepartmentId,
-      notes: input.isCopay
-        ? `Patient co-pay · visit ${input.visitId} · MRN ${bill.mrn}`
-        : `Patient visit ${input.visitId} · MRN ${bill.mrn}`,
-      created_by: input.createdBy ?? null,
-    },
-    resolvedLineRows,
-    input.clientKey,
-  );
-
-  const invoiceId = invoice.id;
-
-  const visitPatch = input.isCopay
-    ? { copay_invoice_id: invoiceId, updated_at: new Date().toISOString() }
-    : { invoice_id: invoiceId, updated_at: new Date().toISOString() };
-  const { error: linkError } = await db
-    .from('patient_visits')
-    .update(visitPatch)
-    .eq('id', input.visitId)
-    .eq('business_id', input.businessId);
-  if (linkError) throw linkError;
-
-  // Automated doctor accrual: the commission is earned by the clinical work,
-  // not by the payer mix, so it is calculated from the full visit bill even
-  // when the invoice itself only bills the insurer share.
-  if (bill.doctorId && !input.isCopay) {
-    const sumCategory = (category: BillingCategory) =>
-      roundMoney(
-        bill.items
-          .filter((item) => item.category === category)
-          .reduce((total, item) => total + item.total, 0),
-      );
-    const consultation = sumCategory('consultation');
-    const lab = sumCategory('laboratory');
-    const pharmacy = sumCategory('pharmacy');
-    const radiology = sumCategory('radiology');
-    const procedure = sumCategory('procedure');
-    const accommodation = sumCategory('accommodation');
-    try {
-      await accrueDoctorEarnings(input.businessId, input.visitId, bill.doctorId, invoiceId, {
-        consultation,
-        lab,
-        pharmacy,
-        radiology,
-        procedure,
-        accommodation,
-      });
-    } catch (accrualError) {
-      // The invoice is already posted; failing the whole request would make the
-      // cashier retry and create a second invoice. Surface the problem in the
-      // console and let the commissions station re-accrue or fix the contract.
-      console.warn('Doctor commission accrual failed:', accrualError);
-    }
+  const invoiceHeader = {
+    business_id: input.businessId,
+    branch_id: input.branchId ?? bill.branchId ?? null,
+    contact_id: input.contactId,
+    visit_id: input.visitId,
+    is_copay: Boolean(input.isCopay),
+    invoice_number: invoiceNumber,
+    invoice_type: 'invoice',
+    status: 'draft',
+    issue_date: issueDate.toISOString().slice(0, 10),
+    due_date: dueDate.toISOString().slice(0, 10),
+    currency: input.currency,
+    exchange_rate: 1,
+    rate_is_stale: false,
+    template: 'professional',
+    subtotal: invoiceSubtotal,
+    discount_amount: 0,
+    discount_percent: 0,
+    taxable_amount: invoiceTaxableAmount,
+    vat_amount: invoiceTax,
+    wht_amount: 0,
+    total_amount: invoiceTotal,
+    amount_paid: 0,
+    amount_due: invoiceTotal,
+    department_id: headerDepartmentId,
+    notes: input.isCopay
+      ? `Patient co-pay · visit ${input.visitId} · MRN ${bill.mrn}`
+      : `Patient visit ${input.visitId} · MRN ${bill.mrn}`,
+    created_by: input.createdBy ?? null,
+  };
+  const commissionItems = bill.items.map((item) => ({
+    source_key: item.sourceKey,
+    category: item.category,
+    amount: roundMoney(item.total),
+    description: item.description,
+  }));
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('create_visit_invoice', {
+    p_business_id: input.businessId,
+    p_visit_id: input.visitId,
+    p_invoice: invoiceHeader,
+    p_lines: resolvedLineRows,
+    p_is_copay: Boolean(input.isCopay),
+    p_client_key: input.clientKey ?? null,
+    p_commission_items: commissionItems,
+  });
+  if (error) throw error;
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !('invoice' in data)) {
+    throw new Error('Healthcare invoice creation returned no invoice.');
   }
-
+  const result = data as { invoice: Record<string, unknown> };
+  if (!result.invoice || typeof result.invoice.id !== 'string') throw new Error('Healthcare invoice creation returned no invoice id.');
   return {
-    invoiceId,
-    invoiceNumber: String(invoice.invoice_number ?? invoiceNumber),
-    total: roundMoney(toNumber(invoice.total_amount, invoiceSubtotal)),
+    invoiceId: result.invoice.id,
+    invoiceNumber: String(result.invoice.invoice_number ?? invoiceNumber),
+    total: roundMoney(toNumber(result.invoice.total_amount, invoiceTotal)),
+  };
+}
+
+export interface CreateInsuranceVisitBillingInput {
+  businessId: string;
+  visitId: string;
+  patientId: string;
+  providerId: string;
+  insurerContactId: string;
+  copayContactId?: string | null;
+  currency: string;
+  branchId?: string | null;
+  insurerDueInDays?: number;
+  insurerLines: BillItem[];
+  copayLines?: BillItem[];
+  policyNumber?: string;
+  memberId?: string;
+  preAuthCode?: string;
+  totalBillAmount: number;
+  patientCopayAmount: number;
+  insurerClaimAmount: number;
+  claimItems: Array<{ category: string; description: string; grossAmount: number; patientShare: number; insurerShare: number }>;
+}
+
+/** Create insurer invoice, optional patient co-pay invoice, and claim atomically. */
+export async function createInsuranceVisitBilling(input: CreateInsuranceVisitBillingInput): Promise<{
+  invoice: CreatedInvoice;
+  copayInvoice: CreatedInvoice | null;
+  claim: InsuranceClaim;
+}> {
+  const toPayload = async (contactId: string, items: BillItem[], copay: boolean, dueInDays: number) => {
+    const validItems = items.filter((item) => Number.isFinite(item.total) && item.total > 0);
+    if (!validItems.length) throw new Error('This visit has no billable items');
+    const issueDate = new Date();
+    const dueDate = new Date(issueDate);
+    dueDate.setDate(dueDate.getDate() + dueInDays);
+    const lines = validItems.map((item, index) => {
+      const taxRate = typeof item.taxRate === 'number' && Number.isFinite(item.taxRate) ? Math.max(0, item.taxRate) : MEDICAL_TAX_RATE;
+      const taxAmount = typeof item.taxAmount === 'number' && Number.isFinite(item.taxAmount)
+        ? roundMoney(Math.max(0, item.taxAmount)) : (taxRate > 0 ? fromMinorUnits(Math.round(toMinorUnits(item.total) * taxRate)) : 0);
+      const sourceKey = item.sourceKey ?? `${item.category}:${input.visitId}:${item.description}`;
+      return {
+        line_number: index + 1, source_key: sourceKey, billing_category: item.category,
+        description: item.description, quantity: item.quantity, unit_price: item.unitPrice,
+        line_subtotal: item.total, line_total: roundMoney(item.total + taxAmount),
+        discount_amount: 0, discount_percent: 0, tax_amount: taxAmount, tax_rate: taxRate,
+        tax_code: toValidInvoiceTaxCode(item.taxCode ?? (taxAmount > 0 ? 'vat_standard' : 'vat_exempt')),
+        department_id: item.departmentId ?? null,
+      };
+    });
+    const subtotal = roundMoney(lines.reduce((sum, line) => sum + line.line_subtotal, 0));
+    const vat = roundMoney(lines.reduce((sum, line) => sum + line.tax_amount, 0));
+    const total = roundMoney(subtotal + vat);
+    const clientKey = newSaveClientKey();
+    const invoice = {
+      business_id: input.businessId, branch_id: input.branchId ?? null, contact_id: contactId,
+      visit_id: input.visitId, is_copay: copay, invoice_number: await repos.business.reserveNextInvoiceNumber(input.businessId),
+      invoice_type: 'invoice', status: 'draft', issue_date: issueDate.toISOString().slice(0, 10),
+      due_date: dueDate.toISOString().slice(0, 10), currency: input.currency, exchange_rate: 1,
+      rate_is_stale: false, template: 'professional', subtotal, discount_amount: 0, discount_percent: 0,
+      taxable_amount: lines.filter((line) => line.tax_amount > 0).reduce((sum, line) => sum + line.line_subtotal, 0),
+      vat_amount: vat, wht_amount: 0, total_amount: total, amount_paid: 0, amount_due: total,
+      department_id: null, notes: copay ? `Patient co-pay · visit ${input.visitId}` : `Insurance visit ${input.visitId}`,
+      created_by: null, client_key: clientKey,
+      commission_items: validItems.map((item) => ({ source_key: item.sourceKey ?? `${item.category}:${input.visitId}:${item.description}`, category: item.category, amount: item.total, description: item.description })),
+    };
+    return { invoice, lines };
+  };
+  const insurer = await toPayload(input.insurerContactId, input.insurerLines, false, input.insurerDueInDays ?? 0);
+  const copay = input.copayContactId && input.patientCopayAmount > 0 && (input.copayLines?.length ?? 0) > 0
+    ? await toPayload(input.copayContactId, input.copayLines ?? [], true, 0) : null;
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('create_insurance_visit_billing', {
+    p_business_id: input.businessId, p_visit_id: input.visitId,
+    p_insurer_invoice: insurer.invoice, p_insurer_lines: insurer.lines,
+    p_copay_invoice: copay?.invoice ?? null, p_copay_lines: copay?.lines ?? null,
+    p_finalize_insurer: true,
+    p_claim: {
+      patient_id: input.patientId, provider_id: input.providerId,
+      policy_number: input.policyNumber ?? null, member_id: input.memberId ?? null,
+      pre_auth_code: input.preAuthCode ?? null, total_bill_amount: input.totalBillAmount,
+      patient_copay_amount: input.patientCopayAmount, insurer_claim_amount: input.insurerClaimAmount,
+      items: input.claimItems,
+    },
+  });
+  if (error) throw error;
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !('invoice' in data) || !('claim' in data)) {
+    throw new Error('Atomic insurance billing returned an invalid result.');
+  }
+  const result = data as { invoice: { invoice?: Record<string, unknown> }; copay_invoice: { invoice?: Record<string, unknown> } | null; claim: Record<string, unknown> };
+  const normalize = (record: Record<string, unknown> | undefined, fallback: typeof insurer): CreatedInvoice => {
+    if (!record || typeof record.id !== 'string') throw new Error('Atomic billing returned an invoice without an id.');
+    return { invoiceId: record.id, invoiceNumber: String(record.invoice_number ?? fallback.invoice.invoice_number), total: roundMoney(toNumber(record.total_amount, Number(fallback.invoice.total_amount))) };
+  };
+  return {
+    invoice: normalize(result.invoice.invoice, insurer),
+    copayInvoice: result.copay_invoice ? normalize(result.copay_invoice.invoice, copay ?? insurer) : null,
+    claim: normalizeClaim(result.claim as Partial<InsuranceClaim>),
   };
 }
 
