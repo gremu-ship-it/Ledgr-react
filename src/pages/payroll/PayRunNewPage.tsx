@@ -190,11 +190,11 @@ export function PayRunNewPage() {
             const active = step === number;
             const complete = step > number;
             return (
-              <li key={label} className={`flex items-center gap-3 rounded-xl border p-3 ${active ? 'border-brand-300 bg-brand-50' : complete ? 'border-emerald-200 bg-emerald-50' : 'border-gray-200 bg-white'}`}>
-                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${active ? 'bg-brand-600 text-white' : complete ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-500'}`}>
+              <li key={label} className={`flex items-center gap-3 rounded-lg border p-3 ${active ? 'border-brand-300 bg-brand-50' : complete ? 'border-emerald-200 bg-emerald-50' : 'border-[#E1E8ED] bg-white'}`}>
+                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${active ? 'bg-brand-600 text-white' : complete ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-[#778795]'}`}>
                   {complete ? <Check className="h-4 w-4" aria-hidden="true" /> : number}
                 </span>
-                <span className={`text-sm font-medium ${active ? 'text-brand-800' : complete ? 'text-emerald-800' : 'text-gray-500'}`}>{label}</span>
+                <span className={`text-sm font-medium ${active ? 'text-brand-800' : complete ? 'text-emerald-800' : 'text-[#778795]'}`}>{label}</span>
               </li>
             );
           })}
@@ -217,12 +217,12 @@ export function PayRunNewPage() {
       )}
 
       {step === 1 && (
-        <section className="max-w-3xl rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7">
+        <section className="max-w-3xl rounded-lg border border-[#E1E8ED] bg-white p-5 shadow-sm sm:p-7">
           <div className="mb-5 flex items-center gap-3">
             <span className="rounded-lg bg-brand-50 p-2 text-brand-700"><CalendarDays className="h-5 w-5" aria-hidden="true" /></span>
             <div>
               <h2 className="text-lg font-semibold text-gray-900">{t('payroll.selectPayPeriod')}</h2>
-              <p className="text-sm text-gray-500">{t('payroll.selectPayPeriodDescription')}</p>
+              <p className="text-sm text-[#778795]">{t('payroll.selectPayPeriodDescription')}</p>
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
@@ -254,7 +254,7 @@ export function PayRunNewPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold text-gray-900">{t('payroll.reviewPayRun')}</h2>
-              <p className="mt-1 text-sm text-gray-500">{runPeriod} · {t('payroll.payDate')}: {formatDate(run.pay_date, i18n.language)}</p>
+              <p className="mt-1 text-sm text-[#778795]">{runPeriod} · {t('payroll.payDate')}: {formatDate(run.pay_date, i18n.language)}</p>
             </div>
             <Button variant="secondary" onClick={() => setStep(1)}>{t('payroll.changePeriod')}</Button>
           </div>
@@ -273,14 +273,14 @@ export function PayRunNewPage() {
 
       {step === 3 && run && (
         <div className="space-y-5">
-          <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7">
+          <section className="rounded-lg border border-[#E1E8ED] bg-white p-5 shadow-sm sm:p-7">
             <h2 className="text-lg font-semibold text-gray-900">{t('payroll.confirmPosting')}</h2>
             <p className="mt-1 text-sm text-gray-600">{t('payroll.confirmPostingDescription')}</p>
             <div className="mt-5 rounded-xl bg-gray-50 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium text-gray-900">{runPeriod}</p>
-                  <p className="mt-1 text-xs text-gray-500">{t('payroll.employeeCount', { count: lines.length })}</p>
+                  <p className="mt-1 text-xs text-[#778795]">{t('payroll.employeeCount', { count: lines.length })}</p>
                 </div>
                 <p className="text-xl font-semibold tabular-nums text-gray-900">{formatPayRunMoney(run.total_net, currency, i18n.language)}</p>
               </div>
