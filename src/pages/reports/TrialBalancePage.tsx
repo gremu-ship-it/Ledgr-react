@@ -138,7 +138,6 @@ export function TrialBalancePage() {
           })}
           </p>
         </>}
-      />}
       />
 
       <section aria-label={t('reports.shared.filters')} className="report-filters mb-6 flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm lg:flex-row lg:items-end lg:justify-between">
