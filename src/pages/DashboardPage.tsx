@@ -17,7 +17,7 @@ import { RecentTransactions } from '@/components/dashboard/RecentTransactions';
 import { CashFlowIndicator } from '@/components/dashboard/CashFlowIndicator';
 import { TaxRemittancePanel } from '@/components/dashboard/TaxRemittancePanel';
 import { TaxReminderModal } from '@/components/dashboard/TaxReminderModal';
-import { formatCurrency, formatCurrency, formatDateRange } from '@/lib/formatters';
+import { formatCurrency, formatDateRange } from '@/lib/formatters';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { MobileDashboard } from '@/components/mobile/MobileDashboard';
 import { UsageMeter } from '@/components/billing/UsageMeter';
