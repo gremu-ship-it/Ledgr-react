@@ -38,7 +38,7 @@ export function PeriodPicker({ value, onChange, onPresetChange }: PeriodPickerPr
             type="button"
             aria-pressed={activePreset === key}
             onClick={() => selectPreset(key)}
-            className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+            className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
               activePreset === key
                 ? 'border-brand-600 bg-brand-50 text-brand-700'
                 : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
@@ -59,7 +59,7 @@ export function PeriodPicker({ value, onChange, onPresetChange }: PeriodPickerPr
             onPresetChange?.('custom');
             onChange(event.target.value, value.to);
           }}
-          className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+          className="rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-xs text-gray-700 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
         />
         <span className="self-center text-xs text-gray-400">{t('reports.shared.toSeparator')}</span>
         <label className="sr-only" htmlFor="trial-balance-date-to">{t('reports.shared.dateTo')}</label>
