@@ -33,6 +33,7 @@ import { ManufacturingDashboardPage } from '@/pages/manufacturing/ManufacturingD
 import { HealthcarePlatformDashboard } from '@/components/healthcare/dashboard/HealthcarePlatformDashboard';
 import { DashboardVerticalModules } from '@/components/dashboard/DashboardVerticalModules';
 import { DashboardFreshnessToolbar } from '@/components/dashboard/DashboardFreshnessToolbar';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 interface KpiCardProps {
   label: string;
@@ -260,15 +261,11 @@ export function GenericDashboard() {
       <TaxReminderModal />
 
       <section aria-label={t('dashboard.financialOverview')} className="space-y-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-extrabold text-gray-900">{t('dashboard.financialOverview')}</h1>
-            <p className="mt-0.5 text-sm text-gray-500">
-              {businessName ? t('dashboard.realtimeInsightsFor', { business: businessName }) : t('dashboard.realtimeInsights')} · {t('dashboard.baseCurrency', { currency: currencyCode })}
-            </p>
-          </div>
-          <DashboardFreshnessToolbar businessId={businessId} />
-        </div>
+        <PageHeader
+          title={t('dashboard.financialOverview')}
+          description={<>{businessName ? t('dashboard.realtimeInsightsFor', { business: businessName }) : t('dashboard.realtimeInsights')} · {t('dashboard.baseCurrency', { currency: currencyCode })}</>}
+          actions={<DashboardFreshnessToolbar businessId={businessId} />}
+        />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <KpiCard
