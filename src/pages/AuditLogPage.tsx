@@ -9,6 +9,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { supabase } from '@/lib/supabase';
 import { AuditExportIncompleteError, AuditLogRepository } from '@/dal/repositories/AuditLogRepository';
 import { PermissionGate } from '@/components/rbac/PermissionGate';
+import { PageHeader } from '@/components/ui/PageHeader';
 import {
   pushAuditChainWarning,
   pushAuditLegacyNotice,
@@ -771,49 +772,46 @@ export function AuditLogPage() {
             <span>{exportError}</span>
           </div>
         )}
-        {/* Header */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-extrabold text-gray-900">Audit Log</h1>
-            <p className="mt-0.5 text-sm text-gray-500">
-              Immutable, hash-chained record of all financial changes · IFRS compliant
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => { setShowVerify((v) => !v); if (!showVerify) refetchChain(); }}
-              className={cls(
-                'flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors',
-                showVerify
-                  ? 'bg-brand-500 text-white hover:bg-brand-600'
-                  : 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50',
-              )}
-            >
-              {chainLoading
-                ? <RefreshCw className="h-4 w-4 animate-spin" />
-                : <CheckCircle2 className="h-4 w-4" />}
-              {showVerify ? 'Verification On' : 'Verify Chain'}
-            </button>
-            <button
-              onClick={handleExportCSV}
-              disabled={exporting !== null}
-              title="Exports every matching entry, not just this page"
-              className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40 transition-colors"
-            >
-              {exporting === 'csv' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-              {exporting === 'csv' ? 'Exporting…' : 'Export CSV'}
-            </button>
-            <button
-              onClick={handleExportPDF}
-              disabled={exporting !== null}
-              title="Exports every matching entry, not just this page"
-              className="flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-40 transition-colors"
-            >
-              {exporting === 'pdf' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
-              {exporting === 'pdf' ? 'Exporting…' : 'Export Signed PDF'}
-            </button>
-          </div>
-        </div>
+        <PageHeader
+          title="Audit Log"
+          description="Immutable, hash-chained record of all financial changes · IFRS compliant"
+          actions={
+            <>
+              <button
+                onClick={() => { setShowVerify((v) => !v); if (!showVerify) refetchChain(); }}
+                className={cls(
+                  'flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors',
+                  showVerify
+                    ? 'bg-brand-500 text-white hover:bg-brand-600'
+                    : 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50',
+                )}
+              >
+                {chainLoading
+                  ? <RefreshCw className="h-4 w-4 animate-spin" />
+                  : <CheckCircle2 className="h-4 w-4" />}
+                {showVerify ? 'Verification On' : 'Verify Chain'}
+              </button>
+              <button
+                onClick={handleExportCSV}
+                disabled={exporting !== null}
+                title="Exports every matching entry, not just this page"
+                className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40 transition-colors"
+              >
+                {exporting === 'csv' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                {exporting === 'csv' ? 'Exporting…' : 'Export CSV'}
+              </button>
+              <button
+                onClick={handleExportPDF}
+                disabled={exporting !== null}
+                title="Exports every matching entry, not just this page"
+                className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-40 transition-colors"
+              >
+                {exporting === 'pdf' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+                {exporting === 'pdf' ? 'Exporting…' : 'Export Signed PDF'}
+              </button>
+            </>
+          }
+        />
 
         {/* Verification unavailable is distinct from a detected integrity violation. */}
         {verificationUnavailable && (
