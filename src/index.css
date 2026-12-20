@@ -1105,3 +1105,133 @@
     padding: 1.75rem 2rem 2rem;
   }
 }
+
+
+/* Consolidated workspace finishing layer — presentation only. */
+#main-content {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+#main-content :is(button, a, input, select, textarea) {
+  -webkit-tap-highlight-color: transparent;
+}
+#main-content :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+#main-content textarea {
+  resize: vertical;
+}
+#main-content table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+#main-content table th {
+  white-space: nowrap;
+}
+#main-content table td {
+  vertical-align: middle;
+}
+#main-content .overflow-x-auto {
+  max-width: 100%;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+#main-content [role="dialog"] {
+  max-width: min(100%, 64rem);
+  max-height: min(90dvh, 56rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 0.75rem;
+}
+#main-content [role="dialog"] :is(input, select, textarea) {
+  min-height: 2.5rem;
+}
+#main-content :is(button, a):focus-visible,
+#main-content :is(input, select, textarea):focus-visible {
+  scroll-margin-block: 5rem;
+}
+#main-content [aria-invalid="true"] {
+  border-color: #DC2626 !important;
+}
+#main-content [aria-invalid="true"]:focus-visible {
+  outline-color: #DC2626 !important;
+}
+
+html.dark #main-content {
+  color: #E2E8F0;
+  background-color: #0F172A;
+  color-scheme: dark;
+}
+html.dark #main-content :is(.bg-white, .bg-gray-50, .bg-gray-100) {
+  background-color: #172435;
+}
+html.dark #main-content :is(.border-gray-100, .border-gray-200, .border-gray-300, .divide-gray-100 > :not([hidden]) ~ :not([hidden])) {
+  border-color: #344658;
+}
+html.dark #main-content :is(.text-gray-900, .text-gray-800, .text-gray-700) {
+  color: #E2E8F0;
+}
+html.dark #main-content :is(.text-gray-600, .text-gray-500) {
+  color: #A8B7C5;
+}
+html.dark #main-content input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html.dark #main-content select,
+html.dark #main-content textarea {
+  color: #E2E8F0;
+  background-color: #111E2D;
+  border-color: #405468;
+}
+html.dark #main-content input::placeholder,
+html.dark #main-content textarea::placeholder {
+  color: #91A2B1;
+}
+html.dark #main-content table thead {
+  background-color: #1C2C3D;
+}
+html.dark #main-content table thead th {
+  color: #B7C7D4;
+}
+html.dark #main-content table tbody tr {
+  border-color: #344658;
+}
+html.dark #main-content table tbody tr:hover {
+  background-color: #1A2B3B;
+}
+html.dark #main-content [role="dialog"] {
+  color: #E2E8F0;
+  background-color: #172435;
+  border-color: #344658;
+}
+html.dark #main-content [role="dialog"] :is(.bg-white, .bg-gray-50, .bg-gray-100) {
+  background-color: #1C2C3D;
+}
+
+@media (max-width: 640px) {
+  #main-content {
+    padding-inline: max(0.75rem, env(safe-area-inset-left));
+  }
+  #main-content table {
+    font-size: 0.8125rem;
+  }
+  #main-content table :is(th, td) {
+    padding: 0.625rem 0.75rem;
+  }
+  #main-content [role="dialog"] {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 1.5rem - env(safe-area-inset-bottom));
+    border-radius: 0.75rem;
+  }
+  #main-content :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select) {
+    min-height: 2.625rem;
+  }
+}
+
+@media (forced-colors: active) {
+  #main-content [role="dialog"],
+  #main-content table,
+  #main-content :is(input, select, textarea) {
+    border: 1px solid CanvasText;
+  }
+}
