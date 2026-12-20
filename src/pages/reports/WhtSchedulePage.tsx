@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { BranchFilter } from '@/components/reports/BranchFilter';
 import { ReportExportButtons } from '@/components/reports/ReportExportButtons';
 import { useAccessibleReportBranches } from '@/hooks/useAccessibleReportBranches';
@@ -200,15 +201,17 @@ export function WhtSchedulePage() {
 
   return (
     <main className="mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
-      <header className="mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-gray-900">{t('reports.whtSchedule.title')}</h1>
-        <p className="mt-1 text-sm text-gray-600">{t('reports.whtSchedule.description')}</p>
-        <p className="mt-2 text-sm text-gray-500">
+      <PageHeader
+        title={{t('reports.whtSchedule.title')}}
+        description={<>
+          {{t('reports.whtSchedule.description')}}
+          <p className="mt-2 text-sm text-gray-500">{
           {t('reports.whtSchedule.subtitle', { from: formatDate(period.from, i18n.language), to: formatDate(period.to, i18n.language), branch: branchLabel })}
-        </p>
-      </header>
+        }</p>
+        </>}
+      />
 
-      <section aria-label={t('reports.shared.filters')} className="mb-6 flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm lg:flex-row lg:items-end lg:justify-between">
+      <section aria-label={t('reports.shared.filters')} className="mb-6 flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm lg:flex-row lg:items-end lg:justify-between">
         <div className="flex flex-1 flex-col gap-4">
           <MonthYearControls month={month} year={year} onMonthChange={setMonth} onYearChange={setYear} />
           <BranchFilter businessId={businessId} value={branchId} onChange={setBranchId} />
