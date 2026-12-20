@@ -109,8 +109,8 @@ function StatCard({
     <p className={`whitespace-normal break-words text-base font-black leading-tight tracking-tight tabular-nums ${valueColor}`} title={valueTitle ?? value}>
       {value}
     </p>
-    {metadata && <p className="mt-1 truncate text-[10px] font-medium text-gray-500">{metadata}</p>}
-    {subtext && <p className="mt-1 truncate text-[10px] font-medium uppercase text-gray-500">{subtext}</p>}
+    {metadata && <p className="mt-1 whitespace-normal break-words text-[10px] font-medium text-gray-500">{metadata}</p>}
+    {subtext && <p className="mt-1 whitespace-normal break-words text-[10px] font-medium uppercase text-gray-500">{subtext}</p>}
   </>;
 
   return onClick ? <button type="button" onClick={onClick} className={className}>{content}</button> : <div className={className}>{content}</div>;
