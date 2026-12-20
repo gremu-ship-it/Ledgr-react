@@ -114,25 +114,25 @@ export function IncomeExpenseChart({ data, isLoading, isError, compact, currency
         <AreaChart data={data} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
           <defs>
             <linearGradient id="incomeGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%"  stopColor="#0a7c5a" stopOpacity={0.2} />
-              <stop offset="95%" stopColor="#0a7c5a" stopOpacity={0} />
+              <stop offset="5%"  stopColor="#367FAF" stopOpacity={0.2} />
+              <stop offset="95%" stopColor="#367FAF" stopOpacity={0} />
             </linearGradient>
             <linearGradient id="expensesGradient" x1="0" y1="0" x2="0" y2="1">
               <stop offset="5%"  stopColor="#e3342f" stopOpacity={0.12} />
               <stop offset="95%" stopColor="#e3342f" stopOpacity={0} />
             </linearGradient>
           </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+          <CartesianGrid strokeDasharray="3 3" stroke="#E7EDF1" vertical={false} />
           <XAxis
             dataKey="month"
-            tick={{ fontSize: 11, fill: '#94a3b8' }}
+            tick={{ fontSize: 11, fill: '#778795' }}
             axisLine={false}
             tickLine={false}
             dy={8}
           />
           <YAxis
             tickFormatter={fmtShort}
-            tick={{ fontSize: 11, fill: '#94a3b8' }}
+            tick={{ fontSize: 11, fill: '#778795' }}
             axisLine={false}
             tickLine={false}
             width={44}
@@ -142,17 +142,17 @@ export function IncomeExpenseChart({ data, isLoading, isError, compact, currency
             wrapperStyle={{ fontSize: 12, paddingTop: 16 }}
             iconType="circle"
             formatter={(value) => (
-              <span style={{ color: '#64748b', textTransform: 'capitalize' }}>{value}</span>
+              <span style={{ color: '#526B80', textTransform: 'capitalize' }}>{value}</span>
             )}
           />
           <Area
             type="monotone"
             dataKey="income"
             name={t('dashboard.income')}
-            stroke="#0a7c5a"
+            stroke="#367FAF"
             strokeWidth={3}
             fill="url(#incomeGradient)"
-            dot={{ r: compact ? 5 : 4, fill: '#0a7c5a', strokeWidth: 0, stroke: '#0a7c5a' }}
+            dot={{ r: compact ? 5 : 4, fill: '#367FAF', strokeWidth: 0, stroke: '#367FAF' }}
             activeDot={{ r: 7, strokeWidth: 0 }}
           />
           <Area
