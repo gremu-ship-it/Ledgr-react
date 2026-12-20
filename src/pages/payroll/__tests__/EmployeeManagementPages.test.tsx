@@ -14,7 +14,10 @@ import { useAppStore } from '@/store/useAppStore';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, values?: Record<string, unknown>) => values?.code ? `${key}:${values.code}` : key,
+    t: (key: string, values?: Record<string, unknown>) => {
+      const value = values?.code ?? values?.reason ?? values?.reference;
+      return value ? `${key}:${String(value)}` : key;
+    },
     i18n: { language: 'en' },
   }),
 }));
@@ -144,6 +147,24 @@ describe('employee management pages', () => {
     expect(screen.getByText('14 payroll.days')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /payroll.accrueLeave/ }));
     await waitFor(() => expect(accrueLeave).toHaveBeenCalledWith('business-1', new Date().getFullYear(), new Date().getMonth() + 1));
+  });
+
+  it('shows a P0001 refusal when leave accrual is refused', async () => {
+    const message = 'Leave accrual is not available for this payroll role.';
+    const refusal = Object.assign(new Error(message), { cause: { code: 'P0001' } });
+    vi.spyOn(repos.payrollFullCycle, 'getEmployee').mockResolvedValue({
+      id: 'employee-1', first_name: 'Ada', last_name: 'Lovelace', employee_number: 'EMP-001', status: 'active',
+      contracts: [], components: [],
+    });
+    vi.spyOn(repos.payrollFullCycle, 'getPayComponents').mockResolvedValue([]);
+    vi.spyOn(repos.payrollFullCycle, 'getLeaveBalances').mockResolvedValue([]);
+    vi.spyOn(repos.payrollFullCycle, 'accrueLeave').mockRejectedValue(refusal);
+
+    renderDetailPage();
+    fireEvent.click(await screen.findByRole('tab', { name: 'payroll.leaveBalanceTab' }));
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.accrueLeave/ }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe(`payroll.leaveAccrualRefused:${message}`);
   });
 
   it('wires Bulk Import Employees modal from the employee directory header and empty state with branch and department columns', async () => {

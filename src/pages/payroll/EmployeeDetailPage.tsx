@@ -11,6 +11,7 @@ import { ValidationError } from '@/dal/errors/RepositoryError';
 import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
 import { activeOnDate, asRow, asRows, databaseErrorCode, employeeDisplayName, formatDate, formatMoney, numeric, text, todayDate, type Row } from './employeeUtils';
+import { leaveErrorTranslation } from './leaveUtils';
 import { EMPLOYMENT_TYPES_OFFERED, EMPLOYMENT_TYPE_LABELS, PAYMENT_METHODS_OFFERED, PAYMENT_METHOD_LABELS, enumerationOptions } from '@/lib/payroll/employeeOptions';
 
 type Tab = 'overview' | 'components' | 'leave';
@@ -369,6 +370,7 @@ export function EmployeeDetailPage() {
   overridesByComponent.forEach((rows, key) => {
     overridesByComponent.set(key, rows.sort((a, b) => text(b.effective_from).localeCompare(text(a.effective_from))));
   });
+  const accrueError = accrueMutation.isError ? leaveErrorTranslation(accrueMutation.error, 'accrual') : null;
 
   if (employeeQuery.isPending) return <main className="mx-auto max-w-7xl p-4 sm:p-6"><PageSkeleton /></main>;
   if (employeeQuery.isError || !employeeQuery.data) {
@@ -423,7 +425,8 @@ export function EmployeeDetailPage() {
                       ? updateMutation.error.message
                       : t('payroll.employeeUpdateFailed')
                 )
-                  : overrideMutation.isError ? t('payroll.overrideFailed') : t('payroll.leaveAccrualFailed')}
+                  : overrideMutation.isError ? t('payroll.overrideFailed')
+                  : accrueError ? t(accrueError.key, accrueError.values) : null}
         </p>
       )}
 

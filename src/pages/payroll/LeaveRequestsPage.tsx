@@ -9,12 +9,12 @@ import type { LeaveRequestStatus } from '@/lib/repositories/payroll.repository';
 import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
 import { asRow, employeeDisplayName, formatDate, text } from './employeeUtils';
-import { countBusinessDays } from './leaveUtils';
+import { countBusinessDays, leaveErrorTranslation } from './leaveUtils';
 
 const PAGE_SIZE = 20;
 type StatusFilter = '' | LeaveRequestStatus;
 type LeaveStatus = LeaveRequestStatus;
-type Feedback = { kind: 'success' | 'error'; key: string } | null;
+type Feedback = { kind: 'success' | 'error'; key: string; values?: Record<string, string> } | null;
 
 const STATUS_KEYS: Record<LeaveStatus, string> = {
   pending: 'payroll.pending',
@@ -32,14 +32,6 @@ const STATUS_STYLES: Record<LeaveStatus, string> = {
 
 function statusKey(status: string): string {
   return status in STATUS_KEYS ? STATUS_KEYS[status as LeaveStatus] : 'payroll.pending';
-}
-
-function leaveErrorKey(error: unknown): string {
-  const detail = error && typeof error === 'object' ? error as { message?: unknown } : {};
-  const message = error instanceof Error ? error.message : String(detail.message ?? error ?? '');
-  if (/insufficient leave balance/i.test(message)) return 'payroll.insufficientBalance';
-  if (/End date must be on or after start date|Total days must be positive/i.test(message)) return 'payroll.invalidLeaveDates';
-  return 'payroll.leaveRequestFailed';
 }
 
 export function LeaveRequestsPage() {
@@ -106,7 +98,7 @@ export function LeaveRequestsPage() {
       setFeedback({ kind: 'success', key: 'payroll.leaveSubmitted' });
       await queryClient.invalidateQueries({ queryKey: ['payroll-leave-requests', businessId] });
     },
-    onError: (error) => setFeedback({ kind: 'error', key: leaveErrorKey(error) }),
+    onError: (error) => setFeedback({ kind: 'error', ...leaveErrorTranslation(error, 'request') }),
   });
 
   const decisionMutation = useMutation({
@@ -116,7 +108,7 @@ export function LeaveRequestsPage() {
       setFeedback({ kind: 'success', key: variables.approved ? 'payroll.leaveApproved' : 'payroll.leaveRejected' });
       await queryClient.invalidateQueries({ queryKey: ['payroll-leave-requests', businessId] });
     },
-    onError: (error) => setFeedback({ kind: 'error', key: leaveErrorKey(error) }),
+    onError: (error) => setFeedback({ kind: 'error', ...leaveErrorTranslation(error, 'request') }),
   });
 
   const rows = Array.isArray(requestsQuery.data?.rows) ? requestsQuery.data.rows : [];
@@ -149,7 +141,7 @@ export function LeaveRequestsPage() {
 
       {feedback && !dialogOpen && (
         <p role={feedback.kind === 'error' ? 'alert' : 'status'} className={`rounded-lg p-3 text-sm ${feedback.kind === 'error' ? 'bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-800'}`}>
-          {t(feedback.key)}
+          {t(feedback.key, feedback.values)}
         </p>
       )}
 
@@ -258,7 +250,7 @@ export function LeaveRequestsPage() {
               <Button variant="secondary" size="icon" aria-label={t('payroll.close')} onClick={closeDialog}><X className="h-4 w-4" aria-hidden="true" /></Button>
             </header>
 
-            {feedback?.kind === 'error' && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{t(feedback.key)}</p>}
+            {feedback?.kind === 'error' && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{t(feedback.key, feedback.values)}</p>}
             {employeesQuery.isError && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{t('payroll.leaveEmployeesLoadFailed')}</p>}
             {leaveTypesQuery.isError && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{t('payroll.leaveTypesLoadFailed')}</p>}
 

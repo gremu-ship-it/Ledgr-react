@@ -29,7 +29,10 @@ vi.mock('@/store/useAppStore', () => ({
     currentBusiness: { business: { id: 'business-1', base_currency: 'MWK' }, role: 'owner' },
   }),
 }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({
+  t: (key: string, values?: Record<string, unknown>) => values ? `${key}|${values.reason ?? values.reference ?? ''}` : key,
+  i18n: { language: 'en' },
+}) }));
 
 const pendingRequest = {
   id: 'request-1', employee_id: 'employee-1', leave_type_id: 'type-1',
@@ -103,6 +106,37 @@ describe('LeaveRequestsPage', () => {
       totalDays: 5, reason: 'Family event',
     }));
     expect(await screen.findByText('payroll.leaveSubmitted')).toBeTruthy();
+  });
+
+  it('shows a P0001 refusal when submitting a leave request', async () => {
+    const refusal = Object.assign(new Error('Only authorised staff may submit this leave request.'), { code: 'P0001' });
+    mocks.submitLeaveRequest.mockRejectedValue(refusal);
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: /payroll.newRequest/ }));
+    await screen.findByRole('option', { name: 'Janet Banda' });
+    await screen.findByRole('option', { name: 'Annual leave' });
+    fireEvent.change(screen.getByLabelText('payroll.selectEmployee'), { target: { value: 'employee-1' } });
+    fireEvent.change(screen.getByLabelText('payroll.selectLeaveType'), { target: { value: 'type-1' } });
+    fireEvent.change(screen.getByLabelText('payroll.startDate'), { target: { value: '2026-11-02' } });
+    fireEvent.change(screen.getByLabelText('payroll.endDate'), { target: { value: '2026-11-06' } });
+    fireEvent.click(screen.getByRole('button', { name: 'payroll.submitRequest' }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toBe('payroll.leaveRequestRefused|Only authorised staff may submit this leave request.');
+  });
+
+  it('shows a P0001 refusal when approving or rejecting a leave request', async () => {
+    const refusal = Object.assign(new Error('Only pending leave requests may be changed.'), { code: 'P0001' });
+    mocks.getLeaveRequests.mockResolvedValue({ rows: [pendingRequest], count: 1, page: 1, pageSize: 20 });
+    mocks.approveLeaveRequest.mockRejectedValue(refusal);
+    renderPage();
+
+    const row = (await screen.findByText('Janet Banda')).closest('tr');
+    fireEvent.click(within(row as HTMLElement).getByRole('button', { name: /payroll.approve/ }));
+
+    expect((await screen.findByRole('alert')).textContent)
+      .toBe('payroll.leaveRequestRefused|Only pending leave requests may be changed.');
   });
 
   it('provides pagination for request results and an empty state', async () => {
