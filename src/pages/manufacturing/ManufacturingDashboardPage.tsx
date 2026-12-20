@@ -407,8 +407,8 @@ function MetricCard({
   const content = (
     <>
       <p className="text-sm font-medium text-gray-500">{title}</p>
-      <p className="mt-2 text-2xl font-semibold text-gray-900" style={accent ? { color: accent } : undefined}>{value}</p>
-      {detail ? <p className="mt-2 flex items-center gap-1 text-xs text-gray-500">
+      <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,1.6vw,1.5rem)] font-semibold leading-tight tabular-nums text-gray-900" style={accent ? { color: accent } : undefined}>{value}</p>
+      {detail ? <p className="mt-2 flex min-w-0 flex-wrap items-center gap-1 text-xs text-gray-500">
         {trend == null ? null : trend > 0 ? <ArrowUpRight className="h-4 w-4 text-green-700" aria-hidden /> : trend < 0 ? <ArrowDownRight className="h-4 w-4 text-red-700" aria-hidden /> : <ArrowRight className="h-4 w-4" aria-hidden />}
         {detail}
       </p> : null}
