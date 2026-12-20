@@ -159,7 +159,7 @@ runs (with `fetchAllRows` paging), and exports the multi-period totals to CSV.
 
 ## B-13 — Other screens log raw PostgREST errors whose `details` can carry row contents
 
-**Status:** proposed · **Found:** 2026-12-15 · **Severity:** medium (row values reach error tracking)
+**Status:** implemented · pending review/merge · **Found:** 2026-12-15 · **Severity:** medium (row values reach error tracking)
 
 The central logger (`src/lib/logger.ts`) writes to the console and, for `error`/`fatal`,
 to Sentry via `captureException` / `captureMessage`. Sentry initialisation in
@@ -177,9 +177,7 @@ The pay-run path was just hardened (`payRunUtils.ts` `safeErrorDetails` masks
 `Failing row contains (…)` and `Key (…)=(…)` values before logging) — that masking should
 be shared, or applied at the logger/Sentry boundary, so every screen gets it.
 
-**What it would take:** a single scrub in the logger (or `beforeSend`) that masks `details`
-payloads and row-shaped text, applied to any `error` passed through, plus a test that a
-23502/23505 logged from any caller never contains the failing row's values. Found while adding the masked `details` payload to the pay-run path (PR #450).
+**Resolution in TARGET 1E:** `src/lib/logSanitizer.ts` now scrubs logger messages, context values, and error objects before console or Sentry output. PostgREST errors retain safe diagnostic codes while raw details, row payloads, SQL/query fields, and sensitive context are redacted. The Sentry `beforeSend` scrubber also sanitizes exception values, request data, breadcrumbs, and tags while preserving safe diagnostic context. Regression coverage is in `src/lib/__tests__/logger.test.ts` for direct and nested PostgREST errors and Sentry exception events. Found while adding the masked `details` payload to the pay-run path (PR #450).
 
 ---
 
