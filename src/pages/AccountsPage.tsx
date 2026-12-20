@@ -17,6 +17,7 @@ import {
   CheckCircle, AlertCircle, RefreshCw, Settings2, X, Upload,
 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { repos } from '@/lib/repositories';
 import { handleError, getErrorMessage } from '@/lib/errorHandler';
 import { supabase } from '@/lib/supabase';
@@ -624,15 +625,11 @@ export function AccountsPage() {
 
   return (
     <div>
-      {/* Header */}
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Chart of Accounts</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            {stats.total} accounts · {stats.active} active · {stats.groups} groups
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <PageHeader
+        className="mb-6"
+        title="Chart of Accounts"
+        description={<>{stats.total} accounts · {stats.active} active · {stats.groups} groups</>}
+        actions={<>
           <ImportTemplateMenu entityTypes={['chart_of_accounts', 'opening_balances', 'trial_balance']} />
           <button
             type="button"
@@ -647,8 +644,8 @@ export function AccountsPage() {
           >
             <Plus size={15} /> Add Account
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Seed / repair / switch panel */}
       <div className="mb-5 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
