@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionErrorBoundary } from '@/components/SectionErrorBoundary';
 import { PeriodPicker } from '@/components/reports/PeriodPicker';
 import { StatementOfChangesInEquity } from '@/components/reports/StatementOfChangesInEquity';
@@ -15,10 +16,7 @@ export function ChangesInEquityPage() {
 
   return (
     <main className="report-container mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
-      <header className="report-header mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-gray-900">{title}</h1>
-        <p className="mt-1 text-sm text-gray-600">{t('reports.changesInEquityDescription')}</p>
-      </header>
+      <PageHeader title={{title}} description={{t('reports.changesInEquityDescription')}} />
 
       <section
         aria-label={t('reports.shared.filters')}
