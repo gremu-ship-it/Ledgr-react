@@ -81,9 +81,11 @@ A plain column cannot be converted into a generated one at replay time:
 expression. Rebuilding the column would work, but `amount_due` is read by the AR
 views, so a rebuild can fail for unrelated reasons and prove nothing.
 
-The gap is therefore covered statically: `command-suite-profile` parses every
-`create function` body in `supabase/migrations` and fails if a command assigns a
-column that `GENERATED_ELSEWHERE` lists. Two commands do today —
-`reverse_invoice_payment` and `settle_insurance_claim` — and both are recorded in
-that test's `KNOWN` list with a pointer to the change that removes them. The test
-fails if an entry outlives its defect, so the list cannot become an allowlist.
+The gap is covered statically: `command-suite-profile` parses the effective
+(latest) function definition from `supabase/migrations` and fails if a command
+assigns a column that `GENERATED_ELSEWHERE` lists. Historical migrations still
+show the old assignments; the effective `reverse_invoice_payment` definition
+omits `amount_due`, and `20270318000000_healthcare_claim_generated_amount_due_guard.sql`
+keeps the settlement RPC from assigning it after `20270311000000` reintroduced
+that write. The guard's `KNOWN` list stays empty, so no active generated-column
+writer can be hidden behind an allowlist.

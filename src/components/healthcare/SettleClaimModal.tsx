@@ -6,6 +6,7 @@ import { ErrorNotice, Field } from '@/components/healthcare/healthcareUi';
 import { HealthcareModal } from '@/components/healthcare/HealthcareModal';
 import { ClaimStatusBadge } from '@/components/healthcare/ClaimStatusBadge';
 import { formatCurrency } from '@/lib/formatters';
+import { operatorMessage } from '@/dal/errors/RepositoryError';
 import { patientDisplayName } from '@/lib/healthcare/format';
 import { settleInsuranceClaim } from '@/services/insuranceService';
 import type { AccountOption, InsuranceClaim } from '@/types/healthcare';
@@ -113,11 +114,18 @@ function SettleClaimBody({
       onSettled();
       onClose();
     } catch (submitError) {
-      setError(
-        submitError instanceof Error
-          ? submitError.message
-          : t('healthcare.insurance.settle.error'),
-      );
+      const hasDatabaseCode =
+        typeof submitError === 'object' && submitError !== null && 'code' in submitError;
+      if (submitError instanceof Error && !hasDatabaseCode) {
+        setError(submitError.message);
+      } else {
+        const shown = operatorMessage(submitError);
+        setError(
+          shown.kind === 'refusal'
+            ? shown.message
+            : `${t('healthcare.insurance.settle.error')} (${shown.reference})`,
+        );
+      }
     } finally {
       setIsSaving(false);
     }

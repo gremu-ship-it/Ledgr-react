@@ -618,27 +618,36 @@ describe('claims lifecycle', () => {
   });
 
   it.each([
-    { total: 10000, paid: 0, expectedPaid: 9000, status: 'partially_paid' },
-    { total: 10000, paid: 1000, expectedPaid: 10000, status: 'paid' },
-    { total: 10000, paid: 2000, expectedPaid: 10000, status: 'paid' },
-  ])('fallback updates invoice without writing generated amount_due: $status', async ({ total, paid, expectedPaid, status }) => {
-    ins.handlers.set('insurance_claims', (operation) =>
-      operation === 'select' ? { data: claim({ invoice_id: 'invoice-1' }), error: null } : { data: null, error: null },
-    );
-    ins.handlers.set('invoices', (operation) =>
-      operation === 'select' ? { data: { id: 'invoice-1', total_amount: total, amount_paid: paid, status: 'sent' }, error: null } : { data: null, error: null },
-    );
-    ins.rpc = { data: null, error: { code: 'PGRST202', message: 'RPC unavailable' } };
+    {
+      description: 'a PostgREST missing-RPC response',
+      error: { code: 'PGRST202', message: 'Could not find public.settle_insurance_claim in the schema cache.' },
+    },
+    {
+      description: 'a PostgreSQL undefined-function response',
+      error: { code: '42883', message: 'function public.settle_insurance_claim does not exist' },
+    },
+    {
+      description: 'an unrelated error whose message mentions the RPC name',
+      error: { code: '42501', message: 'permission denied while calling settle_insurance_claim' },
+    },
+  ])('fails closed for an invoice-linked claim on $description', async ({ error }) => {
+    ins.handlers.set('insurance_claims', () => ({
+      data: claim({ invoice_id: 'invoice-1' }),
+      error: null,
+    }));
+    ins.rpc = { data: null, error };
 
-    await settleInsuranceClaim(BUSINESS_ID, CLAIM_ID, {
-      settledAmount: 8000, remittanceReference: 'EFT-1', disallowanceReason: 'Tariff cap',
-    });
-    const update = ins.calls.find((call) => call.table === 'invoices' && call.operation === 'update');
-    expect(update?.values).toMatchObject({ amount_paid: expectedPaid, status });
-    expect(update?.values).not.toHaveProperty('amount_due');
-    expect(update?.filters).toEqual(expect.arrayContaining([
-      ['eq', ['id', 'invoice-1']], ['eq', ['business_id', BUSINESS_ID]],
-    ]));
+    await expect(
+      settleInsuranceClaim(BUSINESS_ID, CLAIM_ID, {
+        settledAmount: 8_000,
+        remittanceReference: 'EFT-1',
+        disallowanceReason: 'Tariff cap',
+      }),
+    ).rejects.toBe(error);
+
+    expect(ins.rpcCalls).toHaveLength(1);
+    expect(ins.rpcCalls[0].name).toBe('settle_insurance_claim');
+    expect(ins.calls.filter((call) => call.operation === 'update')).toHaveLength(0);
   });
 
   it('refuses an overpayment before posting anything', async () => {

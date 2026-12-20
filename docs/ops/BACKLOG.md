@@ -22,17 +22,18 @@ results fix does not implement that RPC or change verification behavior.
 
 ## B-17 — Insurance settlement missing-RPC fallback is non-atomic
 
-**Status:** proposed · **Follows:** insurance generated-column fix, PR #466.
+**Status:** done · **Follows:** insurance generated-column fix, PR #466.
 
-For an invoice-linked claim, `settleInsuranceClaim` normally calls the atomic
-`settle_insurance_claim` RPC. If it considers the RPC missing, the legacy
-fallback posts any journal, updates the claim, and updates the invoice in
-separate requests. A later failure can leave a partial settlement; an invoice
-fetch failure is currently skipped. PR #466 stops the fallback assigning the
-production-generated `invoices.amount_due`, but does not make it atomic.
-Separately decide how to retire or replace this fallback and narrow its
-missing-RPC detection without losing retry safety; verify failure and retry
-behavior before changing it.
+**Resolution:** Invoice-linked claims now fail closed on every error from the
+atomic `settle_insurance_claim` RPC. The client no longer treats `42883`,
+`PGRST202`, or any message mentioning the RPC as permission to post a journal
+and update the claim/invoice in separate requests. `SettleClaimModal` does not
+auto-retry; it keeps the dialog open on failure and uses the repository's safe
+operator-message helper for database errors.
+
+**Separate follow-up (out of B-17):** Claims without an `invoice_id` still use
+the existing client-side journal and claim-update path. Its atomicity and retry
+behavior should be assessed separately; B-17 does not change that path.
 
 ---
 

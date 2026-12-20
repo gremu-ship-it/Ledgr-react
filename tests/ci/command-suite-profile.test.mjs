@@ -355,17 +355,17 @@ test('the suites are the ones on disk', () => {
 // time (ALTER COLUMN … SET EXPRESSION only replaces an existing expression), so
 // a command that assigns it is green here and broken there.
 //
-// This does not assert the product is clean today — `reverse_invoice_payment`
-// does assign it, and that is a live defect with its own fix. It asserts that
-// every assignment is *known*, so a new one cannot be introduced unnoticed and
-// the existing one cannot be forgotten.
+// This asserts that the effective product definitions are clean. Historical
+// migrations retain their original assignments as evidence; later
+// CREATE OR REPLACE definitions must keep them out of the live command bodies.
 test('no command assigns a column that is generated on production', () => {
   const GENERATED = shape.GENERATED_ELSEWHERE; // ['invoices.amount_due']
 
-  // The guard is deliberately EMPTY. It held three entries before
-  // 20270214000000 stopped reverse_invoice_payment and settle_insurance_claim
-  // assigning amount_due; the assertion below fails if one is re-added, so this
-  // cannot become an allowlist again.
+  // The guard is deliberately EMPTY. 20270214000000 first stopped both
+  // commands assigning amount_due; 20270311000000 later reintroduced the
+  // settlement assignment, and 20270318000000 corrected the effective RPC.
+  // This assertion fails if any current definition reintroduces a write, so
+  // the guard cannot become an allowlist again.
   const KNOWN = [];
 
   // Only the EFFECTIVE definition matters: a later CREATE OR REPLACE supersedes
@@ -403,10 +403,12 @@ test('no command assigns a column that is generated on production', () => {
       found.map((f) => `${f.function} (${f.file}) -> ${f.column}`).join(', ')}`);
 });
 
-test('the fix is a new definition, not an edit to a deployed migration', () => {
-  // 20270214000000 supersedes both commands. If someone instead edited a
-  // deployed migration, the effective-definition check above would still pass
-  // but history would have been rewritten — this is the guard against that.
+test('the generated-column fixes are new definitions, not edits to deployed migrations', () => {
+  // 20270214000000 first superseded both commands; 20270318000000 is the
+  // corrective settlement definition after a later migration reintroduced the
+  // assignment. If an applied migration were edited instead, the
+  // effective-definition check above could still pass but history would have
+  // been rewritten — this is the guard against that.
   const fix = readFileSync(join(migrationDir, '20270214000000_stop_assigning_generated_amount_due.sql'), 'utf8');
   for (const fn of ['public.reverse_invoice_payment', 'public.settle_insurance_claim']) {
     assert.match(fix, new RegExp(`CREATE OR REPLACE FUNCTION ${fn.replace('.', '\\.')}\\b`),
