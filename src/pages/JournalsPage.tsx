@@ -5,6 +5,7 @@ import { Search, AlertCircle, ScrollText, Plus } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { useJournalEntries } from '@/hooks/useJournalEntries';
 import { LockedPeriodBadge } from '@/components/ui/LockedPeriodBadge';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { JournalEntryDetailModal } from '@/components/dashboard/JournalEntryDetailModal';
 import { NewJournalEntryModal } from '@/components/dashboard/NewJournalEntryModal';
 
@@ -94,18 +95,18 @@ export function JournalsPage() {
 
   return (
     <div>
-      <div className="mb-6 flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Journals</h1>
-          <p className="mt-1 text-sm text-gray-500">Browse and search all journal entries for {currentBusiness?.business.name}</p>
-        </div>
-        <button
-          onClick={() => setShowNewEntry(true)}
-          className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
-        >
-          <Plus className="h-4 w-4" /> New Entry
-        </button>
-      </div>
+      <PageHeader
+        title="Journals"
+        description={<>Browse and search all journal entries for {currentBusiness?.business.name}</>}
+        actions={
+          <button
+            onClick={() => setShowNewEntry(true)}
+            className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+          >
+            <Plus className="h-4 w-4" /> New Entry
+          </button>
+        }
+      />
 
       {approvalNotice && (
         <p role="status" className="mb-4 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-medium text-indigo-900">
