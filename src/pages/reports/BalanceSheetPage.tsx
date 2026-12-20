@@ -345,7 +345,6 @@ export function BalanceSheetPage() {
             {t('reports.balanceSheet.subtitle', { date: formatDate(asOfDate, i18n.language), branch: branchLabel })}
           </p>
         </>}
-      />}
       />
 
       <section aria-label={t('reports.shared.filters')} className="report-filters mb-6 flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
