@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, Save } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { BranchDepartmentFields } from '@/components/payroll/BranchDepartmentFields';
 import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
@@ -169,15 +170,16 @@ export function EmployeeNewPage() {
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
-      <header className="flex items-start gap-3">
-        <Button variant="secondary" size="icon" onClick={() => navigate('/payroll/employees')} aria-label={t('payroll.backToEmployees')}>
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        </Button>
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">{t('payroll.addEmployee')}</h1>
-          <p className="mt-1 text-sm text-gray-600">{t('payroll.newEmployeeDescription')}</p>
-        </div>
-      </header>
+      <PageHeader
+        title={t('payroll.addEmployee')}
+        description={t('payroll.newEmployeeDescription')}
+        actions={
+          <Button variant="secondary" onClick={() => navigate('/payroll/employees')}>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            {t('payroll.backToEmployees')}
+          </Button>
+        }
+      />
 
       {(validationError || createMutation.isError) && (
         <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
