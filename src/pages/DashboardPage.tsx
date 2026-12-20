@@ -94,7 +94,7 @@ function KpiCard({ label, value, to, valueTitle, sub, metadata, trendUp = true, 
           </span>
           {sub && <span className="text-xs text-brand-700">{sub}</span>}
         </div>
-      ) : sub ? <p className="line-clamp-2 text-xs text-gray-600">{sub}</p> : null}
+      ) : sub ? <p className="whitespace-normal break-words text-xs text-gray-600">{sub}</p> : null}
     </Link>
   );
 }
