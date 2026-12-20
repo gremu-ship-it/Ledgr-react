@@ -26,10 +26,10 @@ const baseStyles =
 
 const variantStyles: Record<ButtonVariant, string> = {
   primary: 'bg-brand-500 text-white hover:bg-brand-600 active:bg-brand-700',
-  secondary: 'border border-[#D5DFE6] bg-white text-[#526B80] hover:bg-[#F3F6F8] hover:text-[#283746] shadow-sm',
+  secondary: 'border border-[#D5DFE6] bg-white text-[#526B80] hover:bg-[#F3F6F8] hover:text-[#283746] shadow-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white',
   destructive: 'border border-red-200 bg-white text-red-600 hover:bg-red-50 hover:text-red-700',
   ghost: 'text-[#526B80] hover:text-brand-700 hover:bg-[#F3F6F8] px-2',
-  icon: 'bg-white border border-[#D5DFE6] text-[#526B80] hover:bg-[#F3F6F8] shadow-sm',
+  icon: 'bg-white border border-[#D5DFE6] text-[#526B80] hover:bg-[#F3F6F8] shadow-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700',
   muted: 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed',
 };
 
