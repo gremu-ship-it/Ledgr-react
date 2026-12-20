@@ -58,7 +58,7 @@ export function CashFlowIndicator({ income, expenses, isLoading, isError, curren
 
       <div className="mb-5">
         <p className="mb-0.5 text-xs text-gray-600">{t('dashboard.netThisMonth')}</p>
-        <p className={`text-2xl font-extrabold ${config.color}`}>{formatCurrency(Math.abs(net), currencyCode, locale)}</p>
+        <p className={`whitespace-normal break-words text-[clamp(1.1rem,2vw,1.5rem)] font-extrabold leading-tight tracking-tight tabular-nums ${config.color}`}>{formatCurrency(Math.abs(net), currencyCode, locale)}</p>
         {metadata && <p className="mt-1 text-[10px] font-medium text-gray-500">{metadata}</p>}
         {(income ?? 0) > 0 && (
           <p className="mt-0.5 text-xs text-gray-600">
@@ -71,7 +71,7 @@ export function CashFlowIndicator({ income, expenses, isLoading, isError, curren
         <div>
           <div className="mb-1 flex justify-between">
             <span className="text-xs text-gray-500">{t('dashboard.income')}</span>
-            <span className="text-xs font-semibold text-gray-700">{formatCurrency(income ?? 0, currencyCode, locale)}</span>
+            <span className="max-w-[65%] break-words text-right text-xs font-semibold tabular-nums text-gray-700">{formatCurrency(income ?? 0, currencyCode, locale)}</span>
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-gray-100">
             <div className="h-2 rounded-full transition-all duration-700" style={{ width: `${incomeW}%`, background: 'linear-gradient(90deg, #065c42, #14b886)' }} />
@@ -80,7 +80,7 @@ export function CashFlowIndicator({ income, expenses, isLoading, isError, curren
         <div>
           <div className="mb-1 flex justify-between">
             <span className="text-xs text-gray-500">{t('dashboard.expenses')}</span>
-            <span className="text-xs font-semibold text-gray-700">{formatCurrency(expenses ?? 0, currencyCode, locale)}</span>
+            <span className="max-w-[65%] break-words text-right text-xs font-semibold tabular-nums text-gray-700">{formatCurrency(expenses ?? 0, currencyCode, locale)}</span>
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-gray-100">
             <div className="h-2 rounded-full bg-red-400 transition-all duration-700" style={{ width: `${expensesW}%` }} />
