@@ -18,7 +18,18 @@ function useCashDepositScope() {
 
 function PageTitle({ title, backTo = '/cash-deposits' }: { title: string; backTo?: string }) {
   const { t } = useTranslation();
-  return <div className="mb-6 flex items-center gap-3"><Link to={backTo} aria-label={t('common.back')} className="rounded-lg p-2 text-gray-600 hover:bg-gray-100"><ArrowLeft size={18} /></Link><h1 className="text-2xl font-bold text-gray-900">{title}</h1></div>;
+  return (
+    <PageHeader
+      className="mb-6"
+      title={title}
+      actions={
+        <Link to={backTo} aria-label={t('common.back')} className="inline-flex items-center gap-2 rounded-lg border border-[#D5DFE6] bg-white px-3 py-2 text-sm font-medium text-[#526B80] hover:bg-[#F3F6F8]">
+          <ArrowLeft size={18} />
+          {t('common.back')}
+        </Link>
+      }
+    />
+  );
 }
 
 interface DraftFormProps {
