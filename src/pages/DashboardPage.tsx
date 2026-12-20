@@ -87,7 +87,7 @@ function KpiCard({ label, value, to, valueTitle, sub, metadata, trendUp = true, 
       <p className={`mb-2 text-[10px] font-medium ${featured ? 'text-brand-700' : 'text-gray-500'}`}>{metadata}</p>
       {featured ? (
         <div className="flex items-center gap-2">
-          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${trendUp ? 'bg-white/20 text-white' : 'bg-red-400/30 text-white'}`}>
+          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${trendUp ? 'bg-brand-100 text-brand-800' : 'bg-red-100 text-red-700'}`}>
             {trendUp ? '▲' : '▼'} {trendUp ? t('dashboard.profitable') : t('dashboard.loss')}
           </span>
           {sub && <span className="text-xs text-brand-700">{sub}</span>}
