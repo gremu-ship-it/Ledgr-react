@@ -76,9 +76,9 @@ function MetricLink({
         <Icon className="h-4 w-4" aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[10px] font-bold uppercase tracking-wide text-gray-500 sm:text-[11px]">{label}</span>
+        <span className="block whitespace-normal break-words text-[10px] font-bold uppercase tracking-wide text-gray-500 sm:text-[11px]">{label}</span>
         <span className="mt-0.5 block whitespace-normal break-words text-[clamp(0.72rem,1vw,0.95rem)] font-extrabold leading-tight tabular-nums text-gray-900" title={value}>{value}</span>
-        <span className="block truncate text-[10px] leading-tight text-gray-500 sm:text-xs">{detail}</span>
+        <span className="block whitespace-normal break-words text-[10px] leading-tight text-gray-500 sm:text-xs">{detail}</span>
       </span>
     </Link>
   );
