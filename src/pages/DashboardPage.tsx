@@ -90,7 +90,7 @@ function KpiCard({ label, value, to, valueTitle, sub, metadata, trendUp = true, 
           <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${trendUp ? 'bg-white/20 text-white' : 'bg-red-400/30 text-white'}`}>
             {trendUp ? '▲' : '▼'} {trendUp ? t('dashboard.profitable') : t('dashboard.loss')}
           </span>
-          {sub && <span className="text-xs text-white/80">{sub}</span>}
+          {sub && <span className="text-xs text-brand-700">{sub}</span>}
         </div>
       ) : sub ? <p className="line-clamp-2 text-xs text-gray-600">{sub}</p> : null}
     </Link>
@@ -161,7 +161,7 @@ export function DashboardPage() {
   const hasSpecializedDashboard = isConstruction || isManufacturing || isHealthcare;
 
   return (
-    <div className="space-y-6" data-testid="executive-hub-dashboard">
+    <div className="ledgr-dashboard space-y-6" data-testid="executive-hub-dashboard">
       <SectionErrorBoundary sectionName="Executive Health Summary" fallbackHeight="150px">
         <ExecutiveHealthStrip />
       </SectionErrorBoundary>
