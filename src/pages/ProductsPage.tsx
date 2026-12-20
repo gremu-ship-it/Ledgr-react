@@ -26,6 +26,7 @@ import { useInventoryPageLabels } from '@/hooks/useInventoryPageLabels';
 import { PullToRefreshIndicator } from '@/components/mobile/PullToRefreshIndicator';
 import { SwipeableRow } from '@/components/mobile/SwipeableRow';
 import { EmptyState, InventoryEmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
 import {
   PRODUCT_TYPE_FILTER_ORDER,
   PRODUCT_TYPE_LABELS,
@@ -1247,12 +1248,11 @@ export function ProductsPage() {
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">{pageLabels.title}</h1>
-          <p className="mt-1 text-sm text-gray-500">{pageLabels.subtitle}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <PageHeader
+        className="mb-6"
+        title={pageLabels.title}
+        description={pageLabels.subtitle}
+        actions={<>
           <ImportTemplateMenu entityTypes={['products', 'inventory_opening']} />
           <button
             type="button"
@@ -1261,8 +1261,8 @@ export function ProductsPage() {
           >
             <Upload className="mr-1.5 h-4 w-4" />{t('csvImport.uploadButton')}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Tabs */}
       <div className="mb-6 flex w-fit gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1">
