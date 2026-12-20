@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowRight, FileText, FlaskConical } from 'lucide-react';
 import { IncomeExpenseChart } from '@/components/dashboard/IncomeExpenseChart';
 import { CashFlowIndicator } from '@/components/dashboard/CashFlowIndicator';
-import { formatMwk, formatMwk, formatDateShort } from '@/lib/formatters';
+import { formatMwk, formatDateShort } from '@/lib/formatters';
 import {
   DEMO_BUSINESS_NAME,
   DEMO_INVOICES,
