@@ -785,7 +785,7 @@ function FinancialSettingsTab({ business }: { business: Row<'businesses'> }) {
           <select
             value={form.timezone}
             onChange={(e) => set('timezone', e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+            className="w-full rounded-lg border border-[#D5DFE6] bg-white px-3 py-2 text-sm text-[#283746] focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
           >
             <option value="Africa/Blantyre">Africa/Blantyre (CAT, UTC+2)</option>
             <option value="Africa/Nairobi">Africa/Nairobi (EAT, UTC+3)</option>
