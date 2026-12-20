@@ -37,6 +37,7 @@ import { supabase } from '@/lib/supabase';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { SwipeableRow } from '@/components/mobile/SwipeableRow';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useDensity } from '@/hooks/useDensity';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { PullToRefreshIndicator } from '@/components/mobile/PullToRefreshIndicator';
@@ -1384,15 +1385,11 @@ export function InvoicesPage() {
   return (
     <div>
       {!selectedInvoice && (
-        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-semibold text-gray-900">Invoices</h1>
-            <p className="mt-1 text-sm text-gray-500">
-              Manage invoices for {currentBusiness.business.name}
-            </p>
-          </div>
-          <ImportTemplateMenu entityTypes={['invoices']} />
-        </div>
+        <PageHeader
+          title="Invoices"
+          description={<>Manage invoices for {currentBusiness.business.name}</>}
+          actions={<ImportTemplateMenu entityTypes={['invoices']} />}
+        />
       )}
 
       {selectedInvoice ? (
