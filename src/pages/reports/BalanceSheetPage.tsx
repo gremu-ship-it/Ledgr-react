@@ -347,7 +347,7 @@ export function BalanceSheetPage() {
         </>}
       />
 
-      <section aria-label={t('reports.shared.filters')} className="report-filters mb-6 flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+      <section aria-label={t('reports.shared.filters')} className="report-filters mb-6 flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
         <fieldset>
           <legend className="mb-2 text-sm font-semibold text-gray-800">{t('reports.balanceSheet.asOf')}</legend>
           <div className="flex flex-wrap items-center gap-2">
