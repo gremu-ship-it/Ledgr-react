@@ -14,6 +14,7 @@ import { repos } from '@/lib/repositories';
 import { ImportTemplateMenu } from '@/components/data/ImportTemplateMenu';
 import { ImportFixedAssetsModal } from '@/components/assets/ImportFixedAssetsModal';
 import { createLogger } from '@/lib/logger';
+import { PageHeader } from '@/components/ui/PageHeader';
 import {
   isAssetDepreciable,
   isLandCategoryName,
@@ -2002,24 +2003,25 @@ export function AssetsPage() {
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Fixed Assets</h1>
-          <p className="mt-1 text-sm text-gray-500">Manage fixed assets and depreciation for {currentBusiness.business.name}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <ImportTemplateMenu entityTypes={['fixed_assets']} />
-          {canWrite && (
-            <button
-              type="button"
-              onClick={() => setIsCsvImportOpen(true)}
-              className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
-            >
-              <Upload className="mr-1.5 h-4 w-4" />{t('csvImport.uploadButton')}
-            </button>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        className="mb-6"
+        title="Fixed Assets"
+        description={<>Manage fixed assets and depreciation for {currentBusiness.business.name}</>}
+        actions={
+          <>
+            <ImportTemplateMenu entityTypes={['fixed_assets']} />
+            {canWrite && (
+              <button
+                type="button"
+                onClick={() => setIsCsvImportOpen(true)}
+                className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+              >
+                <Upload className="mr-1.5 h-4 w-4" />{t('csvImport.uploadButton')}
+              </button>
+            )}
+          </>
+        }
+      />
 
       <div className="mb-6 flex w-fit gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1">
         <button onClick={() => setTab('register')}
