@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowRight, FileText, FlaskConical } from 'lucide-react';
 import { IncomeExpenseChart } from '@/components/dashboard/IncomeExpenseChart';
 import { CashFlowIndicator } from '@/components/dashboard/CashFlowIndicator';
-import { formatMwk, formatMwkCompact, formatDateShort } from '@/lib/formatters';
+import { formatMwk, formatMwk, formatDateShort } from '@/lib/formatters';
 import {
   DEMO_BUSINESS_NAME,
   DEMO_INVOICES,
@@ -39,7 +39,7 @@ function KpiCard({
         title={valueTitle}
       >
         <p className="mb-2 text-xs font-bold uppercase tracking-wider text-white/70">{label}</p>
-        <p className="mb-2 truncate font-extrabold text-white" style={{ fontSize: 'clamp(1.25rem, 2.5vw, 1.6rem)' }}>
+        <p className="mb-2 whitespace-normal break-words font-extrabold leading-tight tabular-nums text-white" style={{ fontSize: 'clamp(1.25rem, 2.5vw, 1.6rem)' }}>
           {value}
         </p>
         {sub && <p className="text-xs text-white/80">{sub}</p>}
@@ -125,32 +125,32 @@ export function DemoPage() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <KpiCard
             label="Net profit"
-            value={formatMwkCompact(DEMO_KPIS.netProfit)}
+            value={formatMwk(DEMO_KPIS.netProfit)}
             valueTitle={formatMwk(DEMO_KPIS.netProfit)}
             sub="This month"
             featured
           />
           <KpiCard
             label="Total income"
-            value={formatMwkCompact(DEMO_KPIS.totalIncome)}
+            value={formatMwk(DEMO_KPIS.totalIncome)}
             valueTitle={formatMwk(DEMO_KPIS.totalIncome)}
             sub={`Collected ${formatMwk(DEMO_KPIS.amountPaid)}`}
           />
           <KpiCard
             label="Total expenses"
-            value={formatMwkCompact(DEMO_KPIS.totalExpenses)}
+            value={formatMwk(DEMO_KPIS.totalExpenses)}
             valueTitle={formatMwk(DEMO_KPIS.totalExpenses)}
             sub="This month"
           />
           <KpiCard
             label="Accounts receivable"
-            value={formatMwkCompact(DEMO_KPIS.accountsReceivable)}
+            value={formatMwk(DEMO_KPIS.accountsReceivable)}
             valueTitle={formatMwk(DEMO_KPIS.accountsReceivable)}
             sub={`${DEMO_KPIS.unpaidInvoiceCount} unpaid invoices`}
           />
           <KpiCard
             label="VAT accrued"
-            value={formatMwkCompact(DEMO_KPIS.vatAccrued)}
+            value={formatMwk(DEMO_KPIS.vatAccrued)}
             valueTitle={formatMwk(DEMO_KPIS.vatAccrued)}
             sub="Payable to MRA"
           />
