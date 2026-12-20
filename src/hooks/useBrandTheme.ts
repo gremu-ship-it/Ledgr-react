@@ -1,15 +1,19 @@
-import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAppStore } from '@/store/useAppStore';
 import { repos } from '@/lib/repositories';
-import { applyBrandColors, resetBrandColors } from '@/lib/brandColors';
 
-const DEFAULT_BRAND_COLOR = '#367FAF'; // Ledgr institutional blue; generated scale preserves accessible contrast.
+const DEFAULT_BRAND_COLOR = '#367FAF'; // Ledgr institutional blue; tenant colour is retained as business data.
 
 /**
- * Hook that fetches the current business data and applies the brand color
- * as CSS custom properties on `:root`. Also exposes business-level branding
- * data (logo_url, brand_color) for use in components.
+ * Loads the current business identity for use in branded documents and
+ * business-specific surfaces.
+ *
+ * Important: this hook intentionally does not write global CSS variables.
+ * Ledgr's application chrome owns its product palette inside .ledgr-app-shell.
+ * Partner branding may own the document-level palette outside that shell,
+ * while a business's brand_color is consumed explicitly by document builders.
+ * Keeping these responsibilities separate prevents hook mount order from
+ * changing the accounting workspace theme.
  */
 export function useBrandTheme() {
   const currentBusiness = useAppStore((s) => s.currentBusiness);
@@ -26,18 +30,6 @@ export function useBrandTheme() {
   const logoUrl = business?.logo_url ?? null;
   const businessName = business?.name ?? currentBusiness?.business?.name ?? 'Ledgr';
   const tradingName = business?.trading_name ?? null;
-
-  useEffect(() => {
-    if (brandColor) {
-      applyBrandColors(brandColor);
-    } else {
-      resetBrandColors();
-    }
-
-    return () => {
-      resetBrandColors();
-    };
-  }, [brandColor]);
 
   return {
     brandColor,
