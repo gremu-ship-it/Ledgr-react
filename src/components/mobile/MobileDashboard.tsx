@@ -362,13 +362,11 @@ export function MobileDashboard() {
               </div>
 
               <div className="mt-3">
-                <p className="text-white tracking-tighter font-black leading-none" style={{ fontSize: 'clamp(1.75rem, 8vw, 2.5rem)' }}>
+                <p className="whitespace-normal break-words text-white font-black leading-tight tracking-tight tabular-nums" style={{ fontSize: 'clamp(1.15rem, 6vw, 2.1rem)' }}>
                   {netProfit !== undefined ? (isProfitPositive ? '+' : '-') : ''}
                   {balanceVisible ? formatCurrency(netProfit !== undefined ? Math.abs(netProfit) : 0, currencyCode, i18n.language) : '••••••'}
                 </p>
-                <p className="mt-1 text-xs font-medium text-white/75">
-                  {balanceVisible ? (netProfit !== undefined ? (isProfitPositive ? formatCurrency(netProfit, currencyCode, i18n.language) : `-${formatCurrency(Math.abs(netProfit), currencyCode, i18n.language)}`) : formatCurrency(0, currencyCode, i18n.language)) : 'Balance hidden'}
-                </p>
+                {!balanceVisible && <p className="mt-1 text-xs font-medium text-white/75">Balance hidden</p>}
                 <p className="mt-1 text-[10px] font-medium text-white/70">{periodMetadata}</p>
               </div>
 
