@@ -66,7 +66,7 @@ beforeEach(() => {
   mocks.list.mockReset().mockResolvedValue([{ ...budget, total_budgeted: 1200 }]);
   mocks.getById.mockReset().mockResolvedValue(budget);
   mocks.getBudgetVsActual.mockReset().mockResolvedValue([{
-    accountId: account.id, accountCode: account.code, accountName: account.name,
+    budgetLineId: 'line-1', accountId: account.id, accountCode: account.code, accountName: account.name,
     accountType: 'income', budgeted: 100, actual: 125, variance: 25, variancePercent: 25,
   }]);
   mocks.create.mockReset().mockResolvedValue({ ...budget, id: 'budget-created' });
@@ -115,6 +115,22 @@ describe('Budget reporting pages', () => {
     expect(screen.getByText('budgets.incomeVariance')).toBeTruthy();
     expect(screen.getByText('budgets.editDraft')).toBeTruthy();
     expect(screen.getByText('budgets.saveLines')).toBeTruthy();
+  });
+
+  it('renders separate variance rows for same-account budget lines', async () => {
+    mocks.getBudgetVsActual.mockResolvedValue([
+      {
+        budgetLineId: 'line-branch-a', accountId: account.id, accountCode: account.code, accountName: account.name,
+        accountType: 'income', budgeted: 100, actual: 75, variance: -25, variancePercent: -25,
+      },
+      {
+        budgetLineId: 'line-branch-b', accountId: account.id, accountCode: account.code, accountName: account.name,
+        accountType: 'income', budgeted: 200, actual: 125, variance: -75, variancePercent: -37.5,
+      },
+    ]);
+    renderPage('/reports/budgets/budget-1', <BudgetVsActualPage />);
+    expect(await screen.findAllByText('Sales')).toHaveLength(2);
+    expect(screen.getAllByText('4000')).toHaveLength(2);
   });
 
   it('shows a close action only for an active budget', async () => {
