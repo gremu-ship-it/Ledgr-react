@@ -29,15 +29,15 @@ export function PageHeader({
     >
       <div className="min-w-0">
         {eyebrow && (
-          <p className="mb-1 text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-[#778795]">
+          <p className="mb-1 text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-[#778795] dark:text-slate-400">
             {eyebrow}
           </p>
         )}
-        <h1 className="text-2xl font-bold leading-tight tracking-[-0.025em] text-[#283746]">
+        <h1 className="text-2xl font-bold leading-tight tracking-[-0.025em] text-[#283746] dark:text-slate-100">
           {title}
         </h1>
         {description && (
-          <div className="mt-1 text-sm leading-6 text-[#657887]">
+          <div className="mt-1 text-sm leading-6 text-[#657887] dark:text-slate-400">
             {description}
           </div>
         )}
