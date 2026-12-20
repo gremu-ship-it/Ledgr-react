@@ -953,7 +953,7 @@ function InvoiceBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
         )}
 
         <div className="space-y-5">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <div className="mb-1 flex items-center justify-between">
                 <label className="text-sm font-medium text-gray-700">Customer</label>
@@ -977,7 +977,7 @@ function InvoiceBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">Issue Date</label>
               <input type="date" value={form.issue_date} onChange={(e) => setField('issue_date', e.target.value)}
@@ -990,7 +990,7 @@ function InvoiceBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="text-sm font-medium text-gray-700">Template<select value={form.template} onChange={e => setField('template', e.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"><option value="professional">Professional</option><option value="minimal">Minimal</option><option value="ngo">NGO / Donor</option><option value="government">Government</option></select></label>
             <label className="text-sm font-medium text-gray-700">Payment terms<select value={form.terms} onChange={e => setField('terms', e.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"><option>Net 7</option><option>Net 14</option><option>Net 30</option><option>Net 60</option></select></label>
             {form.template === 'ngo' && <label className="text-sm font-medium text-gray-700">Project code<input value={form.project_code} onChange={e => setField('project_code', e.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /></label>}
@@ -1181,7 +1181,7 @@ function InvoiceBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">Notes</label>
               <textarea rows={2} value={form.notes} onChange={(e) => setField('notes', e.target.value)}
