@@ -338,13 +338,14 @@ export function BalanceSheetPage() {
   return (
     <main className="report-container mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
       <PageHeader
-        title={{t('reports.balanceSheet.title')}}
-        description={<>
-          {{t('reports.balanceSheet.description')}}
-          <p className="mt-2 text-sm text-gray-500">{
-          {t('reports.balanceSheet.subtitle', { date: formatDate(asOfDate, i18n.language), branch: branchLabel })}
-        }</p>
+        title={t('reports.balanceSheet.title')}
+        description={ <>
+          {t('reports.balanceSheet.description')}
+          <p className="mt-2 text-sm text-gray-500">
+            {t('reports.balanceSheet.subtitle', { date: formatDate(asOfDate, i18n.language), branch: branchLabel })}
+          </p>
         </>}
+      />}
       />
 
       <section aria-label={t('reports.shared.filters')} className="report-filters mb-6 flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
