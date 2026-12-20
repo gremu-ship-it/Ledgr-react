@@ -15,6 +15,8 @@ export interface PrintReportOptions {
   orientation?: 'portrait' | 'landscape';
   /** BCP-47 tag for the printed document; defaults to the app language. */
   language?: string;
+  /** Self-contained payslip pages omit the generic report header/footer and use scoped print CSS. */
+  layout?: 'report' | 'payslip';
 }
 
 /** The frame is fixed and hidden: it must never affect the app layout. */
@@ -23,6 +25,165 @@ export const PRINT_FRAME_ID = 'ledgr-print-frame';
 const PRINT_DELAY_MS = 250;
 /** Keep the frame alive long enough for slow print dialogs (e.g. "Save as PDF"). */
 const FRAME_LIFETIME_MS = 60_000;
+
+/** Standalone styles for one employee payslip per A4 portrait page. */
+const PAYSLIP_PRINT_CSS = `
+  .payslip-print-document {
+    font-size: 10pt;
+    line-height: 1.35;
+  }
+  .payslip-print-document .content {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+  .payslip-page {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-height: 273mm;
+    margin: 0;
+    padding: 0;
+    color: #111827;
+  }
+  .payslip-header {
+    border-bottom: 2px solid #111827;
+    padding-bottom: 4mm;
+  }
+  .payslip-eyebrow {
+    margin: 0 0 2mm;
+    color: #6b7280;
+    font-size: 8pt;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .payslip-company {
+    margin: 0 0 1mm;
+    color: #111827;
+    font-size: 20pt;
+    font-weight: 700;
+  }
+  .payslip-period {
+    margin: 0;
+    color: #374151;
+    font-size: 9pt;
+  }
+  .payslip-employee-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4mm 8mm;
+    border-bottom: 1px solid #d1d5db;
+    padding: 4mm 0;
+  }
+  .payslip-detail-label {
+    margin: 0;
+    color: #6b7280;
+    font-size: 8pt;
+  }
+  .payslip-detail-value {
+    margin: 1mm 0 0;
+    color: #111827;
+    font-size: 10pt;
+    font-weight: 600;
+  }
+  .payslip-components {
+    display: grid;
+    gap: 4mm;
+    padding: 4mm 0;
+  }
+  .payslip-component-section,
+  .payslip-employer-contributions {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .payslip-section-heading {
+    margin: 0 0 2mm;
+    border-bottom: 1px solid #d1d5db;
+    padding-bottom: 1.5mm;
+    color: #111827;
+    font-size: 9pt;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .payslip-component-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .payslip-component-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 6mm;
+    border-bottom: 1px solid #f3f4f6;
+    padding: 1.5mm 0;
+    color: #1f2937;
+    font-size: 9pt;
+  }
+  .payslip-component-amount {
+    white-space: nowrap;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .payslip-component-empty {
+    margin: 0;
+    color: #6b7280;
+    font-size: 9pt;
+  }
+  .payslip-employer-contributions {
+    border: 1px solid #cbd5e1;
+    border-radius: 1.5mm;
+    padding: 3mm;
+    background: #f8fafc;
+  }
+  .payslip-totals {
+    display: grid;
+    gap: 1.5mm;
+    width: 75%;
+    max-width: 100mm;
+    margin: 0 0 0 auto;
+    border-top: 1px solid #d1d5db;
+    padding-top: 3mm;
+  }
+  .payslip-total-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 5mm;
+    margin: 0;
+    color: #111827;
+    font-size: 9pt;
+  }
+  .payslip-total-row dt,
+  .payslip-total-row dd {
+    margin: 0;
+  }
+  .payslip-net-pay {
+    border-top: 1px solid #9ca3af;
+    padding-top: 2mm;
+    font-size: 12pt;
+    font-weight: 700;
+  }
+  .payslip-footer {
+    margin: auto 0 0;
+    border-top: 1px solid #e5e7eb;
+    padding-top: 2mm;
+    color: #6b7280;
+    font-size: 8pt;
+  }
+  @media print {
+    .payslip-page {
+      break-after: page;
+      page-break-after: always;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .payslip-page:last-child {
+      break-after: auto;
+      page-break-after: auto;
+    }
+  }
+`;
 
 /** Escape text that is interpolated into the printed document. */
 export function escapeHtml(value: string): string {
@@ -55,7 +216,9 @@ function printText(key: string, fallback: string, options?: Record<string, unkno
  * asserted without a DOM.
  */
 export function buildPrintDocument(htmlContent: string, options: PrintReportOptions): string {
-  const orientation = options.orientation ?? 'portrait';
+  const isPayslipLayout = options.layout === 'payslip';
+  const orientation = isPayslipLayout ? 'portrait' : options.orientation ?? 'portrait';
+  const pageMargin = isPayslipLayout ? '12mm' : '15mm 12mm 15mm 12mm';
   const language = options.language ?? i18next.resolvedLanguage ?? i18next.language ?? 'en';
   const generatedAt = options.generatedAt ?? new Date().toLocaleString(language);
   const title = escapeHtml(options.title);
@@ -64,6 +227,20 @@ export function buildPrintDocument(htmlContent: string, options: PrintReportOpti
   const generatedLabel = printText('reports.print.generatedAt', 'Generated: {{timestamp}}', {
     timestamp: generatedAt,
   });
+  const reportHeader = isPayslipLayout ? '' : `
+        <div class="header">
+          <h1>${title}</h1>
+          ${subtitle ? `<p class="subtitle">${subtitle}</p>` : ''}
+          <div class="meta">
+            <span>${companyName ? `<strong>${companyName}</strong>` : ''}</span>
+            <span>${escapeHtml(generatedLabel)}</span>
+          </div>
+        </div>`;
+  const reportFooter = isPayslipLayout ? '' : `
+        <div class="footer">
+          ${escapeHtml(printText('reports.print.footer', 'Generated securely by Ledgr ERP'))} · ${escapeHtml(printText('reports.print.confidential', 'Confidential'))}
+        </div>`;
+  const bodyClass = isPayslipLayout ? ' class="payslip-print-document"' : '';
 
   return `<!DOCTYPE html>
     <html lang="${escapeHtml(language)}">
@@ -73,7 +250,7 @@ export function buildPrintDocument(htmlContent: string, options: PrintReportOpti
         <style>
           @page {
             size: A4 ${orientation};
-            margin: 15mm 12mm 15mm 12mm;
+            margin: ${pageMargin};
           }
           * {
             box-sizing: border-box;
@@ -166,23 +343,15 @@ export function buildPrintDocument(htmlContent: string, options: PrintReportOpti
             thead { display: table-header-group; }
             tr, img { break-inside: avoid; }
           }
+          ${isPayslipLayout ? PAYSLIP_PRINT_CSS : ''}
         </style>
       </head>
-      <body>
-        <div class="header">
-          <h1>${title}</h1>
-          ${subtitle ? `<p class="subtitle">${subtitle}</p>` : ''}
-          <div class="meta">
-            <span>${companyName ? `<strong>${companyName}</strong>` : ''}</span>
-            <span>${escapeHtml(generatedLabel)}</span>
-          </div>
-        </div>
+      <body${bodyClass}>
+        ${reportHeader}
         <div class="content">
           ${htmlContent}
         </div>
-        <div class="footer">
-          ${escapeHtml(printText('reports.print.footer', 'Generated securely by Ledgr ERP'))} · ${escapeHtml(printText('reports.print.confidential', 'Confidential'))}
-        </div>
+        ${reportFooter}
       </body>
     </html>`;
 }
