@@ -310,7 +310,7 @@ export function ProfitLossPage() {
         </>}
       />
 
-      <section aria-label={t('reports.shared.filters')} className="report-filters mb-6 flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+      <section aria-label={t('reports.shared.filters')} className="report-filters mb-6 flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
         <PeriodPicker value={period} onChange={updatePeriod} onPresetChange={setPeriodPreset} />
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <BranchFilter businessId={businessId} value={branchId} onChange={setBranchId} />
