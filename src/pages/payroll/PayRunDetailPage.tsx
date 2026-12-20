@@ -175,7 +175,41 @@ export function PayRunDetailPage() {
                 {t('payroll.backToPayRuns')}
               </Button>
                
-              {ACTION_PLACEHOLDER}
+              <div className="flex flex-wrap gap-2">
+            {(status === 'draft' || status === 'calculated') && (
+              <Button variant="secondary" onClick={() => recalculateMutation.mutate()} isLoading={recalculateMutation.isPending}>
+                {recalculateMutation.isPending ? t('payroll.recalculatingPayRun') : t('payroll.recalculatePayRun')}
+              </Button>
+            )}
+            {(status === 'draft' || status === 'calculated') && (
+              <Button onClick={() => approveMutation.mutate()} isLoading={approveMutation.isPending} disabled={!canApprove}>
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                {approveMutation.isPending ? t('payroll.approvingPayRun') : t('payroll.approvePayRun')}
+              </Button>
+            )}
+            {status === 'approved' && (
+              <Button onClick={() => postMutation.mutate()} isLoading={postMutation.isPending}>
+                <Send className="h-4 w-4" aria-hidden="true" />
+                {postMutation.isPending ? t('payroll.postingPayRun') : t('payroll.postPayRun')}
+              </Button>
+            )}
+            {(status === 'approved' || status === 'posted') && (
+              <Button size="lg" className="shadow-md" onClick={printRun}>
+                <Printer className="h-5 w-5" aria-hidden="true" />{t('payroll.printPayslips')}
+              </Button>
+            )}
+            {status === 'posted' && (
+              <>
+                {originalJournalId && <Button variant="secondary" onClick={() => setSelectedJournalEntryId(originalJournalId)}>{t('payroll.viewJournalEntry')}</Button>}
+                <Button variant="destructive" onClick={() => { setReverseFeedback(null); setConfirmReverse(true); }}>
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" />{t('payroll.reversePayRun')}
+                </Button>
+              </>
+            )}
+            {status === 'reversed' && (
+              <Button variant="secondary" onClick={showReversalEntry}>{t('payroll.viewReversalEntry')}</Button>
+            )}
+          </div>
             </>
           }
         />
