@@ -17,7 +17,7 @@ import { RecentTransactions } from '@/components/dashboard/RecentTransactions';
 import { CashFlowIndicator } from '@/components/dashboard/CashFlowIndicator';
 import { TaxRemittancePanel } from '@/components/dashboard/TaxRemittancePanel';
 import { TaxReminderModal } from '@/components/dashboard/TaxReminderModal';
-import { formatCurrency, formatCurrencyCompact, formatDateRange } from '@/lib/formatters';
+import { formatCurrency, formatCurrency, formatDateRange } from '@/lib/formatters';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { MobileDashboard } from '@/components/mobile/MobileDashboard';
 import { UsageMeter } from '@/components/billing/UsageMeter';
@@ -272,7 +272,7 @@ export function GenericDashboard() {
         <KpiCard
           label={t('dashboard.netProfit')}
           to="/reports/profit-loss"
-          value={netProfit !== undefined ? formatCurrencyCompact(netProfit, currencyCode, i18n.language) : formatCurrencyCompact(0, currencyCode, i18n.language)}
+          value={netProfit !== undefined ? formatCurrency(netProfit, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           valueTitle={netProfit !== undefined ? formatCurrency(netProfit, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           sub={t('dashboard.forPeriod', { period: formattedPeriodLabel })}
           metadata={periodMetadata}
@@ -284,7 +284,7 @@ export function GenericDashboard() {
         <KpiCard
           label={t('dashboard.totalIncome')}
           to="/income"
-          value={totalIncomeValue !== undefined ? formatCurrencyCompact(totalIncomeValue, currencyCode, i18n.language) : formatCurrencyCompact(0, currencyCode, i18n.language)}
+          value={totalIncomeValue !== undefined ? formatCurrency(totalIncomeValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           valueTitle={totalIncomeValue !== undefined ? formatCurrency(totalIncomeValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           sub={income.data
             ? t('dashboard.collectedForPeriod', { amount: formatCurrency(income.data.amountPaid, currencyCode, i18n.language), period: formattedPeriodLabel })
@@ -297,7 +297,7 @@ export function GenericDashboard() {
         <KpiCard
           label={t('dashboard.totalExpenses')}
           to="/expenses"
-          value={totalExpensesValue !== undefined ? formatCurrencyCompact(totalExpensesValue, currencyCode, i18n.language) : formatCurrencyCompact(0, currencyCode, i18n.language)}
+          value={totalExpensesValue !== undefined ? formatCurrency(totalExpensesValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           valueTitle={totalExpensesValue !== undefined ? formatCurrency(totalExpensesValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           sub={t('dashboard.forPeriod', { period: formattedPeriodLabel })}
           metadata={periodMetadata}
@@ -308,7 +308,7 @@ export function GenericDashboard() {
         <KpiCard
           label={t('dashboard.accountsReceivable')}
           to="/invoices"
-          value={outstanding.data ? formatCurrencyCompact(outstanding.data.total, currencyCode, i18n.language) : formatCurrencyCompact(0, currencyCode, i18n.language)}
+          value={outstanding.data ? formatCurrency(outstanding.data.total, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           valueTitle={outstanding.data ? formatCurrency(outstanding.data.total, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           sub={outstanding.data ? t('dashboard.unpaidInvoices', { count: outstanding.data.count }) : t('dashboard.invoices', { count: 0 })}
           metadata={asOfMetadata}
