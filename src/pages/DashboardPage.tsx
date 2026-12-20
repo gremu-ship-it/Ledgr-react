@@ -34,6 +34,7 @@ import { HealthcarePlatformDashboard } from '@/components/healthcare/dashboard/H
 import { DashboardVerticalModules } from '@/components/dashboard/DashboardVerticalModules';
 import { DashboardFreshnessToolbar } from '@/components/dashboard/DashboardFreshnessToolbar';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { Panel } from '@/components/ui/Panel';
 
 interface KpiCardProps {
   label: string;
@@ -330,15 +331,13 @@ export function GenericDashboard() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <SectionErrorBoundary sectionName={t('dashboard.incomeVsExpenses')}>
-          <div className="ledgr-dashboard-panel lg:col-span-2 rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-bold text-gray-900">{t('dashboard.incomeVsExpenses')}</h2>
-                <p className="text-xs text-gray-600">{t('dashboard.monthlyCashFlow')} · {trendMetadata}</p>
-              </div>
-            </div>
+          <Panel
+            className="lg:col-span-2"
+            title={t('dashboard.incomeVsExpenses')}
+            description={<>{t('dashboard.monthlyCashFlow')} · {trendMetadata}</>}
+          >
             <IncomeExpenseChart data={trend.data} isLoading={trend.isLoading} isError={trend.isError} currencyCode={currencyCode} />
-          </div>
+          </Panel>
         </SectionErrorBoundary>
 
         <SectionErrorBoundary sectionName={t('dashboard.cashFlow')}>
@@ -349,16 +348,14 @@ export function GenericDashboard() {
       </div>
 
       <SectionErrorBoundary sectionName={t('dashboard.recentTransactions')}>
-        <div className="ledgr-dashboard-panel rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-bold text-gray-900">{t('dashboard.recentTransactions')}</h2>
-              <p className="mt-0.5 text-xs text-gray-600">{t('dashboard.lastJournalEntries')}</p>
-            </div>
-            <FileText className="h-4 w-4 text-gray-300" />
-          </div>
+        <Panel
+          title={t('dashboard.recentTransactions')}
+          description={t('dashboard.lastJournalEntries')}
+          actions={<FileText className="h-4 w-4 text-gray-300" aria-hidden="true" />}
+          contentClassName="p-0"
+        >
           <RecentTransactions entries={recentEntries.data} isLoading={recentEntries.isLoading} isError={recentEntries.isError} />
-        </div>
+        </Panel>
       </SectionErrorBoundary>
 
         <TaxRemittancePanel businessId={businessId} />
