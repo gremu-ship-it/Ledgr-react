@@ -9,6 +9,7 @@ import { useInfiniteKeysetList } from '@/hooks/useInfiniteKeysetList';
 import { PullToRefreshIndicator } from '@/components/mobile/PullToRefreshIndicator';
 import { SwipeableRow } from '@/components/mobile/SwipeableRow';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { formatMwkDetailed } from '@/lib/formatters';
 import { VAT_STANDARD_RATE, VAT_STANDARD_RATE_PERCENT } from '@/lib/vat';
 import { useAppStore } from '@/store/useAppStore';
@@ -1850,12 +1851,10 @@ export function ExpensesPage() {
 
   return (
     <div>
-      <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Expenses</h1>
-          <p className="mt-1 text-sm text-gray-500">Track and manage expenses for {currentBusiness.business.name}</p>
-        </div>
-        <div className="flex gap-2 flex-wrap">
+      <PageHeader
+        title="Expenses"
+        description={<>Track and manage expenses for {currentBusiness.business.name}</>}
+        actions={<>
           <ImportTemplateMenu entityTypes={['bills']} />
           <button onClick={() => setTab('quick')}
             className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
@@ -1865,8 +1864,8 @@ export function ExpensesPage() {
             className="flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600 transition-colors">
             <Plus className="h-4 w-4" />New Expense
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {(tab === 'quick' || tab === 'expense') && (
         <div className="mb-6">
