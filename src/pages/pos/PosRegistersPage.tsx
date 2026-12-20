@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Pencil, Plus, Store, X } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { Button } from '@/components/ui/Button';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { TableSkeleton } from '@/components/ui/Skeleton';
 import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
@@ -132,23 +133,24 @@ export function PosRegistersPage() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <Button variant="secondary" size="icon" aria-label={t('pos.backToPointOfSale')} onClick={() => navigate('/pos')}>
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          </Button>
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">{t('pos.registers')}</h1>
-            <p className="mt-1 text-sm text-gray-600">{t('pos.registersDescription')}</p>
-          </div>
-        </div>
-        {canAddRegister && (
-          <Button onClick={beginCreate}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            {t('pos.addRegister')}
-          </Button>
-        )}
-      </header>
+      <PageHeader
+        title={t('pos.registers')}
+        description={t('pos.registersDescription')}
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => navigate('/pos')}>
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              {t('pos.backToPointOfSale')}
+            </Button>
+            {canAddRegister && (
+              <Button onClick={beginCreate}>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                {t('pos.addRegister')}
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {!editable && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t('pos.registerAdminOnly')}</p>}
       {editable && !canManageMultipleRegisters && registers.length > 0 && <p className="rounded-lg border border-brand-100 bg-brand-50 p-3 text-sm text-brand-800">{t('pos.multiRegisterGrowthRequired')}</p>}
@@ -210,7 +212,7 @@ export function PosRegistersPage() {
 
       {(isCreating || editing !== null) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <section role="dialog" aria-modal="true" aria-labelledby="pos-register-dialog-title" className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+          <section role="dialog" aria-modal="true" aria-labelledby="pos-register-dialog-title" className="w-full max-w-lg rounded-lg border border-gray-200 bg-white p-6 shadow-xl">
             <header className="mb-5 flex items-center justify-between gap-3">
               <h2 id="pos-register-dialog-title" className="text-lg font-bold text-gray-900">{editing ? t('pos.editRegister') : t('pos.addRegister')}</h2>
               <button type="button" aria-label={t('common.close')} onClick={() => { setEditing(null); setIsCreating(false); setSaveError(''); }} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"><X className="h-4 w-4" /></button>
