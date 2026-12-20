@@ -1056,6 +1056,20 @@
 /* Ledgr workspace refinement — applied to the actual application shell. */
 .ledgr-app-shell {
   background: #F3F6F8;
+  /* Product UI identity is deliberately scoped to the app shell. Tenant and
+     partner brand hooks may still expose their colours outside this surface
+     (for example, branded documents), but cannot recolour core accounting UI. */
+  --color-brand-50: #F0F7FB;
+  --color-brand-100: #DCECF6;
+  --color-brand-200: #BBD9EA;
+  --color-brand-300: #91BFDA;
+  --color-brand-400: #609FC5;
+  --color-brand-500: #367FAF;
+  --color-brand-600: #286A96;
+  --color-brand-700: #205575;
+  --color-brand-800: #1C465F;
+  --color-brand-900: #193B50;
+  --color-brand-950: #102A3A;
 }
 .ledgr-workspace {
   background: #F3F6F8;
