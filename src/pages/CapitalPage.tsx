@@ -11,6 +11,7 @@ import { journalCommandErrorMessage } from '@/lib/journalCommandErrors';
 import { useAppStore } from '@/store/useAppStore';
 import { repos } from '@/lib/repositories';
 import type { Row, AccountSubtype, LoanStatus, ShareTransactionType } from '@/dal/types/database';
+import { PageHeader } from '@/components/ui/PageHeader';
 import {
   createLoan, recordLoanRepayment, recordShareTransaction,
   type CreateLoanInput, type RecordRepaymentInput, type RecordShareInput,
@@ -955,10 +956,11 @@ export function CapitalPage() {
 
   return (
     <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold text-gray-900">Capital & Financing</h1>
-        <p className="mt-1 text-sm text-gray-500">Record loans, repayments and share capital movements. Each entry posts a double-entry journal.</p>
-      </div>
+      <PageHeader
+        className="mb-6"
+        title="Capital & Financing"
+        description="Record loans, repayments and share capital movements. Each entry posts a double-entry journal."
+      />
 
       <div className="mb-6 flex w-fit gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1">
         <button onClick={() => setTab('loans')}
