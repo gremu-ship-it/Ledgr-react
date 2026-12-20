@@ -210,7 +210,6 @@ export function VatReturnPage() {
             {t('reports.vatReturn.subtitle', { from: formatDate(period.from, i18n.language), to: formatDate(period.to, i18n.language), branch: branchLabel })}
           </p>
         </>}
-      />}
       />
 
       <section aria-label={t('reports.shared.filters')} className="mb-6 flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm lg:flex-row lg:items-end lg:justify-between">
