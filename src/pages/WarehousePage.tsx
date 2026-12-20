@@ -11,6 +11,7 @@ import { ImportTemplateMenu } from '@/components/data/ImportTemplateMenu';
 import { formatMwk } from '@/lib/formatters';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useInventoryPageLabels } from '@/hooks/useInventoryPageLabels';
+import { PageHeader } from '@/components/ui/PageHeader';
 import type { Row } from '@/dal/types/database';
 import { newSaveClientKey } from '@/services/quickSaveService';
 import {
@@ -663,28 +664,27 @@ export function WarehousePage() {
 
   return (
     <div className={isMobile ? 'pb-4' : undefined}>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className={isMobile ? 'text-lg font-semibold text-gray-900' : 'text-2xl font-semibold text-gray-900'}>
-            {pageLabels.title}
-          </h1>
-          {!isMobile && <p className="mt-1 text-sm text-gray-500">{pageLabels.subtitle}</p>}
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <ImportTemplateMenu entityTypes={['inventory_opening']} />
-          <button
-            onClick={() => {
-              receiveClientKeyRef.current = newSaveClientKey();
-              receiveSubmittingRef.current = false;
-              setReceiveError(null);
-              setReceiveOpen(true);
-            }}
-            className="flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600"
-          >
-            <Plus size={16} /> {isMobile ? 'Receive' : 'Receive Stock'}
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        className="mb-6"
+        title={pageLabels.title}
+        description={pageLabels.subtitle}
+        actions={
+          <>
+            <ImportTemplateMenu entityTypes={['inventory_opening']} />
+            <button
+              onClick={() => {
+                receiveClientKeyRef.current = newSaveClientKey();
+                receiveSubmittingRef.current = false;
+                setReceiveError(null);
+                setReceiveOpen(true);
+              }}
+              className="flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600"
+            >
+              <Plus size={16} /> {isMobile ? 'Receive' : 'Receive Stock'}
+            </button>
+          </>
+        }
+      />
 
       <StockSyncPanel businessId={businessId} />
       <DuplicateReceiptRepairPanel businessId={businessId} currentUserId={currentUser?.id ?? null} />
