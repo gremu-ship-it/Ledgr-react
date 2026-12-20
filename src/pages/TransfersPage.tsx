@@ -16,6 +16,7 @@ import { generateDeliveryNoteDocument } from '@/lib/documents/documentGenerator'
 import { businessRowToBranding, type BusinessBranding } from '@/lib/documents/types';
 import { DocumentDownloadButton } from '@/components/documents/DocumentDownloadButton';
 import { getErrorMessage } from '@/lib/errorHandler';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 // ── Status config ─────────────────────────────────────────────────────────────
 
@@ -606,16 +607,17 @@ export function TransfersPage() {
 
   return (
     <div className={isMobile ? 'pb-4' : undefined}>
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className={isMobile ? 'text-lg font-semibold text-gray-900' : 'text-2xl font-semibold text-gray-900'}>{pageLabels.title}</h1>
-          {!isMobile && <p className="mt-1 text-sm text-gray-500">{pageLabels.subtitle}</p>}
-        </div>
-        <button onClick={() => setCreateOpen(true)}
-          className="flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600">
-          <Plus size={16} /> {isMobile ? 'New' : 'New Transfer'}
-        </button>
-      </div>
+      <PageHeader
+        className="mb-6"
+        title={pageLabels.title}
+        description={pageLabels.subtitle}
+        actions={
+          <button onClick={() => setCreateOpen(true)}
+            className="flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600">
+            <Plus size={16} /> {isMobile ? 'New' : 'New Transfer'}
+          </button>
+        }
+      />
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="relative min-w-48 flex-1">
