@@ -996,3 +996,58 @@
 #main-content .shadow-soft {
   box-shadow: 0 1px 3px rgb(25 45 60 / 0.06);
 }
+
+
+/* Shared institutional component language */
+.ledgr-header {
+  background: #FFFFFF;
+  border-color: #E1E8ED;
+  box-shadow: 0 1px 2px rgb(25 45 60 / 0.035);
+}
+.ledgr-header button:not([aria-label="Toggle sidebar"]):hover {
+  background-color: #F0F5F8;
+}
+#main-content input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+#main-content select,
+#main-content textarea {
+  border-color: #D5E0E7;
+  border-radius: 0.5rem;
+  color: #283746;
+  box-shadow: none;
+}
+#main-content input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
+#main-content select:focus,
+#main-content textarea:focus {
+  border-color: #609FC5;
+  outline: 2px solid rgb(96 159 197 / 0.16);
+  outline-offset: 0;
+}
+#main-content table thead {
+  background-color: #F3F6F8;
+}
+#main-content table thead th {
+  color: #526B80;
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.025em;
+}
+#main-content table tbody tr {
+  border-color: #E7EDF1;
+}
+#main-content table tbody tr:hover {
+  background-color: #F7FAFC;
+}
+#main-content .data-table tbody tr:hover {
+  background-color: #F1F6F9;
+}
+#main-content .ledgr-report-header {
+  background: #FFFFFF;
+  border-color: #DCE5EB;
+  box-shadow: 0 1px 3px rgb(25 45 60 / 0.045);
+}
+#main-content .ledgr-report-header h2 {
+  color: #283746;
+}
+#main-content .ledgr-report-header textarea {
+  background: #FFFFFF;
+}
