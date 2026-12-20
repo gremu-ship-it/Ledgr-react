@@ -396,7 +396,7 @@ export function ConstructionDashboard({
               >
                 {Number(metrics.active_projects)}
               </p>
-              <p className="mt-1 text-xs text-gray-500">
+              <p className="mt-1 whitespace-normal break-words text-xs text-gray-500">
                 {t(`${dk}.metrics.avgCompletion`, {
                   pct: Number(metrics.avg_completion_pct || 0).toLocaleString(
                     undefined,
@@ -411,7 +411,7 @@ export function ConstructionDashboard({
                 {t(`${dk}.metrics.totalContractValue`)}
               </p>
               <p
-                className="mt-2 text-xl font-extrabold text-gray-900"
+                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(0.9rem,1.25vw,1.2rem)] font-extrabold leading-tight tabular-nums text-gray-900"
                 data-testid="metric-contract-value"
               >
                 {formatCurrency(Number(metrics.total_contract_value), currency)}
@@ -423,7 +423,7 @@ export function ConstructionDashboard({
                 {t(`${dk}.metrics.billedThisPeriod`)}
               </p>
               <p
-                className="mt-2 text-xl font-extrabold text-gray-900"
+                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(0.9rem,1.25vw,1.2rem)] font-extrabold leading-tight tabular-nums text-gray-900"
                 data-testid="metric-billed-period"
               >
                 {formatCurrency(
@@ -446,7 +446,7 @@ export function ConstructionDashboard({
                 {t(`${dk}.metrics.outstandingReceivables`)}
               </p>
               <p
-                className="mt-2 text-xl font-extrabold text-gray-900"
+                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(0.9rem,1.25vw,1.2rem)] font-extrabold leading-tight tabular-nums text-gray-900"
                 data-testid="metric-outstanding-receivables"
               >
                 {formatCurrency(
@@ -461,7 +461,7 @@ export function ConstructionDashboard({
                 {t(`${dk}.metrics.totalRetentionHeld`)}
               </p>
               <p
-                className="mt-2 text-xl font-extrabold text-gray-900"
+                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(0.9rem,1.25vw,1.2rem)] font-extrabold leading-tight tabular-nums text-gray-900"
                 data-testid="metric-retention-held"
               >
                 {formatCurrency(Number(metrics.total_retention_held), currency)}
