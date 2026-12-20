@@ -58,7 +58,7 @@ export function BranchDepartmentFields({ businessId, value, onChange, lockedBran
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockedBranchId, value.branch_id]);
 
-  const inputClass = 'h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
+  const inputClass = 'h-10 w-full rounded-lg border border-[#D5DFE6] bg-white px-3 text-sm text-[#283746] outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
 
   // Wait for the real option list before painting the control. A <select>
   // that mounts with its intended value but no matching option silently
@@ -67,8 +67,8 @@ export function BranchDepartmentFields({ businessId, value, onChange, lockedBran
   if (branchesQuery.isPending) {
     return (
       <div className="grid gap-4 sm:grid-cols-2" aria-busy="true">
-        <div className="h-10 animate-pulse rounded-lg bg-gray-100" />
-        <div className="h-10 animate-pulse rounded-lg bg-gray-100" />
+        <div className="h-10 animate-pulse rounded-lg bg-[#F3F6F8]" />
+        <div className="h-10 animate-pulse rounded-lg bg-[#F3F6F8]" />
       </div>
     );
   }
@@ -76,7 +76,7 @@ export function BranchDepartmentFields({ businessId, value, onChange, lockedBran
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <label className="block space-y-1.5">
-        <span className="text-sm font-medium text-gray-700">
+        <span className="text-sm font-medium text-[#526B80]">
           {t('payroll.branch')}{branchRequired && <span className="ml-1 text-red-600" aria-hidden="true">*</span>}
         </span>
         <select
@@ -98,12 +98,12 @@ export function BranchDepartmentFields({ businessId, value, onChange, lockedBran
           <span className="block text-xs text-amber-700">{t('payroll.branchRequiredHint')}</span>
         )}
         {lockedBranchId && (
-          <span className="block text-xs text-gray-500">{t('payroll.branchLockedHint')}</span>
+          <span className="block text-xs text-[#778795]">{t('payroll.branchLockedHint')}</span>
         )}
       </label>
 
       <label className="block space-y-1.5">
-        <span className="text-sm font-medium text-gray-700">{t('payroll.department')}</span>
+        <span className="text-sm font-medium text-[#526B80]">{t('payroll.department')}</span>
         <select
           aria-label={t('payroll.departmentSelect')}
           value={value.department_id}
@@ -115,7 +115,7 @@ export function BranchDepartmentFields({ businessId, value, onChange, lockedBran
             <option key={department.id} value={department.id}>{department.name}</option>
           ))}
         </select>
-        <span className="block text-xs text-gray-500">{t('payroll.departmentOptionalHint')}</span>
+        <span className="block text-xs text-[#778795]">{t('payroll.departmentOptionalHint')}</span>
       </label>
     </div>
   );
