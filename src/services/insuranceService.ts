@@ -733,11 +733,10 @@ async function postClaimSettlementJournal(
 /**
  * Reconcile a remittance.
  *
- * When `journal` is supplied (the Insurance Station always does), the
- * settlement/adjustment journal is posted first through
- * `post_financial_journal`, then the claim is marked settled. The posting key
- * is derived from the claim id, so retrying a failed claim update returns the
- * same journal instead of double-posting.
+ * Invoice-linked claims use the atomic settlement RPC to post any journal and
+ * synchronize the claim and invoice together. Claims without an `invoice_id`
+ * retain the existing client-side journal and claim-update path; that separate
+ * path is outside the invoice-linked B-17 fix.
  */
 export async function settleInsuranceClaim(
   businessId: string,
@@ -801,14 +800,8 @@ export async function settleInsuranceClaim(
       p_deposit_account_id: journal?.depositAccountId ?? undefined,
       p_write_off_account_id: journal?.writeOffAccountId ?? undefined,
     });
-    if (!rpcError) return;
-    const code = (rpcError as { code?: string })?.code ?? '';
-    const message = (rpcError as { message?: string })?.message ?? '';
-    const isMissingRpc =
-      code === '42883' ||
-      code === 'PGRST202' ||
-      message.includes('settle_insurance_claim');
-    if (!isMissingRpc) throw rpcError;
+    if (rpcError) throw rpcError;
+    return;
   }
 
   let journalId: string | null = null;

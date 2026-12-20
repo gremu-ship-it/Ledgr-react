@@ -12,16 +12,15 @@
  * ILLEGITIMATE write: assigning the column is 428C9 on production and silently
  * accepted in every local suite.
  *
- * Two commands did assign it — `reverse_invoice_payment` and
- * `settle_insurance_claim` — so both would have failed on production at their
- * final invoice UPDATE, after the mirror journal and the trusted link had been
- * written. Neither path has ever completed on production, so nothing caught it:
- * zero reversed payment rows, and no settled claim has re-synced an invoice.
+ * Historical definitions of `reverse_invoice_payment` and
+ * `settle_insurance_claim` assigned this column and would have failed on
+ * production at their final invoice UPDATE. The effective reverse-payment and
+ * settlement definitions now leave `amount_due` to PostgreSQL's generated
+ * expression; this suite guards the current commands against regression.
  *
- * This suite closes that hole by rebuilding the column as generated on this
- * fixture's own database (see tests/support/generated-shape.mjs: three dependent
- * views are dropped and recreated inside the fixture, nothing else), then
- * driving the four writers end to end:
+ * It rebuilds the column as generated on this fixture's own database (see
+ * tests/support/generated-shape.mjs: dependent views are recreated inside the
+ * fixture, nothing else), then drives the four writers end to end:
  *
  *   record_invoice_payment -> reverse_invoice_payment
  *   void_invoice
@@ -274,9 +273,9 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
 
   test(meta('GENERATED-SHAPE.CLAIM-SETTLEMENT',
     'settle_insurance_claim leaves amount_due generated and correct', AMOUNT_DUE_LAYER), async () => {
-    // The second command that assigned amount_due. It only touches the invoice
-    // when the linked invoice is not void/credit_note and a claim amount
-    // settles, so the fixture is built around that path.
+    // Exercise the current atomic settlement RPC against an invoice whose
+    // amount_due is GENERATED ALWAYS. The RPC changes amount_paid only; the
+    // generated expression must derive the updated due value.
     const invoice = await one(
       `insert into public.invoices(business_id, invoice_number, invoice_type, status, contact_id,
                                    issue_date, due_date, currency, exchange_rate, subtotal, discount_amount,
@@ -315,41 +314,48 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
     expect(after.status).toBe('paid');
   });
 
-  test(meta('GENERATED-SHAPE.INSURANCE-FALLBACK',
-    'The insurance service missing-RPC fallback sends its actual update to a generated amount_due column, producing correct partial and paid balances',
-    'real disposable PostgreSQL17 generated invoice shape; actual insurance service with synthetic Supabase adapter; privileged fixture SQL, not PostgREST or RLS'), async () => {
-    let invoiceId = '';
-    const invoiceUpdates: Record<string, unknown>[] = [];
+  test(meta('GENERATED-SHAPE.CLAIM-FAIL-CLOSED',
+    'a missing settlement RPC rejects an invoice-linked claim without client-side journal, claim, or invoice writes',
+    'real disposable PostgreSQL17 generated invoice shape; actual insurance service with synthetic Supabase adapter; synthetic data only'), async () => {
+    const invoice = await one(
+      `insert into public.invoices(business_id, invoice_number, invoice_type, status, contact_id,
+         issue_date, currency, exchange_rate, subtotal, discount_amount, discount_percent,
+         taxable_amount, vat_amount, wht_amount, total_amount, amount_paid, client_key)
+       values($1,'GEN-CLAIM-FAIL-CLOSED','invoice','sent',$2,current_date,'MWK',1,100,0,0,100,0,0,100,10,gen_random_uuid())
+       returning id, amount_due`, [biz, contact]);
+    expect(Number(invoice.amount_due)).toBe(90);
+
+    const missingRpcError = {
+      code: 'PGRST202',
+      message: 'Could not find public.settle_insurance_claim in the schema cache.',
+    };
+    const rpcCalls: string[] = [];
+    const clientWrites: string[] = [];
     const fakeSupabase = {
-      rpc: async () => ({ data: null, error: { code: 'PGRST202', message: 'RPC unavailable' } }),
+      rpc: async (name: string) => {
+        rpcCalls.push(name);
+        return { data: null, error: missingRpcError };
+      },
       from: (table: string) => {
         let operation = 'select';
-        let values: Record<string, unknown> = {};
         const filters: Record<string, unknown> = {};
         const resolve = async () => {
           if (table === 'insurance_claims' && operation === 'select') {
-            return { data: { invoice_id: invoiceId, insurer_claim_amount: 90, status: 'submitted' }, error: null };
+            return { data: { invoice_id: invoice.id, insurer_claim_amount: 90, status: 'submitted' }, error: null };
           }
-          if (table === 'insurance_claims' && operation === 'update') return { data: null, error: null };
           if (table === 'invoices' && operation === 'select') {
-            const row = await one('select id, total_amount, amount_paid, status from public.invoices where id=$1 and business_id=$2', [filters.id, filters.business_id]);
+            const row = await one(
+              'select id, total_amount, amount_paid, status from public.invoices where id=$1 and business_id=$2',
+              [filters.id, filters.business_id],
+            );
             return { data: row, error: null };
           }
-          if (table === 'invoices' && operation === 'update') {
-            invoiceUpdates.push(values);
-            const keys = Object.keys(values);
-            // Identifiers come from the service payload; reject anything unsafe.
-            if (keys.some((key) => !/^[a-z_]+$/.test(key))) throw new Error('Unsafe update column');
-            const assignments = keys.map((key, index) => `"${key}"=$${index + 1}`).join(', ');
-            await db.client.query(`update public.invoices set ${assignments} where id=$${keys.length + 1} and business_id=$${keys.length + 2}`,
-              [...keys.map((key) => values[key]), filters.id, filters.business_id]);
-            return { data: null, error: null };
-          }
+          if (operation === 'update') return { data: null, error: null };
           throw new Error(`Unexpected synthetic request: ${table} ${operation}`);
         };
         const builder = {
           select: () => builder,
-          update: (input: Record<string, unknown>) => { operation = 'update'; values = input; return builder; },
+          update: () => { operation = 'update'; clientWrites.push(table); return builder; },
           eq: (key: string, value: unknown) => { filters[key] = value; return builder; },
           single: resolve,
           then: (onFulfilled: (value: unknown) => unknown, onRejected: (reason: unknown) => unknown) =>
@@ -361,27 +367,22 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
     vi.doMock('@/lib/supabase', () => ({ supabase: fakeSupabase }));
     try {
       const { settleInsuranceClaim } = await import('../../src/services/insuranceService');
-      for (const [startingPaid, expectedPaid, expectedDue, expectedStatus] of [
-        [0, 90, 10, 'partially_paid'], [10, 100, 0, 'paid'],
-      ] as const) {
-        const invoice = await one(
-          `insert into public.invoices(business_id, invoice_number, invoice_type, status, contact_id,
-             issue_date, currency, exchange_rate, subtotal, discount_amount, discount_percent,
-             taxable_amount, vat_amount, wht_amount, total_amount, amount_paid, client_key)
-           values($1,$2,'invoice','sent',$3,current_date,'MWK',1,100,0,0,100,0,0,100,$4,gen_random_uuid()) returning id`,
-          [biz, `GEN-FALLBACK-${startingPaid}`, contact, startingPaid]);
-        invoiceId = invoice.id;
-        await settleInsuranceClaim(biz, randomUUID(), { settledAmount: 80, remittanceReference: 'TEST', disallowanceReason: 'tariff' });
-        const after = await one('select amount_paid, amount_due, status::text from public.invoices where id=$1', [invoiceId]);
-        expect(Number(after.amount_paid)).toBe(expectedPaid);
-        expect(Number(after.amount_due)).toBe(expectedDue);
-        expect(after.status).toBe(expectedStatus);
-      }
-      expect(invoiceUpdates).toHaveLength(2);
-      for (const update of invoiceUpdates) expect(update).not.toHaveProperty('amount_due');
+      await expect(settleInsuranceClaim(biz, randomUUID(), {
+        settledAmount: 80,
+        remittanceReference: 'TEST',
+        disallowanceReason: 'tariff',
+      })).rejects.toBe(missingRpcError);
     } finally {
       vi.doUnmock('@/lib/supabase');
     }
+
+    expect(rpcCalls).toEqual(['settle_insurance_claim']);
+    expect(clientWrites).toEqual([]);
+    const after = await one(
+      'select amount_paid, amount_due, status::text from public.invoices where id=$1', [invoice.id]);
+    expect(Number(after.amount_paid)).toBe(10);
+    expect(Number(after.amount_due)).toBe(90);
+    expect(after.status).toBe('sent');
   });
 
   test(meta('GENERATED-SHAPE.ASSIGNMENT-REJECTED',

@@ -19,13 +19,15 @@
  * company only on an ILLEGITIMATE write, where production raises 428C9 and the
  * repository silently accepts it.
  *
- * That difference took two commands down: `reverse_invoice_payment` and
- * `settle_insurance_claim` both assigned `amount_due` in their final UPDATE and
- * would have failed on production with 428C9 after writing the mirror journal.
- * A table swap cannot reproduce this (`tests/support/production-shape.cjs`), but
- * a column rebuild can: `ALTER COLUMN … SET EXPRESSION` only replaces an
- * existing expression, and `ADD COLUMN … GENERATED` cannot target a column that
- * still exists. Dropping and re-adding it is the only route.
+ * Historical definitions of `reverse_invoice_payment` and
+ * `settle_insurance_claim` assigned `amount_due` and would have failed on
+ * production with 428C9. The effective definitions now leave the generated
+ * value to PostgreSQL (`20270318000000` corrects the settlement RPC after a
+ * later redefinition reintroduced the assignment). A table swap cannot
+ * reproduce this (`tests/support/production-shape.cjs`), but a column rebuild
+ * can: `ALTER COLUMN … SET EXPRESSION` only replaces an existing expression,
+ * and `ADD COLUMN … GENERATED` cannot target a column that still exists.
+ * Dropping and re-adding it is the only route.
  *
  * WHAT BLOCKS THE REBUILD
  *
