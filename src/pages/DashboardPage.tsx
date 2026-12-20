@@ -52,7 +52,7 @@ function KpiCard({ label, value, to, valueTitle, sub, metadata, trendUp = true, 
 
   if (isLoading) {
     return (
-      <div className="animate-pulse rounded-2xl border border-gray-200 bg-white p-5">
+      <div className="animate-pulse rounded-xl border border-gray-200 bg-white p-5">
         <div className="mb-4 h-3 w-24 rounded bg-gray-100" />
         <div className="mb-2 h-7 w-32 rounded bg-gray-100" />
         <div className="h-3 w-20 rounded bg-gray-100" />
@@ -62,7 +62,7 @@ function KpiCard({ label, value, to, valueTitle, sub, metadata, trendUp = true, 
 
   if (isError) {
     return (
-      <div className="flex items-center justify-center rounded-2xl border border-red-100 bg-red-50 p-5">
+      <div className="flex items-center justify-center rounded-xl border border-red-100 bg-red-50 p-5">
         <p className="text-xs text-red-700">{t('dashboard.failedToLoad')}</p>
       </div>
     );
@@ -70,15 +70,15 @@ function KpiCard({ label, value, to, valueTitle, sub, metadata, trendUp = true, 
 
   const full = valueTitle ?? value;
   const className = featured
-    ? 'group relative block w-full overflow-hidden rounded-2xl p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]'
-    : 'group block w-full rounded-2xl border border-gray-200 bg-white p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]';
+    ? 'group relative block w-full overflow-hidden rounded-xl p-5 text-left transition-all hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]'
+    : 'group block w-full rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]';
 
   return (
     <Link
       to={to}
       title={full}
       className={className}
-      style={featured ? { background: 'linear-gradient(135deg, #065c42, #0a7c5a)' } : undefined}
+      style={featured ? { background: 'var(--color-brand-700)' } : undefined}
     >
       <p className={`mb-2 text-xs font-bold uppercase tracking-wider ${featured ? 'text-white/70' : 'text-gray-400'}`}>{label}</p>
       <p className={`mb-1 truncate font-extrabold leading-tight ${featured ? 'text-white' : 'text-gray-900'}`} style={{ fontSize: featured ? 'clamp(1.25rem, 2.5vw, 1.6rem)' : 'clamp(1.1rem, 2vw, 1.35rem)' }}>
@@ -333,7 +333,7 @@ export function GenericDashboard() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <SectionErrorBoundary sectionName={t('dashboard.incomeVsExpenses')}>
-          <div className="lg:col-span-2 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div className="lg:col-span-2 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-gray-900">{t('dashboard.incomeVsExpenses')}</h2>
@@ -352,7 +352,7 @@ export function GenericDashboard() {
       </div>
 
       <SectionErrorBoundary sectionName={t('dashboard.recentTransactions')}>
-        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
           <div className="mb-4 flex items-center justify-between">
             <div>
               <h2 className="text-base font-bold text-gray-900">{t('dashboard.recentTransactions')}</h2>
@@ -370,7 +370,7 @@ export function GenericDashboard() {
       <DashboardVerticalModules />
 
       <section className="space-y-4" aria-label={t('dashboard.bottomSection')}>
-        <div className="flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-base font-bold text-gray-900">{t('dashboard.quickActions')}</h2>
             <p className="text-xs text-gray-500">{t('dashboard.quickActionsDescription')}</p>
