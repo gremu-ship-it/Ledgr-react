@@ -34,6 +34,7 @@ import { useInfiniteKeysetList } from '@/hooks/useInfiniteKeysetList';
 import { PullToRefreshIndicator } from '@/components/mobile/PullToRefreshIndicator';
 import { SwipeableRow } from '@/components/mobile/SwipeableRow';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 const log = createLogger('IncomePage');
 
@@ -1383,14 +1384,10 @@ export function IncomePage() {
 
   return (
     <div>
-      <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Income</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Record income and manage invoices for {currentBusiness.business.name}
-          </p>
-        </div>
-        <div className="flex gap-2 flex-wrap">
+      <PageHeader
+        title="Income"
+        description={<>Record income and manage invoices for {currentBusiness.business.name}</>}
+        actions={<>
           <ImportTemplateMenu entityTypes={['invoices']} />
           <button onClick={() => setTab('quick')}
             className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
@@ -1400,8 +1397,8 @@ export function IncomePage() {
             className="flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600 transition-colors">
             <Plus className="h-4 w-4" />New Invoice
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {(tab === 'quick' || tab === 'invoice') && (
         <div className="mb-6">
