@@ -59,7 +59,7 @@ interface FieldProps {
 function TextField({ label, value, onChange, required, type = 'text', min, step, autoComplete, placeholder, hint }: FieldProps) {
   return (
     <label className="block space-y-1.5">
-      <span className="text-sm font-medium text-gray-700">{label}{required && <span className="ml-1 text-red-600" aria-hidden="true">*</span>}</span>
+      <span className="text-sm font-medium text-[#526B80]">{label}{required && <span className="ml-1 text-red-600" aria-hidden="true">*</span>}</span>
       <input
         type={type}
         value={value}
@@ -71,7 +71,7 @@ function TextField({ label, value, onChange, required, type = 'text', min, step,
         onChange={(event) => onChange(event.target.value)}
         className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
       />
-      {hint && <span className="block text-xs text-gray-500">{hint}</span>}
+      {hint && <span className="block text-xs text-[#778795]">{hint}</span>}
     </label>
   );
 }
@@ -86,7 +86,7 @@ interface SelectFieldProps {
 function SelectField({ label, value, onChange, children }: SelectFieldProps) {
   return (
     <label className="block space-y-1.5">
-      <span className="text-sm font-medium text-gray-700">{label}</span>
+      <span className="text-sm font-medium text-[#526B80]">{label}</span>
       <select value={value} onChange={(event) => onChange(event.target.value)} className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100">
         {children}
       </select>
@@ -190,8 +190,8 @@ export function EmployeeNewPage() {
       )}
 
       <form onSubmit={submit} className="space-y-5">
-        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="mb-5 border-b border-gray-100 pb-3">
+        <section className="rounded-lg border border-[#E1E8ED] bg-white p-5 shadow-sm">
+          <div className="mb-5 border-b border-[#E1E8ED] pb-3">
             <h2 className="font-semibold text-gray-900">{t('payroll.personalDetails')}</h2>
             <p className="mt-1 text-sm text-gray-500">{t('payroll.personalDetailsDescription')}</p>
           </div>
@@ -205,8 +205,8 @@ export function EmployeeNewPage() {
           </div>
         </section>
 
-        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="mb-5 border-b border-gray-100 pb-3">
+        <section className="rounded-lg border border-[#E1E8ED] bg-white p-5 shadow-sm">
+          <div className="mb-5 border-b border-[#E1E8ED] pb-3">
             <h2 className="font-semibold text-gray-900">{t('payroll.employmentDetails')}</h2>
             <p className="mt-1 text-sm text-gray-500">{t('payroll.employmentDetailsDescription')}</p>
           </div>
@@ -241,23 +241,23 @@ export function EmployeeNewPage() {
           </div>
         </section>
 
-        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="mb-5 border-b border-gray-100 pb-3">
+        <section className="rounded-lg border border-[#E1E8ED] bg-white p-5 shadow-sm">
+          <div className="mb-5 border-b border-[#E1E8ED] pb-3">
             <h2 className="font-semibold text-gray-900">{t('payroll.compensationDetails')}</h2>
             <p className="mt-1 text-sm text-gray-500">{t('payroll.compensationDetailsDescription')}</p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <TextField label={t('payroll.grossSalary')} value={form.gross_salary} required type="number" min="0" step="0.01" onChange={(value) => update('gross_salary', value)} />
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium text-gray-700">{t('payroll.currency')}</span>
+              <span className="text-sm font-medium text-[#526B80]">{t('payroll.currency')}</span>
               <input value={currency} readOnly aria-readonly="true" className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm text-gray-700" />
-              <span className="block text-xs text-gray-500">{t('payroll.functionalCurrencyOnly')}</span>
+              <span className="block text-xs text-[#778795]">{t('payroll.functionalCurrencyOnly')}</span>
             </label>
           </div>
         </section>
 
-        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="mb-5 border-b border-gray-100 pb-3">
+        <section className="rounded-lg border border-[#E1E8ED] bg-white p-5 shadow-sm">
+          <div className="mb-5 border-b border-[#E1E8ED] pb-3">
             <h2 className="font-semibold text-gray-900">{t('payroll.costCentreDetails')}</h2>
             <p className="mt-1 text-sm text-gray-500">{t('payroll.costCentreDetailsDescription')}</p>
           </div>
@@ -269,8 +269,8 @@ export function EmployeeNewPage() {
           />
         </section>
 
-        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="mb-5 border-b border-gray-100 pb-3">
+        <section className="rounded-lg border border-[#E1E8ED] bg-white p-5 shadow-sm">
+          <div className="mb-5 border-b border-[#E1E8ED] pb-3">
             <h2 className="font-semibold text-gray-900">{t('payroll.bankDetails')}</h2>
             <p className="mt-1 text-sm text-gray-500">{t('payroll.bankDetailsDescription')}</p>
           </div>
