@@ -175,7 +175,6 @@ export function PayRunDetailPage() {
                 {t('payroll.backToPayRuns')}
               </Button>
                
-              <div className="flex flex-wrap gap-2">
             {(status === 'draft' || status === 'calculated') && (
               <Button variant="secondary" onClick={() => recalculateMutation.mutate()} isLoading={recalculateMutation.isPending}>
                 {recalculateMutation.isPending ? t('payroll.recalculatingPayRun') : t('payroll.recalculatePayRun')}
@@ -209,7 +208,6 @@ export function PayRunDetailPage() {
             {status === 'reversed' && (
               <Button variant="secondary" onClick={showReversalEntry}>{t('payroll.viewReversalEntry')}</Button>
             )}
-          </div>
             </>
           }
         />
