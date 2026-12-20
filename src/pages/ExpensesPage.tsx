@@ -1262,7 +1262,7 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
         {alert && <Alert type={alert.type} message={alert.message} />}
 
         <div className="space-y-5">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">Supplier (optional)</label>
               <select value={form.contact_id} onChange={(e) => setField('contact_id', e.target.value)}
@@ -1280,7 +1280,7 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">Supplier invoice reference</label>
               <input type="text" value={form.reference} onChange={(e) => setField('reference', e.target.value)}
@@ -1303,7 +1303,7 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">Expense Date</label>
               <input type="date" value={form.expense_date} onChange={(e) => setField('expense_date', e.target.value)}
