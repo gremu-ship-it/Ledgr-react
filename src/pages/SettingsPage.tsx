@@ -42,6 +42,7 @@ import { BillingTab } from '@/components/billing/BillingTab';
 import { TeamManagementPage } from '@/pages/settings/TeamManagementPage';
 import { ApprovalsTab } from '@/pages/settings/ApprovalsTab';
 import { PlanGate } from '@/components/billing/PlanGate';
+import { PageHeader } from '@/components/ui/PageHeader';
 import {
   OPERATING_MODELS,
   OPERATING_MODEL_LABELS,
@@ -2272,12 +2273,11 @@ export function SettingsPage() {
 
   return (
     <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold text-gray-900">Settings</h1>
-        <p className="mt-1 text-sm text-gray-500">
-          Manage your business and account preferences
-        </p>
-      </div>
+      <PageHeader
+        title="Settings"
+        description="Manage your business and account preferences"
+        className="mb-6"
+      />
 
       <div className="flex flex-col gap-6 lg:flex-row">
         {/* Sidebar nav */}
@@ -2318,7 +2318,7 @@ export function SettingsPage() {
 
         {/* Tab content */}
         <div className="flex-1 min-w-0">
-          <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+          <div className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
             {isLoading ? (
               <div className="space-y-4">
                 {[...Array(4)].map((_, i) => (
