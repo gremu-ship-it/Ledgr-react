@@ -15296,6 +15296,10 @@ export type Database = {
         Args: { p_business_id: string }
         Returns: boolean
       }
+      can_read_budget_data: {
+        Args: { p_business_id: string }
+        Returns: boolean
+      }
       can_read_business_data: {
         Args: { p_business_id: string }
         Returns: boolean

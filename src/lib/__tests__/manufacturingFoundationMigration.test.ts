@@ -266,6 +266,9 @@ describe('manufacturing foundation migration contract', () => {
       '20270319000000',
       // Fix finalize-and-pay's active-invoice guard to use only valid invoice_status labels.
       '20270320000000',
+      // TARGET 1C: narrow budget reads for payroll_manager without narrowing
+      // the shared financial reader or changing write rules.
+      '20270321000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);
