@@ -157,7 +157,7 @@ export function PosRegistersPage() {
       {loadError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{t('pos.loadRegistersFailed')}</p>}
 
       {loading ? <TableSkeleton rows={5} /> : registers.length === 0 ? (
-        <section className="flex min-h-64 flex-col items-center justify-center rounded-xl border border-dashed border-gray-300 bg-white p-8 text-center">
+        <section className="flex min-h-64 flex-col items-center justify-center rounded-lg border border-dashed border-[#D5DFE6] bg-white p-8 text-center">
           <Store className="h-8 w-8 text-brand-600" aria-hidden="true" />
           <h2 className="mt-3 text-lg font-semibold text-gray-900">{t('pos.noRegisters')}</h2>
           <p className="mt-1 max-w-md text-sm text-gray-600">{t('pos.noRegistersDescription')}</p>
@@ -165,10 +165,10 @@ export function PosRegistersPage() {
           {canAddRegister && <Button className="mt-4" onClick={beginCreate}><Plus className="h-4 w-4" aria-hidden="true" />{t('pos.addRegister')}</Button>}
         </section>
       ) : (
-        <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        <section className="overflow-hidden rounded-lg border border-[#E1E8ED] bg-white shadow-sm">
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200 text-sm">
-              <thead className="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">
+            <table className="min-w-full divide-y divide-[#E1E8ED] text-sm">
+              <thead className="bg-[#F3F6F8] text-left text-xs font-semibold uppercase tracking-wide text-[#778795]">
                 <tr>
                   <th scope="col" className="px-4 py-3">{t('pos.registerName')}</th>
                   <th scope="col" className="px-4 py-3">{t('pos.registerCode')}</th>
@@ -178,7 +178,7 @@ export function PosRegistersPage() {
                   {editable && <th scope="col" className="px-4 py-3"><span className="sr-only">{t('pos.registerActions')}</span></th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-[#EEF2F5]">
                 {registers.map((register) => {
                   const branch = register.branch?.name ?? branches.find((item) => item.id === register.branch_id)?.name;
                   const location = register.location?.name ?? locations.find((item) => item.id === register.preferred_location_id)?.name;
@@ -190,7 +190,7 @@ export function PosRegistersPage() {
                       <td className="px-4 py-3 text-gray-700">{location || t('pos.notSet')}</td>
                       <td className="px-4 py-3 text-gray-700">{account || t('pos.notSet')}</td>
                       <td className="px-4 py-3">
-                        <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${register.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-600'}`}>
+                        <span className={`rounded-md px-2.5 py-1 text-xs font-semibold ${register.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-600'}`}>
                           {register.is_active ? t('pos.active') : t('pos.inactive')}
                         </span>
                       </td>
@@ -212,7 +212,7 @@ export function PosRegistersPage() {
 
       {(isCreating || editing !== null) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <section role="dialog" aria-modal="true" aria-labelledby="pos-register-dialog-title" className="w-full max-w-lg rounded-lg border border-gray-200 bg-white p-6 shadow-xl">
+          <section role="dialog" aria-modal="true" aria-labelledby="pos-register-dialog-title" className="w-full max-w-lg rounded-lg border border-[#E1E8ED] bg-white p-6 shadow-xl">
             <header className="mb-5 flex items-center justify-between gap-3">
               <h2 id="pos-register-dialog-title" className="text-lg font-bold text-gray-900">{editing ? t('pos.editRegister') : t('pos.addRegister')}</h2>
               <button type="button" aria-label={t('common.close')} onClick={() => { setEditing(null); setIsCreating(false); setSaveError(''); }} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"><X className="h-4 w-4" /></button>
@@ -264,29 +264,29 @@ function RegisterEditor({
     <form onSubmit={onSubmit} className="space-y-4">
       <label className="block space-y-1 text-sm font-medium text-gray-700">
         <span>{t('pos.registerName')}</span>
-        <input required maxLength={64} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className="w-full rounded-lg border border-gray-300 px-3 py-2" />
+        <input required maxLength={64} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className="w-full rounded-lg border border-[#D5DFE6] px-3 py-2" />
       </label>
       <label className="block space-y-1 text-sm font-medium text-gray-700">
         <span>{t('pos.registerCode')}</span>
-        <input required maxLength={48} pattern="[A-Za-z0-9_-]+" value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value.toUpperCase() })} className="w-full rounded-lg border border-gray-300 px-3 py-2 font-mono" />
+        <input required maxLength={48} pattern="[A-Za-z0-9_-]+" value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value.toUpperCase() })} className="w-full rounded-lg border border-[#D5DFE6] px-3 py-2 font-mono" />
       </label>
       <label className="block space-y-1 text-sm font-medium text-gray-700">
         <span>{t('pos.registerBranch')}</span>
-        <select required value={form.branch_id} onChange={(event) => setForm({ ...form, branch_id: event.target.value, preferred_location_id: '' })} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2">
+        <select required value={form.branch_id} onChange={(event) => setForm({ ...form, branch_id: event.target.value, preferred_location_id: '' })} className="w-full rounded-lg border border-[#D5DFE6] bg-white px-3 py-2">
           <option value="">{t('pos.selectBranch')}</option>
           {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
         </select>
       </label>
       <label className="block space-y-1 text-sm font-medium text-gray-700">
         <span>{t('pos.registerLocation')}</span>
-        <select value={form.preferred_location_id} onChange={(event) => setForm({ ...form, preferred_location_id: event.target.value })} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2">
+        <select value={form.preferred_location_id} onChange={(event) => setForm({ ...form, preferred_location_id: event.target.value })} className="w-full rounded-lg border border-[#D5DFE6] bg-white px-3 py-2">
           <option value="">{t('pos.noDefaultLocation')}</option>
           {visibleLocations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
         </select>
       </label>
       <label className="block space-y-1 text-sm font-medium text-gray-700">
         <span>{t('pos.defaultCashAccount')}</span>
-        <select value={form.default_cash_account_id} onChange={(event) => setForm({ ...form, default_cash_account_id: event.target.value })} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2">
+        <select value={form.default_cash_account_id} onChange={(event) => setForm({ ...form, default_cash_account_id: event.target.value })} className="w-full rounded-lg border border-[#D5DFE6] bg-white px-3 py-2">
           <option value="">{t('pos.noDefaultCashAccount')}</option>
           {accounts.map((account) => <option key={account.id} value={account.id}>{account.code ?? ''} · {account.name}</option>)}
         </select>
@@ -296,7 +296,7 @@ function RegisterEditor({
         {t('pos.activeRegister')}
       </label>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-      <footer className="flex justify-end gap-2 border-t border-gray-100 pt-4">
+      <footer className="flex justify-end gap-2 border-t border-[#E1E8ED] pt-4">
         <Button type="button" variant="secondary" onClick={onCancel}>{t('common.cancel')}</Button>
         <Button type="submit" disabled={saving || branches.length === 0}>{saving ? t('pos.savingRegister') : t('common.save')}</Button>
       </footer>
