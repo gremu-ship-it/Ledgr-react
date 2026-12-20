@@ -40,13 +40,55 @@ const budget = {
   period_start: '2026-01-01', period_end: '2026-12-31', status: 'active', is_active: true,
   created_at: '2026-01-01T00:00:00.000Z', created_by: 'user-1', updated_at: '2026-01-01T00:00:00.000Z', notes: null,
 };
-const budgetLine = (accountId: string, accountType: 'income' | 'expense', amount: number) => ({
-  id: `line-${accountId}`, business_id: 'biz-1', budget_id: 'budget-1', account_id: accountId,
+interface BudgetLineDimensions {
+  id?: string;
+  branchId?: string | null;
+  departmentId?: string | null;
+}
+
+const budgetLine = (
+  accountId: string,
+  accountType: 'income' | 'expense',
+  amount: number,
+  dimensions: BudgetLineDimensions = {},
+) => ({
+  id: dimensions.id ?? `line-${accountId}`, business_id: 'biz-1', budget_id: 'budget-1', account_id: accountId,
   annual_total: amount * 12, m01_amount: amount, m02_amount: amount, m03_amount: amount, m04_amount: amount,
   m05_amount: amount, m06_amount: amount, m07_amount: amount, m08_amount: amount,
   m09_amount: amount, m10_amount: amount, m11_amount: amount, m12_amount: amount,
-  branch_id: null, department_id: null, created_at: '2026-01-01T00:00:00.000Z', notes: null,
+  branch_id: dimensions.branchId ?? null, department_id: dimensions.departmentId ?? null,
+  created_at: '2026-01-01T00:00:00.000Z', notes: null,
   accounts: { id: accountId, code: accountType === 'income' ? '4000' : '5000', name: accountType, account_type: accountType },
+});
+
+interface JournalActualDimensions {
+  branchId?: string | null;
+  departmentId?: string | null;
+  headerBranchId?: string | null;
+  headerDepartmentId?: string | null;
+  status?: string;
+  reversalOf?: string | null;
+}
+
+const journalActual = (
+  accountId: string,
+  isDebit: boolean,
+  amountBase: number,
+  dimensions: JournalActualDimensions = {},
+) => ({
+  account_id: accountId,
+  is_debit: isDebit,
+  amount_base: amountBase,
+  branch_id: dimensions.branchId ?? null,
+  department_id: dimensions.departmentId ?? null,
+  journal_entries: {
+    entry_date: '2026-01-15',
+    status: dimensions.status ?? 'posted',
+    business_id: 'biz-1',
+    reversal_of: dimensions.reversalOf ?? null,
+    branch_id: dimensions.headerBranchId ?? null,
+    department_id: dimensions.headerDepartmentId ?? null,
+  },
 });
 
 describe('BudgetRepository', () => {
@@ -186,17 +228,20 @@ describe('BudgetRepository', () => {
     expect(savedMonthlyTotal).toBe(1200);
   });
 
-  it('computes income and expense actuals with correct normal-balance signs and excludes reversals in the query', async () => {
+  it('computes normal-balance signs and excludes both sides of journal reversals', async () => {
     const lines = [budgetLine('income-1', 'income', 100), budgetLine('expense-1', 'expense', 50)];
+    const journalLines = [
+      journalActual('income-1', false, 250),
+      journalActual('income-1', true, 50),
+      journalActual('expense-1', true, 60),
+      journalActual('expense-1', false, 10),
+      journalActual('income-1', true, 1000, { status: 'reversed' }),
+      journalActual('income-1', false, 1000, { reversalOf: 'original-entry' }),
+    ].filter((line) => line.journal_entries.status === 'posted' && line.journal_entries.reversal_of === null);
     const { client, calls } = createClient((table) => {
       if (table === 'budgets') return { data: budget };
       if (table === 'budget_lines') return { data: lines };
-      if (table === 'journal_lines') return { data: [
-        { account_id: 'income-1', is_debit: false, amount_base: 250 },
-        { account_id: 'income-1', is_debit: true, amount_base: 50 },
-        { account_id: 'expense-1', is_debit: true, amount_base: 60 },
-        { account_id: 'expense-1', is_debit: false, amount_base: 10 },
-      ] };
+      if (table === 'journal_lines') return { data: journalLines };
       return { data: [] };
     });
     const repo = new BudgetRepository(client);
@@ -210,14 +255,93 @@ describe('BudgetRepository', () => {
     expect(calls).toContainEqual(['journal_lines', 'is', 'journal_entries.reversal_of', null]);
   });
 
+  it('allocates same-account actuals once to the most-specific matching branch/department line', async () => {
+    const accountId = 'expense-dimensions';
+    const lines = [
+      budgetLine(accountId, 'expense', 100, { id: 'line-branch-a-department-x', branchId: 'branch-a', departmentId: 'department-x' }),
+      budgetLine(accountId, 'expense', 200, { id: 'line-branch-a', branchId: 'branch-a' }),
+      budgetLine(accountId, 'expense', 300, { id: 'line-department-x', departmentId: 'department-x' }),
+      budgetLine(accountId, 'expense', 400, { id: 'line-business-wide' }),
+    ];
+    const journalLines = [
+      // A line with no own dimensions inherits both dimensions from its entry header.
+      journalActual(accountId, true, 10, { headerBranchId: 'branch-a', headerDepartmentId: 'department-x' }),
+      // Explicit line values take precedence over conflicting entry-header values.
+      journalActual(accountId, true, 20, {
+        branchId: 'branch-a', departmentId: 'department-y',
+        headerBranchId: 'branch-b', headerDepartmentId: 'department-x',
+      }),
+      journalActual(accountId, true, 30, { branchId: 'branch-b', departmentId: 'department-x' }),
+      journalActual(accountId, true, 40, { branchId: 'branch-b', departmentId: 'department-y' }),
+    ];
+    const { client, calls } = createClient((table) => {
+      if (table === 'budgets') return { data: budget };
+      if (table === 'budget_lines') return { data: lines };
+      if (table === 'journal_lines') return { data: journalLines };
+      return { data: [] };
+    });
+
+    const rows = await new BudgetRepository(client).getBudgetVsActual('biz-1', 'budget-1', '2026-01-01', '2026-01-31');
+    expect(Object.fromEntries(rows.map((row) => [row.budgetLineId, row.actual]))).toEqual({
+      'line-branch-a-department-x': 10,
+      'line-branch-a': 20,
+      'line-department-x': 30,
+      'line-business-wide': 40,
+    });
+    expect(rows.reduce((sum, row) => sum + row.actual, 0)).toBe(100);
+    const journalSelect = calls.find(([table, method]) => table === 'journal_lines' && method === 'select')?.[2] as string;
+    expect(journalSelect).toContain('branch_id, department_id, journal_entries!inner(entry_date, status, business_id, reversal_of, branch_id, department_id)');
+  });
+
+  it('gives branch-only lines precedence over department-only lines when both match', async () => {
+    const accountId = 'expense-partial-precedence';
+    const lines = [
+      budgetLine(accountId, 'expense', 100, { id: 'line-branch-a', branchId: 'branch-a' }),
+      budgetLine(accountId, 'expense', 200, { id: 'line-department-x', departmentId: 'department-x' }),
+      budgetLine(accountId, 'expense', 300, { id: 'line-business-wide' }),
+    ];
+    const { client } = createClient((table) => {
+      if (table === 'budgets') return { data: budget };
+      if (table === 'budget_lines') return { data: lines };
+      if (table === 'journal_lines') return { data: [
+        journalActual(accountId, true, 25, { branchId: 'branch-a', departmentId: 'department-x' }),
+      ] };
+      return { data: [] };
+    });
+
+    const rows = await new BudgetRepository(client).getBudgetVsActual('biz-1', 'budget-1', '2026-01-01', '2026-01-31');
+    expect(Object.fromEntries(rows.map((row) => [row.budgetLineId, row.actual]))).toEqual({
+      'line-branch-a': 25,
+      'line-department-x': 0,
+      'line-business-wide': 0,
+    });
+  });
+
+  it('fails closed when equally specific budget lines both match an actual', async () => {
+    const accountId = 'expense-duplicate-scope';
+    const lines = [
+      budgetLine(accountId, 'expense', 100, { id: 'line-branch-a-first', branchId: 'branch-a' }),
+      budgetLine(accountId, 'expense', 200, { id: 'line-branch-a-second', branchId: 'branch-a' }),
+    ];
+    const { client } = createClient((table) => {
+      if (table === 'budgets') return { data: budget };
+      if (table === 'budget_lines') return { data: lines };
+      if (table === 'journal_lines') return { data: [journalActual(accountId, true, 25, { branchId: 'branch-a' })] };
+      return { data: [] };
+    });
+
+    await expect(new BudgetRepository(client).getBudgetVsActual('biz-1', 'budget-1', '2026-01-01', '2026-01-31'))
+      .rejects.toThrow('Budget actual allocation is ambiguous');
+  });
+
   it('rolls up income, expenses, and net variance', async () => {
     const lines = [budgetLine('income-1', 'income', 100), budgetLine('expense-1', 'expense', 50)];
     const { client } = createClient((table) => {
       if (table === 'budgets') return { data: budget };
       if (table === 'budget_lines') return { data: lines };
       if (table === 'journal_lines') return { data: [
-        { account_id: 'income-1', is_debit: false, amount_base: 250 },
-        { account_id: 'expense-1', is_debit: true, amount_base: 70 },
+        journalActual('income-1', false, 250),
+        journalActual('expense-1', true, 70),
       ] };
       return { data: [] };
     });

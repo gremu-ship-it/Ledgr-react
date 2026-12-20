@@ -67,6 +67,7 @@ export interface BudgetWithLines extends BudgetRow {
 }
 
 export interface BudgetVsActualRow {
+  budgetLineId: string;
   accountId: string;
   accountCode: string;
   accountName: string;
@@ -93,6 +94,9 @@ interface JournalLineActual {
   account_id: string;
   is_debit: boolean;
   amount_base: number;
+  branch_id: string | null;
+  department_id: string | null;
+  journal_entries: Pick<Row<'journal_entries'>, 'branch_id' | 'department_id'>;
 }
 
 function validDate(value: string): boolean {
@@ -156,6 +160,23 @@ function budgetAmountForPeriod(line: BudgetLineRow, budget: BudgetRow, from: str
 
 function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+/** NULL dimensions are wildcards; branch-only intentionally outranks department-only. */
+function budgetLineScopePrecedence(line: Pick<BudgetLineRow, 'branch_id' | 'department_id'>): number {
+  if (line.branch_id !== null && line.department_id !== null) return 4;
+  if (line.branch_id !== null) return 3;
+  if (line.department_id !== null) return 2;
+  return 1;
+}
+
+function budgetLineMatchesDimensions(
+  line: Pick<BudgetLineRow, 'branch_id' | 'department_id'>,
+  branchId: string | null,
+  departmentId: string | null,
+): boolean {
+  return (line.branch_id === null || line.branch_id === branchId)
+    && (line.department_id === null || line.department_id === departmentId);
 }
 
 /** Tenant-scoped budget management and reversed-entry-safe budget variance reporting. */
@@ -387,12 +408,18 @@ export class BudgetRepository {
       const { accounts, ...rest } = line as unknown as BudgetLineRow & { accounts: BudgetLineWithAccount['account'] };
       return { ...rest, account: accounts };
     }).filter((line) => line.account.account_type === 'income' || line.account.account_type === 'expense');
-    const accountIds = lines.map((line) => line.account_id);
+    const accountIds = [...new Set(lines.map((line) => line.account_id))];
+    const linesByAccount = new Map<string, typeof lines>();
+    for (const line of lines) {
+      const accountLines = linesByAccount.get(line.account_id) ?? [];
+      accountLines.push(line);
+      linesByAccount.set(line.account_id, accountLines);
+    }
     const actuals = new Map<string, number>();
     if (accountIds.length) {
       const { data, error } = await this.client
         .from('journal_lines')
-        .select('account_id, is_debit, amount_base, journal_entries!inner(entry_date, status, business_id, reversal_of)')
+        .select('account_id, is_debit, amount_base, branch_id, department_id, journal_entries!inner(entry_date, status, business_id, reversal_of, branch_id, department_id)')
         .eq('business_id', businessId)
         .eq('journal_entries.business_id', businessId)
         .eq('journal_entries.status', 'posted')
@@ -403,17 +430,36 @@ export class BudgetRepository {
         .lte('journal_entries.entry_date', periodEnd);
       if (error) throw toRepositoryError('journal_lines', error);
       for (const line of (data ?? []) as unknown as JournalLineActual[]) {
+        // Prefer line-level attribution; inherit each missing dimension from the entry header.
+        const branchId = line.branch_id ?? line.journal_entries.branch_id;
+        const departmentId = line.department_id ?? line.journal_entries.department_id;
+        const matchingLines = (linesByAccount.get(line.account_id) ?? [])
+          .filter((budgetLine) => budgetLineMatchesDimensions(budgetLine, branchId, departmentId));
+        if (matchingLines.length === 0) continue;
+
+        const mostSpecificPrecedence = Math.max(...matchingLines.map(budgetLineScopePrecedence));
+        const mostSpecificLines = matchingLines.filter(
+          (budgetLine) => budgetLineScopePrecedence(budgetLine) === mostSpecificPrecedence,
+        );
+        if (mostSpecificLines.length !== 1) {
+          throw new Error(
+            'Budget actual allocation is ambiguous: multiple budget lines share the same most-specific account and dimensions.',
+          );
+        }
+
         const amount = Number(line.amount_base) * (line.is_debit ? 1 : -1);
-        actuals.set(line.account_id, (actuals.get(line.account_id) ?? 0) + amount);
+        const targetLineId = mostSpecificLines[0].id;
+        actuals.set(targetLineId, (actuals.get(targetLineId) ?? 0) + amount);
       }
     }
     return lines.map((line) => {
       const accountType = line.account.account_type as BudgetAccountType;
-      const rawActual = actuals.get(line.account_id) ?? 0;
+      const rawActual = actuals.get(line.id) ?? 0;
       const actual = roundMoney(accountType === 'income' ? -rawActual : rawActual);
       const budgeted = roundMoney(budgetAmountForPeriod(line, budget, periodStart, periodEnd));
       const variance = roundMoney(actual - budgeted);
       return {
+        budgetLineId: line.id,
         accountId: line.account_id,
         accountCode: line.account.code,
         accountName: line.account.name,
@@ -423,7 +469,7 @@ export class BudgetRepository {
         variance,
         variancePercent: budgeted === 0 ? null : roundMoney((variance / budgeted) * 100),
       };
-    }).sort((a, b) => a.accountCode.localeCompare(b.accountCode));
+    }).sort((a, b) => a.accountCode.localeCompare(b.accountCode) || a.budgetLineId.localeCompare(b.budgetLineId));
   }
 
   async getVarianceSummary(

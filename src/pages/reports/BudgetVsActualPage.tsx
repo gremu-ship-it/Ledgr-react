@@ -218,7 +218,7 @@ export function BudgetVsActualPage() {
       <tbody key={type}>
         <tr className="bg-gray-50"><th colSpan={6} className="px-4 py-3 text-left font-semibold text-gray-800">{t(type === 'income' ? 'budgets.income' : 'budgets.expenses')}</th></tr>
         {groupRows.map((row) => (
-          <tr key={row.accountId} className="border-t border-gray-100">
+          <tr key={row.budgetLineId} className="border-t border-gray-100">
             <td className="px-4 py-3 text-gray-600">{row.accountCode}</td><td className="px-4 py-3">{row.accountName}</td>
             <td className="px-4 py-3 text-right tabular-nums">{formatMoney(row.budgeted, i18n.language, currency)}</td><td className="px-4 py-3 text-right tabular-nums">{formatMoney(row.actual, i18n.language, currency)}</td>
             <td aria-label={t(favorable(row) ? 'budgets.favorable' : 'budgets.unfavorable')} className={`px-4 py-3 text-right font-medium tabular-nums ${favorable(row) ? 'text-green-700' : 'text-red-700'}`}>{formatMoney(row.variance, i18n.language, currency)}</td>
