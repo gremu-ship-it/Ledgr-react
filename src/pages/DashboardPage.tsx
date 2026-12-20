@@ -83,7 +83,7 @@ function KpiCard({ label, value, to, valueTitle, sub, metadata, trendUp = true, 
       
     >
       <p className={`mb-2 text-xs font-bold uppercase tracking-wider ${featured ? 'text-brand-700' : 'text-gray-500'}`}>{label}</p>
-      <p className={`mb-1 whitespace-nowrap font-extrabold leading-tight tabular-nums tracking-tight ${featured ? 'text-brand-900' : 'text-gray-900'}`} style={{ fontSize: featured ? 'clamp(0.9rem, 1.45vw, 1.35rem)' : 'clamp(0.82rem, 1.25vw, 1.15rem)' }}>
+      <p className={`mb-1 whitespace-normal break-words [overflow-wrap:anywhere] font-extrabold leading-tight tabular-nums tracking-tight ${featured ? 'text-brand-900' : 'text-gray-900'}`} style={{ fontSize: featured ? 'clamp(0.9rem, 1.45vw, 1.35rem)' : 'clamp(0.82rem, 1.25vw, 1.15rem)' }}>
         {value}
       </p>
       <p className={`mb-2 text-[10px] font-medium ${featured ? 'text-brand-700' : 'text-gray-500'}`}>{metadata}</p>
@@ -268,7 +268,7 @@ export function GenericDashboard() {
           actions={<DashboardFreshnessToolbar businessId={businessId} />}
         />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
         <KpiCard
           label={t('dashboard.netProfit')}
           to="/reports/profit-loss"
