@@ -133,11 +133,12 @@ server refusal; direct RLS denials remain `42501`.
 
 ### B-15 follow-up — leave refusal display
 
-**Status:** proposed · **Follows:** B-15 / PR #465.
+**Status:** implemented · pending review/merge · **Follows:** B-15 / PR #465.
 
-Leave-request and leave-accrual screens still show generic translated errors
-instead of the server's `P0001` refusal text. Provide safe, actionable refusal
-display on those screens separately; PR #465 changes the command gates only.
+Leave-request submissions and decisions, and leave accrual, now show safe
+operator refusal text through `operatorMessage`; unexpected errors retain a
+translated fallback with a quotable reference. Regression tests cover both
+screens, validation copy, and masking of unexpected database details.
 
 ## B-14 — Per-period / multi-run view on the cost-centre payroll report
 
