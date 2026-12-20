@@ -1235,3 +1235,34 @@ html.dark #main-content [role="dialog"] :is(.bg-white, .bg-gray-50, .bg-gray-100
     border: 1px solid CanvasText;
   }
 }
+
+
+html.dark .ledgr-app-shell,
+html.dark .ledgr-workspace {
+  background-color: #0F172A;
+}
+html.dark .ledgr-header {
+  color: #E2E8F0;
+  background-color: #172435;
+  border-color: #344658;
+}
+html.dark .ledgr-header :is(.text-gray-900, .text-gray-800, .text-gray-700) {
+  color: #E2E8F0;
+}
+html.dark .ledgr-header :is(.text-gray-600, .text-gray-500) {
+  color: #A8B7C5;
+}
+html.dark .ledgr-header :is(button, a):hover {
+  background-color: #26394B;
+}
+html.dark .ledgr-app-shell [role="dialog"] {
+  color: #E2E8F0;
+  background-color: #172435;
+  border-color: #344658;
+}
+html.dark .ledgr-app-shell [role="dialog"] :is(.text-gray-900, .text-gray-800, .text-gray-700) {
+  color: #E2E8F0;
+}
+html.dark .ledgr-app-shell [role="dialog"] :is(.text-gray-600, .text-gray-500) {
+  color: #A8B7C5;
+}
