@@ -23,10 +23,8 @@ function reversalUnavailable(error: unknown): boolean {
 }
 
 function isEmployerContribution(component: Row): boolean {
-  const payComponent = asRow(component.pay_component);
-  const code = text(payComponent.code).trim().toUpperCase();
-  const name = text(payComponent.name);
-  return code.endsWith('_ER') || /\bemployer\b/i.test(name);
+  // calculate_pay_run special-cases this exact code before component_type; do not infer from names or suffixes.
+  return text(asRow(component.pay_component).code) === 'PENSION_ER';
 }
 
 export function PayRunDetailPage() {

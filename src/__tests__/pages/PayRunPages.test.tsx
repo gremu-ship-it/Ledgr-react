@@ -249,17 +249,20 @@ describe('pay-run pages', () => {
     await waitFor(() => expect(mocks.calculatePayRun).toHaveBeenCalledTimes(1));
   });
 
-  it('keeps PENSION_ER out of employee earnings and prints it as an employer contribution', async () => {
+  it('uses the exact PENSION_ER calculation exception and keeps similarly named employee deductions in deductions', async () => {
     const approvedRun = {
       ...run,
       status: 'approved',
       lines: [{
         ...run.lines[0],
+        total_deductions: 55000,
+        net_pay: 445000,
         pension_employee: 10000,
         components: [
           ...run.lines[0].components,
           { id: 'pension-ee', amount: 10000, is_earning: false, pay_component: { code: 'PENSION_EE', name: 'Employee pension' } },
           { id: 'pension-er', amount: 20000, is_earning: true, pay_component: { code: 'PENSION_ER', name: 'Employer pension' } },
+          { id: 'loan-er', amount: 5000, is_earning: false, pay_component: { code: 'LOAN_ER', name: 'Employer loan repayment' } },
         ],
       }],
     };
@@ -282,15 +285,23 @@ describe('pay-run pages', () => {
       'payroll.otherDeductions', 'payroll.totalDeductions', 'payroll.netPay',
     ]) expect(printable).toContain(content);
 
-    const earnings = Array.from(printRoot?.querySelectorAll('.payslip-component-section') ?? [])
-      .find((section) => section.querySelector('h2')?.textContent === 'payroll.earnings');
+    const componentSections = Array.from(printRoot?.querySelectorAll('.payslip-component-section') ?? []);
+    const earnings = componentSections.find((section) => section.querySelector('h2')?.textContent === 'payroll.earnings');
+    const deductions = componentSections.find((section) => section.querySelector('h2')?.textContent === 'payroll.deductions');
     const employerContributions = printRoot?.querySelector('.payslip-employer-contributions');
     expect(earnings?.textContent).toContain('Basic salary');
     expect(earnings?.textContent).not.toContain('Employer pension');
+    expect(earnings?.textContent).not.toContain('Employer loan repayment');
+    expect(deductions?.textContent).toContain('Employer loan repayment');
+    expect(deductions?.textContent).not.toContain('Employer pension');
     expect(employerContributions?.textContent).toContain('Employer Contributions — not included in gross/net pay');
     expect(employerContributions?.textContent).toContain('Employer pension');
+    expect(employerContributions?.textContent).not.toContain('Employer loan repayment');
+    const totalDeductions = Array.from(printRoot?.querySelectorAll('.payslip-total-row') ?? [])
+      .find((row) => row.querySelector('dt')?.textContent === 'payroll.totalDeductions');
     expect(printRoot?.querySelector('.payslip-gross-pay')?.textContent).toContain('500,000.00');
-    expect(printRoot?.querySelector('.payslip-net-pay')?.textContent).toContain('450,000.00');
+    expect(totalDeductions?.textContent).toContain('55,000.00');
+    expect(printRoot?.querySelector('.payslip-net-pay')?.textContent).toContain('445,000.00');
   });
 
   it('prints payslips for a posted pay run', async () => {
