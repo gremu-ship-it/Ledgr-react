@@ -16,7 +16,7 @@ export function RevenueBreakdownPage() {
 
   return (
     <main className="report-container mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
-      <PageHeader title={{title}} description={{t('reports.revenueBreakdown.description')}} />
+      <PageHeader title={title} description={t('reports.revenueBreakdown.description')} />
 
       <section
         aria-label={t('reports.shared.filters')}
