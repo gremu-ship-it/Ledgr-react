@@ -12,6 +12,7 @@ import { useOrganisationCapabilityVisibility } from '@/hooks/useCapability';
 import { sitesVocabularyReplacesBranches } from '@/components/layout/navConfig';
 import { repos } from '@/lib/repositories';
 import type { Row } from '@/dal/types/database';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -195,22 +196,20 @@ export function BranchesPage() {
 
   return (
     <div>
-      {/* Header */}
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">{t('pages.branches.title')}</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            {t('pages.branches.description')}
-          </p>
-        </div>
-        <button
-          onClick={() => setModalOpen(true)}
-          className="flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600"
-        >
-          <Plus size={16} />
-          {t('pages.branches.create')}
-        </button>
-      </div>
+      <PageHeader
+        className="mb-6"
+        title={t('pages.branches.title')}
+        description={t('pages.branches.description')}
+        actions={
+          <button
+            onClick={() => setModalOpen(true)}
+            className="flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600"
+          >
+            <Plus size={16} />
+            {t('pages.branches.create')}
+          </button>
+        }
+      />
 
       {createMutation.isError && (
         <div className="mb-4 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
