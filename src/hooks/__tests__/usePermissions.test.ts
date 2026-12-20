@@ -88,6 +88,13 @@ describe('Role-Based Access Control (RBAC)', () => {
       expect(isPathAllowedForRole('payroll_manager', '/dashboard')).toBe(true);
       expect(isPathAllowedForRole('payroll_manager', '/reports')).toBe(false);
       expect(isPathAllowedForRole('payroll_manager', '/reports/trial-balance')).toBe(false);
+      for (const path of ['/reports/budgets', '/reports/budgets/new', '/reports/budgets/budget-1']) {
+        expect(isPathAllowedForRole('payroll_manager', path), `payroll_manager -> ${path}`).toBe(false);
+        expect(isPathAllowedForRole('payroll_manager', path, 'medical_director'), `payroll_manager/medical_director -> ${path}`).toBe(false);
+      }
+      for (const role of ['owner', 'admin', 'accountant', 'auditor', 'board_member']) {
+        expect(isPathAllowedForRole(role, '/reports/budgets'), `${role} -> /reports/budgets`).toBe(true);
+      }
       expect(isPathAllowedForRole('payroll_manager', '/products')).toBe(false);
       expect(isPathAllowedForRole('payroll_manager', '/accounts')).toBe(false);
     });

@@ -584,11 +584,14 @@ export function isPathAllowedForRole(
   const isPayrollRoute = path === '/payroll' || path.startsWith('/payroll/');
   const isHealthcareRoute = path === '/healthcare' || path.startsWith('/healthcare/');
   const isCashDepositsPath = path === '/cash-deposits' || path.startsWith('/cash-deposits/');
+  const isBudgetPath = path === '/reports/budgets' || path.startsWith('/reports/budgets/');
   const isBankReconciliationPath = path === '/bank-reconciliation/accounts'
     || path === '/bank-reconciliation/reconcile'
     || path === '/bank-reconciliation/statements'
     || path.startsWith('/bank-reconciliation/statements/')
     || path.startsWith('/bank-reconciliation/reconcile/');
+
+  if (role === 'payroll_manager' && isBudgetPath) return false;
 
   // When a granular clinical_role is assigned to non-owner/non-admin staff,
   // isolate access to their assigned healthcare stations + workspace home + support.

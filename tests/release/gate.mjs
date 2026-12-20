@@ -7,6 +7,7 @@ export function evidenceExit(outcomes) {
 }
 export const suites = {
   'approval-workflows.test.ts': 'approval-workflows.json',
+  'budget-rls.test.ts': 'budget-rls.json',
   'business-operating-model-audit.test.ts': 'business-operating-model-audit.json',
   'construction-projects.test.ts': 'construction-projects.json',
   'construction-project-audit-ownership.test.ts': 'construction-project-audit-ownership.json',
