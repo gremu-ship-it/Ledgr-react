@@ -23,6 +23,7 @@
  */
 
 import * as Sentry from '@sentry/react';
+import { getDiagnosticCode, sanitizeLogContext, sanitizeLogError, sanitizeLogText } from './logSanitizer';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -150,23 +151,23 @@ function reportToSentry(entry: LogEntry): void {
     module: entry.context.module,
     operation: entry.context.operation,
   };
+  const errorCode = getDiagnosticCode(entry.error) ?? getDiagnosticCode(entry.context);
+  const tags = {
+    module: entry.context.module ?? 'unknown',
+    operation: entry.context.operation ?? 'unknown',
+    ...(errorCode ? { error_code: errorCode } : {}),
+  };
 
   if (entry.error) {
     Sentry.captureException(entry.error, {
       level: entry.level === 'fatal' ? 'fatal' : 'error',
-      tags: {
-        module: entry.context.module ?? 'unknown',
-        operation: entry.context.operation ?? 'unknown',
-      },
+      tags,
       extra: sentryContext,
     });
   } else {
     Sentry.captureMessage(entry.message, {
       level: entry.level === 'fatal' ? 'fatal' : 'error',
-      tags: {
-        module: entry.context.module ?? 'unknown',
-        operation: entry.context.operation ?? 'unknown',
-      },
+      tags,
       extra: sentryContext,
     });
   }
@@ -179,10 +180,10 @@ function log(level: LogLevel, message: string, context: LogContext, error?: Erro
 
   const entry: LogEntry = {
     level,
-    message,
+    message: sanitizeLogText(message),
     timestamp: new Date().toISOString(),
-    context,
-    error,
+    context: sanitizeLogContext(context) as LogContext,
+    error: error ? sanitizeLogError(error) : undefined,
   };
 
   emitToConsole(entry);

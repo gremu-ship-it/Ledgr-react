@@ -14,6 +14,7 @@ import { registerLedgrServiceWorker } from '@/offline/registerServiceWorker';
 import { registerServiceWorker } from './registerServiceWorker';
 import { isDemoMode } from '@/lib/demo/mode';
 import { loadDemoClient } from '@/lib/demo/loader';
+import { sanitizeSentryEvent } from '@/lib/logSanitizer';
 
 // Automatically recover once if Vite encounters a module preload failure
 // (e.g. after a deployment invalidates old chunk filenames).
@@ -46,11 +47,9 @@ if (SENTRY_DSN) {
     release: import.meta.env.VITE_APP_VERSION,
     tracesSampleRate: 0.1,
     sendDefaultPii: false,
-    beforeSend(event) {
-      // Defence-in-depth: never let cookies/extra free-text leave the client.
-      if (event.request?.cookies) delete event.request.cookies;
-      if (event.extra) event.extra = {};
-      return event;
+    beforeSend(event, hint) {
+      // Defense-in-depth for every Sentry source, including direct exception captures.
+      return sanitizeSentryEvent(event, hint.originalException);
     },
   });
 
