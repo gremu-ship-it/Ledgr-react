@@ -64,6 +64,7 @@ export function Button({
       )}
       disabled={isDisabled}
       aria-disabled={isDisabled}
+      aria-busy={isLoading || undefined}
       {...props}
     >
       {locked && <Lock className="h-3.5 w-3.5" />}
