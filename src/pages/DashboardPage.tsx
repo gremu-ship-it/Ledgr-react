@@ -70,21 +70,21 @@ function KpiCard({ label, value, to, valueTitle, sub, metadata, trendUp = true, 
 
   const full = valueTitle ?? value;
   const className = featured
-    ? 'group relative block w-full overflow-hidden rounded-xl p-5 text-left transition-all hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]'
-    : 'group block w-full rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]';
+    ? 'group relative block w-full overflow-hidden rounded-lg border border-brand-200 border-l-4 border-l-brand-600 bg-[#F7FBFE] p-5 text-left shadow-sm transition-all hover:border-brand-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]'
+    : 'group block w-full rounded-lg border border-[#DCE5EB] bg-white p-5 text-left shadow-sm transition-all hover:border-brand-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]';
 
   return (
     <Link
       to={to}
       title={full}
       className={className}
-      style={featured ? { background: 'var(--color-brand-700)' } : undefined}
+      
     >
-      <p className={`mb-2 text-xs font-bold uppercase tracking-wider ${featured ? 'text-white/70' : 'text-gray-400'}`}>{label}</p>
-      <p className={`mb-1 truncate font-extrabold leading-tight ${featured ? 'text-white' : 'text-gray-900'}`} style={{ fontSize: featured ? 'clamp(1.25rem, 2.5vw, 1.6rem)' : 'clamp(1.1rem, 2vw, 1.35rem)' }}>
+      <p className={`mb-2 text-xs font-bold uppercase tracking-wider ${featured ? 'text-brand-700' : 'text-gray-500'}`}>{label}</p>
+      <p className={`mb-1 truncate font-extrabold leading-tight ${featured ? 'text-brand-900' : 'text-gray-900'}`} style={{ fontSize: featured ? 'clamp(1.25rem, 2.5vw, 1.6rem)' : 'clamp(1.1rem, 2vw, 1.35rem)' }}>
         {value}
       </p>
-      <p className={`mb-2 text-[10px] font-medium ${featured ? 'text-white/75' : 'text-gray-500'}`}>{metadata}</p>
+      <p className={`mb-2 text-[10px] font-medium ${featured ? 'text-brand-700' : 'text-gray-500'}`}>{metadata}</p>
       {featured ? (
         <div className="flex items-center gap-2">
           <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${trendUp ? 'bg-white/20 text-white' : 'bg-red-400/30 text-white'}`}>
@@ -256,7 +256,7 @@ export function GenericDashboard() {
   if (isMobile) return <MobileDashboard />;
 
   return (
-    <div className="space-y-6">
+    <div className="ledgr-dashboard space-y-6">
       <TaxReminderModal />
 
       <section aria-label={t('dashboard.financialOverview')} className="space-y-6">
@@ -333,7 +333,7 @@ export function GenericDashboard() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <SectionErrorBoundary sectionName={t('dashboard.incomeVsExpenses')}>
-          <div className="lg:col-span-2 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div className="ledgr-dashboard-panel lg:col-span-2 rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-gray-900">{t('dashboard.incomeVsExpenses')}</h2>
@@ -352,7 +352,7 @@ export function GenericDashboard() {
       </div>
 
       <SectionErrorBoundary sectionName={t('dashboard.recentTransactions')}>
-        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+        <div className="ledgr-dashboard-panel rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
           <div className="mb-4 flex items-center justify-between">
             <div>
               <h2 className="text-base font-bold text-gray-900">{t('dashboard.recentTransactions')}</h2>
@@ -370,7 +370,7 @@ export function GenericDashboard() {
       <DashboardVerticalModules />
 
       <section className="space-y-4" aria-label={t('dashboard.bottomSection')}>
-        <div className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="ledgr-dashboard-panel flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-base font-bold text-gray-900">{t('dashboard.quickActions')}</h2>
             <p className="text-xs text-gray-500">{t('dashboard.quickActionsDescription')}</p>
