@@ -87,9 +87,9 @@ function Field({
 }) {
   return (
     <div>
-      <label className="mb-1 block text-sm font-medium text-gray-700">{label}</label>
+      <label className="mb-1 block text-sm font-medium text-[#526B80]">{label}</label>
       {children}
-      {hint && <p className="mt-1 text-xs text-gray-600">{hint}</p>}
+      {hint && <p className="mt-1 text-xs text-[#778795]">{hint}</p>}
     </div>
   );
 }
@@ -114,7 +114,7 @@ function Input({
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       disabled={disabled}
-      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 disabled:bg-gray-50 disabled:text-gray-400"
+      className="w-full rounded-lg border border-[#D5DFE6] bg-white px-3 py-2 text-sm text-[#283746] focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:bg-[#F3F6F8] disabled:text-[#778795]"
     />
   );
 }
@@ -223,7 +223,7 @@ function AppearanceTab() {
 
         <div className="rounded-xl border border-gray-100 bg-gray-50 p-4">
           <h4 className="text-sm font-medium text-gray-800">Keyboard Shortcuts</h4>
-          <ul className="mt-2 space-y-1 text-xs text-gray-600">
+          <ul className="mt-2 space-y-1 text-xs text-[#778795]">
             <li><kbd className="rounded border bg-white px-1 py-0.5">⌘K</kbd> or <kbd className="rounded border bg-white px-1 py-0.5">Ctrl+K</kbd> — Open command palette</li>
             <li><kbd className="rounded border bg-white px-1 py-0.5">/</kbd> — Also opens command palette</li>
             <li><kbd className="rounded border bg-white px-1 py-0.5">Esc</kbd> — Close modals / menus</li>
@@ -608,7 +608,7 @@ function BusinessProfileTab({ business }: { business: Row<'businesses'> }) {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={logoUploading}
-                className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 disabled:opacity-60 transition-colors"
+                className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-[#526B80] shadow-sm hover:bg-gray-50 disabled:opacity-60 transition-colors"
               >
                 <Upload className="h-4 w-4" />
                 {logoUploading ? 'Uploading…' : logoUrl ? 'Change Logo' : 'Upload Logo'}
@@ -814,7 +814,7 @@ function FinancialSettingsTab({ business }: { business: Row<'businesses'> }) {
         <h3 className="mb-3 text-sm font-semibold text-gray-700">Document Numbering</h3>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="rounded-xl border border-gray-200 p-4">
-            <p className="mb-3 text-sm font-medium text-gray-700">Invoices</p>
+            <p className="mb-3 text-sm font-medium text-[#526B80]">Invoices</p>
             <div className="space-y-2">
               <Field label="Prefix">
                 <Input value={form.invoice_prefix} onChange={(v) => set('invoice_prefix', v)} placeholder="INV" />
@@ -825,7 +825,7 @@ function FinancialSettingsTab({ business }: { business: Row<'businesses'> }) {
             </div>
           </div>
           <div className="rounded-xl border border-gray-200 p-4">
-            <p className="mb-3 text-sm font-medium text-gray-700">Expenses</p>
+            <p className="mb-3 text-sm font-medium text-[#526B80]">Expenses</p>
             <div className="space-y-2">
               <Field label="Prefix">
                 <Input value={form.expense_prefix} onChange={(v) => set('expense_prefix', v)} placeholder="EXP" />
@@ -836,7 +836,7 @@ function FinancialSettingsTab({ business }: { business: Row<'businesses'> }) {
             </div>
           </div>
           <div className="rounded-xl border border-gray-200 p-4">
-            <p className="mb-3 text-sm font-medium text-gray-700">Payroll</p>
+            <p className="mb-3 text-sm font-medium text-[#526B80]">Payroll</p>
             <div className="space-y-2">
               <Field label="Prefix">
                 <Input value={form.payroll_prefix} onChange={(v) => set('payroll_prefix', v)} placeholder="PAY" />
@@ -1662,7 +1662,7 @@ export function TeamMembersTab({ businessId }: { businessId: string }) {
                       type="text"
                       readOnly
                       value={generatedLink}
-                      className="flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-600 select-all focus:outline-none"
+                      className="flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-[#778795] select-all focus:outline-none"
                     />
                     <button
                       onClick={handleCopy}
@@ -1801,7 +1801,7 @@ export function TeamMembersTab({ businessId }: { businessId: string }) {
                               <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-500">you</span>
                             )}
                           </p>
-                          <p className="truncate text-xs text-gray-600">{subText}{member.email && ` • ${member.user_id.slice(0, 8)}…`}</p>
+                          <p className="truncate text-xs text-[#778795]">{subText}{member.email && ` • ${member.user_id.slice(0, 8)}…`}</p>
                         </div>
                       </div>
                     </td>
@@ -2293,7 +2293,7 @@ export function SettingsPage() {
                     'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors text-left',
                     selectedTab === tab.value
                       ? 'bg-brand-50 text-brand-700'
-                      : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900',
+                      : 'text-[#526B80] hover:bg-[#F3F6F8] hover:text-[#283746]',
                   )}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
@@ -2318,7 +2318,7 @@ export function SettingsPage() {
 
         {/* Tab content */}
         <div className="flex-1 min-w-0">
-          <div className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
+          <div className="rounded-lg border border-[#E1E8ED] bg-white p-5 shadow-sm">
             {isLoading ? (
               <div className="space-y-4">
                 {[...Array(4)].map((_, i) => (
