@@ -652,7 +652,7 @@ export function HealthcarePlatformDashboard() {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="rounded-xl bg-gray-50 p-3">
                 <p className="text-[10px] font-bold uppercase text-gray-500">Usable Stock</p>
-                <p className="mt-1 truncate text-sm font-extrabold text-gray-900">
+                <p className="mt-1 whitespace-normal break-words text-sm font-extrabold leading-tight tabular-nums text-gray-900">
                   {canViewFinance ? format(data?.pharmacy.totalStockValue ?? 0) : `${data?.pharmacy.pendingPrescriptions ?? 0} Rx`}
                 </p>
               </div>
