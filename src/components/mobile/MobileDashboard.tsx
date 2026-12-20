@@ -32,7 +32,7 @@ import {
   getDashboardPeriod,
   refreshDashboardQueries,
 } from '@/hooks/useDashboardData';
-import { formatCurrency, formatCurrencyCompact, formatDateRange } from '@/lib/formatters';
+import { formatCurrency, formatCurrency, formatDateRange } from '@/lib/formatters';
 import { DashboardFreshnessToolbar } from '@/components/dashboard/DashboardFreshnessToolbar';
 import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { QuickExpenseMobile } from './QuickExpenseMobile';
