@@ -83,7 +83,7 @@ function KpiCard({ label, value, to, valueTitle, sub, metadata, trendUp = true, 
       
     >
       <p className={`mb-2 text-xs font-bold uppercase tracking-wider ${featured ? 'text-brand-700' : 'text-gray-500'}`}>{label}</p>
-      <p className={`mb-1 truncate font-extrabold leading-tight ${featured ? 'text-brand-900' : 'text-gray-900'}`} style={{ fontSize: featured ? 'clamp(1.25rem, 2.5vw, 1.6rem)' : 'clamp(1.1rem, 2vw, 1.35rem)' }}>
+      <p className={`mb-1 whitespace-nowrap font-extrabold leading-tight tabular-nums tracking-tight ${featured ? 'text-brand-900' : 'text-gray-900'}`} style={{ fontSize: featured ? 'clamp(0.9rem, 1.45vw, 1.35rem)' : 'clamp(0.82rem, 1.25vw, 1.15rem)' }}>
         {value}
       </p>
       <p className={`mb-2 text-[10px] font-medium ${featured ? 'text-brand-700' : 'text-gray-500'}`}>{metadata}</p>
@@ -319,7 +319,7 @@ export function GenericDashboard() {
         <KpiCard
           label={t('dashboard.vatAccrued')}
           to="/reports/vat-return"
-          value={formatCurrencyCompact(Math.abs(netVat), currencyCode, i18n.language)}
+          value={formatCurrency(Math.abs(netVat), currencyCode, i18n.language)}
           valueTitle={formatCurrency(Math.abs(netVat), currencyCode, i18n.language)}
           sub={t(netVat >= 0 ? 'dashboard.payableToMraForPeriod' : 'dashboard.refundableVatForPeriod', { period: formattedPeriodLabel })}
           metadata={periodMetadata}
