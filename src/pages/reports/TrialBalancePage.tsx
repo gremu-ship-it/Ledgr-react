@@ -140,7 +140,7 @@ export function TrialBalancePage() {
         </>}
       />
 
-      <section aria-label={t('reports.shared.filters')} className="report-filters mb-6 flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm lg:flex-row lg:items-end lg:justify-between">
+      <section aria-label={t('reports.shared.filters')} className="report-filters mb-6 flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm lg:flex-row lg:items-end lg:justify-between">
         <div className="flex flex-1 flex-col gap-4">
           <PeriodPicker value={period} onChange={setRange} />
           <BranchFilter businessId={businessId} value={branchId} onChange={setBranchId} />
