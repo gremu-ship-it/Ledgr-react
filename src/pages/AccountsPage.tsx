@@ -251,8 +251,8 @@ function AccountFormModal({ initial, accounts, businessId, onSave, onClose }: Ac
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+      <div className="w-full max-w-lg max-h-[min(90dvh,56rem)] overflow-y-auto rounded-xl bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-4 sm:px-6">
           <h2 className="text-base font-semibold text-gray-900">
             {isEdit ? 'Edit Account' : 'New Account'}
           </h2>
@@ -261,14 +261,14 @@ function AccountFormModal({ initial, accounts, businessId, onSave, onClose }: Ac
           </button>
         </div>
 
-        <div className="space-y-4 px-6 py-5">
+        <div className="space-y-4 px-4 py-4 sm:px-6 sm:py-5">
           {error && (
             <div className="flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
               <AlertCircle size={14} className="shrink-0" />{error}
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-gray-500">
                 Code <span className="text-red-400">*</span>
@@ -294,7 +294,7 @@ function AccountFormModal({ initial, accounts, businessId, onSave, onClose }: Ac
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-gray-500">Account Type *</label>
               <select
@@ -324,7 +324,7 @@ function AccountFormModal({ initial, accounts, businessId, onSave, onClose }: Ac
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-gray-500">Normal Balance</label>
               <select
