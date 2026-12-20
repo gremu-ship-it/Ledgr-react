@@ -5,6 +5,7 @@ import { ReportExportButtons } from '@/components/reports/ReportExportButtons';
 import { downloadFile, generateCSV, reportFilename } from '@/lib/reports/export';
 import { printElementRef } from '@/services/reportPrintService';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { BranchFilter } from '@/components/reports/BranchFilter';
 import { useAccessibleReportBranches } from '@/hooks/useAccessibleReportBranches';
 import { FinancialStatementRepository } from '@/dal/repositories/FinancialStatementRepository';
@@ -336,13 +337,15 @@ export function BalanceSheetPage() {
 
   return (
     <main className="report-container mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
-      <header className="report-header mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-gray-900">{t('reports.balanceSheet.title')}</h1>
-        <p className="mt-1 text-sm text-gray-600">{t('reports.balanceSheet.description')}</p>
-        <p className="subtitle mt-2 text-sm text-gray-500">
+      <PageHeader
+        title={{t('reports.balanceSheet.title')}}
+        description={<>
+          {{t('reports.balanceSheet.description')}}
+          <p className="mt-2 text-sm text-gray-500">{
           {t('reports.balanceSheet.subtitle', { date: formatDate(asOfDate, i18n.language), branch: branchLabel })}
-        </p>
-      </header>
+        }</p>
+        </>}
+      />
 
       <section aria-label={t('reports.shared.filters')} className="report-filters mb-6 flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
         <fieldset>
