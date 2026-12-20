@@ -455,7 +455,7 @@ export function HealthcarePlatformDashboard() {
               <div className="mt-3 h-8 w-24 animate-pulse rounded bg-gray-100" />
             ) : (
               <>
-                <p className="mt-2 truncate text-2xl font-extrabold text-gray-900" title={format(data?.claims.openClaimsAmount ?? 0)}>
+                <p className="mt-2 whitespace-normal break-words text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900" title={format(data?.claims.openClaimsAmount ?? 0)}>
                   {format(data?.claims.openClaimsAmount ?? 0)}
                 </p>
                 <p className="mt-1 text-xs text-gray-600">
