@@ -885,8 +885,8 @@ function StockTab({ businessId, businessName }: { businessId: string; businessNa
           <Barcode className="h-4 w-4" />{t('barcodeLabels.open')}
         </button>
       </div>
-      <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-      <table className="w-full text-sm">
+      <div className="max-w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+      <table className="min-w-[760px] w-full text-sm">
         <thead className="sticky top-0 z-10 bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
           <tr>
             <th scope="col" className="px-4 py-3 text-left">Product</th>
