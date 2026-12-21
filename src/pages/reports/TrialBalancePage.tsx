@@ -254,7 +254,7 @@ export function TrialBalancePage() {
                                 : <ChevronRight className="h-4 w-4" aria-hidden="true" />}
                             </button>
                           ) : <span className="mr-1 inline-block h-6 w-6 shrink-0" aria-hidden="true" />}
-                          <span className="min-w-0 whitespace-normal break-words">node.account_name</span>
+                          <span className="min-w-0 whitespace-normal break-words">{node.account_name}</span>
                         </div>
                       </td>
                       <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">{formatAmount(debit)}</td>
