@@ -1364,7 +1364,7 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
               </button>
             </div>
             <div className="overflow-x-auto rounded-lg border border-gray-200">
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[980px] text-sm">
                 <thead className="sticky top-0 z-10 bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
                   <tr>
                     <th scope="col" className="px-3 py-2 text-left">
