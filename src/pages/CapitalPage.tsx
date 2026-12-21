@@ -370,16 +370,16 @@ function ModalShell({
   children: ReactNode; footer: ReactNode;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-          <h2 className="flex items-center gap-2 text-base font-semibold text-gray-900">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-lg overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-center justify-between border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-gray-900 dark:text-slate-100">
             {icon}{title}
           </h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
         </div>
-        <div className="max-h-[78vh] overflow-y-auto px-6 py-5 space-y-4">{children}</div>
-        <div className="flex justify-end gap-3 border-t border-gray-200 px-6 py-4">{footer}</div>
+        <div className="max-h-[min(65dvh,40rem)] overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 space-y-4">{children}</div>
+        <div className="flex flex-wrap justify-end gap-3 border-t border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">{footer}</div>
       </div>
     </div>
   );
@@ -460,11 +460,11 @@ function LoanModal({
       }
     >
       {alert && <Alert type={alert.type} message={alert.message} />}
-      <div className="grid grid-cols-2 gap-4">
-        <div className="col-span-2"><Field label="Lender" required>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2"><Field label="Lender" required>
           <input className={inputCls} value={form.lenderName} onChange={(e) => setForm({ ...form, lenderName: e.target.value })} placeholder="e.g. NBM Bank" />
         </Field></div>
-        <div className="col-span-2"><Field label="Description">
+        <div className="sm:col-span-2"><Field label="Description">
           <input className={inputCls} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Purpose of the loan" />
         </Field></div>
         <Field label="Principal (MK)" required>
@@ -479,10 +479,10 @@ function LoanModal({
         <Field label="Start date" required>
           <input type="date" className={inputCls} value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
         </Field>
-        <div className="col-span-2"><Field label="First repayment date">
+        <div className="sm:col-span-2"><Field label="First repayment date">
           <input type="date" className={inputCls} value={form.firstPaymentDate} onChange={(e) => setForm({ ...form, firstPaymentDate: e.target.value })} />
         </Field></div>
-        <div className="col-span-2"><AccountPicker label="Loan Payable account (liability)" required value={form.loanAccountId}
+        <div className="sm:col-span-2"><AccountPicker label="Loan Payable account (liability)" required value={form.loanAccountId}
           onChange={(v) => setForm({ ...form, loanAccountId: v })} accounts={loanAccounts} placeholder="Select liability account…" /></div>
         <AccountPicker label="Bank/Cash received" required value={form.bankAccountId}
           onChange={(v) => setForm({ ...form, bankAccountId: v })} accounts={bankAccounts} placeholder="Select bank/cash…" />
@@ -552,8 +552,8 @@ function RepaymentModal({
       }
     >
       {alert && <Alert type={alert.type} message={alert.message} />}
-      <div className="grid grid-cols-2 gap-4">
-        <div className="col-span-2"><Field label="Loan" required>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2"><Field label="Loan" required>
           <select className={inputCls} value={form.loanId} onChange={(e) => setForm({ ...form, loanId: e.target.value })}>
             <option value="">Select loan…</option>
             {loans.map((l) => <option key={l.id} value={l.id}>{l.lender_name} — {formatMwkDetailed(Number(l.principal_amount))}</option>)}
@@ -571,7 +571,7 @@ function RepaymentModal({
         <Field label="Interest portion (MK)">
           <input className={inputCls + ' bg-gray-50'} value={formatMwkDetailed(interest)} readOnly />
         </Field>
-        <div className="col-span-2"><AccountPicker label="Bank/Cash paid from" required value={form.bankAccountId}
+        <div className="sm:col-span-2"><AccountPicker label="Bank/Cash paid from" required value={form.bankAccountId}
           onChange={(v) => setForm({ ...form, bankAccountId: v })} accounts={bankAccounts} placeholder="Select bank/cash…" /></div>
         <Field label="Reference"><input className={inputCls} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></Field>
         <Field label="Notes"><input className={inputCls} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
@@ -644,20 +644,20 @@ function ShareModal({
           <ArrowDownCircle className="mr-1 inline h-4 w-4" />Shares Out
         </button>
       </div>
-      <div className="grid grid-cols-2 gap-4">
-        <div className="col-span-2"><Field label="Shareholder" required>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2"><Field label="Shareholder" required>
           <input className={inputCls} value={form.shareholderName} onChange={(e) => setForm({ ...form, shareholderName: e.target.value })} placeholder="e.g. Jane Banda" />
         </Field></div>
         <Field label="Shares (qty)"><input type="number" step="0.0001" className={inputCls} value={form.sharesCount} onChange={(e) => setForm({ ...form, sharesCount: e.target.value })} /></Field>
         <Field label={`Amount (MK) — ${type === 'issue' ? 'received' : 'paid'}`} required>
           <input type="number" step="0.01" className={inputCls} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
         </Field>
-        <div className="col-span-2"><AccountPicker label="Share Capital account (equity)" required value={form.shareAccountId}
+        <div className="sm:col-span-2"><AccountPicker label="Share Capital account (equity)" required value={form.shareAccountId}
           onChange={(v) => setForm({ ...form, shareAccountId: v })} accounts={shareAccounts} placeholder="Select equity account…" /></div>
         <AccountPicker label="Bank/Cash" required value={form.bankAccountId}
           onChange={(v) => setForm({ ...form, bankAccountId: v })} accounts={bankAccounts} placeholder="Select bank/cash…" />
         <Field label="Reference"><input className={inputCls} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></Field>
-        <div className="col-span-2"><Field label="Notes"><input className={inputCls} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field></div>
+        <div className="sm:col-span-2"><Field label="Notes"><input className={inputCls} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field></div>
       </div>
       <p className="text-xs text-gray-500">
         {type === 'issue' ? 'Posts: Dr Bank/Cash · Cr Share Capital.' : 'Posts: Dr Share Capital · Cr Bank/Cash.'}
