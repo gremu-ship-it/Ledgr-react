@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -170,6 +171,7 @@ function CategoryModal({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
 
   const { data: assetAccountsRaw = [] } = useQuery({
     queryKey: ['accounts_by_type', businessId, 'asset'],
@@ -304,7 +306,7 @@ function CategoryModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
-      <div role="dialog" aria-modal="true" aria-label={existing ? "Edit asset category" : "New asset category"} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-lg overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={existing ? "Edit asset category" : "New asset category"} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-lg overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
           <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">{existing ? 'Edit Category' : 'New Asset Category'}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
@@ -481,6 +483,7 @@ export function AssetModal({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const branchScope = resolveBranchScope(role, membershipBranchId);
   const [showAccountOverrides, setShowAccountOverrides] = useState(
     Boolean(existing?.asset_account_id || existing?.accumulated_dep_account_id || existing?.dep_expense_account_id),
@@ -733,7 +736,7 @@ export function AssetModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
-      <div role="dialog" aria-modal="true" aria-label={existing ? "Edit asset" : "Add fixed asset"} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-2xl overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={existing ? "Edit asset" : "Add fixed asset"} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-2xl overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
           <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">{existing ? 'Edit Asset' : 'Add Fixed Asset'}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
@@ -1014,9 +1017,10 @@ export function AssetModal({
 function DeleteConfirm({ label, onConfirm, onCancel, isPending }: {
   label: string; onConfirm: () => void; onCancel: () => void; isPending: boolean;
 }) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onCancel);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
-      <div role="alertdialog" aria-modal="true" aria-label="Delete asset" className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+      <div ref={dialogRef} role="alertdialog" aria-modal="true" aria-label="Delete asset" className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <h3 className="text-base font-semibold text-gray-900 dark:text-slate-100">Delete?</h3>
         <p className="mt-2 text-sm text-gray-500">
           <span className="font-medium text-gray-700">{label}</span> will be removed permanently.
@@ -1042,6 +1046,7 @@ function CapitaliseAssetsModal({ businessId, userId, onClose }: {
   businessId: string; userId: string; onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const [fundingAccountId, setFundingAccountId] = useState('');
   const [results, setResults] = useState<CapitalisationResult[] | null>(null);
 
@@ -1065,7 +1070,7 @@ function CapitaliseAssetsModal({ businessId, userId, onClose }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
-      <div role="dialog" aria-modal="true" aria-label="Capitalise assets to the ledger" tabIndex={-1} className="max-h-[min(90dvh,48rem)] w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Capitalise assets to the ledger" tabIndex={-1} className="max-h-[min(90dvh,48rem)] w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <h3 className="text-base font-semibold text-gray-900 dark:text-slate-100">Capitalise assets to the ledger</h3>
         {!results ? (
           <>
@@ -1158,6 +1163,7 @@ function RunDepreciationModal({ businessId, userId, onClose }: {
   businessId: string; userId: string; onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const [periodId, setPeriodId] = useState('');
   const [results, setResults] = useState<DepreciationRunResult[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1187,7 +1193,7 @@ function RunDepreciationModal({ businessId, userId, onClose }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
-      <div role="dialog" aria-modal="true" aria-label="Run depreciation" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-lg overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Run depreciation" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-lg overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
           <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">Run Depreciation</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
@@ -1280,6 +1286,7 @@ function DisposeAssetModal({ asset, businessId, userId, onClose }: {
   asset: Row<'fixed_assets'>; businessId: string; userId: string; onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const [disposalDate, setDisposalDate] = useState(today());
   const [proceeds, setProceeds] = useState('0');
   const [proceedsAccountId, setProceedsAccountId] = useState('');
@@ -1308,7 +1315,7 @@ function DisposeAssetModal({ asset, businessId, userId, onClose }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
-      <div role="dialog" aria-modal="true" aria-label="Dispose asset" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-md overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Dispose asset" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-md overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
           <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">Dispose Asset</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
@@ -1391,11 +1398,12 @@ function DisposeAssetModal({ asset, businessId, userId, onClose }: {
 function RevalueAssetModal({ asset, onClose }: {
   asset: Row<'fixed_assets'>; businessId: string; userId: string; onClose: () => void;
 }) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const netBookValue = Number(asset.net_book_value ?? (asset.acquisition_cost - asset.accumulated_depreciation));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
-      <div className="max-h-[min(90dvh,56rem)] w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900" role="dialog" aria-modal="true" aria-label="Revalue Asset" tabIndex={-1}>
+      <div className="max-h-[min(90dvh,56rem)] w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900" ref={dialogRef} role="dialog" aria-modal="true" aria-label="Revalue Asset" tabIndex={-1}>
         <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
           <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">Revalue Asset</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Close">
@@ -1430,6 +1438,7 @@ function RevalueAssetModal({ asset, onClose }: {
 function DepreciationScheduleModal({ asset, businessId, onClose }: {
   asset: Row<'fixed_assets'>; businessId: string; onClose: () => void;
 }) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const { data: schedule = [], isLoading } = useQuery({
     queryKey: ['depreciation_schedule', businessId, asset.id],
     queryFn: () => repos.asset.findDepreciationSchedule(businessId, asset.id),
@@ -1441,7 +1450,7 @@ function DepreciationScheduleModal({ asset, businessId, onClose }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
-      <div role="dialog" aria-modal="true" aria-label="Depreciation schedule" tabIndex={-1} className="max-h-[min(92dvh,60rem)] w-full max-w-2xl overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Depreciation schedule" tabIndex={-1} className="max-h-[min(92dvh,60rem)] w-full max-w-2xl overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
           <div>
             <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">Depreciation Schedule</h2>
