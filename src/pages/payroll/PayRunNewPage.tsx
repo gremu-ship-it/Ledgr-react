@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -311,7 +312,7 @@ export function PayRunNewPage() {
 
       {confirmRecalculate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4" role="presentation">
-          <section role="alertdialog" aria-modal="true" aria-labelledby="recalculate-title" className="w-full max-w-lg rounded-xl bg-white p-6 shadow-lg">
+          <section ref={dialogRef} role="alertdialog" aria-modal="true" aria-labelledby="recalculate-title" className="w-full max-w-lg rounded-xl bg-white p-6 shadow-lg">
             <h2 id="recalculate-title" className="text-lg font-semibold text-gray-900 dark:text-slate-100">{t('payroll.existingRunWarningTitle')}</h2>
             <p className="mt-2 text-sm leading-6 text-gray-600 dark:text-slate-300">{t('payroll.existingRunWarning', { status: t(`payroll.${text(confirmRecalculate.status)}`, { defaultValue: text(confirmRecalculate.status) }) })}</p>
             <div className="mt-6 flex justify-end gap-3">
