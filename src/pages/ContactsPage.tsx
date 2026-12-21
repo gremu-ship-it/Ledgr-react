@@ -62,12 +62,12 @@ function ContactCard({ contact, totalLabel, total, onEdit, onDelete }: {
           </div>
         </div>
         <div className="flex gap-1 shrink-0">
-          <button onClick={onEdit}
-            className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors">
+          <button type="button" onClick={onEdit} aria-label={"Edit " + contact.name}
+            className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
             <Pencil className="h-4 w-4" />
           </button>
-          <button onClick={onDelete}
-            className="rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors">
+          <button type="button" onClick={onDelete} aria-label={"Delete " + contact.name}
+            className="rounded-lg p-2 text-gray-500 hover:bg-red-50 hover:text-red-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500">
             <Trash2 className="h-4 w-4" />
           </button>
         </div>
@@ -93,9 +93,9 @@ function ContactCard({ contact, totalLabel, total, onEdit, onDelete }: {
         {contact.tpin && <div className="text-xs text-gray-600">TPIN: {contact.tpin}</div>}
       </div>
 
-      <div className="mt-3 rounded-lg bg-gray-50 px-3 py-2 flex justify-between items-center">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2 dark:bg-slate-800">
         <span className="text-xs text-gray-500">{totalLabel}</span>
-        <span className="text-sm font-semibold text-gray-900">{formatMwkDetailed(total)}</span>
+        <span className="break-words text-right text-sm font-semibold tabular-nums text-gray-900 [overflow-wrap:anywhere] dark:text-slate-100">{formatMwkDetailed(total)}</span>
       </div>
     </div>
   );
