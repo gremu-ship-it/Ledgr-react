@@ -401,7 +401,7 @@ export function MobileDashboard() {
       {/* Personal quick actions */}
       <section className="px-1" aria-labelledby="quick-actions-title">
         <div className="mb-3 flex items-center justify-between">
-          <p id="quick-actions-title" className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">Quick actions</p>
+          <p id="quick-actions-title" className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-400 dark:text-slate-400">Quick actions</p>
           <button type="button" onClick={() => setShowActionEditor((open) => !open)} className="text-[10px] font-black uppercase tracking-widest text-brand-700">{showActionEditor ? 'Done' : 'Customize'}</button>
         </div>
         {showActionEditor && (
@@ -432,26 +432,26 @@ export function MobileDashboard() {
         <div className="mb-3">
           <p id="mobile-workspaces" className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">All workspaces</p>
           <div className="mt-1 flex items-center justify-between gap-3">
-            <p className="text-xs text-gray-500">Open any Ledgr tool when you need it.</p>
-            <button type="button" onClick={() => setPinnedPaths((paths) => paths.length ? [] : workspaceSections.flatMap((section) => section.items).filter((item) => Boolean(item.path)).slice(0, 4).map((item) => item.path!))} className="shrink-0 text-[10px] font-black uppercase tracking-widest text-brand-700">{pinnedPaths.length ? 'Clear pins' : 'Pin essentials'}</button>
+            <p className="text-xs text-gray-500 dark:text-slate-400">Open any Ledgr tool when you need it.</p>
+            <button type="button" onClick={() => setPinnedPaths((paths) => paths.length ? [] : workspaceSections.flatMap((section) => section.items).filter((item) => Boolean(item.path)).slice(0, 4).map((item) => item.path!))} className="shrink-0 text-[10px] font-black uppercase tracking-widest text-brand-700 dark:text-brand-300">{pinnedPaths.length ? 'Clear pins' : 'Pin essentials'}</button>
           </div>
         </div>
         {pinnedPaths.length > 0 && (
           <div className="mb-3 grid grid-cols-2 gap-2">
             {workspaceSections.flatMap((section) => section.items).filter((item) => Boolean(item.path) && pinnedPaths.includes(item.path!)).map((item) => {
               const Icon = item.icon;
-              return <button key={item.path} type="button" onClick={() => navigate(item.path!)} className="flex min-h-[56px] items-center gap-2 rounded-xl bg-brand-50 px-3 text-left text-xs font-bold text-brand-900"><Icon className="h-4 w-4" />{t(item.labelKey)}</button>;
+              return <button key={item.path} type="button" onClick={() => navigate(item.path!)} className="flex min-h-[56px] items-center gap-2 rounded-xl bg-brand-50 px-3 text-left text-xs font-bold text-brand-900 dark:bg-slate-800 dark:text-brand-200"><Icon className="h-4 w-4" />{t(item.labelKey)}</button>;
             })}
           </div>
         )}
         <div className="space-y-2">
           {workspaceSections.map((section) => (
-            <details key={section.labelKey} className="group overflow-hidden rounded-2xl border border-white bg-white/75 shadow-sm backdrop-blur-sm">
+            <details key={section.labelKey} className="group overflow-hidden rounded-xl border border-white bg-white/75 shadow-sm backdrop-blur-sm dark:border-slate-700 dark:bg-slate-900/80">
               <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between px-4 py-3 touch-manipulation">
-                <span className="text-xs font-black uppercase tracking-widest text-gray-800">{t(section.labelKey)}</span>
+                <span className="text-xs font-black uppercase tracking-widest text-gray-800 dark:text-slate-100">{t(section.labelKey)}</span>
                 <ChevronDown className="h-4 w-4 text-gray-400 transition-transform group-open:rotate-180" aria-hidden="true" />
               </summary>
-              <div className="grid grid-cols-2 gap-2 border-t border-gray-100 p-2">
+              <div className="grid grid-cols-2 gap-2 border-t border-gray-100 p-2 dark:border-slate-700">
                 {section.items.map((item) => {
                   // Pass 2 of visibleSectionsFor marks plan-locked items.
                   const locked = item.locked ?? isItemLocked(item, planTier, section.minPlan);
@@ -463,7 +463,7 @@ export function MobileDashboard() {
                       onClick={() => navigate(locked ? '/settings?tab=billing' : (item.path ?? '/dashboard'))}
                       className={clsx(
                         'flex min-h-[76px] items-center gap-2 rounded-xl p-3 text-left transition-colors active:scale-[0.98]',
-                        locked ? 'bg-gray-50 text-gray-500' : 'bg-white hover:bg-brand-50 active:bg-brand-50',
+                        locked ? 'bg-gray-50 text-gray-500 dark:bg-slate-800 dark:text-slate-400' : 'bg-white hover:bg-brand-50 active:bg-brand-50 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 dark:active:bg-slate-700',
                       )}
                     >
                       <div className="relative">
