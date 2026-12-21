@@ -191,7 +191,7 @@ async function main() {
     await expectDenied('A-user UPDATE B profile', au, `with upd as (update public.user_profiles set preferred_language='en' where id=$1 returning id) select count(*)::int n from upd`, [U.bu]);
 
     // ── 5. audit_log (immutable + role-gated) ───────────────────────────────
-    await (await asUser(U.ao))(`select public.log_manual_audit_event($1, 'test_event', 'products', 'x', null, null, null, 'audit entry')`, [BIZ_A]);
+    await (await asUser(U.ao))(`select public.log_manual_audit_event($1, 'test_event', 'products', '00000000-0000-4000-8000-000000000001', null, null, null, 'audit entry')`, [BIZ_A]);
     await expectCount('accountant reads A audit log (can_read_audit)', au, `select count(*)::int n from public.audit_log where business_id=$1`, [BIZ_A], 2);
     await expectDenied('viewer reads B audit log (not auditor)', bu, `select count(*)::int n from public.audit_log where business_id=$1`, [BIZ_B]);
     await expectDenied('owner UPDATE audit row (immutable)', ao, `with upd as (update public.audit_log set notes='forged' where business_id=$1 returning id) select count(*)::int n from upd`, [BIZ_A]);
