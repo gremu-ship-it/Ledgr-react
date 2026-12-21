@@ -694,20 +694,20 @@ function ProductsTab({ businessId, initialSearch, businessName }: {
                 { label: 'Delete', icon: Trash2, color: 'bg-red-500', action: () => setDeleting(p) },
               ]}
             >
-              <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+              <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-gray-900">{p.name}</p>
-                    {p.sku && <p className="text-[11px] font-mono text-gray-500">{p.sku}</p>}
-                    {p.description && <p className="mt-1 line-clamp-2 text-xs text-gray-500">{p.description}</p>}
+                    <p className="whitespace-normal break-words text-sm font-semibold text-gray-900 dark:text-slate-100">{p.name}</p>
+                    {p.sku && <p className="whitespace-normal break-words text-[11px] font-mono text-gray-500 dark:text-slate-400">{p.sku}</p>}
+                    {p.description && <p className="mt-1 whitespace-normal break-words text-xs text-gray-500 dark:text-slate-400">{p.description}</p>}
                   </div>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${productTypeBadgeClass(p.product_type)}`}>
                     {productTypeLabel(p.product_type)}
                   </span>
                 </div>
                 <div className="mt-3 flex items-center justify-between">
-                  <span className="text-sm font-bold text-gray-900">{formatMwkDetailed(p.sale_price)}</span>
-                  <span className="text-xs text-gray-500">{p.track_inventory ? 'Tracked' : 'No tracking'}</span>
+                  <span className="whitespace-normal break-words text-sm font-bold text-gray-900 dark:text-slate-100">{formatMwkDetailed(p.sale_price)}</span>
+                  <span className="text-xs text-gray-500 dark:text-slate-400">{p.track_inventory ? 'Tracked' : 'No tracking'}</span>
                 </div>
               </div>
             </SwipeableRow>
