@@ -65,17 +65,42 @@ export function BottomSheet({ open, onClose, title, children }: BottomSheetProps
     startY.current = null;
   }, [dragOffset, onClose]);
 
-  // Focus trap: focus close button on open
+  // Keep keyboard focus inside the sheet while it is modal, then restore it.
   useEffect(() => {
     if (!open) return;
-    const el = sheetRef.current?.querySelector('button') as HTMLElement | null;
-    el?.focus();
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const firstControl = sheetRef.current?.querySelector('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])') as HTMLElement | null;
+    firstControl?.focus();
 
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const focusable = sheetRef.current?.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (!focusable?.length) {
+        e.preventDefault();
+        sheetRef.current?.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !sheetRef.current?.contains(document.activeElement))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !sheetRef.current?.contains(document.activeElement))) {
+        e.preventDefault();
+        first.focus();
+      }
     }
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      previouslyFocused?.focus();
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -95,7 +120,7 @@ export function BottomSheet({ open, onClose, title, children }: BottomSheetProps
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[88vh] flex-col rounded-t-[2rem] bg-white/95 shadow-2xl backdrop-blur-xl ring-1 ring-black/5 lg:inset-x-4 lg:bottom-4 lg:rounded-[1.75rem]"
+        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[88dvh] flex-col rounded-t-xl bg-white shadow-2xl ring-1 ring-black/5 dark:bg-slate-900 dark:ring-slate-700 lg:inset-x-4 lg:bottom-4 lg:rounded-xl"
         style={{
           transform: `translateY(${dragOffset}px)`,
           transition: isDragging ? 'none' : 'transform 0.2s ease-out',
@@ -111,19 +136,19 @@ export function BottomSheet({ open, onClose, title, children }: BottomSheetProps
         </div>
 
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between px-6 py-3 border-b border-gray-100">
-          <h2 className="text-xs font-black uppercase tracking-[0.15em] text-gray-900">{title}</h2>
+        <div className="flex shrink-0 items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-slate-700 sm:px-6">
+          <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-gray-900 dark:text-slate-100">{title}</h2>
           <button
             onClick={onClose}
             aria-label="Close"
-            className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gray-100 text-gray-600 transition-transform active:scale-90 touch-manipulation"
+            className="flex h-10 w-10 items-center justify-center rounded-lg bg-gray-100 text-gray-600 transition-colors hover:bg-gray-200 active:scale-95 touch-manipulation dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Content */}
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-4 pb-8">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-8 sm:px-6">
           {children}
         </div>
       </div>
