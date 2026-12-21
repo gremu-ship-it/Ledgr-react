@@ -158,8 +158,8 @@ function CreateTransferModal({
   const valid = fromId && toId && fromId !== toId && lines.every((l) => l.productId && l.quantityRequested > 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
-      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-5 sm:p-6 shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div role="dialog" aria-modal="true" aria-label="New stock transfer" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-2xl overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold text-gray-900">New Stock Transfer</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
@@ -287,8 +287,8 @@ function TransferDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div className="absolute inset-0 bg-black/20" onClick={onClose} />
-      <div className="relative w-full max-w-lg overflow-y-auto bg-white shadow-2xl">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-white px-6 py-4">
+      <div role="dialog" aria-modal="true" aria-label={"Transfer " + transfer.transfer_number} tabIndex={-1} className="relative max-h-dvh w-full max-w-lg overflow-y-auto bg-white shadow-2xl dark:bg-slate-900 sm:max-h-[calc(100dvh-2rem)] sm:rounded-l-xl">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-gray-100 bg-white px-4 py-4 dark:border-slate-700 dark:bg-slate-900 sm:px-6">
           <div>
             <p className="text-xs text-gray-600">Transfer</p>
             <p className="font-semibold text-gray-900">{transfer.transfer_number}</p>
@@ -319,7 +319,7 @@ function TransferDrawer({
           </div>
         </div>
 
-        <div className="space-y-5 p-6">
+        <div className="space-y-5 p-4 sm:p-6">
           {errorMessage && (
             <div className="flex items-center gap-2 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
               <AlertCircle className="h-4 w-4 shrink-0" />
