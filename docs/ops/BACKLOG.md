@@ -673,7 +673,7 @@ data yet.
 
 ## B-03 — Generated list files must never be hand-merged
 
-**Status:** open · **Found:** 2026-12-08 · **Severity:** high (gates go silently blind)
+**Status:** open (migration-manifest generator added; port-list generation remains manual) · **Found:** 2026-12-08 · **Severity:** high (gates go silently blind)
 
 `tests/release/legacy-database-ports.test.ts` and
 `supabase/migrations.manifest.json` are **generated lists**: one row per file on
@@ -701,6 +701,32 @@ you are unsure of and **regenerate** the file from the working tree:
 - the port manifest in `tests/release/legacy-database-ports.test.ts` — the
   `contracts` array must list every `tests/database/*.test.js` exactly once.
 
+**Migration-manifest regeneration (TARGET 1E):** the repository had no
+migration-manifest generator; `tests/database/migration-manifest.ts` is a
+verifier, not a generator. The canonical generator is now
+`npm run database:migration-manifest:generate`. It takes the production head
+and count from this read-only Supabase SQL Editor query:
+
+```sql
+SELECT max(version)::text AS production_head,
+       count(*)::int AS migration_count
+FROM supabase_migrations.schema_migrations;
+```
+
+For the production metadata checked for this update, the result was head
+`20270321000000`, count `297`; the checkout also contains 297 migrations up to
+that head. Before regeneration, the manifest recorded head `20270227000000`
+with 274 entries; it now records `20270321000000` with 297 entries (23 added,
+no prior migration hashes changed). The manifest was regenerated, not
+hand-edited, with:
+
+```sh
+npm run database:migration-manifest:generate -- \
+  --production-head 20270321000000 \
+  --expected-count 297 \
+  --source-ref main
+```
+
 **Guards now in place** (PR 2a): `LEGACY.PORT.MANIFEST-COMPLETE` fails on an
 unregistered, missing or duplicated entry, and the module-load throw now names
 the offending files instead of saying only "does not cover". `ci.yml` fails any
@@ -708,7 +734,11 @@ the offending files instead of saying only "does not cover". `ci.yml` fails any
 `pull_request` and `push`, not only on `schedule`. `tests/ci/release-gate-failure-semantics.test.mjs`
 pins those CI semantics as text.
 
-**Still open:** regenerating is a manual step and both files remain
-hand-editable. A `make regen-lists` target — or generating both files at test
-time from the tree, with the committed copy used only as a drift check — would
-make the failure mode impossible rather than merely loud.
+**Still open:** the migration manifest now has a canonical generator, but
+running it is still a manual step and the committed JSON remains hand-editable.
+The port manifest still has no generator and remains hand-editable, so the
+cross-branch port-list failure mode is not fully closed and B-03 stays open.
+A single `make regen-lists` target — or generating both files at test time from
+the tree, with the committed copies used only as drift checks — would make the
+failure mode impossible rather than merely loud. B-08 remains deferred and was
+not changed as part of TARGET 1E.

@@ -10,10 +10,10 @@
     "Regenerate ONLY when production's head advances because a NEW migration was",
     "applied. If this test fails without a new head, something was edited that",
     "should have been a new migration instead. See",
-    "tests/database/migration_immutability.test.js."
+    "tests/database/migration_immutability.test.ts."
   ],
-  "productionHead": "20270227000000",
-  "generatedFrom": "main @ 529669f (production head 20270227000000, recorded from supabase_migrations.schema_migrations)",
+  "productionHead": "20270321000000",
+  "generatedFrom": "main @ 44d4cf9 (production head 20270321000000, recorded from supabase_migrations.schema_migrations)",
   "migrations": [
     {
       "file": "20250101000000_base_schema.sql",
@@ -1110,6 +1110,98 @@
     {
       "file": "20270227000000_pos_sale_audit_inside_the_command.sql",
       "sha256": "934be9ce264af5996cb6faacc1d0a8a7e5263bc0bfbca794641f2a280cd9aa83"
+    },
+    {
+      "file": "20270228000000_employee_branch_isolation_rls.sql",
+      "sha256": "fec08fbd75668d7310841ccf53c322e296d0b65ed1535c576f4ed5f06d1644c1"
+    },
+    {
+      "file": "20270228000001_employee_branch_command_gates.sql",
+      "sha256": "1a44bc60f29a814c3d4970275792aa9ae41775781d21ff5c5584740465a60b51"
+    },
+    {
+      "file": "20270301000000_employees_case_insensitive_employee_number.sql",
+      "sha256": "da79969ecd0e4cfc36106ebb95e03461894af6ab1a003af1a72f01b35892f9f8"
+    },
+    {
+      "file": "20270302000000_align_audit_chain_core_005.sql",
+      "sha256": "5cab2c97364d9161e6a4cb2f63914fed6bdc1735151f1e77bcd400b4f2f2920e"
+    },
+    {
+      "file": "20270303000000_seed_default_asset_categories.sql",
+      "sha256": "946e9c1226141f31449ddd248ad9ba14cd81386d980c48bc4461540be2f3f0c6"
+    },
+    {
+      "file": "20270304000000_atomic_fixed_asset_import.sql",
+      "sha256": "936c5e3618666c6f0a18bb38cb81bfd57bdc3ea8cd70dd3bf76eecb25bbf8efa"
+    },
+    {
+      "file": "20270305000000_restore_seed_defaults_and_revoke_auth.sql",
+      "sha256": "f0cfbbb68fc3855f3ab2691ec0c328b5b09c4e0f96748548935b44fc8cc0fdec"
+    },
+    {
+      "file": "20270306000000_atomic_master_data_imports.sql",
+      "sha256": "f1eb201ef49810bc65793d98feec352c94a1c3bec659b6295efdfb3aef3d1764"
+    },
+    {
+      "file": "20270307000000_command_gate_operator_refusals.sql",
+      "sha256": "f2f193e40db6904dcc4cd471506475281cbb5ee44fabb9d92c01381066c6c71a"
+    },
+    {
+      "file": "20270308000000_reserve_next_document_number_volatility.sql",
+      "sha256": "ff3c3884789d83179c563d98641410be87566d3a74400d019e9ad9d6994e798c"
+    },
+    {
+      "file": "20270309000000_healthcare_single_branch_patient_backfill.sql",
+      "sha256": "fa6ced823745ec1d256a2bcab6a1a8c5ed73437658931927523cdb92e194c4be"
+    },
+    {
+      "file": "20270310000000_healthcare_branch_rbac_hardening.sql",
+      "sha256": "2cc746e8033b929999a2784105010433812aa8f77ca6dce54997c7383ddbdd69"
+    },
+    {
+      "file": "20270311000000_healthcare_financial_rbac_hardening.sql",
+      "sha256": "86dd0b0613f20c71e4af768bc62d2511f85ecf62d51fbcd9b7c899e00bc859de"
+    },
+    {
+      "file": "20270312000000_healthcare_pharmacy_fail_closed.sql",
+      "sha256": "3eb10b334fb922f0c132cd64c94a37089f5d95300282b810ebce040b055284d4"
+    },
+    {
+      "file": "20270313000000_healthcare_numbering_and_checkin.sql",
+      "sha256": "0f27e2aea88ad8d37f5fee66d3edc09b032f788e7c4ea358235236cbb68677f1"
+    },
+    {
+      "file": "20270314000000_healthcare_atomic_clinical_workflows.sql",
+      "sha256": "c2b3803881680078251c890f3704d34c04c83ba5726b9c3bba032a6f9d396a82"
+    },
+    {
+      "file": "20270315000000_healthcare_atomic_inpatient_and_doctor_fees.sql",
+      "sha256": "0dfcb5b01e8ddec3e17434528f6059f0ed237bd7e42c090d8483fa8c539d6112"
+    },
+    {
+      "file": "20270316000000_healthcare_claims_discharge_and_completion.sql",
+      "sha256": "08d7c565f136ad9b7c87a615947a1a8393a546ef1ad9ac7e2c8e36433441ab1a"
+    },
+    {
+      "file": "20270317000000_healthcare_atomic_visit_billing.sql",
+      "sha256": "724e8af86d782df18e0c44a83365f94d0af9b7cf24555762724d5309e8e50757"
+    },
+    {
+      "file": "20270318000000_healthcare_claim_generated_amount_due_guard.sql",
+      "sha256": "d97711337d9101de62a480aa9f4a350bb8e843252fa18f09abf93707ffd38bc3"
+    },
+    {
+      "file": "20270319000000_restore_financial_rpc_parity.sql",
+      "sha256": "205f4246cef3300cec9c34c9a749955ce95d1fe907b4f9c922b446d9d23b1dd6"
+    },
+    {
+      "file": "20270320000000_fix_finalize_and_pay_enum.sql",
+      "sha256": "27c4c4ccaebcb3ee3e36c9a1ce4c70e3236bb4264063000eecad32e4115cc900"
+    },
+    {
+      "file": "20270321000000_budget_reader_role_scope.sql",
+      "sha256": "e045f53120c7a4a891f01e07ecc229166cc6ac6ff11c22be908f1e22d28cf4d8"
     }
   ]
 }

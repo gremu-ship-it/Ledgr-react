@@ -9,6 +9,7 @@
     "prebuild": "node scripts/check-env.mjs",
     "lint": "eslint .",
     "typecheck": "tsc -b",
+    "database:migration-manifest:generate": "node scripts/database/generate-migration-manifest.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "verify": "npm run typecheck && npm run lint && npm run test && npm run test:release:types && npm run test:release && npm run build",
