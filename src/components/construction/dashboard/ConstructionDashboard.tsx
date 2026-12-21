@@ -830,7 +830,7 @@ export function ConstructionDashboard({
                     {t(`${dk}.recentActivity.valuationsEmpty`)}
                   </p>
                 ) : (
-                  <table className="w-full text-left text-sm">
+                  <div className="overflow-x-auto"><table className="min-w-[640px] w-full text-left text-sm">
                     <thead>
                       <tr className="border-b text-xs font-semibold uppercase text-gray-500">
                         <th className="p-2">
@@ -862,7 +862,7 @@ export function ConstructionDashboard({
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 )}
               </div>
 
@@ -875,7 +875,7 @@ export function ConstructionDashboard({
                     {t(`${dk}.recentActivity.invoicesEmpty`)}
                   </p>
                 ) : (
-                  <table className="w-full text-left text-sm">
+                  <div className="overflow-x-auto"><table className="min-w-[640px] w-full text-left text-sm">
                     <thead>
                       <tr className="border-b text-xs font-semibold uppercase text-gray-500">
                         <th className="p-2">
@@ -909,7 +909,7 @@ export function ConstructionDashboard({
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 )}
               </div>
             </div>
