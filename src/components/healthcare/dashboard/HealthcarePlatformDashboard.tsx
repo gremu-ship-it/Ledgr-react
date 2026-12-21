@@ -616,7 +616,7 @@ export function HealthcarePlatformDashboard() {
                       {ward.occupiedBeds}/{ward.totalBeds} occupied ({ward.occupancyPct}%)
                     </span>
                   </div>
-                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-gray-200">
+                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-slate-700">
                     <div
                       className={`h-full rounded-full ${
                         ward.occupancyPct >= 90
@@ -632,7 +632,7 @@ export function HealthcarePlatformDashboard() {
               ))}
             </div>
           ) : (
-            <div className="rounded-xl bg-gray-50 p-4 text-xs text-gray-500">
+            <div className="rounded-xl bg-gray-50 p-4 text-xs text-gray-500 dark:bg-slate-800 dark:text-slate-300">
               {t('healthcare.dashboard.emptyWards', 'No inpatient wards configured yet. Create wards & beds to track occupancy.')}
             </div>
           )}
@@ -650,7 +650,7 @@ export function HealthcarePlatformDashboard() {
               </Link>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-xl bg-gray-50 p-3">
+              <div className="rounded-xl bg-gray-50 p-3 dark:bg-slate-800">
                 <p className="text-[10px] font-bold uppercase text-gray-500">Usable Stock</p>
                 <p className="mt-1 whitespace-normal break-words text-sm font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100">
                   {canViewFinance ? format(data?.pharmacy.totalStockValue ?? 0) : `${data?.pharmacy.pendingPrescriptions ?? 0} Rx`}
@@ -689,7 +689,7 @@ export function HealthcarePlatformDashboard() {
             {data && data.topDiagnoses.length > 0 ? (
               <div className="space-y-2">
                 {data.topDiagnoses.map((diag) => (
-                  <div key={diag.label} className="flex items-center justify-between rounded-xl bg-gray-50 px-3 py-2 text-xs">
+                  <div key={diag.label} className="flex items-center justify-between rounded-xl bg-gray-50 px-3 py-2 text-xs dark:bg-slate-800">
                     <span className="min-w-0 flex-1 whitespace-normal break-words font-medium text-gray-800 dark:text-slate-200">{diag.label}</span>
                     <span className="ml-2 shrink-0 rounded-full bg-teal-100 px-2 py-0.5 text-[11px] font-bold text-teal-800">
                       {diag.count}
@@ -698,7 +698,7 @@ export function HealthcarePlatformDashboard() {
                 ))}
               </div>
             ) : (
-              <p className="rounded-xl bg-gray-50 p-3 text-xs text-gray-500">
+              <p className="rounded-xl bg-gray-50 p-3 text-xs text-gray-500 dark:bg-slate-800 dark:text-slate-300">
                 {t('healthcare.dashboard.emptyDiagnoses', 'No consultation diagnoses recorded yet.')}
               </p>
             )}
@@ -729,7 +729,7 @@ export function HealthcarePlatformDashboard() {
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] text-left text-xs">
                   <thead>
-                    <tr className="border-b border-gray-200 text-[11px] font-bold uppercase text-gray-500">
+                    <tr className="border-b border-gray-200 text-[11px] font-bold uppercase text-gray-500 dark:border-slate-700 dark:text-slate-400">
                       <th className="py-2 pr-3">Payer</th>
                       <th className="py-2 px-2 text-right">Claims</th>
                       <th className="py-2 px-2 text-right">Claimed</th>
@@ -737,7 +737,7 @@ export function HealthcarePlatformDashboard() {
                       <th className="py-2 pl-2 text-right">Disallowed</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100">
+                  <tbody className="divide-y divide-gray-100 dark:divide-slate-700">
                     {data.claims.byPayer.slice(0, 6).map((payer) => (
                       <tr key={payer.providerName}>
                         <td className="py-2.5 pr-3 font-semibold text-gray-900 dark:text-slate-100">{payer.providerName}</td>
