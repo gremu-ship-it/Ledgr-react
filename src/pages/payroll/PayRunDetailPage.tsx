@@ -34,6 +34,7 @@ export function PayRunDetailPage() {
   const printViewRef = useRef<HTMLElement>(null);
   const currency = currentBusiness?.business?.base_currency ?? 'MWK';
   const [confirmReverse, setConfirmReverse] = useState(false);
+  const dialogRef = useDialogFocus<HTMLDivElement>(confirmReverse, () => setConfirmReverse(false));
   const [selectedJournalEntryId, setSelectedJournalEntryId] = useState<string | null>(null);
   const [reverseFeedback, setReverseFeedback] = useState<{ kind: 'success' | 'warning'; message: string } | null>(null);
   const [postSuccess, setPostSuccess] = useState<{ entryId: string; entryNumber: string } | null>(null);
@@ -288,7 +289,7 @@ export function PayRunDetailPage() {
 
       {confirmReverse && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4" role="presentation">
-          <section role="alertdialog" aria-modal="true" aria-labelledby="reverse-title" className="w-full max-w-lg rounded-lg border border-gray-200 bg-white p-6 shadow-xl">
+          <section ref={dialogRef} role="alertdialog" aria-modal="true" aria-labelledby="reverse-title" className="w-full max-w-lg rounded-lg border border-gray-200 bg-white p-6 shadow-xl">
             <h2 id="reverse-title" className="text-lg font-semibold text-gray-900">{t('payroll.reverseConfirmationTitle')}</h2>
             <p className="mt-2 text-sm leading-6 text-gray-600">{t('payroll.reverseConfirmationDescription')}</p>
             <div className="mt-6 flex justify-end gap-3">
