@@ -665,8 +665,8 @@ export function TransfersPage() {
         )
       ) : (
         // ── Desktop: table ─────────────────────────────────────────────────
-        <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-soft">
-          <table className="w-full text-sm">
+        <div className="max-w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-soft">
+          <table className="min-w-[760px] w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">
                 {['Transfer #', 'From', 'To', 'Date', 'Status', ''].map((h) => (
@@ -699,7 +699,13 @@ export function TransfersPage() {
                   return (
                     <tr key={t.id} onClick={() => setSelectedTransferId(t.id)}
                       className="cursor-pointer transition-colors hover:bg-gray-50/50">
-                      <td className="px-5 py-3.5 font-semibold text-gray-800">{t.transfer_number}</td>
+                      <td className="px-5 py-3.5 font-semibold text-gray-800">
+                        <button type="button" onClick={(event) => { event.stopPropagation(); setSelectedTransferId(t.id); }}
+                          aria-label={"Open transfer " + t.transfer_number}
+                          className="rounded-sm text-left underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                          {t.transfer_number}
+                        </button>
+                      </td>
                       <td className="px-5 py-3.5 text-gray-600">{locMap.get(t.from_location_id) ?? '—'}</td>
                       <td className="px-5 py-3.5 text-gray-600">{locMap.get(t.to_location_id) ?? '—'}</td>
                       <td className="px-5 py-3.5 text-gray-500">{new Date(t.created_at).toLocaleDateString('en-GB')}</td>
