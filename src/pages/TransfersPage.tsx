@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -108,6 +109,7 @@ function CreateTransferModal({
 }) {
   const currentBusiness = useAppStore((s) => s.currentBusiness);
   const businessId = currentBusiness?.business?.id;
+  const dialogRef = useDialogFocus<HTMLDivElement>(open, onClose);
 
   const [fromId, setFromId] = useState('');
   const [toId, setToId]     = useState('');
@@ -159,7 +161,7 @@ function CreateTransferModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
-      <div role="dialog" aria-modal="true" aria-label="New stock transfer" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-2xl overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="New stock transfer" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-2xl overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold text-gray-900">New Stock Transfer</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
@@ -270,6 +272,7 @@ function TransferDrawer({
   errorMessage?: string | null;
 }) {
   const { transfer, lines } = data;
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const { t } = useTranslation();
   const [dispatchQtys, setDispatchQtys] = useState<Record<string, number>>(
     Object.fromEntries(lines.map((l: Row<'stock_transfer_lines'>) => [l.id, Number(l.quantity_requested)])),
@@ -287,7 +290,7 @@ function TransferDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div className="absolute inset-0 bg-black/20" onClick={onClose} />
-      <div role="dialog" aria-modal="true" aria-label={"Transfer " + transfer.transfer_number} tabIndex={-1} className="relative max-h-dvh w-full max-w-lg overflow-y-auto bg-white shadow-2xl dark:bg-slate-900 sm:max-h-[calc(100dvh-2rem)] sm:rounded-l-xl">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={"Transfer " + transfer.transfer_number} tabIndex={-1} className="relative max-h-dvh w-full max-w-lg overflow-y-auto bg-white shadow-2xl dark:bg-slate-900 sm:max-h-[calc(100dvh-2rem)] sm:rounded-l-xl">
         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-gray-100 bg-white px-4 py-4 dark:border-slate-700 dark:bg-slate-900 sm:px-6">
           <div>
             <p className="text-xs text-gray-600">Transfer</p>
