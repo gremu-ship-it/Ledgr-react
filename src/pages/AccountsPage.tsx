@@ -250,10 +250,10 @@ function AccountFormModal({ initial, accounts, businessId, onSave, onClose }: Ac
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg max-h-[min(90dvh,56rem)] overflow-y-auto rounded-xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-4 sm:px-6">
-          <h2 className="text-base font-semibold text-gray-900">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 backdrop-blur-sm sm:p-4">
+      <div role="dialog" aria-modal="true" aria-label={isEdit ? "Edit account" : "New account"} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-lg overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-4 dark:border-slate-700 sm:px-6">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">
             {isEdit ? 'Edit Account' : 'New Account'}
           </h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
