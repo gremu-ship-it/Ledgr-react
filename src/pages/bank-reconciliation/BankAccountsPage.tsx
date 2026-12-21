@@ -19,6 +19,7 @@ interface AccountFormModalProps {
 
 function AccountFormModal({ businessId, accounts, coaAccounts, editing, onClose, onSave }: AccountFormModalProps) {
   const { t } = useTranslation();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const [bankName, setBankName] = useState(editing?.bank_name ?? '');
   const [accountNumber, setAccountNumber] = useState(editing?.account_number ?? '');
   const [branchName, setBranchName] = useState(editing?.branch_name ?? '');
@@ -62,7 +63,7 @@ function AccountFormModal({ businessId, accounts, coaAccounts, editing, onClose,
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="bank-account-modal-title" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+      <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="bank-account-modal-title" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
         <h2 id="bank-account-modal-title" className="text-lg font-semibold text-gray-900">
           {t(editing ? 'bankReconciliation.accounts.editAccount' : 'bankReconciliation.accounts.addAccount')}
         </h2>
