@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -14,6 +15,7 @@ import { repos } from '@/lib/repositories';
 import { ImportTemplateMenu } from '@/components/data/ImportTemplateMenu';
 import { ImportFixedAssetsModal } from '@/components/assets/ImportFixedAssetsModal';
 import { createLogger } from '@/lib/logger';
+import { PageHeader } from '@/components/ui/PageHeader';
 import {
   isAssetDepreciable,
   isLandCategoryName,
@@ -169,6 +171,7 @@ function CategoryModal({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
 
   const { data: assetAccountsRaw = [] } = useQuery({
     queryKey: ['accounts_by_type', businessId, 'asset'],
@@ -302,22 +305,22 @@ function CategoryModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-          <h2 className="text-base font-semibold text-gray-900">{existing ? 'Edit Category' : 'New Asset Category'}</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={existing ? "Edit asset category" : "New asset category"} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-lg overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">{existing ? 'Edit Category' : 'New Asset Category'}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
         </div>
-        <div className="max-h-[72vh] overflow-y-auto px-6 py-5 space-y-4">
+        <div className="max-h-[min(65dvh,40rem)] overflow-y-auto px-4 py-4 space-y-4 sm:px-6 sm:py-5">
           {alert && <Alert type={alert.type} message={alert.message} />}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="col-span-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-sm font-medium text-gray-700">Name *</label>
               <input type="text" value={form.name} onChange={(e) => setCategoryName(e.target.value)}
                 placeholder="e.g. Motor Vehicles"
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
             </div>
-            <div className="col-span-2 rounded-lg bg-gray-50 px-3 py-2.5">
+            <div className="sm:col-span-2 rounded-lg bg-gray-50 px-3 py-2.5 dark:bg-slate-800">
               <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
                 <input
                   type="checkbox"
@@ -403,7 +406,7 @@ function CategoryModal({
             </div>
           </div>
         </div>
-        <div className="flex justify-end gap-2 border-t border-gray-200 px-6 py-4">
+        <div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
           <button onClick={onClose}
             className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
             Cancel
@@ -480,6 +483,7 @@ export function AssetModal({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const branchScope = resolveBranchScope(role, membershipBranchId);
   const [showAccountOverrides, setShowAccountOverrides] = useState(
     Boolean(existing?.asset_account_id || existing?.accumulated_dep_account_id || existing?.dep_expense_account_id),
@@ -731,15 +735,15 @@ export function AssetModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-2xl rounded-2xl bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-          <h2 className="text-base font-semibold text-gray-900">{existing ? 'Edit Asset' : 'Add Fixed Asset'}</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={existing ? "Edit asset" : "Add fixed asset"} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-2xl overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">{existing ? 'Edit Asset' : 'Add Fixed Asset'}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
         </div>
         <div className="max-h-[72vh] overflow-y-auto px-6 py-5 space-y-4">
           {alert && <Alert type={alert.type} message={alert.message} />}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="asset-number" className="mb-1 block text-sm font-medium text-gray-700">Asset Number *</label>
               <input id="asset-number" type="text" value={form.asset_number} onChange={(e) => set('asset_number', e.target.value)}
@@ -944,12 +948,12 @@ export function AssetModal({
                 onChange={(e) => set('purchase_invoice_ref', e.target.value)} placeholder="e.g. INV-001"
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-sm font-medium text-gray-700">Description</label>
               <input type="text" value={form.description} onChange={(e) => set('description', e.target.value)}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-sm font-medium text-gray-700">Notes</label>
               <textarea rows={2} value={form.notes} onChange={(e) => set('notes', e.target.value)}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
@@ -1013,10 +1017,11 @@ export function AssetModal({
 function DeleteConfirm({ label, onConfirm, onCancel, isPending }: {
   label: string; onConfirm: () => void; onCancel: () => void; isPending: boolean;
 }) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onCancel);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-        <h3 className="text-base font-semibold text-gray-900">Delete?</h3>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div ref={dialogRef} role="alertdialog" aria-modal="true" aria-label="Delete asset" className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+        <h3 className="text-base font-semibold text-gray-900 dark:text-slate-100">Delete?</h3>
         <p className="mt-2 text-sm text-gray-500">
           <span className="font-medium text-gray-700">{label}</span> will be removed permanently.
         </p>
@@ -1041,6 +1046,7 @@ function CapitaliseAssetsModal({ businessId, userId, onClose }: {
   businessId: string; userId: string; onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const [fundingAccountId, setFundingAccountId] = useState('');
   const [results, setResults] = useState<CapitalisationResult[] | null>(null);
 
@@ -1063,9 +1069,9 @@ function CapitaliseAssetsModal({ businessId, userId, onClose }: {
   const posted = results?.filter((r) => !r.skipped) ?? [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-        <h3 className="text-base font-semibold text-gray-900">Capitalise assets to the ledger</h3>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Capitalise assets to the ledger" tabIndex={-1} className="max-h-[min(90dvh,48rem)] w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+        <h3 className="text-base font-semibold text-gray-900 dark:text-slate-100">Capitalise assets to the ledger</h3>
         {!results ? (
           <>
             <p className="mt-2 text-sm text-gray-600">
@@ -1157,6 +1163,7 @@ function RunDepreciationModal({ businessId, userId, onClose }: {
   businessId: string; userId: string; onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const [periodId, setPeriodId] = useState('');
   const [results, setResults] = useState<DepreciationRunResult[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1185,13 +1192,13 @@ function RunDepreciationModal({ businessId, userId, onClose }: {
   const totalCharge = posted.reduce((s, r) => s + r.charge, 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-          <h2 className="text-base font-semibold text-gray-900">Run Depreciation</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Run depreciation" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-lg overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">Run Depreciation</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
         </div>
-        <div className="max-h-[65vh] overflow-y-auto px-6 py-5 space-y-4">
+        <div className="max-h-[min(65dvh,40rem)] overflow-y-auto px-4 py-4 space-y-4 sm:px-6 sm:py-5">
           {error && <Alert type="error" message={error} />}
 
           {!results && (
@@ -1279,6 +1286,7 @@ function DisposeAssetModal({ asset, businessId, userId, onClose }: {
   asset: Row<'fixed_assets'>; businessId: string; userId: string; onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const [disposalDate, setDisposalDate] = useState(today());
   const [proceeds, setProceeds] = useState('0');
   const [proceedsAccountId, setProceedsAccountId] = useState('');
@@ -1306,13 +1314,13 @@ function DisposeAssetModal({ asset, businessId, userId, onClose }: {
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-          <h2 className="text-base font-semibold text-gray-900">Dispose Asset</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Dispose asset" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-md overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">Dispose Asset</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
         </div>
-        <div className="px-6 py-5 space-y-4">
+        <div className="px-4 py-4 space-y-4 sm:px-6 sm:py-5">
           {error && <Alert type="error" message={error} />}
           {result ? (
             <Alert
@@ -1390,13 +1398,14 @@ function DisposeAssetModal({ asset, businessId, userId, onClose }: {
 function RevalueAssetModal({ asset, onClose }: {
   asset: Row<'fixed_assets'>; businessId: string; userId: string; onClose: () => void;
 }) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const netBookValue = Number(asset.net_book_value ?? (asset.acquisition_cost - asset.accumulated_depreciation));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white shadow-xl" role="dialog" aria-label="Revalue Asset">
-        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-          <h2 className="text-base font-semibold text-gray-900">Revalue Asset</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div className="max-h-[min(90dvh,56rem)] w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900" ref={dialogRef} role="dialog" aria-modal="true" aria-label="Revalue Asset" tabIndex={-1}>
+        <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">Revalue Asset</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Close">
             <X className="h-5 w-5" />
           </button>
@@ -1429,6 +1438,7 @@ function RevalueAssetModal({ asset, onClose }: {
 function DepreciationScheduleModal({ asset, businessId, onClose }: {
   asset: Row<'fixed_assets'>; businessId: string; onClose: () => void;
 }) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const { data: schedule = [], isLoading } = useQuery({
     queryKey: ['depreciation_schedule', businessId, asset.id],
     queryFn: () => repos.asset.findDepreciationSchedule(businessId, asset.id),
@@ -1439,16 +1449,16 @@ function DepreciationScheduleModal({ asset, businessId, onClose }: {
   const chronological = [...schedule].reverse();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-2xl rounded-2xl bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Depreciation schedule" tabIndex={-1} className="max-h-[min(92dvh,60rem)] w-full max-w-2xl overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
           <div>
-            <h2 className="text-base font-semibold text-gray-900">Depreciation Schedule</h2>
+            <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">Depreciation Schedule</h2>
             <p className="text-xs text-gray-600">{asset.name} ({asset.asset_number})</p>
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
         </div>
-        <div className="max-h-[65vh] overflow-y-auto px-6 py-5">
+        <div className="max-h-[min(65dvh,40rem)] overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           {isLoading ? (
             <div className="space-y-2">{[...Array(6)].map((_, i) => <div key={i} className="h-10 animate-pulse rounded-lg bg-gray-100" />)}</div>
           ) : chronological.length === 0 ? (
@@ -1637,7 +1647,7 @@ function AssetRegisterTab({
           <div className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-50">
             <Building2 className="h-7 w-7 text-brand-400" />
           </div>
-          <h2 className="text-base font-semibold text-gray-900">{search ? 'No assets match your search' : 'No assets yet'}</h2>
+          <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">{search ? 'No assets match your search' : 'No assets yet'}</h2>
           {!search && canWrite && (
             <button onClick={() => { setEditing(undefined); setShowModal(true); }}
               className="mt-1 flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 transition-colors">
@@ -1646,8 +1656,8 @@ function AssetRegisterTab({
           )}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-          <table className="w-full text-sm">
+        <div className="max-w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+          <table className="min-w-[920px] w-full text-sm">
             <thead className="bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
               <tr>
                 <th scope="col" className="w-8 px-4 py-3" />
@@ -1887,7 +1897,7 @@ function CategoriesTab({ businessId, canWrite }: { businessId: string; canWrite:
           <div className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-50">
             <Tag className="h-7 w-7 text-brand-400" />
           </div>
-          <h2 className="text-base font-semibold text-gray-900">No asset categories yet</h2>
+          <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">No asset categories yet</h2>
           {!canWrite && (
             <p className="max-w-sm text-sm text-gray-500">
               Ask an administrator or accountant to configure asset categories before adding fixed assets.
@@ -1901,8 +1911,8 @@ function CategoriesTab({ businessId, canWrite }: { businessId: string; canWrite:
           )}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-          <table className="w-full text-sm">
+        <div className="max-w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+          <table className="min-w-[920px] w-full text-sm">
             <thead className="bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
               <tr>
                 <th scope="col" className="px-4 py-3 text-left">Name</th>
@@ -2002,24 +2012,25 @@ export function AssetsPage() {
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Fixed Assets</h1>
-          <p className="mt-1 text-sm text-gray-500">Manage fixed assets and depreciation for {currentBusiness.business.name}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <ImportTemplateMenu entityTypes={['fixed_assets']} />
-          {canWrite && (
-            <button
-              type="button"
-              onClick={() => setIsCsvImportOpen(true)}
-              className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
-            >
-              <Upload className="mr-1.5 h-4 w-4" />{t('csvImport.uploadButton')}
-            </button>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        className="mb-6"
+        title="Fixed Assets"
+        description={<>Manage fixed assets and depreciation for {currentBusiness.business.name}</>}
+        actions={
+          <>
+            <ImportTemplateMenu entityTypes={['fixed_assets']} />
+            {canWrite && (
+              <button
+                type="button"
+                onClick={() => setIsCsvImportOpen(true)}
+                className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+              >
+                <Upload className="mr-1.5 h-4 w-4" />{t('csvImport.uploadButton')}
+              </button>
+            )}
+          </>
+        }
+      />
 
       <div className="mb-6 flex w-fit gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1">
         <button onClick={() => setTab('register')}

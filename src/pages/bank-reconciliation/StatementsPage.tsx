@@ -8,6 +8,7 @@ import { StatementImportModal } from '@/components/bank-reconciliation/Statement
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/store/useAppStore';
 import { usePermissions } from '@/hooks/usePermissions';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 function formatDate(date: string, locale: string): string {
   const [year, month, day] = date.split('-').map(Number);
@@ -55,17 +56,15 @@ export function StatementsPage() {
 
   return (
     <main className="mx-auto w-full max-w-7xl space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900">{t('bankReconciliation.statements.title')}</h1>
-          <p className="mt-1 text-sm text-gray-600">{t('bankReconciliation.statements.description')}</p>
-        </div>
-        {canWrite && (
+      <PageHeader
+        title={t('bankReconciliation.statements.title')}
+        description={t('bankReconciliation.statements.description')}
+        actions={canWrite ? (
           <button type="button" onClick={() => setShowImport(true)} disabled={activeAccounts.length === 0} className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
             <Upload className="h-4 w-4" aria-hidden="true" />{t('bankReconciliation.statements.import')}
           </button>
-        )}
-      </header>
+        ) : undefined}
+      />
 
       {importedCount !== null && (
         <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">

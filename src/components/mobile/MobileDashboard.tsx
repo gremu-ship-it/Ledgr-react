@@ -32,7 +32,7 @@ import {
   getDashboardPeriod,
   refreshDashboardQueries,
 } from '@/hooks/useDashboardData';
-import { formatCurrency, formatCurrencyCompact, formatDateRange } from '@/lib/formatters';
+import { formatCurrency, formatDateRange } from '@/lib/formatters';
 import { DashboardFreshnessToolbar } from '@/components/dashboard/DashboardFreshnessToolbar';
 import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { QuickExpenseMobile } from './QuickExpenseMobile';
@@ -106,11 +106,11 @@ function StatCard({
       {isRefreshing && <LoaderCircle className="h-4 w-4 animate-spin text-brand-600" aria-label={t('dashboard.refreshing')} />}
     </div>
     <p className="mb-0.5 text-[10px] font-bold uppercase tracking-widest text-gray-400">{label}</p>
-    <p className={`truncate text-lg font-black tracking-tight ${valueColor}`} title={valueTitle ?? value}>
+    <p className={`whitespace-normal break-words text-base font-black leading-tight tracking-tight tabular-nums ${valueColor}`} title={valueTitle ?? value}>
       {value}
     </p>
-    {metadata && <p className="mt-1 truncate text-[10px] font-medium text-gray-500">{metadata}</p>}
-    {subtext && <p className="mt-1 truncate text-[10px] font-medium uppercase text-gray-500">{subtext}</p>}
+    {metadata && <p className="mt-1 whitespace-normal break-words text-[10px] font-medium text-gray-500">{metadata}</p>}
+    {subtext && <p className="mt-1 whitespace-normal break-words text-[10px] font-medium uppercase text-gray-500">{subtext}</p>}
   </>;
 
   return onClick ? <button type="button" onClick={onClick} className={className}>{content}</button> : <div className={className}>{content}</div>;
@@ -362,13 +362,11 @@ export function MobileDashboard() {
               </div>
 
               <div className="mt-3">
-                <p className="text-white tracking-tighter font-black leading-none" style={{ fontSize: 'clamp(1.75rem, 8vw, 2.5rem)' }}>
+                <p className="whitespace-normal break-words text-white font-black leading-tight tracking-tight tabular-nums" style={{ fontSize: 'clamp(1.15rem, 6vw, 2.1rem)' }}>
                   {netProfit !== undefined ? (isProfitPositive ? '+' : '-') : ''}
-                  {balanceVisible ? formatCurrencyCompact(netProfit !== undefined ? Math.abs(netProfit) : 0, currencyCode, i18n.language) : '••••••'}
+                  {balanceVisible ? formatCurrency(netProfit !== undefined ? Math.abs(netProfit) : 0, currencyCode, i18n.language) : '••••••'}
                 </p>
-                <p className="mt-1 text-xs font-medium text-white/75">
-                  {balanceVisible ? (netProfit !== undefined ? (isProfitPositive ? formatCurrency(netProfit, currencyCode, i18n.language) : `-${formatCurrency(Math.abs(netProfit), currencyCode, i18n.language)}`) : formatCurrency(0, currencyCode, i18n.language)) : 'Balance hidden'}
-                </p>
+                {!balanceVisible && <p className="mt-1 text-xs font-medium text-white/75">Balance hidden</p>}
                 <p className="mt-1 text-[10px] font-medium text-white/70">{periodMetadata}</p>
               </div>
 
@@ -392,10 +390,10 @@ export function MobileDashboard() {
       </div>
 
       <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
-        <StatCard label="Income" value={totalIncomeValue !== undefined ? formatCurrencyCompact(totalIncomeValue, currencyCode, i18n.language) : formatCurrencyCompact(0, currencyCode, i18n.language)} valueTitle={totalIncomeValue !== undefined ? formatCurrency(totalIncomeValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} subtext={income.data ? t('dashboard.collectedForPeriod', { amount: formatCurrency(income.data.amountPaid, currencyCode, i18n.language), period: formattedPeriodLabel }) : t('dashboard.forPeriod', { period: formattedPeriodLabel })} metadata={periodMetadata} tone="brand" icon={TrendingUp} isLoading={plReport.isLoading || income.isLoading} isRefreshing={plReport.isFetching || income.isFetching} onClick={() => navigate('/income')} />
-        <StatCard label="Expenses" value={totalExpensesValue !== undefined ? formatCurrencyCompact(totalExpensesValue, currencyCode, i18n.language) : formatCurrencyCompact(0, currencyCode, i18n.language)} valueTitle={totalExpensesValue !== undefined ? formatCurrency(totalExpensesValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} subtext={t('dashboard.forPeriod', { period: formattedPeriodLabel })} metadata={periodMetadata} tone="negative" icon={Receipt} isLoading={plReport.isLoading} isRefreshing={plReport.isFetching} onClick={() => navigate('/expenses')} />
-        <StatCard label="Outstanding" value={outstanding.data ? formatCurrencyCompact(outstanding.data.total, currencyCode, i18n.language) : formatCurrencyCompact(0, currencyCode, i18n.language)} valueTitle={outstanding.data ? formatCurrency(outstanding.data.total, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} subtext={outstanding.data ? `${outstanding.data.count} invoices` : undefined} metadata={asOfMetadata} tone="info" icon={FileText} isLoading={outstanding.isLoading} isRefreshing={outstanding.isFetching} onClick={() => navigate('/invoices')} />
-        <StatCard label="VAT" value={formatCurrencyCompact(Math.abs(netVat), currencyCode, i18n.language)} valueTitle={formatCurrency(Math.abs(netVat), currencyCode, i18n.language)} subtext={t(netVat >= 0 ? 'dashboard.payableToMraForPeriod' : 'dashboard.refundableVatForPeriod', { period: formattedPeriodLabel })} metadata={periodMetadata} tone="warning" icon={Percent} isLoading={expenseVat.isLoading || income.isLoading} isRefreshing={expenseVat.isFetching || income.isFetching} onClick={() => navigate('/tax')} />
+        <StatCard label="Income" value={totalIncomeValue !== undefined ? formatCurrency(totalIncomeValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} valueTitle={totalIncomeValue !== undefined ? formatCurrency(totalIncomeValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} subtext={income.data ? t('dashboard.collectedForPeriod', { amount: formatCurrency(income.data.amountPaid, currencyCode, i18n.language), period: formattedPeriodLabel }) : t('dashboard.forPeriod', { period: formattedPeriodLabel })} metadata={periodMetadata} tone="brand" icon={TrendingUp} isLoading={plReport.isLoading || income.isLoading} isRefreshing={plReport.isFetching || income.isFetching} onClick={() => navigate('/income')} />
+        <StatCard label="Expenses" value={totalExpensesValue !== undefined ? formatCurrency(totalExpensesValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} valueTitle={totalExpensesValue !== undefined ? formatCurrency(totalExpensesValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} subtext={t('dashboard.forPeriod', { period: formattedPeriodLabel })} metadata={periodMetadata} tone="negative" icon={Receipt} isLoading={plReport.isLoading} isRefreshing={plReport.isFetching} onClick={() => navigate('/expenses')} />
+        <StatCard label="Outstanding" value={outstanding.data ? formatCurrency(outstanding.data.total, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} valueTitle={outstanding.data ? formatCurrency(outstanding.data.total, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} subtext={outstanding.data ? `${outstanding.data.count} invoices` : undefined} metadata={asOfMetadata} tone="info" icon={FileText} isLoading={outstanding.isLoading} isRefreshing={outstanding.isFetching} onClick={() => navigate('/invoices')} />
+        <StatCard label="VAT" value={formatCurrency(Math.abs(netVat), currencyCode, i18n.language)} valueTitle={formatCurrency(Math.abs(netVat), currencyCode, i18n.language)} subtext={t(netVat >= 0 ? 'dashboard.payableToMraForPeriod' : 'dashboard.refundableVatForPeriod', { period: formattedPeriodLabel })} metadata={periodMetadata} tone="warning" icon={Percent} isLoading={expenseVat.isLoading || income.isLoading} isRefreshing={expenseVat.isFetching || income.isFetching} onClick={() => navigate('/tax')} />
       </div>
 
       <DashboardVerticalModules mobile />
@@ -403,7 +401,7 @@ export function MobileDashboard() {
       {/* Personal quick actions */}
       <section className="px-1" aria-labelledby="quick-actions-title">
         <div className="mb-3 flex items-center justify-between">
-          <p id="quick-actions-title" className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">Quick actions</p>
+          <p id="quick-actions-title" className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-400 dark:text-slate-400">Quick actions</p>
           <button type="button" onClick={() => setShowActionEditor((open) => !open)} className="text-[10px] font-black uppercase tracking-widest text-brand-700">{showActionEditor ? 'Done' : 'Customize'}</button>
         </div>
         {showActionEditor && (
@@ -434,26 +432,26 @@ export function MobileDashboard() {
         <div className="mb-3">
           <p id="mobile-workspaces" className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">All workspaces</p>
           <div className="mt-1 flex items-center justify-between gap-3">
-            <p className="text-xs text-gray-500">Open any Ledgr tool when you need it.</p>
-            <button type="button" onClick={() => setPinnedPaths((paths) => paths.length ? [] : workspaceSections.flatMap((section) => section.items).filter((item) => Boolean(item.path)).slice(0, 4).map((item) => item.path!))} className="shrink-0 text-[10px] font-black uppercase tracking-widest text-brand-700">{pinnedPaths.length ? 'Clear pins' : 'Pin essentials'}</button>
+            <p className="text-xs text-gray-500 dark:text-slate-400">Open any Ledgr tool when you need it.</p>
+            <button type="button" onClick={() => setPinnedPaths((paths) => paths.length ? [] : workspaceSections.flatMap((section) => section.items).filter((item) => Boolean(item.path)).slice(0, 4).map((item) => item.path!))} className="shrink-0 text-[10px] font-black uppercase tracking-widest text-brand-700 dark:text-brand-300">{pinnedPaths.length ? 'Clear pins' : 'Pin essentials'}</button>
           </div>
         </div>
         {pinnedPaths.length > 0 && (
           <div className="mb-3 grid grid-cols-2 gap-2">
             {workspaceSections.flatMap((section) => section.items).filter((item) => Boolean(item.path) && pinnedPaths.includes(item.path!)).map((item) => {
               const Icon = item.icon;
-              return <button key={item.path} type="button" onClick={() => navigate(item.path!)} className="flex min-h-[56px] items-center gap-2 rounded-xl bg-brand-50 px-3 text-left text-xs font-bold text-brand-900"><Icon className="h-4 w-4" />{t(item.labelKey)}</button>;
+              return <button key={item.path} type="button" onClick={() => navigate(item.path!)} className="flex min-h-[56px] items-center gap-2 rounded-xl bg-brand-50 px-3 text-left text-xs font-bold text-brand-900 dark:bg-slate-800 dark:text-brand-200"><Icon className="h-4 w-4" />{t(item.labelKey)}</button>;
             })}
           </div>
         )}
         <div className="space-y-2">
           {workspaceSections.map((section) => (
-            <details key={section.labelKey} className="group overflow-hidden rounded-2xl border border-white bg-white/75 shadow-sm backdrop-blur-sm">
+            <details key={section.labelKey} className="group overflow-hidden rounded-xl border border-white bg-white/75 shadow-sm backdrop-blur-sm dark:border-slate-700 dark:bg-slate-900/80">
               <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between px-4 py-3 touch-manipulation">
-                <span className="text-xs font-black uppercase tracking-widest text-gray-800">{t(section.labelKey)}</span>
+                <span className="text-xs font-black uppercase tracking-widest text-gray-800 dark:text-slate-100">{t(section.labelKey)}</span>
                 <ChevronDown className="h-4 w-4 text-gray-400 transition-transform group-open:rotate-180" aria-hidden="true" />
               </summary>
-              <div className="grid grid-cols-2 gap-2 border-t border-gray-100 p-2">
+              <div className="grid grid-cols-2 gap-2 border-t border-gray-100 p-2 dark:border-slate-700">
                 {section.items.map((item) => {
                   // Pass 2 of visibleSectionsFor marks plan-locked items.
                   const locked = item.locked ?? isItemLocked(item, planTier, section.minPlan);
@@ -465,7 +463,7 @@ export function MobileDashboard() {
                       onClick={() => navigate(locked ? '/settings?tab=billing' : (item.path ?? '/dashboard'))}
                       className={clsx(
                         'flex min-h-[76px] items-center gap-2 rounded-xl p-3 text-left transition-colors active:scale-[0.98]',
-                        locked ? 'bg-gray-50 text-gray-500' : 'bg-white hover:bg-brand-50 active:bg-brand-50',
+                        locked ? 'bg-gray-50 text-gray-500 dark:bg-slate-800 dark:text-slate-400' : 'bg-white hover:bg-brand-50 active:bg-brand-50 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 dark:active:bg-slate-700',
                       )}
                     >
                       <div className="relative">

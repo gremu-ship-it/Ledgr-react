@@ -16,14 +16,15 @@ This implementation adds dynamic brand colors and logo upload functionality to L
 
 ### 2. Brand Theme Hook
 - **File**: `src/hooks/useBrandTheme.ts`
-- Fetches business data and applies brand colors globally
-- Exposes `logoUrl`, `businessName`, `tradingName` for components to use
+- Fetches business data and exposes `brandColor`, `logoUrl`, `businessName`, and `tradingName`
+- Does not write global CSS variables; business brand colour is consumed explicitly by branded document builders
 - Automatically updates when business data changes
 
 ### 3. App Layout Integration
 - **File**: `src/components/layout/AppLayout.tsx`
-- Calls `useBrandTheme()` to apply brand colors throughout the app
-- Colors update dynamically when user switches businesses
+- Calls `useBrandTheme()` to load the current business identity
+- Ledgr's accounting workspace uses its own institutional product palette; partner branding is isolated to document-level chrome outside the workspace
+- Business logos and brand colours remain available to branded invoices and documents
 
 ### 4. Sidebar Logo Display
 - **File**: `src/components/layout/Sidebar.tsx`
@@ -102,13 +103,9 @@ USING (bucket_id = 'business-logos' AND (storage.foldername(name))[1] = auth.uid
 ### Brand Color Flow
 1. User picks a color in Settings → Business Profile
 2. Color is saved to `businesses.brand_color` in the database
-3. `useBrandTheme()` hook fetches the business data
-4. Hook calls `applyBrandColors()` which:
-   - Converts hex to HSL
-   - Generates a full 50-950 shade scale
-   - Sets CSS custom properties on `:root`
-5. Tailwind utility classes (e.g., `bg-brand-500`) automatically pick up the new values
-6. All components using brand classes update immediately
+3. `useBrandTheme()` hook fetches the business data and exposes the saved brand colour.
+4. Branded document builders can use that colour explicitly; the hook does not mutate global CSS variables.
+5. The core accounting workspace retains the Ledgr institutional palette so business or partner theme changes cannot unexpectedly recolour navigation and transaction controls.
 
 ### Logo Flow
 1. User uploads logo in Settings → Business Profile

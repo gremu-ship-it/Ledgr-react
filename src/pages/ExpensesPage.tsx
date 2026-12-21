@@ -9,6 +9,7 @@ import { useInfiniteKeysetList } from '@/hooks/useInfiniteKeysetList';
 import { PullToRefreshIndicator } from '@/components/mobile/PullToRefreshIndicator';
 import { SwipeableRow } from '@/components/mobile/SwipeableRow';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { formatMwkDetailed } from '@/lib/formatters';
 import { VAT_STANDARD_RATE, VAT_STANDARD_RATE_PERCENT } from '@/lib/vat';
 import { useAppStore } from '@/store/useAppStore';
@@ -732,7 +733,7 @@ function QuickExpenseTab({ businessId, onSuccess }: { businessId: string; onSucc
 
   return (
     <div className="mx-auto max-w-lg">
-      <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+      <div className="min-w-0 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
         <div className="mb-5 flex items-center gap-2">
           <Zap className="h-5 w-5 text-brand-500" />
           <h2 className="text-base font-semibold text-gray-900">Quick Expense Entry</h2>
@@ -741,7 +742,7 @@ function QuickExpenseTab({ businessId, onSuccess }: { businessId: string; onSucc
         {alert && <Alert type={alert.type} message={alert.message} />}
 
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">Date</label>
               <input type="date" value={form.expense_date} onChange={(e) => set('expense_date', e.target.value)}
@@ -871,7 +872,7 @@ function QuickExpenseTab({ businessId, onSuccess }: { businessId: string; onSucc
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">Payment Method</label>
               <select value={form.payment_method} onChange={(e) => set('payment_method', e.target.value)}
@@ -1261,7 +1262,7 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
         {alert && <Alert type={alert.type} message={alert.message} />}
 
         <div className="space-y-5">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">Supplier (optional)</label>
               <select value={form.contact_id} onChange={(e) => setField('contact_id', e.target.value)}
@@ -1279,7 +1280,7 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">Supplier invoice reference</label>
               <input type="text" value={form.reference} onChange={(e) => setField('reference', e.target.value)}
@@ -1302,7 +1303,7 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">Expense Date</label>
               <input type="date" value={form.expense_date} onChange={(e) => setField('expense_date', e.target.value)}
@@ -1363,7 +1364,7 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
               </button>
             </div>
             <div className="overflow-x-auto rounded-lg border border-gray-200">
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[980px] text-sm">
                 <thead className="sticky top-0 z-10 bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
                   <tr>
                     <th scope="col" className="px-3 py-2 text-left">
@@ -1850,12 +1851,10 @@ export function ExpensesPage() {
 
   return (
     <div>
-      <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Expenses</h1>
-          <p className="mt-1 text-sm text-gray-500">Track and manage expenses for {currentBusiness.business.name}</p>
-        </div>
-        <div className="flex gap-2 flex-wrap">
+      <PageHeader
+        title="Expenses"
+        description={<>Track and manage expenses for {currentBusiness.business.name}</>}
+        actions={<>
           <ImportTemplateMenu entityTypes={['bills']} />
           <button onClick={() => setTab('quick')}
             className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
@@ -1865,8 +1864,8 @@ export function ExpensesPage() {
             className="flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600 transition-colors">
             <Plus className="h-4 w-4" />New Expense
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {(tab === 'quick' || tab === 'expense') && (
         <div className="mb-6">

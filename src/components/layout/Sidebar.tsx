@@ -382,7 +382,7 @@ export function Sidebar() {
       <aside
         style={widthStyle}
         className={clsx(
-          'fixed inset-y-0 start-0 z-30 flex flex-col border-e border-gray-200 bg-white transition-[width,transform] duration-200 ease-out',
+          'ledgr-sidebar fixed inset-y-0 start-0 z-30 flex flex-col border-e transition-[width,transform] duration-200 ease-out',
           'lg:translate-x-0',
           !sidebarOpen && '-translate-x-full lg:translate-x-0',
           !sidebarOpen && 'lg:w-[72px]',

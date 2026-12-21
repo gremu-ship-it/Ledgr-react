@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -11,6 +12,7 @@ import { ImportTemplateMenu } from '@/components/data/ImportTemplateMenu';
 import { formatMwk } from '@/lib/formatters';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useInventoryPageLabels } from '@/hooks/useInventoryPageLabels';
+import { PageHeader } from '@/components/ui/PageHeader';
 import type { Row } from '@/dal/types/database';
 import { newSaveClientKey } from '@/services/quickSaveService';
 import {
@@ -57,6 +59,7 @@ function ReceiveStockModal({
   // Pre-select the default location if one exists
   const defaultLocation = locations.find((l) => l.is_default);
   const [locationId, setLocationId] = useState(defaultLocation?.id ?? '');
+  const dialogRef = useDialogFocus<HTMLDivElement>(open, onClose);
 
   if (!open) return null;
 
@@ -86,10 +89,10 @@ function ReceiveStockModal({
     lines.every((l) => l.productId && l.quantity > 0) && Boolean(locationId);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
-      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-5 sm:p-6 shadow-xl">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-gray-900">Receive Stock</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Receive stock" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-2xl overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">Receive Stock</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
             <X size={18} />
           </button>
@@ -663,28 +666,27 @@ export function WarehousePage() {
 
   return (
     <div className={isMobile ? 'pb-4' : undefined}>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className={isMobile ? 'text-lg font-semibold text-gray-900' : 'text-2xl font-semibold text-gray-900'}>
-            {pageLabels.title}
-          </h1>
-          {!isMobile && <p className="mt-1 text-sm text-gray-500">{pageLabels.subtitle}</p>}
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <ImportTemplateMenu entityTypes={['inventory_opening']} />
-          <button
-            onClick={() => {
-              receiveClientKeyRef.current = newSaveClientKey();
-              receiveSubmittingRef.current = false;
-              setReceiveError(null);
-              setReceiveOpen(true);
-            }}
-            className="flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600"
-          >
-            <Plus size={16} /> {isMobile ? 'Receive' : 'Receive Stock'}
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        className="mb-6"
+        title={pageLabels.title}
+        description={pageLabels.subtitle}
+        actions={
+          <>
+            <ImportTemplateMenu entityTypes={['inventory_opening']} />
+            <button
+              onClick={() => {
+                receiveClientKeyRef.current = newSaveClientKey();
+                receiveSubmittingRef.current = false;
+                setReceiveError(null);
+                setReceiveOpen(true);
+              }}
+              className="flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600"
+            >
+              <Plus size={16} /> {isMobile ? 'Receive' : 'Receive Stock'}
+            </button>
+          </>
+        }
+      />
 
       <StockSyncPanel businessId={businessId} />
       <DuplicateReceiptRepairPanel businessId={businessId} currentUserId={currentUser?.id ?? null} />
@@ -744,8 +746,8 @@ export function WarehousePage() {
           </div>
         )
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-soft">
-          <table className="w-full text-sm">
+        <div className="max-w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-soft">
+          <table className="min-w-[960px] w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">
                 {['Product', 'Location', 'On Hand', 'Reserved', 'Available', 'Avg Cost', 'Stock Value', 'Status'].map((h, i) => (

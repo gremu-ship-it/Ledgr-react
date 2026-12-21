@@ -1,4 +1,5 @@
 import { useState, useMemo, type ReactNode } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, X, Search, AlertCircle, CheckCircle, Loader2,
@@ -11,6 +12,7 @@ import { journalCommandErrorMessage } from '@/lib/journalCommandErrors';
 import { useAppStore } from '@/store/useAppStore';
 import { repos } from '@/lib/repositories';
 import type { Row, AccountSubtype, LoanStatus, ShareTransactionType } from '@/dal/types/database';
+import { PageHeader } from '@/components/ui/PageHeader';
 import {
   createLoan, recordLoanRepayment, recordShareTransaction,
   type CreateLoanInput, type RecordRepaymentInput, type RecordShareInput,
@@ -368,17 +370,18 @@ function ModalShell({
   title: string; icon?: ReactNode; onClose: () => void;
   children: ReactNode; footer: ReactNode;
 }) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-          <h2 className="flex items-center gap-2 text-base font-semibold text-gray-900">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-lg overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-center justify-between border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-gray-900 dark:text-slate-100">
             {icon}{title}
           </h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
         </div>
-        <div className="max-h-[78vh] overflow-y-auto px-6 py-5 space-y-4">{children}</div>
-        <div className="flex justify-end gap-3 border-t border-gray-200 px-6 py-4">{footer}</div>
+        <div className="max-h-[min(65dvh,40rem)] overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 space-y-4">{children}</div>
+        <div className="flex flex-wrap justify-end gap-3 border-t border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">{footer}</div>
       </div>
     </div>
   );
@@ -459,11 +462,11 @@ function LoanModal({
       }
     >
       {alert && <Alert type={alert.type} message={alert.message} />}
-      <div className="grid grid-cols-2 gap-4">
-        <div className="col-span-2"><Field label="Lender" required>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2"><Field label="Lender" required>
           <input className={inputCls} value={form.lenderName} onChange={(e) => setForm({ ...form, lenderName: e.target.value })} placeholder="e.g. NBM Bank" />
         </Field></div>
-        <div className="col-span-2"><Field label="Description">
+        <div className="sm:col-span-2"><Field label="Description">
           <input className={inputCls} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Purpose of the loan" />
         </Field></div>
         <Field label="Principal (MK)" required>
@@ -478,10 +481,10 @@ function LoanModal({
         <Field label="Start date" required>
           <input type="date" className={inputCls} value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
         </Field>
-        <div className="col-span-2"><Field label="First repayment date">
+        <div className="sm:col-span-2"><Field label="First repayment date">
           <input type="date" className={inputCls} value={form.firstPaymentDate} onChange={(e) => setForm({ ...form, firstPaymentDate: e.target.value })} />
         </Field></div>
-        <div className="col-span-2"><AccountPicker label="Loan Payable account (liability)" required value={form.loanAccountId}
+        <div className="sm:col-span-2"><AccountPicker label="Loan Payable account (liability)" required value={form.loanAccountId}
           onChange={(v) => setForm({ ...form, loanAccountId: v })} accounts={loanAccounts} placeholder="Select liability account…" /></div>
         <AccountPicker label="Bank/Cash received" required value={form.bankAccountId}
           onChange={(v) => setForm({ ...form, bankAccountId: v })} accounts={bankAccounts} placeholder="Select bank/cash…" />
@@ -551,8 +554,8 @@ function RepaymentModal({
       }
     >
       {alert && <Alert type={alert.type} message={alert.message} />}
-      <div className="grid grid-cols-2 gap-4">
-        <div className="col-span-2"><Field label="Loan" required>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2"><Field label="Loan" required>
           <select className={inputCls} value={form.loanId} onChange={(e) => setForm({ ...form, loanId: e.target.value })}>
             <option value="">Select loan…</option>
             {loans.map((l) => <option key={l.id} value={l.id}>{l.lender_name} — {formatMwkDetailed(Number(l.principal_amount))}</option>)}
@@ -570,7 +573,7 @@ function RepaymentModal({
         <Field label="Interest portion (MK)">
           <input className={inputCls + ' bg-gray-50'} value={formatMwkDetailed(interest)} readOnly />
         </Field>
-        <div className="col-span-2"><AccountPicker label="Bank/Cash paid from" required value={form.bankAccountId}
+        <div className="sm:col-span-2"><AccountPicker label="Bank/Cash paid from" required value={form.bankAccountId}
           onChange={(v) => setForm({ ...form, bankAccountId: v })} accounts={bankAccounts} placeholder="Select bank/cash…" /></div>
         <Field label="Reference"><input className={inputCls} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></Field>
         <Field label="Notes"><input className={inputCls} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
@@ -643,20 +646,20 @@ function ShareModal({
           <ArrowDownCircle className="mr-1 inline h-4 w-4" />Shares Out
         </button>
       </div>
-      <div className="grid grid-cols-2 gap-4">
-        <div className="col-span-2"><Field label="Shareholder" required>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2"><Field label="Shareholder" required>
           <input className={inputCls} value={form.shareholderName} onChange={(e) => setForm({ ...form, shareholderName: e.target.value })} placeholder="e.g. Jane Banda" />
         </Field></div>
         <Field label="Shares (qty)"><input type="number" step="0.0001" className={inputCls} value={form.sharesCount} onChange={(e) => setForm({ ...form, sharesCount: e.target.value })} /></Field>
         <Field label={`Amount (MK) — ${type === 'issue' ? 'received' : 'paid'}`} required>
           <input type="number" step="0.01" className={inputCls} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
         </Field>
-        <div className="col-span-2"><AccountPicker label="Share Capital account (equity)" required value={form.shareAccountId}
+        <div className="sm:col-span-2"><AccountPicker label="Share Capital account (equity)" required value={form.shareAccountId}
           onChange={(v) => setForm({ ...form, shareAccountId: v })} accounts={shareAccounts} placeholder="Select equity account…" /></div>
         <AccountPicker label="Bank/Cash" required value={form.bankAccountId}
           onChange={(v) => setForm({ ...form, bankAccountId: v })} accounts={bankAccounts} placeholder="Select bank/cash…" />
         <Field label="Reference"><input className={inputCls} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></Field>
-        <div className="col-span-2"><Field label="Notes"><input className={inputCls} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field></div>
+        <div className="sm:col-span-2"><Field label="Notes"><input className={inputCls} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field></div>
       </div>
       <p className="text-xs text-gray-500">
         {type === 'issue' ? 'Posts: Dr Bank/Cash · Cr Share Capital.' : 'Posts: Dr Share Capital · Cr Bank/Cash.'}
@@ -710,20 +713,20 @@ function LoansTab({ businessId, userId }: { businessId: string; userId: string }
 
   return (
     <div>
-      <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <SummaryCard label="Total Borrowed" value={formatMwkDetailed(totalBorrowed)} icon={<Landmark className="h-4 w-4" />} />
         <SummaryCard label="Outstanding" value={formatMwkDetailed(outstanding)} icon={<Wallet className="h-4 w-4" />} accent />
         <SummaryCard label="Principal Repaid" value={formatMwkDetailed(totalRepaid)} icon={<TrendingUp className="h-4 w-4" />} />
         <SummaryCard label="Interest Paid" value={formatMwkDetailed(interestPaid)} icon={<Receipt className="h-4 w-4" />} />
       </div>
 
-      <div className="mb-4 flex items-center justify-between">
-        <div className="relative w-64">
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative w-full sm:w-64">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search lender…"
             className="w-full rounded-lg border border-gray-300 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button onClick={() => exportLoansCsv(loans, repayments)} className="flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
             <FileDown className="h-4 w-4" />Export CSV
           </button>
@@ -860,7 +863,7 @@ function ShareTab({ businessId, userId }: { businessId: string; userId: string }
 
   return (
     <div>
-      <div className="mb-5 grid grid-cols-3 gap-3">
+      <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <SummaryCard label="Shares In (issued)" value={formatMwkDetailed(issued)} icon={<ArrowUpCircle className="h-4 w-4" />} />
         <SummaryCard label="Shares Out (bought back)" value={formatMwkDetailed(boughtBack)} icon={<ArrowDownCircle className="h-4 w-4" />} />
         <SummaryCard label="Net Share Capital" value={formatMwkDetailed(net)} icon={<Coins className="h-4 w-4" />} accent />
@@ -932,7 +935,7 @@ function SummaryCard({ label, value, icon, accent }: { label: string; value: str
   return (
     <div className={`rounded-xl border p-4 ${accent ? 'border-brand-200 bg-brand-50' : 'border-gray-200 bg-white'}`}>
       <div className="flex items-center gap-2 text-xs font-medium text-gray-500">{icon}{label}</div>
-      <div className="mt-1 text-xl font-semibold text-gray-900">{value}</div>
+      <div className="mt-1 break-words text-lg font-semibold leading-snug tabular-nums text-gray-900 [overflow-wrap:anywhere] sm:text-xl">{value}</div>
     </div>
   );
 }
@@ -955,10 +958,11 @@ export function CapitalPage() {
 
   return (
     <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold text-gray-900">Capital & Financing</h1>
-        <p className="mt-1 text-sm text-gray-500">Record loans, repayments and share capital movements. Each entry posts a double-entry journal.</p>
-      </div>
+      <PageHeader
+        className="mb-6"
+        title="Capital & Financing"
+        description="Record loans, repayments and share capital movements. Each entry posts a double-entry journal."
+      />
 
       <div className="mb-6 flex w-fit gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1">
         <button onClick={() => setTab('loans')}

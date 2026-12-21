@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -12,6 +13,7 @@ import { useOrganisationCapabilityVisibility } from '@/hooks/useCapability';
 import { sitesVocabularyReplacesBranches } from '@/components/layout/navConfig';
 import { repos } from '@/lib/repositories';
 import type { Row } from '@/dal/types/database';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -40,6 +42,7 @@ function BranchModal({
 }) {
   const { t } = useTranslation();
   const [form, setForm] = useState<BranchFormData>(initial ?? EMPTY_FORM);
+  const dialogRef = useDialogFocus<HTMLDivElement>(open, onClose);
 
   if (!open) return null;
 
@@ -49,9 +52,9 @@ function BranchModal({
       setForm((f) => ({ ...f, [field]: e.target.value }));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-        <h2 className="mb-4 text-base font-semibold text-gray-900">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={initial ? t("pages.branches.editTitle") : t("pages.branches.newTitle")} tabIndex={-1} className="max-h-[min(90dvh,48rem)] w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+        <h2 className="mb-4 text-base font-semibold text-gray-900 dark:text-slate-100">
           {initial ? t('pages.branches.editTitle') : t('pages.branches.newTitle')}
         </h2>
 
@@ -89,7 +92,7 @@ function BranchModal({
           </div>
         </div>
 
-        <div className="mt-6 flex justify-end gap-2">
+        <div className="mt-6 flex flex-col-reverse justify-end gap-2 sm:flex-row">
           <button
             onClick={onClose}
             className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
@@ -195,22 +198,20 @@ export function BranchesPage() {
 
   return (
     <div>
-      {/* Header */}
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">{t('pages.branches.title')}</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            {t('pages.branches.description')}
-          </p>
-        </div>
-        <button
-          onClick={() => setModalOpen(true)}
-          className="flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600"
-        >
-          <Plus size={16} />
-          {t('pages.branches.create')}
-        </button>
-      </div>
+      <PageHeader
+        className="mb-6"
+        title={t('pages.branches.title')}
+        description={t('pages.branches.description')}
+        actions={
+          <button
+            onClick={() => setModalOpen(true)}
+            className="flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600"
+          >
+            <Plus size={16} />
+            {t('pages.branches.create')}
+          </button>
+        }
+      />
 
       {createMutation.isError && (
         <div className="mb-4 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">

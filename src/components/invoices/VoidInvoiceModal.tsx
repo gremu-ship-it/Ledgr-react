@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { AlertTriangle, Ban, Loader2, X } from 'lucide-react';
 import {
   getInvoiceVoidEligibility,
@@ -69,6 +70,7 @@ export function VoidInvoiceModal({
   // key and returns the first result instead of voiding twice. Minting it in a
   // ref rather than during render keeps the render pure.
   const clientKey = useRef<string | null>(null);
+  const dialogRef = useDialogFocus(open, onClose);
 
   // Reset and fetch in one pass. The dialog mounts fresh each time it opens
   // (see the early return below), so its state is already initial — nothing to
@@ -128,12 +130,14 @@ export function VoidInvoiceModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="void-invoice-title"
-        className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-xl"
+        tabIndex={-1}
+        className="max-h-[min(92dvh,60rem)] w-full max-w-lg overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900"
       >
-        <div className="flex items-start justify-between border-b border-gray-200 px-5 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-5">
           <div className="flex items-center gap-2">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-50 text-red-600">
               <Ban className="h-4.5 w-4.5" />
@@ -158,7 +162,7 @@ export function VoidInvoiceModal({
           </button>
         </div>
 
-        <div className="space-y-4 px-5 py-4">
+        <div className="space-y-4 px-4 py-4 sm:px-5">
           {loading && (
             <p className="flex items-center gap-2 text-xs text-gray-500">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />

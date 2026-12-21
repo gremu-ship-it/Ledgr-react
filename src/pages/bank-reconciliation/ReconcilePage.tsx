@@ -9,6 +9,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { usePermissions } from '@/hooks/usePermissions';
 import { autoMatch, type BankStatementMatchLine } from '@/lib/reconciliation/matcher';
 import { computeReconciliationReport } from '@/lib/reconciliation/reconciliationReport';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 function formatDate(date: string, locale: string): string {
   const [year, month, day] = date.slice(0, 10).split('-').map(Number);
@@ -292,17 +293,21 @@ export function ReconcilePage() {
         <Link to={`/bank-reconciliation/statements/${statement.id}`} className="inline-flex items-center gap-2 text-sm font-semibold text-brand-700 hover:underline">
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('bankReconciliation.detail.backToStatement')}
         </Link>
-        <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-gray-900">{t('bankReconciliation.reconcile.title')}</h1>
-            <p className="mt-1 text-sm text-gray-600">{statement.bank_name} · {statement.account_number} · {formatDate(statement.period_start, i18n.language)} → {formatDate(statement.statement_date, i18n.language)}</p>
-            <p className="mt-1 text-sm text-gray-600">{t('bankReconciliation.statements.closingBalance')}: {formatMoney(statement.closing_balance, i18n.language)} · {t('bankReconciliation.reconcile.report.bookBalance')}: {formatMoney(bookBalanceQuery.data ?? 0, i18n.language)}</p>
-          </div>
-          <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${locked ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>
-            {locked ? <LockKeyhole className="h-3.5 w-3.5" aria-hidden="true" /> : null}
-            {t(locked ? 'bankReconciliation.statements.statusReconciled' : 'bankReconciliation.statements.statusDraft')}
-          </span>
-        </div>
+        <PageHeader
+          title={t('bankReconciliation.reconcile.title')}
+          description={
+            <>
+              <p>{statement.bank_name} · {statement.account_number} · {formatDate(statement.period_start, i18n.language)} → {formatDate(statement.statement_date, i18n.language)}</p>
+              <p className="mt-1">{t('bankReconciliation.statements.closingBalance')}: {formatMoney(statement.closing_balance, i18n.language)} · {t('bankReconciliation.reconcile.report.bookBalance')}: {formatMoney(bookBalanceQuery.data ?? 0, i18n.language)}</p>
+            </>
+          }
+          actions={
+            <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${locked ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>
+              {locked ? <LockKeyhole className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+              {t(locked ? 'bankReconciliation.statements.statusReconciled' : 'bankReconciliation.statements.statusDraft')}
+            </span>
+          }
+        />
         {locked && <p role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t('bankReconciliation.reconcile.locked')}</p>}
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button" onClick={() => void runAutoMatch()} disabled={!canWrite || locked || working || loading} className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">

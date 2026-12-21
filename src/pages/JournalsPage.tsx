@@ -1,10 +1,12 @@
 import { useState, useMemo } from 'react';
+import { useDensity } from '@/hooks/useDensity';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Search, AlertCircle, ScrollText, Plus } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { useJournalEntries } from '@/hooks/useJournalEntries';
 import { LockedPeriodBadge } from '@/components/ui/LockedPeriodBadge';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { JournalEntryDetailModal } from '@/components/dashboard/JournalEntryDetailModal';
 import { NewJournalEntryModal } from '@/components/dashboard/NewJournalEntryModal';
 
@@ -37,6 +39,7 @@ export function JournalsPage() {
   const [searchParams] = useSearchParams();
   const currentBusiness = useAppStore((s) => s.currentBusiness);
   const businessId = currentBusiness?.business?.id;
+  const { thClass, tdClass, rowClass } = useDensity();
 
   const [range, setRange] = useState<DateRange>({ from: startOfYear(), to: todayStr() });
   const [search, setSearch] = useState('');
@@ -94,18 +97,18 @@ export function JournalsPage() {
 
   return (
     <div>
-      <div className="mb-6 flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Journals</h1>
-          <p className="mt-1 text-sm text-gray-500">Browse and search all journal entries for {currentBusiness?.business.name}</p>
-        </div>
-        <button
-          onClick={() => setShowNewEntry(true)}
-          className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
-        >
-          <Plus className="h-4 w-4" /> New Entry
-        </button>
-      </div>
+      <PageHeader
+        title="Journals"
+        description={<>Browse and search all journal entries for {currentBusiness?.business.name}</>}
+        actions={
+          <button
+            onClick={() => setShowNewEntry(true)}
+            className="flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+          >
+            <Plus className="h-4 w-4" /> New Entry
+          </button>
+        }
+      />
 
       {approvalNotice && (
         <p role="status" className="mb-4 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-medium text-indigo-900">
@@ -133,7 +136,7 @@ export function JournalsPage() {
             className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
           />
         </div>
-        <div className="flex gap-1">
+        <div className="flex shrink-0 gap-1">
           {PRESETS.map((p) => (
             <button
               key={p.label}
@@ -210,45 +213,57 @@ export function JournalsPage() {
           <p className="text-sm font-medium text-gray-500">No journal entries match your filters</p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+        <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-sm">
-              <thead className="sticky top-0 z-10 bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
+              <thead className="sticky top-0 z-10 bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500 dark:bg-slate-800 dark:text-slate-400">
                 <tr>
-                  <th scope="col" className="px-4 py-3 text-left">Date</th>
-                  <th scope="col" className="px-4 py-3 text-left">Entry #</th>
-                  <th scope="col" className="px-4 py-3 text-left">Description</th>
-                  <th scope="col" className="px-4 py-3 text-left">Type</th>
-                  <th scope="col" className="px-4 py-3 text-left">Status</th>
+                  <th scope="col" className={`${thClass} text-left`}>Date</th>
+                  <th scope="col" className={`${thClass} text-left`}>Entry #</th>
+                  <th scope="col" className={`${thClass} text-left`}>Description</th>
+                  <th scope="col" className={`${thClass} text-left`}>Type</th>
+                  <th scope="col" className={`${thClass} text-left`}>Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-gray-100 dark:divide-slate-700">
                 {rows.map((entry) => (
                   <tr
                     key={entry.id}
                     onClick={() => setSelectedEntryId(entry.id)}
-                    className="cursor-pointer hover:bg-gray-50 transition-colors"
+                    className={`cursor-pointer hover:bg-gray-50 transition-colors ${rowClass}`}
                   >
-                    <td className="px-4 py-3 text-gray-500 whitespace-nowrap">
+                    <td className={`${tdClass} whitespace-nowrap text-gray-500 dark:text-slate-400`}>
                       {new Date(entry.entry_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs text-gray-600">{entry.entry_number}</td>
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-gray-800 truncate max-w-[220px]">{entry.description}</p>
-                      {entry.reference && <p className="text-xs text-gray-600">{entry.reference}</p>}
+                    <td className={`${tdClass} font-mono text-xs text-gray-600 dark:text-slate-300`}>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setSelectedEntryId(entry.id);
+                        }}
+                        aria-label={"Open journal entry " + entry.entry_number}
+                        className="rounded-sm text-left font-mono text-xs text-brand-700 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-brand-300"
+                      >
+                        {entry.entry_number}
+                      </button>
                     </td>
-                    <td className="px-4 py-3">
-                      <span className="rounded-md border border-gray-200 bg-gray-50 px-2 py-0.5 text-xs font-semibold capitalize text-gray-500">
+                    <td className={tdClass}>
+                      <p title={entry.description} className="max-w-[220px] whitespace-normal break-words font-medium text-gray-800 dark:text-slate-200">{entry.description}</p>
+                      {entry.reference && <p className="text-xs text-gray-600 dark:text-slate-400">{entry.reference}</p>}
+                    </td>
+                    <td className={tdClass}>
+                      <span className="rounded-md border border-gray-200 bg-gray-50 px-2 py-0.5 text-xs font-semibold capitalize text-gray-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">
                         {entry.source_type ?? 'journal'}
                       </span>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className={tdClass}>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${statusColors[entry.status]?.bg ?? 'bg-gray-100'} ${statusColors[entry.status]?.text ?? 'text-gray-600'}`}>
                           {entry.status}
                         </span>
                         {entry.reversed_by && (
-                          <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-500">
+                          <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-500 dark:bg-slate-700 dark:text-slate-300">
                             Reversed
                           </span>
                         )}
@@ -262,17 +277,19 @@ export function JournalsPage() {
           </div>
 
           {pages > 1 && (
-            <div className="flex items-center justify-between border-t border-gray-100 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-4 py-3 dark:border-slate-700">
               <p className="text-xs text-gray-600">
                 Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, total)} of {total}
               </p>
-              <div className="flex gap-1">
+              <div className="flex shrink-0 gap-1">
                 <button
+                  aria-label="Previous page"
                   disabled={safePage === 1}
                   onClick={() => setPage((p) => p - 1)}
                   className="flex h-7 w-7 items-center justify-center rounded-lg border border-gray-200 text-sm font-semibold text-gray-500 hover:border-brand-500 hover:bg-brand-500 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
                 >‹</button>
                 <button
+                  aria-label="Next page"
                   disabled={safePage === pages}
                   onClick={() => setPage((p) => p + 1)}
                   className="flex h-7 w-7 items-center justify-center rounded-lg border border-gray-200 text-sm font-semibold text-gray-500 hover:border-brand-500 hover:bg-brand-500 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"

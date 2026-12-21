@@ -11,29 +11,21 @@
       ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
       "Courier New", monospace;
 
-    /* ── Brand color scale — WCAG 2.1 AA compliant Emerald Green ─────────
-       Primary accent: buttons, success states, KPI charts, active nav
-       60% neutral canvas | 30% navy structure | 10% emerald action
-
-       brand-500 (#0E7C5A) → 5.32:1 contrast on white ✅ AA Normal
-       brand-600 (#0B6A4D) → 6.45:1 contrast on white ✅ AA Normal
-       brand-700 (#08553D) → 8.18:1 contrast on white ✅ AAA
-       Original #0F766E was 4.69:1 (failed AA Normal at small text)
-    ─────────────────────────────────────────────────────────────────── */
-    --color-brand-50:  oklch(97%   0.025 175);
-    --color-brand-100: oklch(93%   0.050 175);
-    --color-brand-200: oklch(87%   0.090 175);
-    --color-brand-300: oklch(76%   0.135 175);
-    --color-brand-400: oklch(64%   0.150 175);
-    --color-brand-500: oklch(45%   0.110 175);   /* #0E7C5A — AA Normal */
-    --color-brand-600: oklch(38%   0.095 175);   /* #0B6A4D — AA Normal */
-    --color-brand-700: oklch(30%   0.080 175);   /* #08553D — AAA       */
-    --color-brand-800: oklch(24%   0.065 175);
-    --color-brand-900: oklch(18%   0.050 175);
-    --color-brand-950: oklch(13%   0.035 175);
+    /* Ledgr default identity: restrained institutional blue, slate and white. */
+    --color-brand-50:  #F0F7FB;
+    --color-brand-100: #DCECF6;
+    --color-brand-200: #BBD9EA;
+    --color-brand-300: #91BFDA;
+    --color-brand-400: #609FC5;
+    --color-brand-500: #367FAF;
+    --color-brand-600: #286A96;
+    --color-brand-700: #205575;
+    --color-brand-800: #1C465F;
+    --color-brand-900: #193B50;
+    --color-brand-950: #102A3A;
 
     /* ── Accessibility tokens ─────────────────────────────────────────── */
-    --color-focus-ring: #0B6A4D;          /* brand-600, used for :focus-visible */
+    --color-focus-ring: #286A96;          /* brand-600, used for :focus-visible */
     --color-focus-ring-offset: #FFFFFF;  /* visible against light surfaces */
     --color-error-text: #B91C1C;          /* red-700 → 7.55:1 on white ✅ AAA  */
     --color-error-bg:    #FEF2F2;
@@ -42,13 +34,13 @@
     --color-info-text:    #1E40AF;        /* blue-800 → 9.62:1 ✅ AAA        */
 
     /* ── App background & surface tokens ─────────────────────────────── */
-    --color-app-bg:   #F8FAFC;   /* Soft off-white canvas — 60% neutral */
+    --color-app-bg:   #F3F6F8;   /* Soft off-white canvas — 60% neutral */
     --color-card-bg:  #FFFFFF;   /* Crisp white cards */
 
     /* ── Navy text tokens ────────────────────────────────────────────── */
-    --color-navy-900: #0F172A;   /* Sophisticated Navy — major headings & figures */
-    --color-navy-600: #475569;   /* Medium slate — secondary/helper text */
-    --color-navy-200: #E2E8F0;   /* Soft slate — borders & dividers */
+    --color-navy-900: #283746;   /* Sophisticated Navy — major headings & figures */
+    --color-navy-600: #526B80;   /* Medium slate — secondary/helper text */
+    --color-navy-200: #E1E8ED;   /* Soft slate — borders & dividers */
 
     /* ── Alert danger — Crimson Red #DC2626 ──────────────────────────── */
     --color-danger-500: #DC2626;
@@ -462,7 +454,7 @@
      makes the dark theme look broken. Intentional colour accents
      (emerald / red / amber chips etc.) are deliberately left untouched. */
   .dark .bg-white,
-  .dark [class*="bg-white"] {
+  .dark [class~="bg-white"] {
     background-color: var(--color-card-bg) !important;
   }
 
@@ -471,7 +463,7 @@
   .dark .bg-zinc-50,
   .dark .bg-neutral-50,
   .dark .bg-stone-50,
-  .dark [class*="bg-gray-50"] {
+  .dark [class~="bg-gray-50"] {
     background-color: var(--color-app-bg) !important;
   }
 
@@ -480,13 +472,13 @@
   .dark .bg-zinc-100,
   .dark .bg-neutral-100,
   .dark .bg-stone-100,
-  .dark [class*="bg-gray-100"] {
+  .dark [class~="bg-gray-100"] {
     background-color: var(--color-card-bg) !important;
   }
 
   .dark .bg-gray-200,
   .dark .bg-slate-200,
-  .dark [class*="bg-gray-200"] {
+  .dark [class~="bg-gray-200"] {
     background-color: #334155 !important;
   }
 
@@ -941,4 +933,336 @@
   .report-container .shadow {
     box-shadow: none !important;
   }
+}
+
+
+/* Ledgr institutional workspace */
+.ledgr-sidebar {
+  background: #263746;
+  border-color: #344958;
+  color: #E7EEF3;
+}
+.ledgr-sidebar > div:first-child {
+  border-color: #344958;
+}
+.ledgr-sidebar > div:first-child a {
+  color: #F4F8FB;
+}
+.ledgr-sidebar nav [class*="text-gray-400"],
+.ledgr-sidebar nav [class*="text-gray-500"] {
+  color: #A9BAC6;
+}
+.ledgr-sidebar nav [class*="text-gray-600"] {
+  color: #D2DDE5;
+}
+.ledgr-sidebar nav [class*="hover:bg-gray-50"]:hover {
+  background: #344B5C;
+  color: #FFFFFF;
+}
+.ledgr-sidebar nav [data-active="true"],
+.ledgr-sidebar nav [aria-current="page"] {
+  background: #36566D;
+  color: #FFFFFF;
+}
+.ledgr-sidebar nav [data-active="true"] svg,
+.ledgr-sidebar nav [aria-current="page"] svg {
+  color: #A9D2EC;
+}
+.ledgr-sidebar nav ul ul {
+  border-color: #4A6070;
+}
+.ledgr-sidebar > div:last-of-type {
+  border-color: #344958;
+}
+.ledgr-sidebar > div:last-of-type button {
+  color: #B8C7D1;
+}
+.ledgr-sidebar > div:last-of-type button:hover {
+  background: #344B5C;
+  color: #FFFFFF;
+}
+.ledgr-sidebar .bg-gray-200 {
+  background: #607887;
+}
+
+/* Consistent, quieter accounting surfaces */
+#main-content {
+  background-color: #F3F6F8;
+}
+#main-content .rounded-2xl {
+  border-radius: 0.625rem;
+}
+#main-content .shadow-sm,
+#main-content .shadow-soft {
+  box-shadow: 0 1px 3px rgb(25 45 60 / 0.06);
+}
+
+
+/* Shared institutional component language */
+.ledgr-header {
+  background: #FFFFFF;
+  border-color: #E1E8ED;
+  box-shadow: 0 1px 2px rgb(25 45 60 / 0.035);
+}
+.ledgr-header button:not([aria-label="Toggle sidebar"]):hover {
+  background-color: #F0F5F8;
+}
+#main-content input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+#main-content select,
+#main-content textarea {
+  border-color: #D5E0E7;
+  border-radius: 0.5rem;
+  color: #283746;
+  box-shadow: none;
+}
+#main-content input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
+#main-content select:focus,
+#main-content textarea:focus {
+  border-color: #609FC5;
+  outline: 2px solid rgb(96 159 197 / 0.16);
+  outline-offset: 0;
+}
+#main-content table thead {
+  background-color: #F3F6F8;
+}
+#main-content table thead th {
+  color: #526B80;
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.025em;
+}
+#main-content table tbody tr {
+  border-color: #E7EDF1;
+}
+#main-content table tbody tr:hover {
+  background-color: #F7FAFC;
+}
+#main-content .data-table tbody tr:hover {
+  background-color: #F1F6F9;
+}
+#main-content .ledgr-report-header {
+  background: #FFFFFF;
+  border-color: #DCE5EB;
+  box-shadow: 0 1px 3px rgb(25 45 60 / 0.045);
+}
+#main-content .ledgr-report-header h2 {
+  color: #283746;
+}
+#main-content .ledgr-report-header textarea {
+  background: #FFFFFF;
+}
+
+
+/* Ledgr workspace refinement — applied to the actual application shell. */
+.ledgr-app-shell {
+  background: #F3F6F8;
+  /* Product UI identity is deliberately scoped to the app shell. Tenant and
+     partner brand hooks may still expose their colours outside this surface
+     (for example, branded documents), but cannot recolour core accounting UI. */
+  --color-brand-50: #F0F7FB;
+  --color-brand-100: #DCECF6;
+  --color-brand-200: #BBD9EA;
+  --color-brand-300: #91BFDA;
+  --color-brand-400: #609FC5;
+  --color-brand-500: #367FAF;
+  --color-brand-600: #286A96;
+  --color-brand-700: #205575;
+  --color-brand-800: #1C465F;
+  --color-brand-900: #193B50;
+  --color-brand-950: #102A3A;
+}
+.ledgr-workspace {
+  background: #F3F6F8;
+  min-width: 0;
+}
+.ledgr-dashboard {
+  color: #283746;
+}
+.ledgr-dashboard h1 {
+  letter-spacing: -0.025em;
+  color: #243746;
+}
+.ledgr-dashboard-panel {
+  border-color: #DCE5EB;
+  border-radius: 0.625rem;
+  box-shadow: 0 1px 3px rgb(25 45 60 / 0.055);
+}
+.ledgr-dashboard-panel > div:first-child h2 {
+  letter-spacing: -0.01em;
+}
+.ledgr-dashboard a:focus-visible,
+.ledgr-dashboard button:focus-visible {
+  outline-color: #367FAF;
+}
+.ledgr-dashboard table thead {
+  background: #F4F7F9;
+}
+.ledgr-dashboard table tbody tr:last-child {
+  border-bottom: 0;
+}
+@media (min-width: 1024px) {
+  .ledgr-workspace {
+    padding: 1.75rem 2rem 2rem;
+  }
+}
+
+
+/* Consolidated workspace finishing layer — presentation only. */
+#main-content {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+#main-content :is(button, a, input, select, textarea) {
+  -webkit-tap-highlight-color: transparent;
+}
+#main-content :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+#main-content textarea {
+  resize: vertical;
+}
+#main-content table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+#main-content table th {
+  white-space: nowrap;
+}
+#main-content table td {
+  vertical-align: middle;
+}
+#main-content .overflow-x-auto {
+  max-width: 100%;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+#main-content :is([role="dialog"], [role="alertdialog"]) {
+  max-width: min(100%, 64rem);
+  max-height: min(90dvh, 56rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 0.75rem;
+}
+#main-content :is([role="dialog"], [role="alertdialog"]) :is(input, select, textarea) {
+  min-height: 2.5rem;
+}
+#main-content :is(button, a):focus-visible,
+#main-content :is(input, select, textarea):focus-visible {
+  scroll-margin-block: 5rem;
+}
+#main-content [aria-invalid="true"] {
+  border-color: #DC2626 !important;
+}
+#main-content [aria-invalid="true"]:focus-visible {
+  outline-color: #DC2626 !important;
+}
+
+html.dark #main-content {
+  color: #E2E8F0;
+  background-color: #0F172A;
+  color-scheme: dark;
+}
+html.dark #main-content :is(.bg-white, .bg-gray-50, .bg-gray-100) {
+  background-color: #172435;
+}
+html.dark #main-content :is(.border-gray-100, .border-gray-200, .border-gray-300, .divide-gray-100 > :not([hidden]) ~ :not([hidden])) {
+  border-color: #344658;
+}
+html.dark #main-content :is(.text-gray-900, .text-gray-800, .text-gray-700) {
+  color: #E2E8F0;
+}
+html.dark #main-content :is(.text-gray-600, .text-gray-500) {
+  color: #A8B7C5;
+}
+html.dark #main-content input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html.dark #main-content select,
+html.dark #main-content textarea {
+  color: #E2E8F0;
+  background-color: #111E2D;
+  border-color: #405468;
+}
+html.dark #main-content input::placeholder,
+html.dark #main-content textarea::placeholder {
+  color: #91A2B1;
+}
+html.dark #main-content table thead {
+  background-color: #1C2C3D;
+}
+html.dark #main-content table thead th {
+  color: #B7C7D4;
+}
+html.dark #main-content table tbody tr {
+  border-color: #344658;
+}
+html.dark #main-content table tbody tr:hover {
+  background-color: #1A2B3B;
+}
+html.dark #main-content :is([role="dialog"], [role="alertdialog"]) {
+  color: #E2E8F0;
+  background-color: #172435;
+  border-color: #344658;
+}
+html.dark #main-content :is([role="dialog"], [role="alertdialog"]) :is(.bg-white, .bg-gray-50, .bg-gray-100) {
+  background-color: #1C2C3D;
+}
+
+@media (max-width: 640px) {
+  #main-content {
+    padding-inline: max(0.75rem, env(safe-area-inset-left));
+  }
+  #main-content table {
+    font-size: 0.8125rem;
+  }
+  #main-content table :is(th, td) {
+    padding: 0.625rem 0.75rem;
+  }
+  #main-content :is([role="dialog"], [role="alertdialog"]) {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 1.5rem - env(safe-area-inset-bottom));
+    border-radius: 0.75rem;
+  }
+  #main-content :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select) {
+    min-height: 2.625rem;
+  }
+}
+
+@media (forced-colors: active) {
+  #main-content :is([role="dialog"], [role="alertdialog"]),
+  #main-content table,
+  #main-content :is(input, select, textarea) {
+    border: 1px solid CanvasText;
+  }
+}
+
+
+html.dark .ledgr-app-shell,
+html.dark .ledgr-workspace {
+  background-color: #0F172A;
+}
+html.dark .ledgr-header {
+  color: #E2E8F0;
+  background-color: #172435;
+  border-color: #344658;
+}
+html.dark .ledgr-header :is(.text-gray-900, .text-gray-800, .text-gray-700) {
+  color: #E2E8F0;
+}
+html.dark .ledgr-header :is(.text-gray-600, .text-gray-500) {
+  color: #A8B7C5;
+}
+html.dark .ledgr-header :is(button, a):hover {
+  background-color: #26394B;
+}
+html.dark .ledgr-app-shell :is([role="dialog"], [role="alertdialog"]) {
+  color: #E2E8F0;
+  background-color: #172435;
+  border-color: #344658;
+}
+html.dark .ledgr-app-shell :is([role="dialog"], [role="alertdialog"]) :is(.text-gray-900, .text-gray-800, .text-gray-700) {
+  color: #E2E8F0;
+}
+html.dark .ledgr-app-shell :is([role="dialog"], [role="alertdialog"]) :is(.text-gray-600, .text-gray-500) {
+  color: #A8B7C5;
 }

@@ -5,6 +5,7 @@ import { ReportExportButtons } from '@/components/reports/ReportExportButtons';
 import { downloadFile, generateCSV, reportFilename } from '@/lib/reports/export';
 import { printElementRef } from '@/services/reportPrintService';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { BranchFilter } from '@/components/reports/BranchFilter';
 import { useAccessibleReportBranches } from '@/hooks/useAccessibleReportBranches';
 import { PeriodPicker } from '@/components/reports/PeriodPicker';
@@ -125,19 +126,21 @@ export function TrialBalancePage() {
 
   return (
     <main className="report-container mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
-      <header className="report-header mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-gray-900">{t('reports.trialBalance.title')}</h1>
-        <p className="mt-1 text-sm text-gray-600">{t('reports.trialBalance.description')}</p>
-        <p className="subtitle mt-2 text-sm text-gray-500">
-          {t('reports.trialBalance.subtitle', {
+      <PageHeader
+        title={t('reports.trialBalance.title')}
+        description={ <>
+          {t('reports.trialBalance.description')}
+          <p className="mt-2 text-sm text-gray-500">
+            {t('reports.trialBalance.subtitle', {
             from: formatDate(period.from, i18n.language),
             to: formatDate(period.to, i18n.language),
             branch: branchLabel,
           })}
-        </p>
-      </header>
+          </p>
+        </>}
+      />
 
-      <section aria-label={t('reports.shared.filters')} className="report-filters mb-6 flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm lg:flex-row lg:items-end lg:justify-between">
+      <section aria-label={t('reports.shared.filters')} className="report-filters mb-6 flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm lg:flex-row lg:items-end lg:justify-between">
         <div className="flex flex-1 flex-col gap-4">
           <PeriodPicker value={period} onChange={setRange} />
           <BranchFilter businessId={businessId} value={branchId} onChange={setBranchId} />
@@ -251,7 +254,7 @@ export function TrialBalancePage() {
                                 : <ChevronRight className="h-4 w-4" aria-hidden="true" />}
                             </button>
                           ) : <span className="mr-1 inline-block h-6 w-6 shrink-0" aria-hidden="true" />}
-                          <span className="truncate">{node.account_name}</span>
+                          <span className="min-w-0 whitespace-normal break-words">{node.account_name}</span>
                         </div>
                       </td>
                       <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">{formatAmount(debit)}</td>

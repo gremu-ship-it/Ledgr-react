@@ -17,7 +17,7 @@ import { RecentTransactions } from '@/components/dashboard/RecentTransactions';
 import { CashFlowIndicator } from '@/components/dashboard/CashFlowIndicator';
 import { TaxRemittancePanel } from '@/components/dashboard/TaxRemittancePanel';
 import { TaxReminderModal } from '@/components/dashboard/TaxReminderModal';
-import { formatCurrency, formatCurrencyCompact, formatDateRange } from '@/lib/formatters';
+import { formatCurrency, formatDateRange } from '@/lib/formatters';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { MobileDashboard } from '@/components/mobile/MobileDashboard';
 import { UsageMeter } from '@/components/billing/UsageMeter';
@@ -33,6 +33,8 @@ import { ManufacturingDashboardPage } from '@/pages/manufacturing/ManufacturingD
 import { HealthcarePlatformDashboard } from '@/components/healthcare/dashboard/HealthcarePlatformDashboard';
 import { DashboardVerticalModules } from '@/components/dashboard/DashboardVerticalModules';
 import { DashboardFreshnessToolbar } from '@/components/dashboard/DashboardFreshnessToolbar';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { Panel } from '@/components/ui/Panel';
 
 interface KpiCardProps {
   label: string;
@@ -52,7 +54,7 @@ function KpiCard({ label, value, to, valueTitle, sub, metadata, trendUp = true, 
 
   if (isLoading) {
     return (
-      <div className="animate-pulse rounded-2xl border border-gray-200 bg-white p-5">
+      <div className="animate-pulse rounded-xl border border-gray-200 bg-white p-5">
         <div className="mb-4 h-3 w-24 rounded bg-gray-100" />
         <div className="mb-2 h-7 w-32 rounded bg-gray-100" />
         <div className="h-3 w-20 rounded bg-gray-100" />
@@ -62,7 +64,7 @@ function KpiCard({ label, value, to, valueTitle, sub, metadata, trendUp = true, 
 
   if (isError) {
     return (
-      <div className="flex items-center justify-center rounded-2xl border border-red-100 bg-red-50 p-5">
+      <div className="flex items-center justify-center rounded-xl border border-red-100 bg-red-50 p-5">
         <p className="text-xs text-red-700">{t('dashboard.failedToLoad')}</p>
       </div>
     );
@@ -70,29 +72,29 @@ function KpiCard({ label, value, to, valueTitle, sub, metadata, trendUp = true, 
 
   const full = valueTitle ?? value;
   const className = featured
-    ? 'group relative block w-full overflow-hidden rounded-2xl p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]'
-    : 'group block w-full rounded-2xl border border-gray-200 bg-white p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]';
+    ? 'group relative block w-full overflow-hidden rounded-lg border border-brand-200 border-l-4 border-l-brand-600 bg-[#F7FBFE] p-5 text-left shadow-sm transition-all hover:border-brand-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]'
+    : 'group block w-full rounded-lg border border-[#DCE5EB] bg-white p-5 text-left shadow-sm transition-all hover:border-brand-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]';
 
   return (
     <Link
       to={to}
       title={full}
       className={className}
-      style={featured ? { background: 'linear-gradient(135deg, #065c42, #0a7c5a)' } : undefined}
+      
     >
-      <p className={`mb-2 text-xs font-bold uppercase tracking-wider ${featured ? 'text-white/70' : 'text-gray-400'}`}>{label}</p>
-      <p className={`mb-1 truncate font-extrabold leading-tight ${featured ? 'text-white' : 'text-gray-900'}`} style={{ fontSize: featured ? 'clamp(1.25rem, 2.5vw, 1.6rem)' : 'clamp(1.1rem, 2vw, 1.35rem)' }}>
+      <p className={`mb-2 text-xs font-bold uppercase tracking-wider ${featured ? 'text-brand-700' : 'text-gray-500'}`}>{label}</p>
+      <p className={`mb-1 whitespace-normal break-words [overflow-wrap:anywhere] font-extrabold leading-tight tabular-nums tracking-tight ${featured ? 'text-brand-900' : 'text-gray-900'}`} style={{ fontSize: featured ? 'clamp(0.9rem, 1.45vw, 1.35rem)' : 'clamp(0.82rem, 1.25vw, 1.15rem)' }}>
         {value}
       </p>
-      <p className={`mb-2 text-[10px] font-medium ${featured ? 'text-white/75' : 'text-gray-500'}`}>{metadata}</p>
+      <p className={`mb-2 text-[10px] font-medium ${featured ? 'text-brand-700' : 'text-gray-500'}`}>{metadata}</p>
       {featured ? (
         <div className="flex items-center gap-2">
-          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${trendUp ? 'bg-white/20 text-white' : 'bg-red-400/30 text-white'}`}>
+          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${trendUp ? 'bg-brand-100 text-brand-800' : 'bg-red-100 text-red-700'}`}>
             {trendUp ? '▲' : '▼'} {trendUp ? t('dashboard.profitable') : t('dashboard.loss')}
           </span>
-          {sub && <span className="text-xs text-white/80">{sub}</span>}
+          {sub && <span className="text-xs text-brand-700">{sub}</span>}
         </div>
-      ) : sub ? <p className="line-clamp-2 text-xs text-gray-600">{sub}</p> : null}
+      ) : sub ? <p className="whitespace-normal break-words text-xs text-gray-600">{sub}</p> : null}
     </Link>
   );
 }
@@ -161,7 +163,7 @@ export function DashboardPage() {
   const hasSpecializedDashboard = isConstruction || isManufacturing || isHealthcare;
 
   return (
-    <div className="space-y-6" data-testid="executive-hub-dashboard">
+    <div className="ledgr-dashboard space-y-6" data-testid="executive-hub-dashboard">
       <SectionErrorBoundary sectionName="Executive Health Summary" fallbackHeight="150px">
         <ExecutiveHealthStrip />
       </SectionErrorBoundary>
@@ -256,25 +258,21 @@ export function GenericDashboard() {
   if (isMobile) return <MobileDashboard />;
 
   return (
-    <div className="space-y-6">
+    <div className="ledgr-dashboard space-y-6">
       <TaxReminderModal />
 
       <section aria-label={t('dashboard.financialOverview')} className="space-y-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-extrabold text-gray-900">{t('dashboard.financialOverview')}</h1>
-            <p className="mt-0.5 text-sm text-gray-500">
-              {businessName ? t('dashboard.realtimeInsightsFor', { business: businessName }) : t('dashboard.realtimeInsights')} · {t('dashboard.baseCurrency', { currency: currencyCode })}
-            </p>
-          </div>
-          <DashboardFreshnessToolbar businessId={businessId} />
-        </div>
+        <PageHeader
+          title={t('dashboard.financialOverview')}
+          description={<>{businessName ? t('dashboard.realtimeInsightsFor', { business: businessName }) : t('dashboard.realtimeInsights')} · {t('dashboard.baseCurrency', { currency: currencyCode })}</>}
+          actions={<DashboardFreshnessToolbar businessId={businessId} />}
+        />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
         <KpiCard
           label={t('dashboard.netProfit')}
           to="/reports/profit-loss"
-          value={netProfit !== undefined ? formatCurrencyCompact(netProfit, currencyCode, i18n.language) : formatCurrencyCompact(0, currencyCode, i18n.language)}
+          value={netProfit !== undefined ? formatCurrency(netProfit, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           valueTitle={netProfit !== undefined ? formatCurrency(netProfit, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           sub={t('dashboard.forPeriod', { period: formattedPeriodLabel })}
           metadata={periodMetadata}
@@ -286,7 +284,7 @@ export function GenericDashboard() {
         <KpiCard
           label={t('dashboard.totalIncome')}
           to="/income"
-          value={totalIncomeValue !== undefined ? formatCurrencyCompact(totalIncomeValue, currencyCode, i18n.language) : formatCurrencyCompact(0, currencyCode, i18n.language)}
+          value={totalIncomeValue !== undefined ? formatCurrency(totalIncomeValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           valueTitle={totalIncomeValue !== undefined ? formatCurrency(totalIncomeValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           sub={income.data
             ? t('dashboard.collectedForPeriod', { amount: formatCurrency(income.data.amountPaid, currencyCode, i18n.language), period: formattedPeriodLabel })
@@ -299,7 +297,7 @@ export function GenericDashboard() {
         <KpiCard
           label={t('dashboard.totalExpenses')}
           to="/expenses"
-          value={totalExpensesValue !== undefined ? formatCurrencyCompact(totalExpensesValue, currencyCode, i18n.language) : formatCurrencyCompact(0, currencyCode, i18n.language)}
+          value={totalExpensesValue !== undefined ? formatCurrency(totalExpensesValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           valueTitle={totalExpensesValue !== undefined ? formatCurrency(totalExpensesValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           sub={t('dashboard.forPeriod', { period: formattedPeriodLabel })}
           metadata={periodMetadata}
@@ -310,7 +308,7 @@ export function GenericDashboard() {
         <KpiCard
           label={t('dashboard.accountsReceivable')}
           to="/invoices"
-          value={outstanding.data ? formatCurrencyCompact(outstanding.data.total, currencyCode, i18n.language) : formatCurrencyCompact(0, currencyCode, i18n.language)}
+          value={outstanding.data ? formatCurrency(outstanding.data.total, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           valueTitle={outstanding.data ? formatCurrency(outstanding.data.total, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           sub={outstanding.data ? t('dashboard.unpaidInvoices', { count: outstanding.data.count }) : t('dashboard.invoices', { count: 0 })}
           metadata={asOfMetadata}
@@ -321,7 +319,7 @@ export function GenericDashboard() {
         <KpiCard
           label={t('dashboard.vatAccrued')}
           to="/reports/vat-return"
-          value={formatCurrencyCompact(Math.abs(netVat), currencyCode, i18n.language)}
+          value={formatCurrency(Math.abs(netVat), currencyCode, i18n.language)}
           valueTitle={formatCurrency(Math.abs(netVat), currencyCode, i18n.language)}
           sub={t(netVat >= 0 ? 'dashboard.payableToMraForPeriod' : 'dashboard.refundableVatForPeriod', { period: formattedPeriodLabel })}
           metadata={periodMetadata}
@@ -333,15 +331,13 @@ export function GenericDashboard() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <SectionErrorBoundary sectionName={t('dashboard.incomeVsExpenses')}>
-          <div className="lg:col-span-2 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-bold text-gray-900">{t('dashboard.incomeVsExpenses')}</h2>
-                <p className="text-xs text-gray-600">{t('dashboard.monthlyCashFlow')} · {trendMetadata}</p>
-              </div>
-            </div>
+          <Panel
+            className="lg:col-span-2"
+            title={t('dashboard.incomeVsExpenses')}
+            description={<>{t('dashboard.monthlyCashFlow')} · {trendMetadata}</>}
+          >
             <IncomeExpenseChart data={trend.data} isLoading={trend.isLoading} isError={trend.isError} currencyCode={currencyCode} />
-          </div>
+          </Panel>
         </SectionErrorBoundary>
 
         <SectionErrorBoundary sectionName={t('dashboard.cashFlow')}>
@@ -352,16 +348,14 @@ export function GenericDashboard() {
       </div>
 
       <SectionErrorBoundary sectionName={t('dashboard.recentTransactions')}>
-        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-bold text-gray-900">{t('dashboard.recentTransactions')}</h2>
-              <p className="mt-0.5 text-xs text-gray-600">{t('dashboard.lastJournalEntries')}</p>
-            </div>
-            <FileText className="h-4 w-4 text-gray-300" />
-          </div>
+        <Panel
+          title={t('dashboard.recentTransactions')}
+          description={t('dashboard.lastJournalEntries')}
+          actions={<FileText className="h-4 w-4 text-gray-300" aria-hidden="true" />}
+          contentClassName="p-0"
+        >
           <RecentTransactions entries={recentEntries.data} isLoading={recentEntries.isLoading} isError={recentEntries.isError} />
-        </div>
+        </Panel>
       </SectionErrorBoundary>
 
         <TaxRemittancePanel businessId={businessId} />
@@ -370,7 +364,7 @@ export function GenericDashboard() {
       <DashboardVerticalModules />
 
       <section className="space-y-4" aria-label={t('dashboard.bottomSection')}>
-        <div className="flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="ledgr-dashboard-panel flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-base font-bold text-gray-900">{t('dashboard.quickActions')}</h2>
             <p className="text-xs text-gray-500">{t('dashboard.quickActionsDescription')}</p>

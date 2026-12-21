@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { X, AlertCircle, CheckCircle } from 'lucide-react';
@@ -87,6 +88,7 @@ export function ContactModal({
     } : { ...EMPTY_FORM, name: defaultName ?? '' },
   );
   const [alert, setAlert] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
 
   function set(field: keyof ContactForm, value: string | boolean) {
     setForm((f) => ({ ...f, [field]: value }));
@@ -135,18 +137,18 @@ export function ContactModal({
         : t('contacts.typeBoth');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" data-testid="contact-modal">
-      <div className="w-full max-w-xl rounded-2xl bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-          <h2 className="text-base font-semibold text-gray-900">{existing ? `Edit ${label}` : `Add ${label}`}</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4" data-testid="contact-modal">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-xl overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-center justify-between border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">{existing ? `Edit ${label}` : `Add ${label}`}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
         </div>
 
-        <div className="max-h-[70vh] overflow-y-auto px-6 py-5 space-y-4">
+        <div className="max-h-[min(65dvh,40rem)] overflow-y-auto px-4 py-4 space-y-4 sm:px-6 sm:py-5">
           {alert && <Alert type={alert.type} message={alert.message} />}
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="col-span-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-sm font-medium text-gray-700" htmlFor="contact-modal-type">
                 {t('contacts.typeLabel')}
               </label>
@@ -163,7 +165,7 @@ export function ContactModal({
               </select>
             </div>
 
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-sm font-medium text-gray-700">Name *</label>
               <input type="text" value={form.name} onChange={(e) => set('name', e.target.value)}
                 data-testid="contact-modal-name"
@@ -171,7 +173,7 @@ export function ContactModal({
                 className={INPUT_CLASS} />
             </div>
 
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-sm font-medium text-gray-700">Trading Name (optional)</label>
               <input type="text" value={form.trading_name} onChange={(e) => set('trading_name', e.target.value)}
                 placeholder="e.g. Apex"
@@ -206,14 +208,14 @@ export function ContactModal({
                 className={INPUT_CLASS} />
             </div>
 
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-sm font-medium text-gray-700">Address Line 1</label>
               <input type="text" value={form.address_line1} onChange={(e) => set('address_line1', e.target.value)}
                 placeholder="Street / PO Box"
                 className={INPUT_CLASS} />
             </div>
 
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-sm font-medium text-gray-700">Address Line 2</label>
               <input type="text" value={form.address_line2} onChange={(e) => set('address_line2', e.target.value)}
                 placeholder="Area / PO Box"
@@ -233,7 +235,7 @@ export function ContactModal({
               <label htmlFor="wht_exempt" className="text-sm text-gray-700">WHT Exempt</label>
             </div>
 
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-sm font-medium text-gray-700">Notes (optional)</label>
               <textarea rows={3} value={form.notes} onChange={(e) => set('notes', e.target.value)}
                 className={INPUT_CLASS} />

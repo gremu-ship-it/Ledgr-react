@@ -8,6 +8,7 @@ import type { Row } from '@/dal/types/database';
 import { CreatePeriodModal } from '@/components/periods/CreatePeriodModal';
 import { pushPeriodClosed, pushPeriodCloseFailed } from '@/lib/notifications';
 import { runFxRevaluation } from '@/services/FxRevaluationService';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 interface PeriodWithSummary {
   period: Row<'accounting_periods'>;
@@ -128,22 +129,21 @@ export function PeriodManagementPage() {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Period Management</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Lock financial periods to prevent further posting once they're closed.
-          </p>
-        </div>
-        {canManage && (
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600 transition-colors"
-          >
-            <Plus className="h-4 w-4" />Create Period
-          </button>
-        )}
-      </div>
+      <PageHeader
+        className="mb-6"
+        title="Period Management"
+        description="Lock financial periods to prevent further posting once they're closed."
+        actions={
+          canManage && (
+            <button
+              onClick={() => setShowCreateModal(true)}
+              className="flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600 transition-colors"
+            >
+              <Plus className="h-4 w-4" />Create Period
+            </button>
+          )
+        }
+      />
 
       {error && (
         <div className="mb-4 flex items-center gap-2 rounded-xl border border-red-100 bg-red-50 px-4 py-3">

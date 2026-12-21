@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 import { ArrowLeft, Printer, RotateCcw, Send, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { TableSkeleton } from '@/components/ui/Skeleton';
 import { PayRunJournalEntryModal } from './PayRunJournalEntryModal';
 import { repos } from '@/lib/repositories';
@@ -38,6 +40,7 @@ export function PayRunDetailPage() {
   const printViewRef = useRef<HTMLElement>(null);
   const currency = currentBusiness?.business?.base_currency ?? 'MWK';
   const [confirmReverse, setConfirmReverse] = useState(false);
+  const dialogRef = useDialogFocus<HTMLDivElement>(confirmReverse, () => setConfirmReverse(false));
   const [selectedJournalEntryId, setSelectedJournalEntryId] = useState<string | null>(null);
   const [reverseFeedback, setReverseFeedback] = useState<{ kind: 'success' | 'warning'; message: string } | null>(null);
   const [postSuccess, setPostSuccess] = useState<{ entryId: string; entryNumber: string } | null>(null);
@@ -164,20 +167,21 @@ export function PayRunDetailPage() {
   return (
     <>
       <main className="no-print mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
-        <header className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <Button variant="secondary" size="icon" aria-label={t('payroll.backToPayRuns')} onClick={() => navigate('/payroll/pay-runs')}>
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            </Button>
-            <div>
-              <div className="flex flex-wrap items-center gap-3">
-                <h1 className="text-2xl font-bold text-gray-900">{t('payroll.payRunForPeriod', { period: formatPayPeriod(run.period_start, i18n.language) })}</h1>
-                <PayRunStatusBadge status={status} />
-              </div>
-              <p className="mt-1 text-sm text-gray-600">{formatDate(run.period_start, i18n.language)} – {formatDate(run.period_end, i18n.language)} · {t('payroll.payDate')}: {formatDate(run.pay_date, i18n.language)}</p>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
+        <PageHeader
+          title={
+            <span className="flex flex-wrap items-center gap-3">
+              {t('payroll.payRunForPeriod', { period: formatPayPeriod(run.period_start, i18n.language) })}
+              <PayRunStatusBadge status={status} />
+            </span>
+          }
+          description={<>{formatDate(run.period_start, i18n.language)} – {formatDate(run.period_end, i18n.language)} · {t('payroll.payDate')}: {formatDate(run.pay_date, i18n.language)}</>}
+          actions={
+            <>
+              <Button variant="secondary" onClick={() => navigate('/payroll/pay-runs')}>
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                {t('payroll.backToPayRuns')}
+              </Button>
+               
             {(status === 'draft' || status === 'calculated') && (
               <Button variant="secondary" onClick={() => recalculateMutation.mutate()} isLoading={recalculateMutation.isPending}>
                 {recalculateMutation.isPending ? t('payroll.recalculatingPayRun') : t('payroll.recalculatePayRun')}
@@ -211,8 +215,9 @@ export function PayRunDetailPage() {
             {status === 'reversed' && (
               <Button variant="secondary" onClick={showReversalEntry}>{t('payroll.viewReversalEntry')}</Button>
             )}
-          </div>
-        </header>
+            </>
+          }
+        />
 
         {status === 'draft' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{t('payroll.approveRequiresCalculation')}</p>}
         {recalculateError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{t(recalculateError.key, recalculateError.values)}</p>}
@@ -301,9 +306,9 @@ export function PayRunDetailPage() {
 
       {confirmReverse && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4" role="presentation">
-          <section role="alertdialog" aria-modal="true" aria-labelledby="reverse-title" className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
-            <h2 id="reverse-title" className="text-lg font-semibold text-gray-900">{t('payroll.reverseConfirmationTitle')}</h2>
-            <p className="mt-2 text-sm leading-6 text-gray-600">{t('payroll.reverseConfirmationDescription')}</p>
+          <section ref={dialogRef} role="alertdialog" aria-modal="true" aria-labelledby="reverse-title" tabIndex={-1} className="w-full max-w-lg rounded-xl border border-gray-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <h2 id="reverse-title" className="text-lg font-semibold text-gray-900 dark:text-slate-100">{t('payroll.reverseConfirmationTitle')}</h2>
+            <p className="mt-2 text-sm leading-6 text-gray-600 dark:text-slate-300">{t('payroll.reverseConfirmationDescription')}</p>
             <div className="mt-6 flex justify-end gap-3">
               <Button variant="secondary" onClick={() => setConfirmReverse(false)}>{t('payroll.cancel')}</Button>
               <Button variant="destructive" onClick={() => reverseMutation.mutate()} isLoading={reverseMutation.isPending}>{t('payroll.confirmReverse')}</Button>

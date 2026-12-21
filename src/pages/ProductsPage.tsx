@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -26,6 +27,7 @@ import { useInventoryPageLabels } from '@/hooks/useInventoryPageLabels';
 import { PullToRefreshIndicator } from '@/components/mobile/PullToRefreshIndicator';
 import { SwipeableRow } from '@/components/mobile/SwipeableRow';
 import { EmptyState, InventoryEmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
 import {
   PRODUCT_TYPE_FILTER_ORDER,
   PRODUCT_TYPE_LABELS,
@@ -142,6 +144,7 @@ function ProductModal({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const servicesEnabled = useCapability('services', '/products');
   const [form, setForm] = useState<ProductForm>(
     existing ? {
@@ -252,7 +255,7 @@ function ProductModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-xl rounded-2xl bg-white shadow-xl">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={existing ? "Edit item" : "Add item"} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-xl overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
           <h2 className="text-base font-semibold text-gray-900">{existing ? 'Edit Item' : 'Add Item'}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
@@ -261,7 +264,7 @@ function ProductModal({
         <div className="max-h-[70vh] overflow-y-auto px-6 py-5 space-y-4">
           {alert && <Alert type={alert.type} message={alert.message} />}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="col-span-2">
               <label className="mb-1 block text-sm font-medium text-gray-700">Name *</label>
               <input type="text" value={form.name} onChange={(e) => set('name', e.target.value)}
@@ -377,7 +380,7 @@ function ProductModal({
                         balance sheet). Selling it moves that cost to the cost-of-sales account.
                         Leave blank to use the defaults.
                       </p>
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
                           <label htmlFor="inventory_account_id" className="mb-1 block text-xs font-medium text-gray-700">
                             Inventory account
@@ -433,9 +436,10 @@ function ProductModal({
 function DeleteConfirm({ name, onConfirm, onCancel, isPending }: {
   name: string; onConfirm: () => void; onCancel: () => void; isPending: boolean;
 }) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onCancel);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+      <div ref={dialogRef} role="alertdialog" aria-modal="true" aria-label="Delete product" className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <h3 className="text-base font-semibold text-gray-900">Delete product?</h3>
         <p className="mt-2 text-sm text-gray-500">
           <span className="font-medium text-gray-700">{name}</span> will be removed. This cannot be undone.
@@ -690,20 +694,20 @@ function ProductsTab({ businessId, initialSearch, businessName }: {
                 { label: 'Delete', icon: Trash2, color: 'bg-red-500', action: () => setDeleting(p) },
               ]}
             >
-              <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+              <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-gray-900">{p.name}</p>
-                    {p.sku && <p className="text-[11px] font-mono text-gray-500">{p.sku}</p>}
-                    {p.description && <p className="mt-1 line-clamp-2 text-xs text-gray-500">{p.description}</p>}
+                    <p className="whitespace-normal break-words text-sm font-semibold text-gray-900 dark:text-slate-100">{p.name}</p>
+                    {p.sku && <p className="whitespace-normal break-words text-[11px] font-mono text-gray-500 dark:text-slate-400">{p.sku}</p>}
+                    {p.description && <p className="mt-1 whitespace-normal break-words text-xs text-gray-500 dark:text-slate-400">{p.description}</p>}
                   </div>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${productTypeBadgeClass(p.product_type)}`}>
                     {productTypeLabel(p.product_type)}
                   </span>
                 </div>
                 <div className="mt-3 flex items-center justify-between">
-                  <span className="text-sm font-bold text-gray-900">{formatMwkDetailed(p.sale_price)}</span>
-                  <span className="text-xs text-gray-500">{p.track_inventory ? 'Tracked' : 'No tracking'}</span>
+                  <span className="whitespace-normal break-words text-sm font-bold text-gray-900 dark:text-slate-100">{formatMwkDetailed(p.sale_price)}</span>
+                  <span className="text-xs text-gray-500 dark:text-slate-400">{p.track_inventory ? 'Tracked' : 'No tracking'}</span>
                 </div>
               </div>
             </SwipeableRow>
@@ -884,8 +888,8 @@ function StockTab({ businessId, businessName }: { businessId: string; businessNa
           <Barcode className="h-4 w-4" />{t('barcodeLabels.open')}
         </button>
       </div>
-      <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-      <table className="w-full text-sm">
+      <div className="max-w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+      <table className="min-w-[760px] w-full text-sm">
         <thead className="sticky top-0 z-10 bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
           <tr>
             <th scope="col" className="px-4 py-3 text-left">Product</th>
@@ -1073,7 +1077,7 @@ function MovementsTab({ businessId }: { businessId: string }) {
 
         {alert && <Alert type={alert.type} message={alert.message} />}
 
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:grid-cols-3">
           <div>
             <label className="mb-1 block text-sm font-medium text-gray-700">Product *</label>
             <select value={form.product_id}
@@ -1247,12 +1251,11 @@ export function ProductsPage() {
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">{pageLabels.title}</h1>
-          <p className="mt-1 text-sm text-gray-500">{pageLabels.subtitle}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <PageHeader
+        className="mb-6"
+        title={pageLabels.title}
+        description={pageLabels.subtitle}
+        actions={<>
           <ImportTemplateMenu entityTypes={['products', 'inventory_opening']} />
           <button
             type="button"
@@ -1261,8 +1264,8 @@ export function ProductsPage() {
           >
             <Upload className="mr-1.5 h-4 w-4" />{t('csvImport.uploadButton')}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Tabs */}
       <div className="mb-6 flex w-fit gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1">

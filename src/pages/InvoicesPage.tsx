@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
@@ -37,6 +38,7 @@ import { supabase } from '@/lib/supabase';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { SwipeableRow } from '@/components/mobile/SwipeableRow';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useDensity } from '@/hooks/useDensity';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { PullToRefreshIndicator } from '@/components/mobile/PullToRefreshIndicator';
@@ -114,6 +116,7 @@ function RecordPaymentModal({
   onSuccess: () => void;
 }) {
   const queryClient = useQueryClient();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const currentBusiness = useAppStore((s) => s.currentBusiness);
   const currentUser = useAppStore((s) => s.currentUser);
   const amountDue =
@@ -208,9 +211,9 @@ function RecordPaymentModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-xl">
-        <div className="mb-5 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Record invoice payment" tabIndex={-1} className="max-h-[min(90dvh,48rem)] w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+        <div className="mb-5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <CreditCard className="h-5 w-5 text-brand-500" />
             <h2 className="text-base font-semibold text-gray-900">
@@ -265,7 +268,7 @@ function RecordPaymentModal({
         )}
 
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">
                 Payment Date
@@ -857,8 +860,8 @@ function InvoiceDetail({
               const totalDiscount = Number(invoice.discount_amount ?? 0) || linesArr.reduce((s, l) => s + Number(l.discount_amount ?? 0), 0);
               const hasDiscount = totalDiscount > 0.005 || linesArr.some((l) => Number(l.discount_percent ?? 0) > 0);
               return (
-              <div className="overflow-hidden rounded-lg border border-gray-200">
-                <table className="w-full text-sm">
+              <div className="overflow-x-auto rounded-lg border border-gray-200">
+                <table className="w-full min-w-[680px] text-sm">
                   <thead className="sticky top-0 z-10 bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
                     <tr>
                       <th scope="col" className="px-4 py-2.5 text-left">Description</th>
@@ -1384,15 +1387,11 @@ export function InvoicesPage() {
   return (
     <div>
       {!selectedInvoice && (
-        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-semibold text-gray-900">Invoices</h1>
-            <p className="mt-1 text-sm text-gray-500">
-              Manage invoices for {currentBusiness.business.name}
-            </p>
-          </div>
-          <ImportTemplateMenu entityTypes={['invoices']} />
-        </div>
+        <PageHeader
+          title="Invoices"
+          description={<>Manage invoices for {currentBusiness.business.name}</>}
+          actions={<ImportTemplateMenu entityTypes={['invoices']} />}
+        />
       )}
 
       {selectedInvoice ? (

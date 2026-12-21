@@ -13,7 +13,7 @@ interface RecentTransactionsProps {
 }
 
 const statusConfig: Record<string, { labelKey: string; bg: string; text: string }> = {
-  posted:   { labelKey: 'dashboard.posted',   bg: 'bg-emerald-50', text: 'text-emerald-800' },
+  posted:   { labelKey: 'dashboard.posted',   bg: 'bg-emerald-50', text: 'text-brand-800' },
   draft:    { labelKey: 'dashboard.draft',    bg: 'bg-amber-50',   text: 'text-amber-800'  },
   reversed: { labelKey: 'dashboard.reversed', bg: 'bg-gray-100',   text: 'text-gray-700'   },
 };
@@ -149,7 +149,7 @@ export function RecentTransactions({ entries, isLoading, isError }: RecentTransa
 
               // Highlight income/expense descriptions for easy identification
               const descColor = isIncome
-                ? 'text-emerald-800'
+                ? 'text-brand-800'
                 : isExpense
                   ? 'text-red-800'
                   : 'text-gray-900';
@@ -165,7 +165,7 @@ export function RecentTransactions({ entries, isLoading, isError }: RecentTransa
                     }
                   }}
                   tabIndex={0}
-                  className="cursor-pointer border-b border-gray-50 transition-colors hover:bg-[#e6f4ef]/40 focus-visible:bg-[#e6f4ef]/40 last:border-0"
+                  className="cursor-pointer border-b border-gray-50 transition-colors hover:bg-[#EAF3F8]/40 focus-visible:bg-[#EAF3F8]/40 last:border-0"
                 >
                   <th scope="row" className="px-4 py-3 font-normal text-gray-600 whitespace-nowrap">{date}</th>
                   <td className="px-4 py-3">

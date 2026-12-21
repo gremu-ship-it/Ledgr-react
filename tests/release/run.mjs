@@ -42,7 +42,7 @@ for (const source of readdirSync('tests/database').filter(n=>n.endsWith('.test.j
     environment:'local',source:`tests/database/${source}`,remediation:'R13-LEGACY-PORT',customerDataTouched:false,productionVerificationRequired:false,
   });
 }
-if (child.status !== 0 && !outcomes.some(r => r.status === 'FAIL')) outcomes.push({
+if ((child.error || child.signal || (child.status !== 0 && child.status !== 2)) && !outcomes.some(r => r.status === 'FAIL')) outcomes.push({
   id: 'HARNESS.EXECUTION', status: 'BLOCKED', expected: 'All release suites execute',
   actual: 'Vitest did not complete successfully; no raw output retained. Check local tooling/configuration.',
   environment: 'local', source: 'tests/release/vitest.config.ts', remediation: 'R13',
