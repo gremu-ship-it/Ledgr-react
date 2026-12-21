@@ -167,7 +167,7 @@ export function PosRegistersPage() {
       ) : (
         <section className="overflow-hidden rounded-lg border border-[#E1E8ED] bg-white shadow-sm">
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-[#E1E8ED] text-sm">
+            <table className="min-w-[760px] divide-y divide-[#E1E8ED] text-sm">
               <thead className="bg-[#F3F6F8] text-left text-xs font-semibold uppercase tracking-wide text-[#778795]">
                 <tr>
                   <th scope="col" className="px-4 py-3">{t('pos.registerName')}</th>
@@ -211,8 +211,8 @@ export function PosRegistersPage() {
       )}
 
       {(isCreating || editing !== null) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <section role="dialog" aria-modal="true" aria-labelledby="pos-register-dialog-title" className="w-full max-w-lg rounded-lg border border-[#E1E8ED] bg-white p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4">
+          <section role="dialog" aria-modal="true" aria-labelledby="pos-register-dialog-title" className="max-h-[min(90dvh,56rem)] w-full max-w-lg overflow-y-auto rounded-xl border border-[#E1E8ED] bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
             <header className="mb-5 flex items-center justify-between gap-3">
               <h2 id="pos-register-dialog-title" className="text-lg font-bold text-gray-900">{editing ? t('pos.editRegister') : t('pos.addRegister')}</h2>
               <button type="button" aria-label={t('common.close')} onClick={() => { setEditing(null); setIsCreating(false); setSaveError(''); }} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"><X className="h-4 w-4" /></button>
