@@ -332,7 +332,7 @@ export function HealthcarePlatformDashboard() {
             <div className="mt-3 h-8 w-20 animate-pulse rounded bg-gray-100" />
           ) : (
             <>
-              <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100 dark:text-slate-100">
+              <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100">
                 {data?.queue.activeTotal ?? 0}
               </p>
               <p className="mt-1 text-xs text-gray-600 dark:text-slate-300">
@@ -367,7 +367,7 @@ export function HealthcarePlatformDashboard() {
             <div className="mt-3 h-8 w-20 animate-pulse rounded bg-gray-100" />
           ) : (
             <>
-              <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100 dark:text-slate-100">
+              <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100">
                 {data?.inpatient.occupancyPct ?? 0}%
               </p>
               <p className="mt-1 text-xs text-gray-600 dark:text-slate-300">
@@ -395,7 +395,7 @@ export function HealthcarePlatformDashboard() {
             <div className="mt-3 h-8 w-20 animate-pulse rounded bg-gray-100" />
           ) : (
             <>
-              <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100 dark:text-slate-100">
+              <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100">
                 {data?.appointmentsToday.total ?? 0}
               </p>
               <p className="mt-1 text-xs text-gray-600 dark:text-slate-300">
@@ -423,7 +423,7 @@ export function HealthcarePlatformDashboard() {
             <div className="mt-3 h-8 w-20 animate-pulse rounded bg-gray-100" />
           ) : (
             <>
-              <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100 dark:text-slate-100">
+              <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100">
                 {(data?.diagnostics.openLabOrders ?? 0) +
                   (data?.diagnostics.openRadiologyOrders ?? 0) +
                   (data?.pharmacy.pendingPrescriptions ?? 0)}
@@ -481,7 +481,7 @@ export function HealthcarePlatformDashboard() {
               <div className="mt-3 h-8 w-20 animate-pulse rounded bg-gray-100" />
             ) : (
               <>
-                <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100 dark:text-slate-100">
+                <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100">
                   {(data?.pharmacy.expiringBatchCount ?? 0) + (data?.pharmacy.expiredBatchCount ?? 0)}
                 </p>
                 <p className="mt-1 text-xs text-gray-600 dark:text-slate-300">
