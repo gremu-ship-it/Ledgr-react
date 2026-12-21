@@ -281,14 +281,16 @@ export function JournalsPage() {
               <p className="text-xs text-gray-600">
                 Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, total)} of {total}
               </p>
-              <div className="flex gap-1">
+              <div className="flex shrink-0 gap-1">
                 <button
-                  aria-label="Previous page"\n                  disabled={safePage === 1}
+                  aria-label="Previous page"
+                  disabled={safePage === 1}
                   onClick={() => setPage((p) => p - 1)}
                   className="flex h-7 w-7 items-center justify-center rounded-lg border border-gray-200 text-sm font-semibold text-gray-500 hover:border-brand-500 hover:bg-brand-500 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
                 >‹</button>
                 <button
-                  aria-label="Next page"\n                  disabled={safePage === pages}
+                  aria-label="Next page"
+                  disabled={safePage === pages}
                   onClick={() => setPage((p) => p + 1)}
                   className="flex h-7 w-7 items-center justify-center rounded-lg border border-gray-200 text-sm font-semibold text-gray-500 hover:border-brand-500 hover:bg-brand-500 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
                 >›</button>
