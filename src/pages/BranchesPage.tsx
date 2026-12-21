@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -41,6 +42,7 @@ function BranchModal({
 }) {
   const { t } = useTranslation();
   const [form, setForm] = useState<BranchFormData>(initial ?? EMPTY_FORM);
+  const dialogRef = useDialogFocus<HTMLDivElement>(open, onClose);
 
   if (!open) return null;
 
@@ -51,7 +53,7 @@ function BranchModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
-      <div role="dialog" aria-modal="true" aria-label={initial ? t("pages.branches.editTitle") : t("pages.branches.newTitle")} tabIndex={-1} className="max-h-[min(90dvh,48rem)] w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={initial ? t("pages.branches.editTitle") : t("pages.branches.newTitle")} tabIndex={-1} className="max-h-[min(90dvh,48rem)] w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <h2 className="mb-4 text-base font-semibold text-gray-900 dark:text-slate-100">
           {initial ? t('pages.branches.editTitle') : t('pages.branches.newTitle')}
         </h2>
