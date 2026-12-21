@@ -227,21 +227,25 @@ export function JournalsPage() {
                 {rows.map((entry) => (
                   <tr
                     key={entry.id}
-                    tabIndex={0}
-                    aria-label={`Open journal entry ${entry.entry_number}`}
                     onClick={() => setSelectedEntryId(entry.id)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        setSelectedEntryId(entry.id);
-                      }
-                    }}
-                    className="cursor-pointer hover:bg-gray-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
+                    className="cursor-pointer hover:bg-gray-50 transition-colors"
                   >
                     <td className="px-4 py-3 text-gray-500 whitespace-nowrap">
                       {new Date(entry.entry_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs text-gray-600">{entry.entry_number}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-gray-600">
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setSelectedEntryId(entry.id);
+                        }}
+                        aria-label={"Open journal entry " + entry.entry_number}
+                        className="rounded-sm text-left font-mono text-xs text-brand-700 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-brand-300"
+                      >
+                        {entry.entry_number}
+                      </button>
+                    </td>
                     <td className="px-4 py-3">
                       <p title={entry.description} className="max-w-[220px] whitespace-normal break-words font-medium text-gray-800">{entry.description}</p>
                       {entry.reference && <p className="text-xs text-gray-600">{entry.reference}</p>}
