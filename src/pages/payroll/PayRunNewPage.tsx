@@ -44,6 +44,7 @@ export function PayRunNewPage() {
   const [run, setRun] = useState<Row | null>(null);
   const [formError, setFormError] = useState('');
   const [confirmRecalculate, setConfirmRecalculate] = useState<Row | null>(null);
+  const dialogRef = useDialogFocus<HTMLDivElement>(Boolean(confirmRecalculate), () => setConfirmRecalculate(null));
   const [checkingPeriod, setCheckingPeriod] = useState(false);
   const [journalEntryId, setJournalEntryId] = useState<string | null>(null);
   const [selectedJournalEntryId, setSelectedJournalEntryId] = useState<string | null>(null);
