@@ -649,7 +649,7 @@ export function HealthcarePlatformDashboard() {
                 {t('healthcare.dashboard.openPharmacy', 'Open Pharmacy')} →
               </Link>
             </div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <div className="rounded-xl bg-gray-50 p-3">
                 <p className="text-[10px] font-bold uppercase text-gray-500">Usable Stock</p>
                 <p className="mt-1 whitespace-normal break-words text-sm font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100">
@@ -658,19 +658,19 @@ export function HealthcarePlatformDashboard() {
               </div>
               <div className="rounded-xl bg-amber-50 p-3">
                 <p className="text-[10px] font-bold uppercase text-amber-800">Expiring ≤60d</p>
-                <p className="mt-1 truncate text-sm font-extrabold text-amber-900">
+                <p className="mt-1 whitespace-normal break-words text-sm font-extrabold text-amber-900">
                   {data?.pharmacy.expiringBatchCount ?? 0} batches
                 </p>
               </div>
               <div className="rounded-xl bg-red-50 p-3">
                 <p className="text-[10px] font-bold uppercase text-red-800">Expired</p>
-                <p className="mt-1 truncate text-sm font-extrabold text-red-900">
+                <p className="mt-1 whitespace-normal break-words text-sm font-extrabold text-red-900">
                   {data?.pharmacy.expiredBatchCount ?? 0} batches
                 </p>
               </div>
               <div className="rounded-xl bg-sky-50 p-3">
                 <p className="text-[10px] font-bold uppercase text-sky-800">Low Stock</p>
-                <p className="mt-1 truncate text-sm font-extrabold text-sky-900">
+                <p className="mt-1 whitespace-normal break-words text-sm font-extrabold text-sky-900">
                   {data?.pharmacy.lowStockBatchCount ?? 0} batches
                 </p>
               </div>
@@ -690,7 +690,7 @@ export function HealthcarePlatformDashboard() {
               <div className="space-y-2">
                 {data.topDiagnoses.map((diag) => (
                   <div key={diag.label} className="flex items-center justify-between rounded-xl bg-gray-50 px-3 py-2 text-xs">
-                    <span className="truncate font-medium text-gray-800">{diag.label}</span>
+                    <span className="min-w-0 flex-1 whitespace-normal break-words font-medium text-gray-800 dark:text-slate-200">{diag.label}</span>
                     <span className="ml-2 shrink-0 rounded-full bg-teal-100 px-2 py-0.5 text-[11px] font-bold text-teal-800">
                       {diag.count}
                     </span>
@@ -727,7 +727,7 @@ export function HealthcarePlatformDashboard() {
 
             {data.claims.byPayer.length > 0 ? (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full min-w-[720px] text-left text-xs">
                   <thead>
                     <tr className="border-b border-gray-200 text-[11px] font-bold uppercase text-gray-500">
                       <th className="py-2 pr-3">Payer</th>
@@ -807,7 +807,7 @@ export function HealthcarePlatformDashboard() {
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {authorizedStations.map((station) => {
             const Icon = station.icon;
             return (
