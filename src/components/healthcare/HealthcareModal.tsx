@@ -30,7 +30,9 @@ export function HealthcareModal({
   width?: string;
   zIndex?: string;
 }) {
-  const dialogRef = useDialogFocus<HTMLDivElement>(open, onClose);\n\n  if (!open) return null;
+  const dialogRef = useDialogFocus<HTMLDivElement>(open, onClose);
+
+  if (!open) return null;
 
   return (
     <div
