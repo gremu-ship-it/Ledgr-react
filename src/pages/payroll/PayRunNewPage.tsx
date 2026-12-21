@@ -313,7 +313,7 @@ export function PayRunNewPage() {
 
       {confirmRecalculate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4" role="presentation">
-          <section ref={dialogRef} role="alertdialog" aria-modal="true" aria-labelledby="recalculate-title" className="w-full max-w-lg rounded-xl bg-white p-6 shadow-lg">
+          <section ref={dialogRef} role="alertdialog" aria-modal="true" aria-labelledby="recalculate-title" tabIndex={-1} className="w-full max-w-lg rounded-xl border border-gray-200 bg-white p-6 shadow-lg dark:border-slate-700 dark:bg-slate-900">
             <h2 id="recalculate-title" className="text-lg font-semibold text-gray-900 dark:text-slate-100">{t('payroll.existingRunWarningTitle')}</h2>
             <p className="mt-2 text-sm leading-6 text-gray-600 dark:text-slate-300">{t('payroll.existingRunWarning', { status: t(`payroll.${text(confirmRecalculate.status)}`, { defaultValue: text(confirmRecalculate.status) }) })}</p>
             <div className="mt-6 flex justify-end gap-3">
