@@ -191,8 +191,15 @@ async function main() {
     await expectDenied('A-user UPDATE B profile', au, `with upd as (update public.user_profiles set preferred_language='en' where id=$1 returning id) select count(*)::int n from upd`, [U.bu]);
 
     // ── 5. audit_log (immutable + role-gated) ───────────────────────────────
+    const auditRowsBeforeManualEvent = await q(`select count(*)::int n from public.audit_log where business_id=$1`, [BIZ_A]);
     await (await asUser(U.ao))(`select public.log_manual_audit_event($1, 'test_event', 'products', '00000000-0000-4000-8000-000000000001', null, null, null, 'audit entry')`, [BIZ_A]);
-    await expectCount('accountant reads A audit log (can_read_audit)', au, `select count(*)::int n from public.audit_log where business_id=$1`, [BIZ_A], 2);
+    await expectCount(
+      'accountant reads A audit log (can_read_audit)',
+      au,
+      `select count(*)::int n from public.audit_log where business_id=$1`,
+      [BIZ_A],
+      Number(auditRowsBeforeManualEvent.rows[0].n) + 1,
+    );
     await expectDenied('viewer reads B audit log (not auditor)', bu, `select count(*)::int n from public.audit_log where business_id=$1`, [BIZ_B]);
     await expectDenied('owner UPDATE audit row (immutable)', ao, `with upd as (update public.audit_log set notes='forged' where business_id=$1 returning id) select count(*)::int n from upd`, [BIZ_A]);
     await expectDenied('owner DELETE audit row (immutable)', ao, `with del as (delete from public.audit_log where business_id=$1 returning id) select count(*)::int n from del`, [BIZ_A]);
@@ -207,31 +214,47 @@ async function main() {
     // ── 7. RPC boundary: non-member cannot use audit RPC on B ───────────────
     await expectDenied('A-user log_manual_audit_event on B (RPC check)', au, `select public.log_manual_audit_event($1,'x','x','x')`, [BIZ_B]);
 
-    // ── 8B.4 POS role write scope (20260922000000_pos_role_write_scope) ─────
-    // The POS roles share the canWrite tier with the bookkeeping roles, which
-    // is right for the till path and too loose for the modules they have no
-    // duty in. These assertions pin both halves of that boundary: the scoped
-    // tiers must deny cashier→expenses and stock_clerk→invoices, and must NOT
-    // deny anything the till itself writes.
+    // ── 8B.4 POS role write scope and command-only posting ───────────────────
+    // Cashiers post sales through post_pos_sale_plan_gated; they must not write
+    // invoice, payment, or journal rows directly. Stock adjustments must carry
+    // a source document and be made through the supported inventory workflow.
+    // End-to-end cashier sale, tender, ledger, stock and replay behavior is
+    // covered by tests/database/pos_sale_rpc.test.js.
     const ac = await asUser(U.ac); // A cashier
     const as2 = await asUser(U.as); // A stock clerk
 
     const expLedgerProbe = `with ins as (insert into public.expenses (business_id, currency, exchange_rate, expense_date, expense_number, expense_type, amount_paid, subtotal, discount_amount, discount_percent, total_amount, vat_amount, wht_amount, status, notes, created_by) values ($1,'MWK',1,'2026-09-19','EXP-PROBE','operating',100,100,0,0,100,0,0,'approved','probe','probe') returning id) select count(*)::int n from ins`;
-    const invProbe = `with ins as (insert into public.invoices (business_id, contact_id, currency, exchange_rate, invoice_number, invoice_type, issue_date, due_date, subtotal, taxable_amount, discount_amount, discount_percent, vat_amount, wht_amount, total_amount, amount_paid, status, created_by) values ($1,(select id from public.contacts where business_id=$1 limit 1),'MWK',1,'INV-PROBE','sales','2026-09-19','2026-10-19',100,100,0,0,0,0,100,0,'paid','probe') returning id) select count(*)::int n from ins`;
+    const invProbe = `with ins as (insert into public.invoices (business_id, contact_id, currency, exchange_rate, invoice_number, invoice_type, issue_date, due_date, subtotal, taxable_amount, discount_amount, discount_percent, vat_amount, wht_amount, total_amount, amount_paid, status, created_by) values ($1,(select id from public.contacts where business_id=$1 limit 1),'MWK',1,'INV-PROBE','sales','2026-09-19','2026-10-19',100,100,0,0,0,0,100,0,'draft','probe') returning id) select count(*)::int n from ins`;
 
     await expectDenied('cashier INSERT expense (no expense duty)', ac, expLedgerProbe, [BIZ_A]);
     await expectDenied('stock_clerk INSERT expense (no expense duty)', as2, expLedgerProbe, [BIZ_A]);
     await expectDenied('stock_clerk INSERT invoice (no sales duty)', as2, invProbe, [BIZ_A]);
+    await expectDenied('cashier direct INSERT invoice (use POS command)', ac, invProbe, [BIZ_A]);
+    await expectDenied('cashier direct INSERT journal entry (use POS command)', ac,
+      `with ins as (insert into public.journal_entries (business_id, currency, exchange_rate, entry_date, entry_number, description, status) values ($1,'MWK',1,'2026-09-19','A-JE-POS','pos sale','posted') returning id) select count(*)::int n from ins`,
+      [BIZ_A]);
 
-    // The till path must keep working: sale, tender, ledger and stock movement.
-    await expectCount('cashier INSERT invoice (till checkout)', ac, invProbe, [BIZ_A], 1);
-    await expectCount('cashier INSERT journal entry (posService posts the sale journal)', ac, `with ins as (insert into public.journal_entries (business_id, currency, exchange_rate, entry_date, entry_number, description, status) values ($1,'MWK',1,'2026-09-19','A-JE-POS','pos sale','posted') returning id) select count(*)::int n from ins`, [BIZ_A], 1);
-    await expectCount('cashier INSERT invoice payment (till takes money)', ac, `with ins as (insert into public.invoice_payments (business_id, invoice_id, amount, currency, exchange_rate, payment_date, payment_method, created_by) select $1, id, 1, 'MWK', 1, '2026-09-19', 'cash', 'probe' from public.invoices where business_id=$1 and invoice_number='INV-PROBE' returning id) select count(*)::int n from ins`, [BIZ_A], 1);
-    await expectCount('stock_clerk INSERT stock movement (their job)', as2, `with ins as (insert into public.stock_movements (business_id, location_id, product_id, movement_type, quantity, unit_cost, movement_date, reference, created_by) select $1, (select id from public.inventory_locations where business_id=$1 limit 1), id, 'adjustment_in', 1, 5, '2026-09-19', 'probe', 'probe' from public.products where business_id=$1 limit 1 returning id) select count(*)::int n from ins`, [BIZ_A], 1);
+    // Create a legitimate invoice through the bookkeeping role, then prove a
+    // cashier cannot bypass the POS command by inserting its payment directly.
+    await expectCount('accountant INSERT invoice (bookkeeping path)', au, invProbe, [BIZ_A], 1);
+    await expectDenied('cashier direct INSERT invoice payment (use POS command)', ac,
+      `with ins as (insert into public.invoice_payments (business_id, invoice_id, amount, currency, exchange_rate, payment_date, payment_method, created_by) select $1, id, 1, 'MWK', 1, '2026-09-19', 'cash', 'probe' from public.invoices where business_id=$1 and invoice_number='INV-PROBE' returning id) select count(*)::int n from ins`,
+      [BIZ_A]);
+
+    // A stock clerk cannot create an unsupported adjustment with no source.
+    try {
+      await as2(`with ins as (insert into public.stock_movements (business_id, location_id, product_id, movement_type, quantity, unit_cost, movement_date, reference, created_by) select $1, (select id from public.inventory_locations where business_id=$1 limit 1), id, 'adjustment_in', 1, 5, '2026-09-19', 'probe', 'probe' from public.products where business_id=$1 limit 1 returning id) select count(*)::int n from ins`, [BIZ_A]);
+      fail('stock_clerk unsupported adjustment (missing source) unexpectedly succeeded');
+    } catch (e) {
+      if (/inventory-adjustment-source-required/i.test(e.message || '')) {
+        ok('stock_clerk unsupported adjustment rejected without source document');
+      } else {
+        fail('stock_clerk unsupported adjustment rejected for the expected source requirement', e);
+      }
+    }
 
     // Scoped tiers must not narrow the bookkeeping roles.
     await expectCount('accountant INSERT expense (unchanged)', au, expLedgerProbe, [BIZ_A], 1);
-    await expectCount('accountant INSERT invoice (unchanged)', au, invProbe, [BIZ_A], 1);
 
     console.log(`\n8B.3 RLS SECURITY TESTS COMPLETE: ${pass} passed, ${failN} failed`);
   } catch (e) {
