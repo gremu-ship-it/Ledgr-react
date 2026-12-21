@@ -318,7 +318,7 @@ export function HealthcarePlatformDashboard() {
         {/* 1. Active Queue */}
         <Link
           to="/healthcare"
-          className="group rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-teal-300 hover:shadow-md"
+          className="group rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900 transition hover:border-teal-300 hover:shadow-md"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wide text-gray-500">
@@ -332,10 +332,10 @@ export function HealthcarePlatformDashboard() {
             <div className="mt-3 h-8 w-20 animate-pulse rounded bg-gray-100" />
           ) : (
             <>
-              <p className="mt-2 text-2xl font-extrabold text-gray-900">
+              <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100 dark:text-slate-100">
                 {data?.queue.activeTotal ?? 0}
               </p>
-              <p className="mt-1 text-xs text-gray-600">
+              <p className="mt-1 text-xs text-gray-600 dark:text-slate-300">
                 {(data?.queue.emergencyCount ?? 0) > 0 ? (
                   <span className="font-semibold text-red-600">
                     {data?.queue.emergencyCount} emergency
@@ -353,7 +353,7 @@ export function HealthcarePlatformDashboard() {
         {/* 2. Bed Occupancy */}
         <Link
           to="/healthcare/wards"
-          className="group rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-amber-300 hover:shadow-md"
+          className="group rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900 transition hover:border-amber-300 hover:shadow-md"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wide text-gray-500">
@@ -367,10 +367,10 @@ export function HealthcarePlatformDashboard() {
             <div className="mt-3 h-8 w-20 animate-pulse rounded bg-gray-100" />
           ) : (
             <>
-              <p className="mt-2 text-2xl font-extrabold text-gray-900">
+              <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100 dark:text-slate-100">
                 {data?.inpatient.occupancyPct ?? 0}%
               </p>
-              <p className="mt-1 text-xs text-gray-600">
+              <p className="mt-1 text-xs text-gray-600 dark:text-slate-300">
                 {data?.inpatient.occupiedBeds ?? 0}/{data?.inpatient.totalBeds ?? 0} beds ·{' '}
                 {data?.inpatient.activeAdmissions ?? 0} IPD active
               </p>
@@ -381,7 +381,7 @@ export function HealthcarePlatformDashboard() {
         {/* 3. Today's Appointments */}
         <Link
           to="/healthcare"
-          className="group rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-blue-300 hover:shadow-md"
+          className="group rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900 transition hover:border-blue-300 hover:shadow-md"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wide text-gray-500">
@@ -395,10 +395,10 @@ export function HealthcarePlatformDashboard() {
             <div className="mt-3 h-8 w-20 animate-pulse rounded bg-gray-100" />
           ) : (
             <>
-              <p className="mt-2 text-2xl font-extrabold text-gray-900">
+              <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100 dark:text-slate-100">
                 {data?.appointmentsToday.total ?? 0}
               </p>
-              <p className="mt-1 text-xs text-gray-600">
+              <p className="mt-1 text-xs text-gray-600 dark:text-slate-300">
                 {data?.appointmentsToday.checkedIn ?? 0} checked-in ·{' '}
                 {data?.appointmentsToday.completed ?? 0} seen
               </p>
@@ -409,7 +409,7 @@ export function HealthcarePlatformDashboard() {
         {/* 4. Diagnostics & Dispensary Backlog */}
         <Link
           to="/healthcare/lab"
-          className="group rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-violet-300 hover:shadow-md"
+          className="group rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900 transition hover:border-violet-300 hover:shadow-md"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wide text-gray-500">
@@ -423,12 +423,12 @@ export function HealthcarePlatformDashboard() {
             <div className="mt-3 h-8 w-20 animate-pulse rounded bg-gray-100" />
           ) : (
             <>
-              <p className="mt-2 text-2xl font-extrabold text-gray-900">
+              <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100 dark:text-slate-100">
                 {(data?.diagnostics.openLabOrders ?? 0) +
                   (data?.diagnostics.openRadiologyOrders ?? 0) +
                   (data?.pharmacy.pendingPrescriptions ?? 0)}
               </p>
-              <p className="mt-1 text-xs text-gray-600">
+              <p className="mt-1 text-xs text-gray-600 dark:text-slate-300">
                 {data?.diagnostics.openLabOrders ?? 0} lab ·{' '}
                 {data?.diagnostics.openRadiologyOrders ?? 0} rad ·{' '}
                 {data?.pharmacy.pendingPrescriptions ?? 0} Rx
@@ -441,7 +441,7 @@ export function HealthcarePlatformDashboard() {
         {canViewFinance ? (
           <Link
             to="/healthcare/insurance"
-            className="group rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-cyan-300 hover:shadow-md"
+            className="group rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900 transition hover:border-cyan-300 hover:shadow-md"
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wide text-gray-500">
@@ -455,10 +455,10 @@ export function HealthcarePlatformDashboard() {
               <div className="mt-3 h-8 w-24 animate-pulse rounded bg-gray-100" />
             ) : (
               <>
-                <p className="mt-2 whitespace-normal break-words text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900" title={format(data?.claims.openClaimsAmount ?? 0)}>
+                <p className="mt-2 whitespace-normal break-words text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100" title={format(data?.claims.openClaimsAmount ?? 0)}>
                   {format(data?.claims.openClaimsAmount ?? 0)}
                 </p>
-                <p className="mt-1 text-xs text-gray-600">
+                <p className="mt-1 text-xs text-gray-600 dark:text-slate-300">
                   {data?.claims.openClaimsCount ?? 0} open · {approvalRatePct}% approved
                 </p>
               </>
@@ -467,7 +467,7 @@ export function HealthcarePlatformDashboard() {
         ) : (
           <Link
             to="/healthcare/pharmacy"
-            className="group rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-emerald-300 hover:shadow-md"
+            className="group rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900 transition hover:border-emerald-300 hover:shadow-md"
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wide text-gray-500">
@@ -481,10 +481,10 @@ export function HealthcarePlatformDashboard() {
               <div className="mt-3 h-8 w-20 animate-pulse rounded bg-gray-100" />
             ) : (
               <>
-                <p className="mt-2 text-2xl font-extrabold text-gray-900">
+                <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,2vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100 dark:text-slate-100">
                   {(data?.pharmacy.expiringBatchCount ?? 0) + (data?.pharmacy.expiredBatchCount ?? 0)}
                 </p>
-                <p className="mt-1 text-xs text-gray-600">
+                <p className="mt-1 text-xs text-gray-600 dark:text-slate-300">
                   {data?.pharmacy.expiringBatchCount ?? 0} near expiry ·{' '}
                   {data?.pharmacy.lowStockBatchCount ?? 0} low stock
                 </p>
@@ -524,10 +524,10 @@ export function HealthcarePlatformDashboard() {
 
       {/* Charts Row: Encounter Volume Trend + Live Stage Bottlenecks */}
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm lg:col-span-7">
+        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 lg:col-span-7">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-gray-900">
+              <h2 className="text-sm font-bold text-gray-900 dark:text-slate-100">
                 {t('healthcare.dashboard.charts.encounterTrend', 'Patient Encounters by Visit Mode')}
               </h2>
               <p className="text-xs text-gray-500">
@@ -559,10 +559,10 @@ export function HealthcarePlatformDashboard() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm lg:col-span-5">
+        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 lg:col-span-5">
           <div className="mb-4 flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-gray-900">
+              <h2 className="text-sm font-bold text-gray-900 dark:text-slate-100">
                 {t('healthcare.dashboard.charts.queueStages', 'Live Patient Flow by Station')}
               </h2>
               <p className="text-xs text-gray-500">
@@ -591,10 +591,10 @@ export function HealthcarePlatformDashboard() {
       {/* Ward Capacity + Pharmacy FEFO & Clinical Insights */}
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Ward & Bed Matrix */}
-        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm lg:col-span-6">
+        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 lg:col-span-6">
           <div className="mb-4 flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-gray-900">
+              <h2 className="text-sm font-bold text-gray-900 dark:text-slate-100">
                 {t('healthcare.dashboard.wardsTitle', 'Inpatient Wards & Bed Capacity')}
               </h2>
               <p className="text-xs text-gray-500">
@@ -609,10 +609,10 @@ export function HealthcarePlatformDashboard() {
           {data && data.inpatient.wards.length > 0 ? (
             <div className="space-y-3">
               {data.inpatient.wards.map((ward) => (
-                <div key={ward.id} className="rounded-xl border border-gray-100 bg-gray-50/70 p-3">
+                <div key={ward.id} className="rounded-xl border border-gray-100 bg-gray-50/70 p-3 dark:border-slate-700 dark:bg-slate-800">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-gray-900">{ward.name}</span>
-                    <span className="font-semibold text-gray-700">
+                    <span className="font-bold text-gray-900 dark:text-slate-100">{ward.name}</span>
+                    <span className="font-semibold text-gray-700 dark:text-slate-200">
                       {ward.occupiedBeds}/{ward.totalBeds} occupied ({ward.occupancyPct}%)
                     </span>
                   </div>
@@ -640,9 +640,9 @@ export function HealthcarePlatformDashboard() {
 
         {/* Pharmacy Stock + Top ICD-10 Diagnoses */}
         <div className="space-y-5 lg:col-span-6">
-          <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-gray-900">
+              <h2 className="text-sm font-bold text-gray-900 dark:text-slate-100">
                 {t('healthcare.dashboard.pharmacyTitle', 'Pharmacy Inventory & FEFO Valuation')}
               </h2>
               <Link to="/healthcare/pharmacy" className="text-xs font-semibold text-teal-700 hover:underline">
@@ -652,7 +652,7 @@ export function HealthcarePlatformDashboard() {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="rounded-xl bg-gray-50 p-3">
                 <p className="text-[10px] font-bold uppercase text-gray-500">Usable Stock</p>
-                <p className="mt-1 whitespace-normal break-words text-sm font-extrabold leading-tight tabular-nums text-gray-900">
+                <p className="mt-1 whitespace-normal break-words text-sm font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100">
                   {canViewFinance ? format(data?.pharmacy.totalStockValue ?? 0) : `${data?.pharmacy.pendingPrescriptions ?? 0} Rx`}
                 </p>
               </div>
@@ -677,9 +677,9 @@ export function HealthcarePlatformDashboard() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-gray-900">
+              <h2 className="text-sm font-bold text-gray-900 dark:text-slate-100">
                 {t('healthcare.dashboard.topDiagnosesTitle', 'Top Recorded ICD-10 Diagnoses')}
               </h2>
               <span className="text-xs text-gray-500">
@@ -709,10 +709,10 @@ export function HealthcarePlatformDashboard() {
       {/* Finance & Revenue Cycle Section (gated by canViewFinance) */}
       {canViewFinance && data && (
         <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm lg:col-span-7">
+          <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 lg:col-span-7">
             <div className="mb-4 flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-gray-900">
+                <h2 className="text-sm font-bold text-gray-900 dark:text-slate-100">
                   {t('healthcare.dashboard.hmoTableTitle', 'HMO / Medical Aid Adjudication by Payer')}
                 </h2>
                 <p className="text-xs text-gray-500">
@@ -740,9 +740,9 @@ export function HealthcarePlatformDashboard() {
                   <tbody className="divide-y divide-gray-100">
                     {data.claims.byPayer.slice(0, 6).map((payer) => (
                       <tr key={payer.providerName}>
-                        <td className="py-2.5 pr-3 font-semibold text-gray-900">{payer.providerName}</td>
-                        <td className="py-2.5 px-2 text-right text-gray-700">{payer.claimsCount}</td>
-                        <td className="py-2.5 px-2 text-right font-medium text-gray-900">{format(payer.claimedAmount)}</td>
+                        <td className="py-2.5 pr-3 font-semibold text-gray-900 dark:text-slate-100">{payer.providerName}</td>
+                        <td className="py-2.5 px-2 text-right text-gray-700 dark:text-slate-200">{payer.claimsCount}</td>
+                        <td className="py-2.5 px-2 text-right font-medium text-gray-900 dark:text-slate-100">{format(payer.claimedAmount)}</td>
                         <td className="py-2.5 px-2 text-right text-emerald-700">{format(payer.approvedAmount)}</td>
                         <td className="py-2.5 pl-2 text-right text-rose-700">{format(payer.disallowedAmount)}</td>
                       </tr>
@@ -757,10 +757,10 @@ export function HealthcarePlatformDashboard() {
             )}
           </div>
 
-          <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm lg:col-span-5">
+          <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 lg:col-span-5">
             <div className="mb-4 flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-gray-900">
+                <h2 className="text-sm font-bold text-gray-900 dark:text-slate-100">
                   {t('healthcare.dashboard.commissionsTitle', 'Clinician Fee Accruals & Revenue Mix')}
                 </h2>
                 <p className="text-xs text-gray-500">
@@ -794,11 +794,11 @@ export function HealthcarePlatformDashboard() {
       )}
 
       {/* Authorized Clinical Stations Launchpad */}
-      <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+      <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 text-teal-600" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-gray-900">
+            <h2 className="text-sm font-bold text-gray-900 dark:text-slate-100">
               {t('healthcare.dashboard.stationsLaunchpad', 'Clinical Stations & Workflows')}
             </h2>
           </div>
@@ -819,7 +819,7 @@ export function HealthcarePlatformDashboard() {
                 <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${station.tone}`}>
                   <Icon className="h-4 w-4" aria-hidden="true" />
                 </span>
-                <span className="truncate text-xs font-semibold text-gray-900">
+                <span className="truncate text-xs font-semibold text-gray-900 dark:text-slate-100">
                   {t(station.labelKey, station.fallback)}
                 </span>
               </Link>
