@@ -38,7 +38,6 @@ function useLockBodyScroll(locked: boolean) {
 export function BottomSheet({ open, onClose, title, children }: BottomSheetProps) {
   useLockBodyScroll(open);
 
-  const sheetRef = useRef<HTMLDivElement>(null);
   const startY = useRef<number | null>(null);
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -66,7 +65,9 @@ export function BottomSheet({ open, onClose, title, children }: BottomSheetProps
     startY.current = null;
   }, [dragOffset, onClose]);
 
-  const sheetRef = useDialogFocus<HTMLDivElement>(open, onClose);\n\n  if (!open) return null;
+  const sheetRef = useDialogFocus<HTMLDivElement>(open, onClose);
+
+  if (!open) return null;
 
   return (
     <>
@@ -83,6 +84,7 @@ export function BottomSheet({ open, onClose, title, children }: BottomSheetProps
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        tabIndex={-1}
         className="fixed inset-x-0 bottom-0 z-50 flex max-h-[88dvh] flex-col rounded-t-xl bg-white shadow-2xl ring-1 ring-black/5 dark:bg-slate-900 dark:ring-slate-700 lg:inset-x-4 lg:bottom-4 lg:rounded-xl"
         style={{
           transform: `translateY(${dragOffset}px)`,
