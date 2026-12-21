@@ -262,7 +262,7 @@ function ProductModal({
         <div className="max-h-[70vh] overflow-y-auto px-6 py-5 space-y-4">
           {alert && <Alert type={alert.type} message={alert.message} />}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="col-span-2">
               <label className="mb-1 block text-sm font-medium text-gray-700">Name *</label>
               <input type="text" value={form.name} onChange={(e) => set('name', e.target.value)}
@@ -378,7 +378,7 @@ function ProductModal({
                         balance sheet). Selling it moves that cost to the cost-of-sales account.
                         Leave blank to use the defaults.
                       </p>
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
                           <label htmlFor="inventory_account_id" className="mb-1 block text-xs font-medium text-gray-700">
                             Inventory account
@@ -1074,7 +1074,7 @@ function MovementsTab({ businessId }: { businessId: string }) {
 
         {alert && <Alert type={alert.type} message={alert.message} />}
 
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:grid-cols-3">
           <div>
             <label className="mb-1 block text-sm font-medium text-gray-700">Product *</label>
             <select value={form.product_id}
