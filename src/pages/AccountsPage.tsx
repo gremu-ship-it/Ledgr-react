@@ -10,6 +10,7 @@
  */
 
 import { useState, useMemo } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
