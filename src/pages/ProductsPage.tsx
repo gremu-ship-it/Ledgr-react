@@ -143,6 +143,7 @@ function ProductModal({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const servicesEnabled = useCapability('services', '/products');
   const [form, setForm] = useState<ProductForm>(
     existing ? {
@@ -253,7 +254,7 @@ function ProductModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div role="dialog" aria-modal="true" aria-label={existing ? "Edit item" : "Add item"} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-xl overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={existing ? "Edit item" : "Add item"} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-xl overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
           <h2 className="text-base font-semibold text-gray-900">{existing ? 'Edit Item' : 'Add Item'}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
@@ -434,9 +435,10 @@ function ProductModal({
 function DeleteConfirm({ name, onConfirm, onCancel, isPending }: {
   name: string; onConfirm: () => void; onCancel: () => void; isPending: boolean;
 }) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onCancel);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div role="alertdialog" aria-modal="true" aria-label="Delete product" className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+      <div ref={dialogRef} role="alertdialog" aria-modal="true" aria-label="Delete product" className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <h3 className="text-base font-semibold text-gray-900">Delete product?</h3>
         <p className="mt-2 text-sm text-gray-500">
           <span className="font-medium text-gray-700">{name}</span> will be removed. This cannot be undone.
