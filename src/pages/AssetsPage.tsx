@@ -1902,8 +1902,8 @@ function CategoriesTab({ businessId, canWrite }: { businessId: string; canWrite:
           )}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-          <table className="w-full text-sm">
+        <div className="max-w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+          <table className="min-w-[920px] w-full text-sm">
             <thead className="bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
               <tr>
                 <th scope="col" className="px-4 py-3 text-left">Name</th>
