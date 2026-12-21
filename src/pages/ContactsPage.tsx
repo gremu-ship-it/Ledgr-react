@@ -24,9 +24,9 @@ function DeleteConfirm({ contact, onConfirm, onCancel, isPending }: {
   contact: Row<'contacts'>; onConfirm: () => void; onCancel: () => void; isPending: boolean;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-        <h3 className="text-base font-semibold text-gray-900">Delete contact?</h3>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div role="alertdialog" aria-modal="true" aria-label="Delete contact" className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+        <h3 className="text-base font-semibold text-gray-900 dark:text-slate-100">Delete contact?</h3>
         <p className="mt-2 text-sm text-gray-500">
           <span className="font-medium text-gray-700">{contact.name}</span> will be removed. This cannot be undone.
         </p>
