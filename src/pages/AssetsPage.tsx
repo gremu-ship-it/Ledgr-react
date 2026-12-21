@@ -311,7 +311,7 @@ function CategoryModal({
         </div>
         <div className="max-h-[72vh] overflow-y-auto px-6 py-5 space-y-4">
           {alert && <Alert type={alert.type} message={alert.message} />}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="col-span-2">
               <label className="mb-1 block text-sm font-medium text-gray-700">Name *</label>
               <input type="text" value={form.name} onChange={(e) => setCategoryName(e.target.value)}
@@ -740,7 +740,7 @@ export function AssetModal({
         </div>
         <div className="max-h-[72vh] overflow-y-auto px-6 py-5 space-y-4">
           {alert && <Alert type={alert.type} message={alert.message} />}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="asset-number" className="mb-1 block text-sm font-medium text-gray-700">Asset Number *</label>
               <input id="asset-number" type="text" value={form.asset_number} onChange={(e) => set('asset_number', e.target.value)}
