@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useDensity } from '@/hooks/useDensity';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Search, AlertCircle, ScrollText, Plus } from 'lucide-react';
@@ -38,6 +39,7 @@ export function JournalsPage() {
   const [searchParams] = useSearchParams();
   const currentBusiness = useAppStore((s) => s.currentBusiness);
   const businessId = currentBusiness?.business?.id;
+  const { thClass, tdClass, rowClass } = useDensity();
 
   const [range, setRange] = useState<DateRange>({ from: startOfYear(), to: todayStr() });
   const [search, setSearch] = useState('');
@@ -216,11 +218,11 @@ export function JournalsPage() {
             <table className="w-full min-w-[720px] text-sm">
               <thead className="sticky top-0 z-10 bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
                 <tr>
-                  <th scope="col" className="px-4 py-3 text-left">Date</th>
-                  <th scope="col" className="px-4 py-3 text-left">Entry #</th>
-                  <th scope="col" className="px-4 py-3 text-left">Description</th>
-                  <th scope="col" className="px-4 py-3 text-left">Type</th>
-                  <th scope="col" className="px-4 py-3 text-left">Status</th>
+                  <th scope="col" className={`${thClass} text-left`}>Date</th>
+                  <th scope="col" className={`${thClass} text-left`}>Entry #</th>
+                  <th scope="col" className={`${thClass} text-left`}>Description</th>
+                  <th scope="col" className={`${thClass} text-left`}>Type</th>
+                  <th scope="col" className={`${thClass} text-left`}>Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -228,12 +230,12 @@ export function JournalsPage() {
                   <tr
                     key={entry.id}
                     onClick={() => setSelectedEntryId(entry.id)}
-                    className="cursor-pointer hover:bg-gray-50 transition-colors"
+                    className={`cursor-pointer hover:bg-gray-50 transition-colors ${rowClass}`}
                   >
-                    <td className="px-4 py-3 text-gray-500 whitespace-nowrap">
+                    <td className={`${tdClass} text-gray-500 whitespace-nowrap`}>
                       {new Date(entry.entry_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs text-gray-600">
+                    <td className={`${tdClass} font-mono text-xs text-gray-600`}>
                       <button
                         type="button"
                         onClick={(event) => {
@@ -246,16 +248,16 @@ export function JournalsPage() {
                         {entry.entry_number}
                       </button>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className={tdClass}>
                       <p title={entry.description} className="max-w-[220px] whitespace-normal break-words font-medium text-gray-800">{entry.description}</p>
                       {entry.reference && <p className="text-xs text-gray-600">{entry.reference}</p>}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className={tdClass}>
                       <span className="rounded-md border border-gray-200 bg-gray-50 px-2 py-0.5 text-xs font-semibold capitalize text-gray-500">
                         {entry.source_type ?? 'journal'}
                       </span>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className={tdClass}>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${statusColors[entry.status]?.bg ?? 'bg-gray-100'} ${statusColors[entry.status]?.text ?? 'text-gray-600'}`}>
                           {entry.status}
