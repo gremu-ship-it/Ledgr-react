@@ -338,7 +338,7 @@ export function ConstructionDashboard({
             <span>{t(`${dk}.dateRange.label`)}</span>
             <select
               aria-label={t(`${dk}.dateRange.label`)}
-              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:text-slate-100"
+              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
               value={dateRange}
               onChange={(event) =>
                 setDateRange(event.target.value as DashboardDateRange)
@@ -391,7 +391,7 @@ export function ConstructionDashboard({
                 {t(`${dk}.metrics.activeProjects`)}
               </p>
               <p
-                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,1.5vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100 dark:text-slate-100"
+                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,1.5vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100"
                 data-testid="metric-active-projects"
               >
                 {Number(metrics.active_projects)}
