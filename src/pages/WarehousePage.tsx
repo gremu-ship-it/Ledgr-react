@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -58,6 +59,7 @@ function ReceiveStockModal({
   // Pre-select the default location if one exists
   const defaultLocation = locations.find((l) => l.is_default);
   const [locationId, setLocationId] = useState(defaultLocation?.id ?? '');
+  const dialogRef = useDialogFocus<HTMLDivElement>(open, onClose);
 
   if (!open) return null;
 
@@ -88,7 +90,7 @@ function ReceiveStockModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
-      <div role="dialog" aria-modal="true" aria-label="Receive stock" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-2xl overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Receive stock" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-2xl overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">Receive Stock</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
