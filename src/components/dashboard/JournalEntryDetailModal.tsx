@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { X, RotateCcw, Lock, AlertCircle, MapPin, Loader2 } from 'lucide-react';
 import { repos } from '@/lib/repositories';
@@ -20,6 +21,7 @@ export function JournalEntryDetailModal({ entryId, onClose }: JournalEntryDetail
   const canReverse = role === 'owner' || role === 'admin';
 
   const queryClient = useQueryClient();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const [showReverseForm, setShowReverseForm] = useState(false);
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -161,15 +163,15 @@ export function JournalEntryDetailModal({ entryId, onClose }: JournalEntryDetail
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl max-h-[85vh] overflow-y-auto">
-        <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
-          <h2 className="text-base font-semibold text-gray-900">Journal Entry</h2>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="journal-entry-detail-title" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-lg overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-center justify-between border-b border-gray-100 px-4 py-4 dark:border-slate-700 sm:px-5">
+          <h2 id="journal-entry-detail-title" className="text-base font-semibold text-gray-900 dark:text-slate-100">Journal Entry</h2>
           <button onClick={onClose} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600">
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="p-5">
+        <div className="p-4 sm:p-5">
           {isLoading ? (
             <div className="space-y-3">
               {[...Array(5)].map((_, i) => (
