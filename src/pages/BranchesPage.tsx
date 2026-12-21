@@ -50,9 +50,9 @@ function BranchModal({
       setForm((f) => ({ ...f, [field]: e.target.value }));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-        <h2 className="mb-4 text-base font-semibold text-gray-900">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div role="dialog" aria-modal="true" aria-label={initial ? t("pages.branches.editTitle") : t("pages.branches.newTitle")} tabIndex={-1} className="max-h-[min(90dvh,48rem)] w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+        <h2 className="mb-4 text-base font-semibold text-gray-900 dark:text-slate-100">
           {initial ? t('pages.branches.editTitle') : t('pages.branches.newTitle')}
         </h2>
 
@@ -90,7 +90,7 @@ function BranchModal({
           </div>
         </div>
 
-        <div className="mt-6 flex justify-end gap-2">
+        <div className="mt-6 flex flex-col-reverse justify-end gap-2 sm:flex-row">
           <button
             onClick={onClose}
             className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
