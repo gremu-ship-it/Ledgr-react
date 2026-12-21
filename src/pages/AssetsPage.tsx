@@ -303,13 +303,13 @@ function CategoryModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
       <div role="dialog" aria-modal="true" aria-label={existing ? "Edit asset category" : "New asset category"} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-lg overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
-        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-          <h2 className="text-base font-semibold text-gray-900">{existing ? 'Edit Category' : 'New Asset Category'}</h2>
+        <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">{existing ? 'Edit Category' : 'New Asset Category'}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
         </div>
-        <div className="max-h-[72vh] overflow-y-auto px-6 py-5 space-y-4">
+        <div className="max-h-[min(65dvh,40rem)] overflow-y-auto px-4 py-4 space-y-4 sm:px-6 sm:py-5">
           {alert && <Alert type={alert.type} message={alert.message} />}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="col-span-2">
@@ -404,7 +404,7 @@ function CategoryModal({
             </div>
           </div>
         </div>
-        <div className="flex justify-end gap-2 border-t border-gray-200 px-6 py-4">
+        <div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-6">
           <button onClick={onClose}
             className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
             Cancel
@@ -732,7 +732,7 @@ export function AssetModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
       <div role="dialog" aria-modal="true" aria-label={existing ? "Edit asset" : "Add fixed asset"} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-2xl overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
           <h2 className="text-base font-semibold text-gray-900">{existing ? 'Edit Asset' : 'Add Fixed Asset'}</h2>
@@ -1015,8 +1015,8 @@ function DeleteConfirm({ label, onConfirm, onCancel, isPending }: {
   label: string; onConfirm: () => void; onCancel: () => void; isPending: boolean;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div role="alertdialog" aria-modal="true" aria-label="Delete asset" className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <h3 className="text-base font-semibold text-gray-900">Delete?</h3>
         <p className="mt-2 text-sm text-gray-500">
           <span className="font-medium text-gray-700">{label}</span> will be removed permanently.
@@ -1064,8 +1064,8 @@ function CapitaliseAssetsModal({ businessId, userId, onClose }: {
   const posted = results?.filter((r) => !r.skipped) ?? [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div role="dialog" aria-modal="true" aria-label="Capitalise assets to the ledger" tabIndex={-1} className="max-h-[min(90dvh,48rem)] w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <h3 className="text-base font-semibold text-gray-900">Capitalise assets to the ledger</h3>
         {!results ? (
           <>
@@ -1186,13 +1186,13 @@ function RunDepreciationModal({ businessId, userId, onClose }: {
   const totalCharge = posted.reduce((s, r) => s + r.charge, 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div role="dialog" aria-modal="true" aria-label="Run depreciation" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-lg overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
           <h2 className="text-base font-semibold text-gray-900">Run Depreciation</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
         </div>
-        <div className="max-h-[65vh] overflow-y-auto px-6 py-5 space-y-4">
+        <div className="max-h-[min(65dvh,40rem)] overflow-y-auto px-4 py-4 space-y-4 sm:px-6 sm:py-5">
           {error && <Alert type="error" message={error} />}
 
           {!results && (
@@ -1307,13 +1307,13 @@ function DisposeAssetModal({ asset, businessId, userId, onClose }: {
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div role="dialog" aria-modal="true" aria-label="Dispose asset" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-md overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
           <h2 className="text-base font-semibold text-gray-900">Dispose Asset</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
         </div>
-        <div className="px-6 py-5 space-y-4">
+        <div className="px-4 py-4 space-y-4 sm:px-6 sm:py-5">
           {error && <Alert type="error" message={error} />}
           {result ? (
             <Alert
@@ -1394,8 +1394,8 @@ function RevalueAssetModal({ asset, onClose }: {
   const netBookValue = Number(asset.net_book_value ?? (asset.acquisition_cost - asset.accumulated_depreciation));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white shadow-xl" role="dialog" aria-label="Revalue Asset">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div className="max-h-[min(90dvh,56rem)] w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900" role="dialog" aria-modal="true" aria-label="Revalue Asset" tabIndex={-1}>
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
           <h2 className="text-base font-semibold text-gray-900">Revalue Asset</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Close">
@@ -1440,8 +1440,8 @@ function DepreciationScheduleModal({ asset, businessId, onClose }: {
   const chronological = [...schedule].reverse();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-2xl rounded-2xl bg-white shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div role="dialog" aria-modal="true" aria-label="Depreciation schedule" tabIndex={-1} className="max-h-[min(92dvh,60rem)] w-full max-w-2xl overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
           <div>
             <h2 className="text-base font-semibold text-gray-900">Depreciation Schedule</h2>
