@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Landmark, Pencil, Plus, Power } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
