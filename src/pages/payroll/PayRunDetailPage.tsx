@@ -290,9 +290,9 @@ export function PayRunDetailPage() {
 
       {confirmReverse && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4" role="presentation">
-          <section ref={dialogRef} role="alertdialog" aria-modal="true" aria-labelledby="reverse-title" className="w-full max-w-lg rounded-lg border border-gray-200 bg-white p-6 shadow-xl">
-            <h2 id="reverse-title" className="text-lg font-semibold text-gray-900">{t('payroll.reverseConfirmationTitle')}</h2>
-            <p className="mt-2 text-sm leading-6 text-gray-600">{t('payroll.reverseConfirmationDescription')}</p>
+          <section ref={dialogRef} role="alertdialog" aria-modal="true" aria-labelledby="reverse-title" tabIndex={-1} className="w-full max-w-lg rounded-xl border border-gray-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <h2 id="reverse-title" className="text-lg font-semibold text-gray-900 dark:text-slate-100">{t('payroll.reverseConfirmationTitle')}</h2>
+            <p className="mt-2 text-sm leading-6 text-gray-600 dark:text-slate-300">{t('payroll.reverseConfirmationDescription')}</p>
             <div className="mt-6 flex justify-end gap-3">
               <Button variant="secondary" onClick={() => setConfirmReverse(false)}>{t('payroll.cancel')}</Button>
               <Button variant="destructive" onClick={() => reverseMutation.mutate()} isLoading={reverseMutation.isPending}>{t('payroll.confirmReverse')}</Button>
