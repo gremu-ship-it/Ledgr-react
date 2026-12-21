@@ -132,7 +132,7 @@ function AccountRows({
           <div key={account.accountId} className={`report-line flex items-baseline justify-between gap-3 px-3 py-2 text-sm ${account.currentAmount < 0 ? 'text-red-700' : 'text-gray-700'}`}>
             <div className="flex min-w-0 items-baseline gap-2" style={{ paddingLeft: `${account.level}rem` }}>
               <span className="shrink-0 font-mono text-[11px] text-gray-500">{account.accountCode}</span>
-              <span className="truncate">{account.accountName}</span>
+              <span className="min-w-0 whitespace-normal break-words">account.accountName</span>
             </div>
             <ComparisonValues current={account.currentAmount} prior={account.priorAmount} comparePrior={comparePrior} />
           </div>
