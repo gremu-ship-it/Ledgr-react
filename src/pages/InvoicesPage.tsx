@@ -858,8 +858,8 @@ function InvoiceDetail({
               const totalDiscount = Number(invoice.discount_amount ?? 0) || linesArr.reduce((s, l) => s + Number(l.discount_amount ?? 0), 0);
               const hasDiscount = totalDiscount > 0.005 || linesArr.some((l) => Number(l.discount_percent ?? 0) > 0);
               return (
-              <div className="overflow-hidden rounded-lg border border-gray-200">
-                <table className="w-full text-sm">
+              <div className="overflow-x-auto rounded-lg border border-gray-200">
+                <table className="w-full min-w-[680px] text-sm">
                   <thead className="sticky top-0 z-10 bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
                     <tr>
                       <th scope="col" className="px-4 py-2.5 text-left">Description</th>
