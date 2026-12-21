@@ -744,8 +744,8 @@ export function WarehousePage() {
           </div>
         )
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-soft">
-          <table className="w-full text-sm">
+        <div className="max-w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-soft">
+          <table className="min-w-[960px] w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">
                 {['Product', 'Location', 'On Hand', 'Reserved', 'Available', 'Avg Cost', 'Stock Value', 'Status'].map((h, i) => (
