@@ -1137,14 +1137,14 @@
   overscroll-behavior-inline: contain;
   scrollbar-width: thin;
 }
-#main-content [role="dialog"] {
+#main-content :is([role="dialog"], [role="alertdialog"]) {
   max-width: min(100%, 64rem);
   max-height: min(90dvh, 56rem);
   overflow-y: auto;
   overscroll-behavior: contain;
   border-radius: 0.75rem;
 }
-#main-content [role="dialog"] :is(input, select, textarea) {
+#main-content :is([role="dialog"], [role="alertdialog"]) :is(input, select, textarea) {
   min-height: 2.5rem;
 }
 #main-content :is(button, a):focus-visible,
@@ -1198,12 +1198,12 @@ html.dark #main-content table tbody tr {
 html.dark #main-content table tbody tr:hover {
   background-color: #1A2B3B;
 }
-html.dark #main-content [role="dialog"] {
+html.dark #main-content :is([role="dialog"], [role="alertdialog"]) {
   color: #E2E8F0;
   background-color: #172435;
   border-color: #344658;
 }
-html.dark #main-content [role="dialog"] :is(.bg-white, .bg-gray-50, .bg-gray-100) {
+html.dark #main-content :is([role="dialog"], [role="alertdialog"]) :is(.bg-white, .bg-gray-50, .bg-gray-100) {
   background-color: #1C2C3D;
 }
 
@@ -1217,7 +1217,7 @@ html.dark #main-content [role="dialog"] :is(.bg-white, .bg-gray-50, .bg-gray-100
   #main-content table :is(th, td) {
     padding: 0.625rem 0.75rem;
   }
-  #main-content [role="dialog"] {
+  #main-content :is([role="dialog"], [role="alertdialog"]) {
     width: 100%;
     max-width: 100%;
     max-height: calc(100dvh - 1.5rem - env(safe-area-inset-bottom));
@@ -1229,7 +1229,7 @@ html.dark #main-content [role="dialog"] :is(.bg-white, .bg-gray-50, .bg-gray-100
 }
 
 @media (forced-colors: active) {
-  #main-content [role="dialog"],
+  #main-content :is([role="dialog"], [role="alertdialog"]),
   #main-content table,
   #main-content :is(input, select, textarea) {
     border: 1px solid CanvasText;
@@ -1255,14 +1255,14 @@ html.dark .ledgr-header :is(.text-gray-600, .text-gray-500) {
 html.dark .ledgr-header :is(button, a):hover {
   background-color: #26394B;
 }
-html.dark .ledgr-app-shell [role="dialog"] {
+html.dark .ledgr-app-shell :is([role="dialog"], [role="alertdialog"]) {
   color: #E2E8F0;
   background-color: #172435;
   border-color: #344658;
 }
-html.dark .ledgr-app-shell [role="dialog"] :is(.text-gray-900, .text-gray-800, .text-gray-700) {
+html.dark .ledgr-app-shell :is([role="dialog"], [role="alertdialog"]) :is(.text-gray-900, .text-gray-800, .text-gray-700) {
   color: #E2E8F0;
 }
-html.dark .ledgr-app-shell [role="dialog"] :is(.text-gray-600, .text-gray-500) {
+html.dark .ledgr-app-shell :is([role="dialog"], [role="alertdialog"]) :is(.text-gray-600, .text-gray-500) {
   color: #A8B7C5;
 }
