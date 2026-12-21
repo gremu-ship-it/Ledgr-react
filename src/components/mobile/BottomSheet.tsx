@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { X } from 'lucide-react';
 
 interface BottomSheetProps {
@@ -65,45 +66,7 @@ export function BottomSheet({ open, onClose, title, children }: BottomSheetProps
     startY.current = null;
   }, [dragOffset, onClose]);
 
-  // Keep keyboard focus inside the sheet while it is modal, then restore it.
-  useEffect(() => {
-    if (!open) return;
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    const firstControl = sheetRef.current?.querySelector('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])') as HTMLElement | null;
-    firstControl?.focus();
-
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        onClose();
-        return;
-      }
-      if (e.key !== 'Tab') return;
-      const focusable = sheetRef.current?.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
-      if (!focusable?.length) {
-        e.preventDefault();
-        sheetRef.current?.focus();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (e.shiftKey && (document.activeElement === first || !sheetRef.current?.contains(document.activeElement))) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && (document.activeElement === last || !sheetRef.current?.contains(document.activeElement))) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      previouslyFocused?.focus();
-    };
-  }, [open, onClose]);
-
-  if (!open) return null;
+  const sheetRef = useDialogFocus<HTMLDivElement>(open, onClose);\n\n  if (!open) return null;
 
   return (
     <>
