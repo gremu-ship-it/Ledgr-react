@@ -711,20 +711,20 @@ function LoansTab({ businessId, userId }: { businessId: string; userId: string }
 
   return (
     <div>
-      <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <SummaryCard label="Total Borrowed" value={formatMwkDetailed(totalBorrowed)} icon={<Landmark className="h-4 w-4" />} />
         <SummaryCard label="Outstanding" value={formatMwkDetailed(outstanding)} icon={<Wallet className="h-4 w-4" />} accent />
         <SummaryCard label="Principal Repaid" value={formatMwkDetailed(totalRepaid)} icon={<TrendingUp className="h-4 w-4" />} />
         <SummaryCard label="Interest Paid" value={formatMwkDetailed(interestPaid)} icon={<Receipt className="h-4 w-4" />} />
       </div>
 
-      <div className="mb-4 flex items-center justify-between">
-        <div className="relative w-64">
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative w-full sm:w-64">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search lender…"
             className="w-full rounded-lg border border-gray-300 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500" />
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button onClick={() => exportLoansCsv(loans, repayments)} className="flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
             <FileDown className="h-4 w-4" />Export CSV
           </button>
@@ -861,7 +861,7 @@ function ShareTab({ businessId, userId }: { businessId: string; userId: string }
 
   return (
     <div>
-      <div className="mb-5 grid grid-cols-3 gap-3">
+      <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <SummaryCard label="Shares In (issued)" value={formatMwkDetailed(issued)} icon={<ArrowUpCircle className="h-4 w-4" />} />
         <SummaryCard label="Shares Out (bought back)" value={formatMwkDetailed(boughtBack)} icon={<ArrowDownCircle className="h-4 w-4" />} />
         <SummaryCard label="Net Share Capital" value={formatMwkDetailed(net)} icon={<Coins className="h-4 w-4" />} accent />
@@ -933,7 +933,7 @@ function SummaryCard({ label, value, icon, accent }: { label: string; value: str
   return (
     <div className={`rounded-xl border p-4 ${accent ? 'border-brand-200 bg-brand-50' : 'border-gray-200 bg-white'}`}>
       <div className="flex items-center gap-2 text-xs font-medium text-gray-500">{icon}{label}</div>
-      <div className="mt-1 text-xl font-semibold text-gray-900">{value}</div>
+      <div className="mt-1 break-words text-lg font-semibold leading-snug tabular-nums text-gray-900 [overflow-wrap:anywhere] sm:text-xl">{value}</div>
     </div>
   );
 }
