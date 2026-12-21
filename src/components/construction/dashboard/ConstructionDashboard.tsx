@@ -658,7 +658,7 @@ export function ConstructionDashboard({
                     </ResponsiveContainer>
                   </div>
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
+                    <table className="w-full min-w-[760px] text-left text-sm">
                       <thead>
                         <tr className="border-b text-xs font-semibold uppercase text-gray-500">
                           <th className="p-2">
@@ -754,7 +754,7 @@ export function ConstructionDashboard({
                 </p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
+                  <table className="w-full min-w-[720px] text-left text-sm">
                     <thead>
                       <tr className="border-b text-xs font-semibold uppercase text-gray-500">
                         <th className="p-2">
