@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { journalCommandErrorMessage } from '@/lib/journalCommandErrors';
@@ -46,6 +47,7 @@ export function NewJournalEntryModal({ businessId, onClose, onCreated }: Props) 
   const currentBusiness = useAppStore((s) => s.currentBusiness);
   const functionalCurrency = currentBusiness?.business?.base_currency || 'MWK';
   const queryClient = useQueryClient();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
 
   const [entryDate, setEntryDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [description, setDescription] = useState('');
@@ -221,15 +223,15 @@ export function NewJournalEntryModal({ businessId, onClose, onCreated }: Props) 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-gray-100 px-6 py-4">
-          <h2 className="text-base font-semibold text-gray-900">New Journal Entry</h2>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="new-journal-entry-title" tabIndex={-1} className="max-h-[min(92dvh,60rem)] w-full max-w-3xl overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-center justify-between border-b border-gray-100 px-4 py-4 dark:border-slate-700 sm:px-6">
+          <h2 id="new-journal-entry-title" className="text-base font-semibold text-gray-900 dark:text-slate-100">New Journal Entry</h2>
           <button onClick={onClose} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600">
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="space-y-4 px-6 py-5">
+        <div className="space-y-4 px-4 py-4 sm:px-6 sm:py-5">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-600">Date</label>
