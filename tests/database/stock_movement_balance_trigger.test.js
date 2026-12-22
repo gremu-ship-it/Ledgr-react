@@ -58,10 +58,23 @@ function extensionDir() {
   // Resolve the optional platform package itself, rather than guessing a
   // workspace path. The latter only worked in a checkout that happened to be
   // located at /home/user/Ledgr-react and failed on GitHub-hosted runners.
-  const entry = requireFromHere.resolve('@embedded-postgres/linux-x64');
-  const native = path.resolve(path.dirname(entry), '..', 'native');
+  const supplied = process.env.LEDGR_LEGACY_EXTENSION_DIR;
+  if (supplied) {
+    assert(fs.existsSync(supplied), 'runner-supplied PostgreSQL extension directory does not exist');
+    return supplied;
+  }
+
+  const native = path.resolve(
+    process.cwd(),
+    'node_modules',
+    '@embedded-postgres',
+    `${process.platform}-${process.arch}`,
+    'native',
+  );
   assert(fs.existsSync(path.join(native, 'bin/postgres')), 'could not find the bundled Postgres native directory');
-  return path.join(native, 'share/postgresql/extension');
+  const extensions = path.join(native, 'share/postgresql/extension');
+  assert(fs.existsSync(extensions), 'could not find the bundled Postgres extension directory');
+  return extensions;
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

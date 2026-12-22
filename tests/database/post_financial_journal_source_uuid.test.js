@@ -43,9 +43,17 @@ const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.resolve(__dirname, '../
 const FIX_FILE = '20261225000002_fix_journal_source_id_uuid_cast.sql';
 // `@embedded-postgres/linux-x64` does not export ./package.json, so locate the
 // bundled PostgreSQL extension directory from the repository root instead.
-const EXT = path.resolve(
-  __dirname, '../../node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension',
+const EXT = process.env.LEDGR_LEGACY_EXTENSION_DIR || path.resolve(
+  process.cwd(),
+  'node_modules',
+  '@embedded-postgres',
+  `${process.platform}-${process.arch}`,
+  'native/share/postgresql/extension',
 );
+
+if (!fs.existsSync(EXT)) {
+  throw new Error(`PostgreSQL extension directory does not exist: ${EXT}`);
+}
 
 let pass = 0;
 let failN = 0;
@@ -144,6 +152,7 @@ $$;
       await c.query(fs.readFileSync(path.join(MIG_DIR, f), 'utf8'));
     } catch (e) {
       fail(`replay ${f}`, e.message.split('\n')[0]);
+      await c.end();
       await PG.stop();
       process.exit(1);
     }
@@ -203,6 +212,30 @@ $$;
   };
 
   try {
+    // Restore the original shipped function before Phase A.
+    // Later migrations replace it with the UUID-safe implementation.
+    const originalMigration = fs.readFileSync(
+      path.join(MIG_DIR, '20261225000001_post_financial_journal_rpc.sql'),
+      'utf8',
+    );
+
+    const originalFunctionStart = originalMigration.indexOf(
+      'CREATE OR REPLACE FUNCTION public.post_financial_journal(',
+    );
+
+    const originalFunctionEnd = originalMigration.indexOf(
+      '\n$$;',
+      originalFunctionStart,
+    );
+
+    if (originalFunctionStart < 0 || originalFunctionEnd < 0) {
+      throw new Error('Could not isolate original post_financial_journal definition');
+    }
+
+    await q(originalMigration.slice(originalFunctionStart, originalFunctionEnd + 4));
+
+
+
     // ── A. TEXT shape (repo/staging) — shipped command works ────────────────
     const uuidSource = randomUUID();
     const a1 = (await postJournal(uuidSource, { postingKey: `A:${uuidSource}` })).rows[0].id;
@@ -210,8 +243,8 @@ $$;
     if (a1row.source_id !== uuidSource) fail('A (text columns): uuid source id stored verbatim', JSON.stringify(a1row));
     else ok('A (text columns): uuid source id stored verbatim');
 
-    // Pre-fix behaviour: the parameter is written verbatim, so '' is stored as
-    // ''. The fix normalises it to NULL (asserted in phase D).
+    // The original function stores the source id verbatim; the UUID-safe fix
+    // normalises an empty source id to NULL on both UUID and TEXT column shapes.
     const a2 = (await postJournal('', { postingKey: `A2:${randomUUID()}` })).rows[0].id;
     const a2row = await entryOf(a2);
     if (a2row.source_id !== '') fail('A (text columns): empty string posts as before', JSON.stringify(a2row));
@@ -231,7 +264,21 @@ $$;
                alter column source_id type uuid using case when source_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then source_id::uuid else null end,
                alter column created_by type uuid using case when created_by ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then created_by::uuid else null end,
                alter column posted_by  type uuid using case when posted_by  ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then posted_by::uuid else null end`);
+    await q('discard plans');
+
+    const columnTypes = await q(`
+      select column_name, data_type
+      from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'journal_entries'
+        and column_name in ('source_id', 'created_by', 'posted_by')
+      order by column_name
+    `);
+
+    console.log('Phase B column types:', columnTypes.rows);
     ok('B: journal_entries.source_id / created_by / posted_by altered to uuid (production shape)');
+
+
 
     await expectFailure(
       'B (uuid columns): shipped command reproduces the reported 42804',
@@ -275,13 +322,34 @@ $$;
     if (posted.s !== 'posted' || posted.posted_by !== ownerId) fail('C (uuid columns): draft→posted writes posted_by', JSON.stringify(posted));
     else ok('C (uuid columns): draft→posted writes posted_by');
 
-    // Cost centre: reads and compares the uuid-shaped source_id.
+    // Cost centre: assign while the journal is still a draft.
     const taggedSource = randomUUID();
-    const tagged = (await postJournal(taggedSource, { sourceType: 'invoice', postingKey: `C6:${randomUUID()}` })).rows[0].id;
-    await owner('select public.assign_financial_journal_cost_centre($1::uuid, $2::uuid, null)', [tagged, branch]);
-    const taggedRow = (await q('select branch_id from public.journal_entries where id=$1', [tagged])).rows[0];
-    if (taggedRow.branch_id !== branch) fail('C (uuid columns): cost-centre command works', JSON.stringify(taggedRow));
-    else ok('C (uuid columns): cost-centre command works');
+    const tagged = (await postJournal(taggedSource, {
+      sourceType: 'invoice',
+      status: 'draft',
+      postingKey: `C6:${randomUUID()}`,
+    })).rows[0].id;
+
+    await owner(
+      'select public.assign_financial_journal_cost_centre($1::uuid, $2::uuid, null)',
+      [tagged, branch],
+    );
+
+    await owner(
+      'select public.post_draft_financial_journal($1::uuid, $2)',
+      [tagged, ownerId],
+    );
+
+    const taggedRow = (await q(
+      'select branch_id, status::text as status from public.journal_entries where id=$1',
+      [tagged],
+    )).rows[0];
+
+    if (taggedRow.branch_id !== branch || taggedRow.status !== 'posted') {
+      fail('C (uuid columns): cost-centre command works', JSON.stringify(taggedRow));
+    } else {
+      ok('C (uuid columns): cost-centre command works');
+    }
 
     // ── D. Back to TEXT shape — still correct ───────────────────────────────
     await q(`alter table public.journal_entries
@@ -303,6 +371,7 @@ $$;
   }
 
   console.log(`\n${pass} passed, ${failN} failed`);
+  await c.end();
   await PG.stop();
   process.exit(failN === 0 ? 0 : 1);
 }
