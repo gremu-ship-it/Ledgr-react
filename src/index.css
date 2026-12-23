@@ -1266,3 +1266,73 @@ html.dark .ledgr-app-shell :is([role="dialog"], [role="alertdialog"]) :is(.text-
 html.dark .ledgr-app-shell :is([role="dialog"], [role="alertdialog"]) :is(.text-gray-600, .text-gray-500) {
   color: #A8B7C5;
 }
+
+/* Shared design-system primitives: consumed by reusable workspace components. */
+.ledgr-app-shell {
+  --ledgr-surface: #FFFFFF;
+  --ledgr-surface-muted: #F7FAFC;
+  --ledgr-canvas: #F3F6F8;
+  --ledgr-border: #DCE5EB;
+  --ledgr-border-subtle: #E8EEF2;
+  --ledgr-text-primary: #283746;
+  --ledgr-text-secondary: #657887;
+  --ledgr-text-muted: #778795;
+  --ledgr-radius-panel: 0.75rem;
+  --ledgr-shadow-panel: 0 1px 3px rgb(25 45 60 / 0.055), 0 1px 2px rgb(25 45 60 / 0.025);
+}
+
+.ledgr-page-header__eyebrow {
+  color: var(--ledgr-text-muted);
+}
+
+.ledgr-page-header__title {
+  color: var(--ledgr-text-primary);
+}
+
+.ledgr-page-header__description {
+  color: var(--ledgr-text-secondary);
+}
+
+.ledgr-panel {
+  border-color: var(--ledgr-border);
+  border-radius: var(--ledgr-radius-panel);
+  background: var(--ledgr-surface);
+  box-shadow: var(--ledgr-shadow-panel);
+}
+
+.ledgr-panel__header {
+  border-color: var(--ledgr-border-subtle);
+}
+
+.ledgr-panel__title {
+  color: var(--ledgr-text-primary);
+}
+
+.ledgr-panel__description {
+  color: var(--ledgr-text-muted);
+}
+
+.ledgr-panel__content {
+  color: var(--ledgr-text-primary);
+}
+
+html.dark .ledgr-app-shell {
+  --ledgr-surface: #172435;
+  --ledgr-surface-muted: #1C2C3D;
+  --ledgr-canvas: #0F172A;
+  --ledgr-border: #344658;
+  --ledgr-border-subtle: #344658;
+  --ledgr-text-primary: #E2E8F0;
+  --ledgr-text-secondary: #A8B7C5;
+  --ledgr-text-muted: #94A3B8;
+  --ledgr-shadow-panel: 0 1px 3px rgb(0 0 0 / 0.18);
+}
+
+html.dark .ledgr-panel {
+  background: var(--ledgr-surface);
+}
+
+html.dark .ledgr-panel__header {
+  border-color: var(--ledgr-border-subtle);
+}
+
