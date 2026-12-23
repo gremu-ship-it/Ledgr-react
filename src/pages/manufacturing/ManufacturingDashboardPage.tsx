@@ -16,7 +16,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Factory, Package, Plus, RefreshCw } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Boxes, Calculator, CalendarClock, ClipboardList, Factory, Package, Plus, RefreshCw, Route, Settings2 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { getManufacturingDashboard, type DashboardRange } from '@/dal/repositories/ManufacturingDashboardRepository';
 import { pushError } from '@/lib/notifications';
@@ -216,7 +216,8 @@ function ManufacturingDashboardPageContent() {
           </span>
           <div>
             <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">{t(`${tPrefix}.title`)}</h1>
-            {businessName ? <p className="text-sm text-slate-500">{businessName}</p> : null}
+            {businessName ? <p className="text-sm font-medium text-slate-600">{businessName}</p> : null}
+            <p className="mt-1 max-w-2xl text-sm text-slate-500">{t(`${tPrefix}.overviewSubtitle`)}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-end gap-3">
@@ -268,20 +269,50 @@ function ManufacturingDashboardPageContent() {
         </div>
       </section>
 
-      <section aria-label={t(`${tPrefix}.summary`)} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section aria-label={t(`${tPrefix}.workspaceTools`)} className="space-y-3">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{t(`${tPrefix}.workspaceTools`)}</h2>
+          <p className="mt-1 text-sm text-slate-500">{t(`${tPrefix}.workspaceToolsDescription`)}</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {[
+            { to: '/manufacturing/production', label: t('manufacturing.wo.title'), detail: t(`${tPrefix}.openWorkOrders`), Icon: ClipboardList },
+            { to: '/manufacturing/bom', label: t('navigation.manufacturingBom'), detail: t('manufacturing.bom.title'), Icon: Boxes },
+            { to: '/manufacturing/mrp', label: t('navigation.manufacturingMrp'), detail: t('manufacturing.mrp.description'), Icon: CalendarClock },
+            { to: '/manufacturing/runs', label: t('navigation.manufacturingRuns'), detail: t(`${tPrefix}.productionRunCount`), Icon: Settings2 },
+            { to: '/manufacturing/routings', label: t('navigation.manufacturingRoutings'), detail: t(`${tPrefix}.throughputTrend`), Icon: Route },
+            { to: '/manufacturing/work-centres', label: t('navigation.manufacturingWorkCentres'), detail: t(`${tPrefix}.activeWorkOrders`), Icon: Factory },
+            { to: '/manufacturing/costing', label: t('navigation.manufacturingCosting'), detail: t(`${tPrefix}.totalMaterialCost`), Icon: Calculator },
+          ].map(({ to, label, detail, Icon }) => (
+            <Link key={to} to={to} className="group flex min-h-[92px] items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 dark:border-slate-700 dark:bg-slate-900">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700 transition group-hover:bg-blue-100"><Icon className="h-5 w-5" aria-hidden="true" /></span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-slate-800 group-hover:text-blue-700 dark:text-slate-100">{label}</span>
+                <span className="mt-1 block text-xs leading-5 text-slate-500">{detail}</span>
+              </span>
+              <ArrowRight className="ml-auto mt-1 h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-blue-700" aria-hidden="true" />
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section aria-label={t(`${tPrefix}.summary`)} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-7">
         <MetricCard title={t(`${tPrefix}.activeWorkOrders`)} value={formatQuantity(metrics?.active_work_orders)} href="/manufacturing/production?status=in_progress" detail={t(`${tPrefix}.openWorkOrders`)} />
+        <MetricCard title={t(`${tPrefix}.completedThisPeriod`)} value={formatQuantity(metrics?.completed_this_period)} detail={t(`${tPrefix}.completedWorkOrdersDetail`)} />
         <MetricCard
           title={t(`${tPrefix}.outputThisPeriod`)}
           value={`${formatQuantity(metrics?.total_output_this_period)} ${t(`${tPrefix}.units`)}`}
           detail={outputTrendLabel}
           trend={trend}
         />
+        <MetricCard title={t(`${tPrefix}.scrapThisPeriod`)} value={`${formatQuantity(metrics?.total_scrap_this_period)} ${t(`${tPrefix}.units`)}`} detail={t(`${tPrefix}.scrapDetail`)} />
         <MetricCard
           title={t(`${tPrefix}.averageYield`)}
           value={`${formatQuantity(metrics?.avg_yield_pct)}%`}
           accent={yieldColor(Number(metrics?.avg_yield_pct ?? 0))}
         />
         <MetricCard title={t(`${tPrefix}.wipValue`)} value={formatCurrency(metrics?.wip_value, currency)} href="#wip-aging" detail={t(`${tPrefix}.viewAging`)} />
+        <MetricCard title={t(`${tPrefix}.totalMaterialCost`)} value={formatCurrency(metrics?.total_material_cost_this_period, currency)} detail={t(`${tPrefix}.materialCostDetail`)} />
       </section>
 
       <div className="grid gap-6 xl:grid-cols-2">
