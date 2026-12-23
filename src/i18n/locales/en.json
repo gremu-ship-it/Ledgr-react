@@ -3966,6 +3966,9 @@
       "machines": "Machines",
       "inventory": "Inventory"
     },
+    "machineWorkspace": {
+      "scopeNote": "This area manages configured work centres and their daily capacity. Live machine connectivity, downtime event tracking and preventive maintenance scheduling are not yet available."
+    },
     "qualityWorkspace": {
       "title": "Quality performance",
       "description": "Monitor production yield, scrap and product-level quality signals for the selected reporting period.",
