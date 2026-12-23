@@ -48,7 +48,7 @@ describe('ManufacturingQualityPage', () => {
     expect(screen.getByText('10%')).toBeTruthy();
     expect(screen.getByText('Bracket')).toBeTruthy();
     expect(screen.getByText(en.manufacturing.qualityWorkspace.review)).toBeTruthy();
-    expect(screen.getByText(en.manufacturing.qualityWorkspace.scopeNote)).toBeTruthy();
+    expect(screen.getByText(/not yet a formal quality-management system/)).toBeTruthy();
   });
 
   it('provides working workspace destinations', async () => {
