@@ -2347,7 +2347,7 @@
           "columns": {
             "project": "Project",
             "budget": "Budget",
-            "actualCost": "Actual Cost",
+            "actualCost": "Actual Material Cost",
             "variance": "Variance"
           },
           "legend": {
@@ -2507,7 +2507,7 @@
           "totalIssued": "Total Material Issued",
           "totalReturned": "Total Material Returned",
           "netCost": "Net Cost",
-          "costVariance": "Cost Variance",
+          "costVariance": "Material Cost Variance",
           "totalBilled": "Total Billed",
           "billingPct": "Billing %",
           "totalPaid": "Total Paid",
@@ -4252,7 +4252,7 @@
       "totalConsumed": "Total Material Cost",
       "totalReceived": "Finished Goods Value",
       "wipBalance": "WIP Balance",
-      "costPerUnit": "Cost Per Unit",
+      "costPerUnit": "Material Cost Per Unit",
       "planned": "Planned",
       "actual": "Actual",
       "variance": "Variance",
@@ -4302,7 +4302,7 @@
         "30plus": "30+ days"
       },
       "costVariance": "Cost Variance",
-      "plannedCost": "Planned Cost",
+      "plannedCost": "Planned Material Cost",
       "actualCost": "Actual Cost",
       "variance": "Variance",
       "variancePct": "Variance %",
@@ -4330,10 +4330,10 @@
       "product": "Product",
       "planned": "Planned",
       "completed": "Completed",
-      "wipCost": "WIP Cost",
+      "wipCost": "Estimated Material Cost",
       "ageBucketLabel": "Age Bucket",
       "totalOutput": "Total Output",
-      "totalMaterialCost": "Material Cost This Period",
+      "totalMaterialCost": "Estimated Material Cost",
       "yieldThreshold": {
         "good": "≥95%",
         "warning": "85–94%",
@@ -4349,6 +4349,7 @@
       "estimatedMaterialConsumption": "Estimated material consumption",
       "estimatedMaterialCostInWip": "Estimated material cost in open WIP",
       "wipValueDetail": "Materials consumed on released and in-progress orders, valued at current purchase prices",
+      "costBasisNote": "Material cost figures are estimates based on current item purchase prices; they are not posted general-ledger production costs.",
       "itemsToReview": "Items to review",
       "itemsToReviewDescription": "Operational signals calculated from the current production and costing records.",
       "reviewItemsCount": "{{count}} review signals",
