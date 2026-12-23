@@ -4351,7 +4351,7 @@
       "wipValueDetail": "Materials consumed on released and in-progress orders, valued at current purchase prices",
       "itemsToReview": "Items to review",
       "itemsToReviewDescription": "Operational signals calculated from the current production and costing records.",
-      "reviewItemsCount": "{{count}} items to review",
+      "reviewItemsCount": "{{count}} review signals",
       "noExceptions": "No flagged items",
       "noExceptionsDetail": "No aged work in progress, material cost overruns or low-yield products were found in the returned records.",
       "agedWip": "Aged work in progress",
