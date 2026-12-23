@@ -356,45 +356,6 @@ export function ConstructionDashboard({
         </div>
       </div>
 
-      <section
-        aria-label={t('construction.dashboard.workspacesLabel', 'Construction workspaces')}
-        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-        data-testid="construction-dashboard-workspaces"
-      >
-        <div className="mb-4">
-          <h2 className="text-base font-bold text-slate-900">
-            {t('construction.dashboard.workspacesTitle', 'Project delivery workspaces')}
-          </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            {t('construction.dashboard.workspacesDescription', 'Go directly to the controls used to plan, manage and certify construction work.')}
-          </p>
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {[
-            { to: '/construction/projects', label: t('construction.projects.title') },
-            { to: '/construction/schedule', label: t('scheduling.title') },
-            { to: '/construction/rfis', label: t('construction.rfis.title') },
-            { to: '/construction/change-orders', label: t('changeOrders.title') },
-            { to: '/construction/itps', label: t('construction.itps.title') },
-            { to: '/construction/ncrs', label: t('construction.ncrs.title') },
-            { to: '/construction/hse-incidents', label: t('construction.hseIncidents.title') },
-            { to: '/construction/subcontractors', label: t('construction.subcontractor.title') },
-            { to: '/construction/payment-certificates', label: t('construction.certificates.title') },
-            { to: '/construction/retention-register', label: t('construction.reports.retentionAging.tabTitle') },
-            { to: '/construction', label: t('construction.procurement.workspace.title') },
-          ].map((workspace) => (
-            <Link
-              key={workspace.to}
-              to={workspace.to}
-              className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-            >
-              <span>{workspace.label}</span>
-              <span aria-hidden="true" className="text-blue-600">→</span>
-            </Link>
-          ))}
-        </div>
-      </section>
-
       {noProjects ? (
         <div
           className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-8 text-center"
