@@ -74,17 +74,9 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(
       }
     };
 
-    const handleFocusIn = (event: FocusEvent) => {
-      if (event.target instanceof Node && !dialog.contains(event.target)) {
-        focusInside();
-      }
-    };
-
     document.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('focusin', handleFocusIn);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('focusin', handleFocusIn);
       if (!hadTabIndex) dialog.removeAttribute('tabindex');
       if (previouslyFocused?.isConnected) previouslyFocused.focus();
     };
