@@ -1254,7 +1254,7 @@ function InvoiceList({
           })}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+        <div className="ledgr-accounting-table overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
           <div className="overflow-x-auto max-h-[65vh] overflow-y-auto">
             <table className="data-table w-full text-sm">
               <thead className="bg-gray-50 text-xs font-medium text-gray-500 shadow-sm">
@@ -1385,7 +1385,7 @@ export function InvoicesPage() {
   }
 
   return (
-    <div>
+    <div className="ledgr-accounting-page">
       {!selectedInvoice && (
         <PageHeader
           title="Invoices"

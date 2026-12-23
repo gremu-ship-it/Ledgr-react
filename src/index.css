@@ -1380,3 +1380,233 @@ html.dark .ledgr-panel__header {
   border-color: var(--ledgr-border-subtle);
 }
 
+
+
+/* Core accounting workflow polish — presentation only. */
+#main-content .ledgr-accounting-page {
+  min-width: 0;
+  color: var(--ledgr-text-primary, #283746);
+}
+#main-content .ledgr-accounting-page .overflow-hidden.rounded-xl.border {
+  border-color: #DCE5EB;
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 3px rgb(25 45 60 / 0.055);
+}
+#main-content .ledgr-workflow-tabs {
+  min-width: 0;
+}
+#main-content .ledgr-workflow-tabs > div {
+  display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border: 1px solid #DCE5EB;
+  border-radius: 0.75rem;
+  background: #F3F6F8;
+  padding: 0.25rem;
+}
+#main-content .ledgr-workflow-tabs > div > button {
+  min-height: 2.5rem;
+  border-radius: 0.5rem;
+  padding-inline: 0.875rem;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+#main-content .ledgr-workflow-tabs > div > button:focus-visible {
+  outline: 2px solid #609FC5;
+  outline-offset: 2px;
+}
+#main-content .ledgr-workflow-tabs > div > button[class*="bg-white"] {
+  color: #205575;
+  box-shadow: 0 1px 2px rgb(25 45 60 / 0.08);
+}
+#main-content .ledgr-accounting-page > :is(section, article) {
+  min-width: 0;
+}
+html.dark #main-content .ledgr-accounting-page .overflow-hidden.rounded-xl.border {
+  border-color: #344658;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+}
+html.dark #main-content .ledgr-workflow-tabs > div {
+  border-color: #344658;
+  background: #172435;
+}
+html.dark #main-content .ledgr-workflow-tabs > div > button[class*="bg-white"] {
+  color: #D8EBF8;
+  background: #26394B;
+}
+@media (max-width: 640px) {
+  #main-content .ledgr-workflow-tabs > div {
+    width: 100%;
+  }
+  #main-content .ledgr-workflow-tabs > div > button {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding-inline: 0.625rem;
+  }
+}
+
+
+/* Transaction entry forms and accounting lists — shared presentation only. */
+#main-content .ledgr-entry-form {
+  min-width: 0;
+  border-color: var(--ledgr-border, #DCE5EB);
+  border-radius: var(--ledgr-radius-panel, 0.75rem);
+  background: var(--ledgr-surface, #FFFFFF);
+  box-shadow: var(--ledgr-shadow-panel, 0 1px 3px rgb(25 45 60 / 0.055));
+}
+#main-content .ledgr-entry-form > :is(div, section) {
+  min-width: 0;
+}
+#main-content .ledgr-entry-form label {
+  color: var(--ledgr-text-secondary, #526B80);
+  font-weight: 600;
+}
+#main-content .ledgr-entry-form :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  min-height: 2.625rem;
+  border-color: var(--ledgr-border, #D5E0E7);
+  border-radius: 0.5rem;
+  background-color: var(--ledgr-surface, #FFFFFF);
+  color: var(--ledgr-text-primary, #283746);
+  font-variant-numeric: tabular-nums;
+}
+#main-content .ledgr-entry-form textarea {
+  min-height: 5rem;
+}
+#main-content .ledgr-entry-form :is(input, select, textarea):focus-visible {
+  border-color: #609FC5;
+  outline: 2px solid rgb(96 159 197 / 0.2);
+  outline-offset: 1px;
+}
+#main-content .ledgr-entry-form .overflow-x-auto {
+  border-color: var(--ledgr-border, #DCE5EB);
+  border-radius: 0.625rem;
+}
+#main-content .ledgr-entry-form table {
+  font-variant-numeric: tabular-nums;
+}
+#main-content .ledgr-entry-form table thead th {
+  background: #F3F6F8;
+  color: #526B80;
+  font-size: 0.6875rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+#main-content .ledgr-accounting-page > .overflow-hidden.rounded-xl,
+#main-content .ledgr-accounting-page > .overflow-hidden.rounded-2xl,
+#main-content .ledgr-accounting-page .overflow-hidden.rounded-xl.border,
+#main-content .ledgr-accounting-page .overflow-hidden.rounded-2xl.border {
+  border-color: var(--ledgr-border, #DCE5EB);
+  border-radius: var(--ledgr-radius-panel, 0.75rem);
+  background: var(--ledgr-surface, #FFFFFF);
+  box-shadow: var(--ledgr-shadow-panel, 0 1px 3px rgb(25 45 60 / 0.055));
+}
+#main-content .ledgr-accounting-page table td.text-right,
+#main-content .ledgr-accounting-page table th.text-right,
+#main-content .ledgr-accounting-page table td.numeric,
+#main-content .ledgr-accounting-page table th.numeric {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#main-content .ledgr-accounting-page table td :is(p, span) {
+  overflow-wrap: anywhere;
+}
+html.dark #main-content .ledgr-entry-form {
+  border-color: var(--ledgr-border, #344658);
+  background: var(--ledgr-surface, #172435);
+}
+html.dark #main-content .ledgr-entry-form :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  border-color: #405468;
+  background-color: #111E2D;
+  color: #E2E8F0;
+}
+html.dark #main-content .ledgr-entry-form table thead th {
+  background: #1C2C3D;
+  color: #B7C7D4;
+}
+@media (max-width: 640px) {
+  #main-content .ledgr-entry-form {
+    padding: 1rem;
+  }
+  #main-content .ledgr-entry-form--builder {
+    padding: 1rem;
+  }
+  #main-content .ledgr-entry-form .overflow-x-auto {
+    margin-inline: -0.25rem;
+    max-width: calc(100% + 0.5rem);
+  }
+}
+
+ 
+/* Shared core-ledger tables: preserve readable values without changing list behaviour. */
+#main-content .ledgr-accounting-table {
+  min-width: 0;
+  border-color: var(--ledgr-border, #DCE5EB);
+  border-radius: var(--ledgr-radius-panel, 0.75rem);
+  background: var(--ledgr-surface, #FFFFFF);
+  box-shadow: var(--ledgr-shadow-panel, 0 1px 3px rgb(25 45 60 / 0.055));
+}
+#main-content .ledgr-accounting-table > .overflow-x-auto {
+  max-width: 100%;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+#main-content .ledgr-accounting-table table {
+  width: 100%;
+  min-width: 900px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+#main-content .ledgr-accounting-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #F3F6F8;
+  color: #526B80;
+  font-size: 0.6875rem;
+  font-weight: 650;
+  letter-spacing: 0.025em;
+  white-space: nowrap;
+}
+#main-content .ledgr-accounting-table tbody td {
+  vertical-align: middle;
+}
+#main-content .ledgr-accounting-table tbody td.text-right,
+#main-content .ledgr-accounting-table tbody td.numeric {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#main-content .ledgr-accounting-table tbody td :is(p, span) {
+  overflow-wrap: anywhere;
+}
+#main-content .ledgr-accounting-table tbody tr:last-child {
+  border-bottom-width: 0;
+}
+#main-content .ledgr-accounting-table :is(button, a):focus-visible {
+  outline: 2px solid #609FC5;
+  outline-offset: 2px;
+}
+html.dark #main-content .ledgr-accounting-table {
+  border-color: #344658;
+  background: #172435;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+}
+html.dark #main-content .ledgr-accounting-table thead th {
+  background: #1C2C3D;
+  color: #B7C7D4;
+}
+html.dark #main-content .ledgr-accounting-table tbody tr {
+  border-color: #344658;
+}
+@media (max-width: 640px) {
+  #main-content .ledgr-accounting-table {
+    border-radius: 0.625rem;
+  }
+  #main-content .ledgr-accounting-table table {
+    min-width: 900px;
+    font-size: 0.8125rem;
+  }
+  #main-content .ledgr-accounting-table :is(th, td) {
+    padding: 0.625rem 0.75rem;
+  }
+}
