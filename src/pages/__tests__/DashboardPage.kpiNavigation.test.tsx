@@ -68,7 +68,7 @@ beforeEach(() => {
   dashboardMocks.useMonthlyProfitLossReport.mockReturnValue({
     ...loaded,
     data: {
-      netProfit: 10,
+      netProfit: 2_200_000,
       totalRevenue: 100,
       totalOtherIncome: 0,
       totalCostOfSales: 20,
@@ -104,5 +104,11 @@ describe('GenericDashboard KPI navigation', () => {
       expect(card, `missing KPI link to ${route}`).not.toBeNull();
       expect(card?.tagName).toBe('A');
     }
+
+    const profitCard = container.querySelector('a[href="/reports/profit-loss"]');
+    const profitValue = profitCard?.querySelector('p.tabular-nums');
+    expect(profitValue?.textContent).toContain('2,200,000');
+    expect(profitValue?.className).toContain('whitespace-nowrap');
+    expect(profitCard?.getAttribute('title')).toContain('2,200,000');
   });
 });
