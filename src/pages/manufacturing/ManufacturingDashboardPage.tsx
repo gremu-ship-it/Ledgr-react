@@ -113,22 +113,22 @@ function statusLabelKey(status: string): string {
 function LoadingSkeleton({ label }: { label: string }) {
   return (
     <div aria-label={label} className="space-y-6 animate-pulse">
-      <div className="h-9 w-64 rounded bg-gray-200" />
+      <div className="h-9 w-64 rounded bg-slate-200" />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {[0, 1, 2, 3].map((item) => <div key={item} className="h-28 rounded-2xl bg-gray-200" />)}
+        {[0, 1, 2, 3].map((item) => <div key={item} className="h-28 rounded-2xl bg-slate-200" />)}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        {[0, 1].map((item) => <div key={item} className="h-80 rounded-2xl bg-gray-200" />)}
+        {[0, 1].map((item) => <div key={item} className="h-80 rounded-2xl bg-slate-200" />)}
       </div>
-      <div className="h-72 rounded-2xl bg-gray-200" />
+      <div className="h-72 rounded-2xl bg-slate-200" />
     </div>
   );
 }
 
 function Section({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   return (
-    <section id={id} className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
-      <h2 className="mb-4 text-base font-semibold text-gray-900 dark:text-slate-100">{title}</h2>
+    <section id={id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+      <h2 className="mb-4 text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
       {children}
     </section>
   );
@@ -209,24 +209,24 @@ function ManufacturingDashboardPageContent() {
 
   return (
     <main className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-5 shadow-sm">
         <div className="flex items-center gap-3">
-          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
             <Factory className="h-5 w-5" aria-hidden="true" />
           </span>
           <div>
-            <h1 className="text-xl font-semibold text-gray-900 dark:text-slate-100">{t(`${tPrefix}.title`)}</h1>
-            {businessName ? <p className="text-sm text-gray-500">{businessName}</p> : null}
+            <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">{t(`${tPrefix}.title`)}</h1>
+            {businessName ? <p className="text-sm text-slate-500">{businessName}</p> : null}
           </div>
         </div>
         <div className="flex flex-wrap items-end gap-3">
-          <label className="grid gap-1 text-xs font-medium text-gray-600 dark:text-slate-300">
+          <label className="grid gap-1 text-xs font-medium text-slate-600 dark:text-slate-300">
             <span>{t(`${tPrefix}.period.label`)}</span>
             <select
               aria-label={t(`${tPrefix}.period.label`)}
               value={period}
               onChange={(event) => setPeriod(event.target.value as Period)}
-              className="min-h-10 rounded-lg border border-gray-300 bg-white dark:border-slate-600 dark:bg-slate-800 px-3 text-sm text-gray-900 dark:text-slate-100"
+              className="min-h-10 rounded-lg border border-gray-300 bg-white dark:border-slate-600 dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100"
             >
               <option value="thisWeek">{t(`${tPrefix}.period.thisWeek`)}</option>
               <option value="thisMonth">{t(`${tPrefix}.period.thisMonth`)}</option>
@@ -237,32 +237,32 @@ function ManufacturingDashboardPageContent() {
           </label>
           {period === 'custom' ? (
             <>
-              <label className="grid gap-1 text-xs font-medium text-gray-600 dark:text-slate-300">
+              <label className="grid gap-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                 <span>{t(`${tPrefix}.period.from`)}</span>
-                <input type="date" aria-label={t(`${tPrefix}.period.from`)} value={customStart} max={customEnd} onChange={(event) => setCustomStart(event.target.value)} className="min-h-10 rounded-lg border border-gray-300 bg-white dark:border-slate-600 dark:bg-slate-800 px-3 text-sm text-gray-900 dark:text-slate-100" />
+                <input type="date" aria-label={t(`${tPrefix}.period.from`)} value={customStart} max={customEnd} onChange={(event) => setCustomStart(event.target.value)} className="min-h-10 rounded-lg border border-gray-300 bg-white dark:border-slate-600 dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100" />
               </label>
-              <label className="grid gap-1 text-xs font-medium text-gray-600 dark:text-slate-300">
+              <label className="grid gap-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                 <span>{t(`${tPrefix}.period.to`)}</span>
-                <input type="date" aria-label={t(`${tPrefix}.period.to`)} value={customEnd} min={customStart} max={today} onChange={(event) => setCustomEnd(event.target.value)} className="min-h-10 rounded-lg border border-gray-300 bg-white dark:border-slate-600 dark:bg-slate-800 px-3 text-sm text-gray-900 dark:text-slate-100" />
+                <input type="date" aria-label={t(`${tPrefix}.period.to`)} value={customEnd} min={customStart} max={today} onChange={(event) => setCustomEnd(event.target.value)} className="min-h-10 rounded-lg border border-gray-300 bg-white dark:border-slate-600 dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100" />
               </label>
             </>
           ) : null}
         </div>
       </header>
 
-      <section aria-label={t(`${tPrefix}.quickActions`)} className="rounded-2xl border border-brand-100 bg-brand-50/60 p-4 sm:p-5">
-        <h2 className="mb-3 text-sm font-semibold text-gray-800">{t(`${tPrefix}.quickActions`)}</h2>
+      <section aria-label={t(`${tPrefix}.quickActions`)} className="rounded-2xl border border-blue-100 bg-blue-50/70 p-4 sm:p-5">
+        <h2 className="mb-3 text-sm font-semibold text-slate-800">{t(`${tPrefix}.quickActions`)}</h2>
         <div className="grid gap-3 sm:grid-cols-3">
-          <Link to="/manufacturing/production/new" className="flex min-h-12 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-semibold text-gray-800 shadow-sm transition hover:border-brand-300 hover:text-brand-700">
-            <Plus className="h-4 w-4 text-brand-700" aria-hidden="true" />
+          <Link to="/manufacturing/production/new" className="flex min-h-12 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-blue-300 hover:text-blue-700">
+            <Plus className="h-4 w-4 text-blue-700" aria-hidden="true" />
             {t(`${tPrefix}.createWorkOrderAction`)}
           </Link>
-          <Link to="/manufacturing/bom/new" className="flex min-h-12 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-semibold text-gray-800 shadow-sm transition hover:border-brand-300 hover:text-brand-700">
-            <Factory className="h-4 w-4 text-brand-700" aria-hidden="true" />
+          <Link to="/manufacturing/bom/new" className="flex min-h-12 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-blue-300 hover:text-blue-700">
+            <Factory className="h-4 w-4 text-blue-700" aria-hidden="true" />
             {t(`${tPrefix}.defineBillOfMaterialsAction`)}
           </Link>
-          <Link to="/warehouse" className="flex min-h-12 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-semibold text-gray-800 shadow-sm transition hover:border-brand-300 hover:text-brand-700">
-            <Package className="h-4 w-4 text-brand-700" aria-hidden="true" />
+          <Link to="/warehouse" className="flex min-h-12 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-blue-300 hover:text-blue-700">
+            <Package className="h-4 w-4 text-blue-700" aria-hidden="true" />
             {t(`${tPrefix}.viewInventoryStockAction`)}
           </Link>
         </div>
@@ -323,7 +323,7 @@ function ManufacturingDashboardPageContent() {
             </div>
           ) : <EmptyState>{t(`${tPrefix}.emptyYield`)}</EmptyState>}
           {yields.length ? (
-            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-gray-600 dark:text-slate-300">
+            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600 dark:text-slate-300">
               {(['good', 'warning', 'poor'] as const).map((level) => (
                 <span key={level} className="inline-flex items-center gap-2">
                   <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: level === 'good' ? '#16a34a' : level === 'warning' ? '#d97706' : '#dc2626' }} aria-hidden />
@@ -339,12 +339,12 @@ function ManufacturingDashboardPageContent() {
         {wipRows.length ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] text-left text-sm">
-              <thead><tr className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500">
+              <thead><tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
                 <th className="px-3 py-3">{t(`${tPrefix}.workOrder`)}</th><th className="px-3 py-3">{t(`${tPrefix}.product`)}</th><th className="px-3 py-3">{t('common.status')}</th><th className="px-3 py-3">{t(`${tPrefix}.planned`)}</th><th className="px-3 py-3">{t(`${tPrefix}.completed`)}</th><th className="px-3 py-3">{t(`${tPrefix}.daysInWip`)}</th><th className="px-3 py-3">{t(`${tPrefix}.wipCost`)}</th><th className="px-3 py-3">{t(`${tPrefix}.ageBucket`)}</th>
               </tr></thead>
               <tbody>{wipRows.map((row) => (
-                <tr key={row.work_order_id} className="border-b border-gray-100 last:border-0">
-                  <td className="px-3 py-3 font-medium"><Link className="text-brand-700 hover:underline" to={`/manufacturing/production/${row.work_order_id}`}>{row.work_order_number}</Link></td>
+                <tr key={row.work_order_id} className="border-b border-slate-100 last:border-0">
+                  <td className="px-3 py-3 font-medium"><Link className="text-blue-700 hover:underline" to={`/manufacturing/production/${row.work_order_id}`}>{row.work_order_number}</Link></td>
                   <td className="px-3 py-3">{row.product_name}</td><td className="px-3 py-3">{t(statusLabelKey(row.status))}</td><td className="px-3 py-3">{formatQuantity(row.planned_quantity)}</td><td className="px-3 py-3">{formatQuantity(row.completed_quantity)}</td><td className="px-3 py-3">{formatQuantity(row.days_in_wip)}</td><td className="px-3 py-3">{formatCurrency(row.wip_cost, currency)}</td>
                   <td className="px-3 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${ageBucketClass(row.age_bucket)}`}>{t(`${tPrefix}.ageBucket.${row.age_bucket === '0-7 days' ? '0to7' : row.age_bucket === '8-14 days' ? '8to14' : row.age_bucket === '15-30 days' ? '15to30' : '30plus'}`)}</span></td>
                 </tr>
@@ -358,12 +358,12 @@ function ManufacturingDashboardPageContent() {
         {varianceRows.length ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-sm">
-              <thead><tr className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500">
+              <thead><tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
                 <th className="px-3 py-3">{t(`${tPrefix}.workOrder`)}</th><th className="px-3 py-3">{t(`${tPrefix}.product`)}</th><th className="px-3 py-3">{t(`${tPrefix}.plannedCost`)}</th><th className="px-3 py-3">{t(`${tPrefix}.actualCost`)}</th><th className="px-3 py-3">{t(`${tPrefix}.variance`)}</th><th className="px-3 py-3">{t(`${tPrefix}.variancePct`)}</th>
               </tr></thead>
               <tbody>{varianceRows.map((row) => (
-                <tr key={row.work_order_id} className="border-b border-gray-100 last:border-0">
-                  <td className="px-3 py-3 font-medium"><Link className="text-brand-700 hover:underline" to={`/manufacturing/production/${row.work_order_id}`}>{row.work_order_number}</Link></td><td className="px-3 py-3">{row.product_name}</td><td className="px-3 py-3">{formatCurrency(row.planned_cost, currency)}</td><td className="px-3 py-3">{formatCurrency(row.actual_cost, currency)}</td><td className={`px-3 py-3 font-medium ${Number(row.variance) <= 0 ? 'text-green-700' : 'text-red-700'}`}>{formatCurrency(row.variance, currency)}</td><td className={`px-3 py-3 font-medium ${Number(row.variance_pct) <= 0 ? 'text-green-700' : 'text-red-700'}`}>{formatQuantity(row.variance_pct)}%</td>
+                <tr key={row.work_order_id} className="border-b border-slate-100 last:border-0">
+                  <td className="px-3 py-3 font-medium"><Link className="text-blue-700 hover:underline" to={`/manufacturing/production/${row.work_order_id}`}>{row.work_order_number}</Link></td><td className="px-3 py-3">{row.product_name}</td><td className="px-3 py-3">{formatCurrency(row.planned_cost, currency)}</td><td className="px-3 py-3">{formatCurrency(row.actual_cost, currency)}</td><td className={`px-3 py-3 font-medium ${Number(row.variance) <= 0 ? 'text-green-700' : 'text-red-700'}`}>{formatCurrency(row.variance, currency)}</td><td className={`px-3 py-3 font-medium ${Number(row.variance_pct) <= 0 ? 'text-green-700' : 'text-red-700'}`}>{formatQuantity(row.variance_pct)}%</td>
                 </tr>
               ))}</tbody>
             </table>
@@ -375,11 +375,11 @@ function ManufacturingDashboardPageContent() {
         {summaryRows.length ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[920px] text-left text-sm">
-              <thead><tr className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500">
+              <thead><tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
                 <th className="px-3 py-3">{t(`${tPrefix}.product`)}</th><th className="px-3 py-3">{t(`${tPrefix}.totalPlanned`)}</th><th className="px-3 py-3">{t(`${tPrefix}.totalCompleted`)}</th><th className="px-3 py-3">{t(`${tPrefix}.totalScrapped`)}</th><th className="px-3 py-3">{t(`${tPrefix}.averageYield`)}</th><th className="px-3 py-3">{t(`${tPrefix}.totalMaterialCost`)}</th><th className="px-3 py-3">{t(`${tPrefix}.costPerUnit`)}</th><th className="px-3 py-3">{t(`${tPrefix}.workOrderCount`)}</th><th className="px-3 py-3">{t(`${tPrefix}.productionRunCount`)}</th>
               </tr></thead>
               <tbody>{summaryRows.map((row) => (
-                <tr key={row.product_id} className="border-b border-gray-100 last:border-0"><td className="px-3 py-3 font-medium">{row.product_name}</td><td className="px-3 py-3">{formatQuantity(row.total_planned)}</td><td className="px-3 py-3">{formatQuantity(row.total_completed)}</td><td className="px-3 py-3">{formatQuantity(row.total_scrapped)}</td><td className="px-3 py-3">{formatQuantity(row.yield_pct)}%</td><td className="px-3 py-3">{formatCurrency(row.total_material_cost, currency)}</td><td className="px-3 py-3">{formatCurrency(row.cost_per_unit, currency)}</td><td className="px-3 py-3">{formatQuantity(row.work_order_count)}</td><td className="px-3 py-3">{formatQuantity(row.production_run_count)}</td></tr>
+                <tr key={row.product_id} className="border-b border-slate-100 last:border-0"><td className="px-3 py-3 font-medium">{row.product_name}</td><td className="px-3 py-3">{formatQuantity(row.total_planned)}</td><td className="px-3 py-3">{formatQuantity(row.total_completed)}</td><td className="px-3 py-3">{formatQuantity(row.total_scrapped)}</td><td className="px-3 py-3">{formatQuantity(row.yield_pct)}%</td><td className="px-3 py-3">{formatCurrency(row.total_material_cost, currency)}</td><td className="px-3 py-3">{formatCurrency(row.cost_per_unit, currency)}</td><td className="px-3 py-3">{formatQuantity(row.work_order_count)}</td><td className="px-3 py-3">{formatQuantity(row.production_run_count)}</td></tr>
               ))}</tbody>
             </table>
           </div>
@@ -406,20 +406,20 @@ function MetricCard({
 }) {
   const content = (
     <>
-      <p className="text-sm font-medium text-gray-500">{title}</p>
-      <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,1.6vw,1.5rem)] font-semibold leading-tight tabular-nums text-gray-900 dark:text-slate-100" style={accent ? { color: accent } : undefined}>{value}</p>
-      {detail ? <p className="mt-2 flex min-w-0 flex-wrap items-center gap-1 text-xs text-gray-500">
+      <p className="text-sm font-medium text-slate-500">{title}</p>
+      <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,1.6vw,1.5rem)] font-semibold leading-tight tabular-nums text-slate-900 dark:text-slate-100" style={accent ? { color: accent } : undefined}>{value}</p>
+      {detail ? <p className="mt-2 flex min-w-0 flex-wrap items-center gap-1 text-xs text-slate-500">
         {trend == null ? null : trend > 0 ? <ArrowUpRight className="h-4 w-4 text-green-700" aria-hidden /> : trend < 0 ? <ArrowDownRight className="h-4 w-4 text-red-700" aria-hidden /> : <ArrowRight className="h-4 w-4" aria-hidden />}
         {detail}
       </p> : null}
     </>
   );
-  const className = 'block min-h-32 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900';
-  return href ? <Link to={href} className={`${className} transition hover:border-brand-300 hover:shadow`}>{content}</Link> : <article className={className}>{content}</article>;
+  const className = 'block min-h-32 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900';
+  return href ? <Link to={href} className={`${className} transition hover:border-blue-300 hover:shadow`}>{content}</Link> : <article className={className}>{content}</article>;
 }
 
 function EmptyState({ children }: { children: ReactNode }) {
-  return <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 px-5 py-9 text-center text-sm text-gray-500">{children}</div>;
+  return <div className="rounded-xl border border-dashed border-gray-300 bg-slate-50 px-5 py-9 text-center text-sm text-slate-500">{children}</div>;
 }
 
 export default ManufacturingDashboardPage;
