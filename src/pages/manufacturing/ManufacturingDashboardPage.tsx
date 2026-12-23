@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { ManufacturingWorkspaceTabs } from './ManufacturingWorkspaceTabs';
 import { PlanGate } from '@/components/billing/PlanGate';
 import {
   Bar,
@@ -213,6 +214,7 @@ function ManufacturingDashboardPageContent() {
 
   return (
     <main className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-6">
+      <ManufacturingWorkspaceTabs />
       <header className="flex flex-col gap-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 lg:flex-row lg:items-end lg:justify-between">
         <div className="flex min-w-0 items-start gap-3">
           <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><Factory className="h-5 w-5" aria-hidden="true" /></span>
