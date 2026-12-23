@@ -244,7 +244,7 @@ function ManufacturingDashboardPageContent() {
           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500"><Link to="/manufacturing/mrp" className="font-medium text-blue-700 hover:underline">{t('navigation.items.manufacturingMrp')}</Link><Link to="/warehouse" className="font-medium text-blue-700 hover:underline">{t('manufacturing.dashboard.viewInventoryStockAction')}</Link></div>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <MetricCard title={t(`${tPrefix}.activeWorkOrders`)} value={formatQuantity(metrics?.active_work_orders)} href="/manufacturing/production?status=in_progress" detail={t(`${tPrefix}.openWorkOrders`)} />
+          <MetricCard title={t(`${tPrefix}.activeWorkOrders`)} value={formatQuantity(metrics?.active_work_orders)} href="/manufacturing/production" detail={t(`${tPrefix}.openWorkOrders`)} />
           <MetricCard title={t(`${tPrefix}.goodOutputThisPeriod`)} value={`${formatQuantity(metrics?.total_output_this_period)} ${t(`${tPrefix}.units`)}`} detail={outputTrendLabel} trend={trend} emphasis />
           <MetricCard title={t(`${tPrefix}.averageYield`)} value={`${formatQuantity(metrics?.avg_yield_pct)}%`} accent={yieldColor(Number(metrics?.avg_yield_pct ?? 0))} detail={t(`${tPrefix}.yieldThreshold.good`)} />
           <MetricCard title={t(`${tPrefix}.completedThisPeriod`)} value={formatQuantity(metrics?.completed_this_period)} detail={t(`${tPrefix}.completedWorkOrdersDetail`)} />
@@ -254,6 +254,7 @@ function ManufacturingDashboardPageContent() {
           <CompactMetric title={t(`${tPrefix}.estimatedMaterialConsumption`)} value={formatCurrency(metrics?.total_material_cost_this_period, currency)} detail={t(`${tPrefix}.materialCostDetail`)} />
           <CompactMetric title={t(`${tPrefix}.estimatedMaterialCostInWip`)} value={formatCurrency(metrics?.wip_value, currency)} detail={t(`${tPrefix}.wipValueDetail`)} />
         </div>
+        <p className="text-xs leading-5 text-slate-500">{t(`${tPrefix}.costBasisNote`)}</p>
       </section>
 
       <section aria-labelledby="manufacturing-review-heading" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
