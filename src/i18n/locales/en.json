@@ -4386,7 +4386,7 @@
       "otherIncome": "Other income",
       "financeCosts": "Finance costs",
       "taxExpense": "Tax expense",
-      "financialScopeNote": "These are business-wide posted financial results, not a manufacturing-segment profit calculation. Manufacturing material consumption and open WIP above are operational estimates valued using current purchase prices; they are not substituted for ledger cost of sales.",
+      "financialScopeNote": "These are business-wide posted financial results, not a manufacturing-segment profit calculation. Manufacturing material consumption and open WIP above are operational estimates valued using current purchase prices; they are not substituted for ledger cost of sales."
 
     },
     "costing": {
