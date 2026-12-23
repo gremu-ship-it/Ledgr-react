@@ -1385,7 +1385,7 @@ export function InvoicesPage() {
   }
 
   return (
-    <div>
+    <div className="ledgr-accounting-page">
       {!selectedInvoice && (
         <PageHeader
           title="Invoices"
