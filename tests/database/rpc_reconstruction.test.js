@@ -12,6 +12,14 @@ const REPO_ROOT = process.env.LEDGR_REPO_ROOT || path.resolve(path.dirname(fileU
 const requireFromHere = createRequire(import.meta.url);
 
 function extensionDir() {
+  if (process.env.LEDGR_LEGACY_EXTENSION_DIR) {
+    const configured = process.env.LEDGR_LEGACY_EXTENSION_DIR;
+    if (!fs.existsSync(configured)) {
+      throw new Error(`Runner-supplied PostgreSQL extension directory does not exist: ${configured}`);
+    }
+    return configured;
+  }
+
   const roots = [];
   try {
     const entry = requireFromHere.resolve('embedded-postgres');
@@ -19,13 +27,13 @@ function extensionDir() {
     const at = entry.lastIndexOf(marker);
     const packageRoot = at === -1 ? path.dirname(entry) : entry.slice(0, at + marker.length - 1);
     roots.push(
-      path.join(packageRoot, 'node_modules/@embedded-postgres/linux-x64/native'),
-      path.join(packageRoot, '../@embedded-postgres/linux-x64/native'),
+      path.join(packageRoot, `node_modules/@embedded-postgres/${process.platform}-${process.arch}/native`),
+      path.join(packageRoot, `../@embedded-postgres/${process.platform}-${process.arch}/native`),
     );
   } catch {
     /* fall through to the repository's installed package */
   }
-  roots.push(path.join(REPO_ROOT, 'node_modules/@embedded-postgres/linux-x64/native'));
+  roots.push(path.join(REPO_ROOT, `node_modules/@embedded-postgres/${process.platform}-${process.arch}/native`));
   const native = roots.find((dir) => fs.existsSync(path.join(dir, 'bin/postgres')));
   if (!native) throw new Error(`Could not find bundled PostgreSQL in ${roots.join(', ')}`);
   return path.join(native, 'share/postgresql/extension');

@@ -15,9 +15,14 @@ const directory = mkdtempSync(resolve('.cache/r13/ledgr-r13-'));
 // Child receives no ambient application credentials or remote URLs.
 const env = { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR,
   LEDGR_TEST_ENV: 'local', R13_EVIDENCE_DIR: directory, NO_COLOR: '1' };
-const child = spawnSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--config', 'tests/release/vitest.config.ts', '--exclude', 'tests/release/healthcare-*.test.ts'],
-  { env, encoding: 'utf8', timeout: 900000 /* R09.4 browser runtime: binary extract + PWA build inside the suite */, maxBuffer: 8 * 1024 * 1024 });
-// Raw framework/application output is intentionally not retained or uploaded.
+// Discard Vitest output instead of buffering it in memory.
+// This avoids spawnSync maxBuffer exhaustion on full release runs.
+const child = spawnSync(
+  process.execPath,
+  ['node_modules/vitest/vitest.mjs', 'run', '--config', 'tests/release/vitest.config.ts', '--exclude', 'tests/release/healthcare-*.test.ts'],
+  { env, stdio: 'ignore', timeout: 1800000 /* R09.4 browser runtime: binary extract + PWA build inside the suite */ }
+);
+
 const outcomes = readdirSync(directory).filter(f => f.endsWith('.json')).flatMap(f => JSON.parse(readFileSync(join(directory, f), 'utf8')));
 for (const [source, artifact] of Object.entries(suites)) {
   if (!readdirSync(directory).includes(artifact)) outcomes.push({
@@ -42,12 +47,30 @@ for (const source of readdirSync('tests/database').filter(n=>n.endsWith('.test.j
     environment:'local',source:`tests/database/${source}`,remediation:'R13-LEGACY-PORT',customerDataTouched:false,productionVerificationRequired:false,
   });
 }
-if ((child.error || child.signal || (child.status !== 0 && child.status !== 2)) && !outcomes.some(r => r.status === 'FAIL')) outcomes.push({
-  id: 'HARNESS.EXECUTION', status: 'BLOCKED', expected: 'All release suites execute',
-  actual: 'Vitest did not complete successfully; no raw output retained. Check local tooling/configuration.',
-  environment: 'local', source: 'tests/release/vitest.config.ts', remediation: 'R13',
-  customerDataTouched: false, productionVerificationRequired: false,
-});
+if (
+  child.error ||
+  child.signal ||
+  (child.status !== 0 && !(child.status === 1 && outcomes.some(r => r.status === 'FAIL')))
+) {
+  const detail = child.error?.code
+    ? `Vitest process error: ${child.error.code}.`
+    : child.signal
+      ? `Vitest process terminated by ${child.signal}.`
+      : `Vitest exited with status ${child.status}.`;
+
+  outcomes.push({
+    id: 'HARNESS.EXECUTION',
+    status: 'BLOCKED',
+    expected: 'All release suites execute',
+    actual: `${detail} Raw output was discarded; inspect local tooling/configuration.`,
+    environment: 'local',
+    source: 'tests/release/vitest.config.ts',
+    remediation: 'R13',
+    customerDataTouched: false,
+    productionVerificationRequired: false,
+  });
+}
+
 if (!outcomes.length) outcomes.push({ id: 'HARNESS.EMPTY', status: 'BLOCKED', environment: 'local',
   expected: 'Nonempty evidence', actual: 'No suites produced evidence', source: 'tests/release/run.mjs', remediation: 'R13', customerDataTouched: false });
 for (const r of outcomes) {

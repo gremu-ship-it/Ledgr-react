@@ -48,6 +48,15 @@ const requireFromHere = createRequire(import.meta.url);
  * embedded-postgres entry point, since its package.json is not exported.
  */
 function extensionDir() {
+  if (process.env.LEDGR_LEGACY_EXTENSION_DIR) {
+    const configured = process.env.LEDGR_LEGACY_EXTENSION_DIR;
+    assert(
+      fs.existsSync(configured),
+      `runner-supplied PostgreSQL extension directory does not exist: ${configured}`,
+    );
+    return configured;
+  }
+
   const roots = [];
   try {
     const entry = requireFromHere.resolve('embedded-postgres');
@@ -55,15 +64,15 @@ function extensionDir() {
     const at = entry.lastIndexOf(marker);
     const pkgRoot = at === -1 ? path.dirname(entry) : entry.slice(0, at + marker.length - 1);
     roots.push(
-      path.join(pkgRoot, 'node_modules/@embedded-postgres/linux-x64/native'),
-      path.join(pkgRoot, '../@embedded-postgres/linux-x64/native'),
+      path.join(pkgRoot, `node_modules/@embedded-postgres/${process.platform}-${process.arch}/native`),
+      path.join(pkgRoot, `../@embedded-postgres/${process.platform}-${process.arch}/native`),
     );
   } catch {
     /* fall through to the well-known locations */
   }
   roots.push(
-    '/home/user/Ledgr-react/node_modules/@embedded-postgres/linux-x64/native',
-    '/tmp/node_modules/@embedded-postgres/linux-x64/native',
+    path.resolve(__dirname, `../../node_modules/@embedded-postgres/${process.platform}-${process.arch}/native`),
+    `/tmp/node_modules/@embedded-postgres/${process.platform}-${process.arch}/native`,
   );
 
   const native = roots.find((dir) => fs.existsSync(path.join(dir, 'bin/postgres')));
@@ -355,6 +364,15 @@ end $$;
        values ($1,$2,$3,'sale',current_date,-1,500,'invoice',$4) returning id`,
       [biz, prod, loc, clientKey],
     );
+
+  // Seed opening stock so the sale movements test UUID handling,
+  // not the separate negative-inventory safeguard.
+  await q(
+    `insert into public.inventory_balances
+      (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, average_cost)
+     values ($1, $2, $3, 100, 0, 500)`,
+    [biz, prod, loc],
+  );
 
   await check('a compound client_key is rejected by the uuid column (F6)', async () => {
     const invoiceId = '7f000000-0000-4000-8000-000000000001';
