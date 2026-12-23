@@ -169,7 +169,7 @@ export function EmployeeNewPage() {
   };
 
   return (
-    <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
+    <main className="ledgr-specialised-workspace payroll-workspace mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <PageHeader
         title={t('payroll.addEmployee')}
         description={t('payroll.newEmployeeDescription')}
