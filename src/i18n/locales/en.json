@@ -2347,7 +2347,7 @@
           "columns": {
             "project": "Project",
             "budget": "Budget",
-            "actualCost": "Actual Material Cost",
+            "actualCost": "Actual Cost",
             "variance": "Variance"
           },
           "legend": {
@@ -2507,7 +2507,7 @@
           "totalIssued": "Total Material Issued",
           "totalReturned": "Total Material Returned",
           "netCost": "Net Cost",
-          "costVariance": "Material Cost Variance",
+          "costVariance": "Cost Variance",
           "totalBilled": "Total Billed",
           "billingPct": "Billing %",
           "totalPaid": "Total Paid",
@@ -4252,7 +4252,7 @@
       "totalConsumed": "Total Material Cost",
       "totalReceived": "Finished Goods Value",
       "wipBalance": "WIP Balance",
-      "costPerUnit": "Material Cost Per Unit",
+      "costPerUnit": "Cost Per Unit",
       "planned": "Planned",
       "actual": "Actual",
       "variance": "Variance",
