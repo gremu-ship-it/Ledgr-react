@@ -182,7 +182,7 @@ export function PaymentCertificatesPage() {
   });
 
   return (
-    <main className="mx-auto max-w-7xl space-y-6 px-4 py-6">
+    <main className="ledgr-specialised-workspace construction-workspace mx-auto max-w-7xl space-y-6 px-4 py-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">{t(`${k}.title`)}</h1>

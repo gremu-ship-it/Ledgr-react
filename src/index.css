@@ -936,52 +936,96 @@
 }
 
 
-/* Ledgr institutional workspace */
+/* Ledgr institutional workspace — solid soft blue-grey navigation. */
 .ledgr-sidebar {
-  background: #263746;
-  border-color: #344958;
-  color: #E7EEF3;
+  background: #EAF1F6;
+  border-color: #DCE5EB;
+  color: #344657;
 }
 .ledgr-sidebar > div:first-child {
-  border-color: #344958;
+  border-color: #DCE5EB;
 }
 .ledgr-sidebar > div:first-child a {
-  color: #F4F8FB;
+  color: #263746;
 }
 .ledgr-sidebar nav [class*="text-gray-400"],
 .ledgr-sidebar nav [class*="text-gray-500"] {
-  color: #A9BAC6;
+  color: #738595;
 }
 .ledgr-sidebar nav [class*="text-gray-600"] {
-  color: #D2DDE5;
+  color: #42586A;
 }
 .ledgr-sidebar nav [class*="hover:bg-gray-50"]:hover {
-  background: #344B5C;
-  color: #FFFFFF;
+  background: #E2EBF2;
+  color: #263746;
 }
 .ledgr-sidebar nav [data-active="true"],
 .ledgr-sidebar nav [aria-current="page"] {
-  background: #36566D;
-  color: #FFFFFF;
+  background: #DCEBFA;
+  color: #205575;
 }
 .ledgr-sidebar nav [data-active="true"] svg,
 .ledgr-sidebar nav [aria-current="page"] svg {
-  color: #A9D2EC;
+  color: #286A96;
 }
 .ledgr-sidebar nav ul ul {
-  border-color: #4A6070;
+  border-color: #D3DEE6;
 }
 .ledgr-sidebar > div:last-of-type {
-  border-color: #344958;
+  border-color: #DCE5EB;
 }
 .ledgr-sidebar > div:last-of-type button {
-  color: #B8C7D1;
+  color: #657887;
 }
 .ledgr-sidebar > div:last-of-type button:hover {
-  background: #344B5C;
-  color: #FFFFFF;
+  background: #E2EBF2;
+  color: #263746;
 }
 .ledgr-sidebar .bg-gray-200 {
+  background: #C5D3DE;
+}
+
+/* Dark mode keeps a deliberate dark navigation surface for contrast. */
+html.dark .ledgr-sidebar {
+  background: #172435;
+  border-color: #344658;
+  color: #E2E8F0;
+}
+html.dark .ledgr-sidebar > div:first-child,
+html.dark .ledgr-sidebar > div:last-of-type {
+  border-color: #344658;
+}
+html.dark .ledgr-sidebar > div:first-child a {
+  color: #E2E8F0;
+}
+html.dark .ledgr-sidebar nav [class*="text-gray-400"],
+html.dark .ledgr-sidebar nav [class*="text-gray-500"] {
+  color: #A8B7C5;
+}
+html.dark .ledgr-sidebar nav [class*="text-gray-600"] {
+  color: #C6D2DC;
+}
+html.dark .ledgr-sidebar nav [class*="hover:bg-gray-50"]:hover,
+html.dark .ledgr-sidebar > div:last-of-type button:hover {
+  background: #26394B;
+  color: #FFFFFF;
+}
+html.dark .ledgr-sidebar nav [data-active="true"],
+html.dark .ledgr-sidebar nav [aria-current="page"] {
+  background: #29465C;
+  color: #D8EBF8;
+}
+html.dark .ledgr-sidebar nav [data-active="true"] svg,
+html.dark .ledgr-sidebar nav [aria-current="page"] svg {
+  color: #A9D2EC;
+}
+html.dark .ledgr-sidebar nav ul ul {
+  border-color: #405568;
+}
+html.dark .ledgr-sidebar > div:last-of-type button {
+  color: #A8B7C5;
+}
+html.dark .ledgr-sidebar .bg-gray-200 {
   background: #607887;
 }
 
@@ -1265,4 +1309,498 @@ html.dark .ledgr-app-shell :is([role="dialog"], [role="alertdialog"]) :is(.text-
 }
 html.dark .ledgr-app-shell :is([role="dialog"], [role="alertdialog"]) :is(.text-gray-600, .text-gray-500) {
   color: #A8B7C5;
+}
+
+/* Shared design-system primitives: consumed by reusable workspace components. */
+.ledgr-app-shell {
+  --ledgr-surface: #FFFFFF;
+  --ledgr-surface-muted: #F7FAFC;
+  --ledgr-canvas: #F3F6F8;
+  --ledgr-border: #DCE5EB;
+  --ledgr-border-subtle: #E8EEF2;
+  --ledgr-text-primary: #283746;
+  --ledgr-text-secondary: #657887;
+  --ledgr-text-muted: #778795;
+  --ledgr-radius-panel: 0.75rem;
+  --ledgr-shadow-panel: 0 1px 3px rgb(25 45 60 / 0.055), 0 1px 2px rgb(25 45 60 / 0.025);
+}
+
+.ledgr-page-header__eyebrow {
+  color: var(--ledgr-text-muted);
+}
+
+.ledgr-page-header__title {
+  color: var(--ledgr-text-primary);
+}
+
+.ledgr-page-header__description {
+  color: var(--ledgr-text-secondary);
+}
+
+.ledgr-panel {
+  border-color: var(--ledgr-border);
+  border-radius: var(--ledgr-radius-panel);
+  background: var(--ledgr-surface);
+  box-shadow: var(--ledgr-shadow-panel);
+}
+
+.ledgr-panel__header {
+  border-color: var(--ledgr-border-subtle);
+}
+
+.ledgr-panel__title {
+  color: var(--ledgr-text-primary);
+}
+
+.ledgr-panel__description {
+  color: var(--ledgr-text-muted);
+}
+
+.ledgr-panel__content {
+  color: var(--ledgr-text-primary);
+}
+
+html.dark .ledgr-app-shell {
+  --ledgr-surface: #172435;
+  --ledgr-surface-muted: #1C2C3D;
+  --ledgr-canvas: #0F172A;
+  --ledgr-border: #344658;
+  --ledgr-border-subtle: #344658;
+  --ledgr-text-primary: #E2E8F0;
+  --ledgr-text-secondary: #A8B7C5;
+  --ledgr-text-muted: #94A3B8;
+  --ledgr-shadow-panel: 0 1px 3px rgb(0 0 0 / 0.18);
+}
+
+html.dark .ledgr-panel {
+  background: var(--ledgr-surface);
+}
+
+html.dark .ledgr-panel__header {
+  border-color: var(--ledgr-border-subtle);
+}
+
+
+
+/* Core accounting workflow polish — presentation only. */
+#main-content .ledgr-accounting-page {
+  min-width: 0;
+  color: var(--ledgr-text-primary, #283746);
+}
+#main-content .ledgr-accounting-page .overflow-hidden.rounded-xl.border {
+  border-color: #DCE5EB;
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 3px rgb(25 45 60 / 0.055);
+}
+#main-content .ledgr-workflow-tabs {
+  min-width: 0;
+}
+#main-content .ledgr-workflow-tabs > div {
+  display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border: 1px solid #DCE5EB;
+  border-radius: 0.75rem;
+  background: #F3F6F8;
+  padding: 0.25rem;
+}
+#main-content .ledgr-workflow-tabs > div > button {
+  min-height: 2.5rem;
+  border-radius: 0.5rem;
+  padding-inline: 0.875rem;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+#main-content .ledgr-workflow-tabs > div > button:focus-visible {
+  outline: 2px solid #609FC5;
+  outline-offset: 2px;
+}
+#main-content .ledgr-workflow-tabs > div > button[class*="bg-white"] {
+  color: #205575;
+  box-shadow: 0 1px 2px rgb(25 45 60 / 0.08);
+}
+#main-content .ledgr-accounting-page > :is(section, article) {
+  min-width: 0;
+}
+html.dark #main-content .ledgr-accounting-page .overflow-hidden.rounded-xl.border {
+  border-color: #344658;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+}
+html.dark #main-content .ledgr-workflow-tabs > div {
+  border-color: #344658;
+  background: #172435;
+}
+html.dark #main-content .ledgr-workflow-tabs > div > button[class*="bg-white"] {
+  color: #D8EBF8;
+  background: #26394B;
+}
+@media (max-width: 640px) {
+  #main-content .ledgr-workflow-tabs > div {
+    width: 100%;
+  }
+  #main-content .ledgr-workflow-tabs > div > button {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding-inline: 0.625rem;
+  }
+}
+
+
+/* Transaction entry forms and accounting lists — shared presentation only. */
+#main-content .ledgr-entry-form {
+  min-width: 0;
+  border-color: var(--ledgr-border, #DCE5EB);
+  border-radius: var(--ledgr-radius-panel, 0.75rem);
+  background: var(--ledgr-surface, #FFFFFF);
+  box-shadow: var(--ledgr-shadow-panel, 0 1px 3px rgb(25 45 60 / 0.055));
+}
+#main-content .ledgr-entry-form > :is(div, section) {
+  min-width: 0;
+}
+#main-content .ledgr-entry-form label {
+  color: var(--ledgr-text-secondary, #526B80);
+  font-weight: 600;
+}
+#main-content .ledgr-entry-form :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  min-height: 2.625rem;
+  border-color: var(--ledgr-border, #D5E0E7);
+  border-radius: 0.5rem;
+  background-color: var(--ledgr-surface, #FFFFFF);
+  color: var(--ledgr-text-primary, #283746);
+  font-variant-numeric: tabular-nums;
+}
+#main-content .ledgr-entry-form textarea {
+  min-height: 5rem;
+}
+#main-content .ledgr-entry-form :is(input, select, textarea):focus-visible {
+  border-color: #609FC5;
+  outline: 2px solid rgb(96 159 197 / 0.2);
+  outline-offset: 1px;
+}
+#main-content .ledgr-entry-form .overflow-x-auto {
+  border-color: var(--ledgr-border, #DCE5EB);
+  border-radius: 0.625rem;
+}
+#main-content .ledgr-entry-form table {
+  font-variant-numeric: tabular-nums;
+}
+#main-content .ledgr-entry-form table thead th {
+  background: #F3F6F8;
+  color: #526B80;
+  font-size: 0.6875rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+#main-content .ledgr-accounting-page > .overflow-hidden.rounded-xl,
+#main-content .ledgr-accounting-page > .overflow-hidden.rounded-2xl,
+#main-content .ledgr-accounting-page .overflow-hidden.rounded-xl.border,
+#main-content .ledgr-accounting-page .overflow-hidden.rounded-2xl.border {
+  border-color: var(--ledgr-border, #DCE5EB);
+  border-radius: var(--ledgr-radius-panel, 0.75rem);
+  background: var(--ledgr-surface, #FFFFFF);
+  box-shadow: var(--ledgr-shadow-panel, 0 1px 3px rgb(25 45 60 / 0.055));
+}
+#main-content .ledgr-accounting-page table td.text-right,
+#main-content .ledgr-accounting-page table th.text-right,
+#main-content .ledgr-accounting-page table td.numeric,
+#main-content .ledgr-accounting-page table th.numeric {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#main-content .ledgr-accounting-page table td :is(p, span) {
+  overflow-wrap: anywhere;
+}
+html.dark #main-content .ledgr-entry-form {
+  border-color: var(--ledgr-border, #344658);
+  background: var(--ledgr-surface, #172435);
+}
+html.dark #main-content .ledgr-entry-form :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  border-color: #405468;
+  background-color: #111E2D;
+  color: #E2E8F0;
+}
+html.dark #main-content .ledgr-entry-form table thead th {
+  background: #1C2C3D;
+  color: #B7C7D4;
+}
+@media (max-width: 640px) {
+  #main-content .ledgr-entry-form {
+    padding: 1rem;
+  }
+  #main-content .ledgr-entry-form--builder {
+    padding: 1rem;
+  }
+  #main-content .ledgr-entry-form .overflow-x-auto {
+    margin-inline: -0.25rem;
+    max-width: calc(100% + 0.5rem);
+  }
+}
+
+ 
+/* Shared core-ledger tables: preserve readable values without changing list behaviour. */
+#main-content .ledgr-accounting-table {
+  min-width: 0;
+  border-color: var(--ledgr-border, #DCE5EB);
+  border-radius: var(--ledgr-radius-panel, 0.75rem);
+  background: var(--ledgr-surface, #FFFFFF);
+  box-shadow: var(--ledgr-shadow-panel, 0 1px 3px rgb(25 45 60 / 0.055));
+}
+#main-content .ledgr-accounting-table > .overflow-x-auto {
+  max-width: 100%;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+#main-content .ledgr-accounting-table table {
+  width: 100%;
+  min-width: 900px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+#main-content .ledgr-accounting-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #F3F6F8;
+  color: #526B80;
+  font-size: 0.6875rem;
+  font-weight: 650;
+  letter-spacing: 0.025em;
+  white-space: nowrap;
+}
+#main-content .ledgr-accounting-table tbody td {
+  vertical-align: middle;
+}
+#main-content .ledgr-accounting-table tbody td.text-right,
+#main-content .ledgr-accounting-table tbody td.numeric {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#main-content .ledgr-accounting-table tbody td :is(p, span) {
+  overflow-wrap: anywhere;
+}
+#main-content .ledgr-accounting-table tbody tr:last-child {
+  border-bottom-width: 0;
+}
+#main-content .ledgr-accounting-table :is(button, a):focus-visible {
+  outline: 2px solid #609FC5;
+  outline-offset: 2px;
+}
+html.dark #main-content .ledgr-accounting-table {
+  border-color: #344658;
+  background: #172435;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+}
+html.dark #main-content .ledgr-accounting-table thead th {
+  background: #1C2C3D;
+  color: #B7C7D4;
+}
+html.dark #main-content .ledgr-accounting-table tbody tr {
+  border-color: #344658;
+}
+@media (max-width: 640px) {
+  #main-content .ledgr-accounting-table {
+    border-radius: 0.625rem;
+  }
+  #main-content .ledgr-accounting-table table {
+    min-width: 900px;
+    font-size: 0.8125rem;
+  }
+  #main-content .ledgr-accounting-table :is(th, td) {
+    padding: 0.625rem 0.75rem;
+  }
+}
+
+
+/* ── Phase 4: specialised workspace consistency ──────────────────────────── */
+/* Scoped to manufacturing, construction, payroll, inventory, reports and
+   settings. These presentation rules intentionally do not alter workflow
+   state, financial calculations, permissions or data access. */
+@layer components {
+  .ledgr-specialised-workspace {
+    min-width: 0;
+    color: var(--color-navy-900);
+  }
+
+  .ledgr-specialised-workspace :where(.overflow-x-auto, .overflow-auto) {
+    max-width: 100%;
+    overscroll-behavior-inline: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .ledgr-specialised-workspace :where(table) {
+    border-collapse: separate;
+    border-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ledgr-specialised-workspace :where(thead th) {
+    white-space: nowrap;
+    letter-spacing: 0.035em;
+  }
+
+  .ledgr-specialised-workspace :where(td.tabular-nums, td.text-right, th.text-right) {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ledgr-specialised-workspace :where(input, select, textarea) {
+    max-width: 100%;
+    border-color: #cbd7e0;
+  }
+
+  .ledgr-specialised-workspace :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .ledgr-specialised-workspace :where(section.rounded-xl, section.rounded-2xl) {
+    border-color: #dce5eb;
+    box-shadow: 0 1px 3px rgb(15 23 42 / 0.045);
+  }
+
+  .ledgr-specialised-workspace [role="tablist"] {
+    max-width: 100%;
+    scrollbar-width: thin;
+  }
+
+  .ledgr-specialised-workspace [role="tab"] {
+    min-height: 2.5rem;
+    flex-shrink: 0;
+  }
+
+  .ledgr-specialised-workspace :where(.min-w-44, .min-w-40, .min-w-36) {
+    min-width: min(100%, 9rem);
+  }
+
+  .ledgr-specialised-workspace :where(p, span, td, th, label) {
+    overflow-wrap: break-word;
+  }
+
+  .ledgr-specialised-workspace :where(td.tabular-nums, td.text-right) {
+    overflow-wrap: normal;
+  }
+
+  .dark .ledgr-specialised-workspace {
+    color: #e2e8f0;
+  }
+
+  .dark .ledgr-specialised-workspace :where(section.rounded-xl, section.rounded-2xl) {
+    border-color: #334155;
+    background-color: #1e293b;
+    box-shadow: none;
+  }
+
+  .dark .ledgr-specialised-workspace :where(input, select, textarea) {
+    border-color: #475569;
+    background-color: #1e293b;
+    color: #e2e8f0;
+  }
+
+  .dark .ledgr-specialised-workspace :where(thead th) {
+    color: #cbd5e1;
+  }
+
+  @media (max-width: 640px) {
+    .ledgr-specialised-workspace {
+      width: 100%;
+    }
+
+    .ledgr-specialised-workspace :where(section.rounded-xl, section.rounded-2xl) {
+      border-radius: 0.75rem;
+    }
+
+    .ledgr-specialised-workspace :where(th, td) {
+      padding-inline: 0.75rem;
+    }
+
+    .ledgr-specialised-workspace :where(input, select, textarea) {
+      min-height: 2.5rem;
+    }
+  }
+}
+
+
+/* ── Phase 4: Healthcare workspace presentation ──────────────────────────── */
+/* Styling only: no clinical, patient, billing, stock, or access behaviour. */
+@layer components {
+  .ledgr-specialised-workspace.healthcare-workspace {
+    min-width: 0;
+    color: var(--color-navy-900);
+  }
+
+  .ledgr-specialised-workspace.healthcare-workspace :where(.overflow-x-auto, .overflow-auto) {
+    max-width: 100%;
+    overscroll-behavior-inline: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .ledgr-specialised-workspace.healthcare-workspace :where(table) {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ledgr-specialised-workspace.healthcare-workspace :where(thead th) {
+    white-space: nowrap;
+    color: #526b80;
+    background: #f3f7fa;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.045em;
+    text-transform: uppercase;
+  }
+
+  .ledgr-specialised-workspace.healthcare-workspace :where(td.tabular-nums, td.text-right, th.text-right) {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ledgr-specialised-workspace.healthcare-workspace :where(.rounded-xl.border, .rounded-2xl.border) {
+    border-color: #dce5eb;
+  }
+
+  .ledgr-specialised-workspace.healthcare-workspace :where(input, select, textarea) {
+    max-width: 100%;
+    border-color: #cbd7e0;
+  }
+
+  .ledgr-specialised-workspace.healthcare-workspace :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .dark .ledgr-specialised-workspace.healthcare-workspace {
+    color: #e2e8f0;
+  }
+
+  .dark .ledgr-specialised-workspace.healthcare-workspace :where(thead th) {
+    color: #cbd5e1;
+    background: #263548;
+  }
+
+  .dark .ledgr-specialised-workspace.healthcare-workspace :where(.rounded-xl.border, .rounded-2xl.border) {
+    border-color: #3b4b5f;
+  }
+
+  .dark .ledgr-specialised-workspace.healthcare-workspace :where(input, select, textarea) {
+    border-color: #475569;
+    background-color: #1e293b;
+    color: #e2e8f0;
+  }
+
+  @media (max-width: 640px) {
+    .ledgr-specialised-workspace.healthcare-workspace {
+      width: 100%;
+    }
+
+    .ledgr-specialised-workspace.healthcare-workspace :where(th, td) {
+      padding-inline: 0.75rem;
+    }
+
+    .ledgr-specialised-workspace.healthcare-workspace :where(input, select, textarea, button) {
+      min-height: 2.5rem;
+    }
+  }
 }

@@ -72,8 +72,8 @@ function KpiCard({ label, value, to, valueTitle, sub, metadata, trendUp = true, 
 
   const full = valueTitle ?? value;
   const className = featured
-    ? 'group relative block w-full overflow-hidden rounded-lg border border-brand-200 border-l-4 border-l-brand-600 bg-[#F7FBFE] p-5 text-left shadow-sm transition-all hover:border-brand-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]'
-    : 'group block w-full rounded-lg border border-[#DCE5EB] bg-white p-5 text-left shadow-sm transition-all hover:border-brand-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]';
+    ? 'group relative block min-w-0 w-full rounded-xl border border-brand-200 border-l-4 border-l-brand-600 bg-[#F7FBFE] p-4 sm:p-5 text-left shadow-sm transition-all hover:border-brand-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]'
+    : 'group block min-w-0 w-full rounded-xl border border-[#DCE5EB] bg-white p-4 sm:p-5 text-left shadow-sm transition-all hover:border-brand-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:scale-[0.98]';
 
   return (
     <Link
@@ -83,7 +83,7 @@ function KpiCard({ label, value, to, valueTitle, sub, metadata, trendUp = true, 
       
     >
       <p className={`mb-2 text-xs font-bold uppercase tracking-wider ${featured ? 'text-brand-700' : 'text-gray-500'}`}>{label}</p>
-      <p className={`mb-1 whitespace-normal break-words [overflow-wrap:anywhere] font-extrabold leading-tight tabular-nums tracking-tight ${featured ? 'text-brand-900' : 'text-gray-900'}`} style={{ fontSize: featured ? 'clamp(0.9rem, 1.45vw, 1.35rem)' : 'clamp(0.82rem, 1.25vw, 1.15rem)' }}>
+      <p className={`mb-1 min-w-0 whitespace-normal break-words [overflow-wrap:anywhere] font-extrabold leading-snug tabular-nums tracking-tight ${featured ? 'text-brand-900' : 'text-gray-900'}`} style={{ fontSize: featured ? 'clamp(0.78rem, 1.2vw, 1.2rem)' : 'clamp(0.76rem, 1.05vw, 1.02rem)' }}>
         {value}
       </p>
       <p className={`mb-2 text-[10px] font-medium ${featured ? 'text-brand-700' : 'text-gray-500'}`}>{metadata}</p>
@@ -268,7 +268,7 @@ export function GenericDashboard() {
           actions={<DashboardFreshnessToolbar businessId={businessId} />}
         />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+      <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         <KpiCard
           label={t('dashboard.netProfit')}
           to="/reports/profit-loss"
@@ -364,7 +364,7 @@ export function GenericDashboard() {
       <DashboardVerticalModules />
 
       <section className="space-y-4" aria-label={t('dashboard.bottomSection')}>
-        <div className="ledgr-dashboard-panel flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="ledgr-dashboard-panel flex min-w-0 flex-col gap-4 rounded-xl border border-[#DCE5EB] bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div>
             <h2 className="text-base font-bold text-gray-900">{t('dashboard.quickActions')}</h2>
             <p className="text-xs text-gray-500">{t('dashboard.quickActionsDescription')}</p>

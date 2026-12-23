@@ -3,19 +3,17 @@ import { applyBrandColors } from '@/lib/brandColors';
 import { usePartner } from './PartnerContext';
 
 /**
- * Applies the partner's primary colour to the global brand scale and swaps
- * the document title / favicon so a bank tenant never sees Ledgr branding.
- *
- * Business-level branding (useBrandTheme) still wins inside the app shell —
- * this is the fallback identity for auth pages and any chrome outside a
- * selected business.
+ * Applies partner identity to the document title and favicon. Global colour
+ * application is optional so authenticated product surfaces can keep the
+ * Ledgr design system while auth and partner onboarding surfaces remain
+ * fully white-labelled.
  */
-export function usePartnerTheme(enabled = true) {
+export function usePartnerTheme(enabled = true, applyGlobalColors = true) {
   const { partner, branding } = usePartner();
 
   useEffect(() => {
     if (!enabled || !partner) return;
-    applyBrandColors(branding.primaryColour);
+    if (applyGlobalColors) applyBrandColors(branding.primaryColour);
     document.title = branding.appName;
 
     if (branding.logoUrl) {
@@ -29,7 +27,7 @@ export function usePartnerTheme(enabled = true) {
         })();
       link.href = branding.logoUrl;
     }
-  }, [enabled, partner, branding.primaryColour, branding.appName, branding.logoUrl]);
+  }, [enabled, applyGlobalColors, partner, branding.primaryColour, branding.appName, branding.logoUrl]);
 
   return branding;
 }

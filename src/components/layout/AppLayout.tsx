@@ -42,7 +42,10 @@ export function AppLayout() {
   const { session: partnerClientSession, isRestoring: isRestoringPartnerContext, exitContext } = usePartnerClientContext();
 
   useBrandTheme();
-  usePartnerTheme();
+  // Keep partner title/favicon identity, but let the authenticated Ledgr shell
+  // own its institutional colour scale. Auth/onboarding surfaces still apply
+  // the partner palette through their own usePartnerTheme() call.
+  usePartnerTheme(true, false);
   const { showWarning, secondsRemaining, extendSession } = useInactivityTimeout();
   useRenewalReminder();
   useOrientationLock();

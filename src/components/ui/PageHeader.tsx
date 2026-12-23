@@ -23,21 +23,21 @@ export function PageHeader({
   return (
     <header
       className={clsx(
-        'flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6',
+        'ledgr-page-header flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6',
         className,
       )}
     >
       <div className="min-w-0">
         {eyebrow && (
-          <p className="mb-1 text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-[#778795] dark:text-slate-400">
+          <p className="ledgr-page-header__eyebrow mb-1 text-[0.6875rem] font-semibold uppercase tracking-[0.08em]">
             {eyebrow}
           </p>
         )}
-        <h1 className="text-2xl font-bold leading-tight tracking-[-0.025em] text-[#283746] dark:text-slate-100">
+        <h1 className="ledgr-page-header__title text-2xl font-bold leading-tight tracking-[-0.025em]">
           {title}
         </h1>
         {description && (
-          <div className="mt-1 text-sm leading-6 text-[#657887] dark:text-slate-400">
+          <div className="ledgr-page-header__description mt-1 text-sm leading-6">
             {description}
           </div>
         )}

@@ -372,10 +372,10 @@ export function EmployeeDetailPage() {
   });
   const accrueError = accrueMutation.isError ? leaveErrorTranslation(accrueMutation.error, 'accrual') : null;
 
-  if (employeeQuery.isPending) return <main className="mx-auto max-w-7xl p-4 sm:p-6"><PageSkeleton /></main>;
+  if (employeeQuery.isPending) return <main className="ledgr-specialised-workspace payroll-workspace mx-auto max-w-7xl p-4 sm:p-6"><PageSkeleton /></main>;
   if (employeeQuery.isError || !employeeQuery.data) {
     return (
-      <main className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6">
+      <main className="ledgr-specialised-workspace payroll-workspace mx-auto max-w-3xl space-y-5 p-4 sm:p-6">
         <Button variant="secondary" onClick={() => navigate('/payroll/employees')}><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('payroll.backToEmployees')}</Button>
         <EmptyState title={t('payroll.employeeNotFound')} description={t('payroll.employeeNotFoundDescription')} />
       </main>
@@ -396,7 +396,7 @@ export function EmployeeDetailPage() {
   ];
 
   return (
-    <main className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+    <main className="ledgr-specialised-workspace payroll-workspace mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
       <header className="space-y-4">
         <Button variant="secondary" size="sm" onClick={() => navigate('/payroll/employees')}><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('payroll.backToEmployees')}</Button>
         <div className="flex flex-wrap items-start justify-between gap-4">

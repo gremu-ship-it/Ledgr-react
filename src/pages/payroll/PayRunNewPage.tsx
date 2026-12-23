@@ -173,7 +173,7 @@ export function PayRunNewPage() {
   const runPeriod = `${formatDate(run?.period_start, i18n.language)} – ${formatDate(run?.period_end, i18n.language)}`;
 
   return (
-    <main className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+    <main className="ledgr-specialised-workspace payroll-workspace mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
       <PageHeader
         title={t('payroll.newPayRun')}
         description={t('payroll.newPayRunDescription')}

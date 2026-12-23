@@ -97,7 +97,7 @@ function StatCard({
   }
 
   const className = clsx(
-    'group min-h-[88px] w-full rounded-2xl border border-white bg-white/80 p-4 text-left shadow-sm backdrop-blur-sm transition-all touch-manipulation',
+    'group min-h-[88px] min-w-0 w-full rounded-xl border border-[#DCE5EB] bg-white p-4 text-left shadow-sm transition-all touch-manipulation',
     onClick && 'active:scale-[0.97] active:bg-white',
   );
   const content = <>
@@ -106,7 +106,7 @@ function StatCard({
       {isRefreshing && <LoaderCircle className="h-4 w-4 animate-spin text-brand-600" aria-label={t('dashboard.refreshing')} />}
     </div>
     <p className="mb-0.5 text-[10px] font-bold uppercase tracking-widest text-gray-400">{label}</p>
-    <p className={`whitespace-normal break-words text-base font-black leading-tight tracking-tight tabular-nums ${valueColor}`} title={valueTitle ?? value}>
+    <p className={`min-w-0 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(0.78rem,4vw,1rem)] font-black leading-snug tracking-tight tabular-nums ${valueColor}`} title={valueTitle ?? value}>
       {value}
     </p>
     {metadata && <p className="mt-1 whitespace-normal break-words text-[10px] font-medium text-gray-500">{metadata}</p>}

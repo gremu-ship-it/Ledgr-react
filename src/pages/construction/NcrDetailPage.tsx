@@ -111,11 +111,11 @@ export function NcrDetailPage() {
     updateMutation.mutate({ corrective_action: correctiveAction.trim() || null });
   };
 
-  if (ncrQuery.isLoading) return <main className="mx-auto max-w-6xl px-4 py-8 text-center text-sm text-gray-500">{t(`${K}.loadingDetail`)}</main>;
-  if (ncrQuery.isError || !ncr) return <main className="mx-auto max-w-6xl px-4 py-8"><p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{t(`${K}.errors.detail`)}</p></main>;
+  if (ncrQuery.isLoading) return <main className="ledgr-specialised-workspace construction-workspace mx-auto max-w-6xl px-4 py-8 text-center text-sm text-gray-500">{t(`${K}.loadingDetail`)}</main>;
+  if (ncrQuery.isError || !ncr) return <main className="ledgr-specialised-workspace construction-workspace mx-auto max-w-6xl px-4 py-8"><p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{t(`${K}.errors.detail`)}</p></main>;
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
+    <main className="ledgr-specialised-workspace construction-workspace mx-auto max-w-6xl space-y-6 px-4 py-6">
       <Link to="/construction/ncrs" className="inline-flex items-center gap-2 text-sm font-medium text-gray-600 hover:text-gray-900">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />{t(`${K}.backToList`)}
       </Link>

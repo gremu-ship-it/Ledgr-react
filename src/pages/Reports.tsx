@@ -53,7 +53,7 @@ export function ReportsPage() {
   const ActiveReport = REPORT_COMPONENTS[activeTab];
 
   return (
-    <div className="min-h-full bg-gray-50">
+    <div className="ledgr-specialised-workspace reports-workspace min-h-full bg-gray-50">
       <div className="mx-auto w-full max-w-7xl px-4 pt-4 sm:px-6 sm:pt-6 lg:px-8">
         <div
           role="tablist"

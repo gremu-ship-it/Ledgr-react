@@ -733,7 +733,7 @@ function QuickExpenseTab({ businessId, onSuccess }: { businessId: string; onSucc
 
   return (
     <div className="mx-auto max-w-lg">
-      <div className="min-w-0 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
+      <div className="ledgr-entry-form min-w-0 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
         <div className="mb-5 flex items-center gap-2">
           <Zap className="h-5 w-5 text-brand-500" />
           <h2 className="text-base font-semibold text-gray-900">Quick Expense Entry</h2>
@@ -1253,7 +1253,7 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
 
   return (
     <div className="mx-auto max-w-3xl">
-      <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+      <div className="ledgr-entry-form ledgr-entry-form--builder rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
         <div className="mb-5 flex items-center gap-2">
           <Receipt className="h-5 w-5 text-brand-500" />
           <h2 className="text-base font-semibold text-gray-900">New Expense / Supplier Bill</h2>
@@ -1699,7 +1699,7 @@ function ExpenseList({ businessId, role }: { businessId: string; role: string | 
           })}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+        <div className="ledgr-accounting-table overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
           <div className="overflow-x-auto max-h-[65vh] overflow-y-auto">
             <table className="w-full text-sm">
               <thead className="sticky top-0 z-10 bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
@@ -1850,7 +1850,7 @@ export function ExpensesPage() {
   );
 
   return (
-    <div>
+    <div className="ledgr-accounting-page">
       <PageHeader
         title="Expenses"
         description={<>Track and manage expenses for {currentBusiness.business.name}</>}
@@ -1868,7 +1868,7 @@ export function ExpensesPage() {
       />
 
       {(tab === 'quick' || tab === 'expense') && (
-        <div className="mb-6">
+        <div className="ledgr-workflow-tabs mb-6">
           <div className="flex w-fit gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1">
             <button onClick={() => setTab('quick')}
               className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${tab === 'quick' ? 'bg-white text-brand-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>

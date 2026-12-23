@@ -68,7 +68,7 @@ export function HseIncidentNewPage() {
   };
 
   return (
-    <main className="mx-auto max-w-4xl space-y-6 px-4 py-6">
+    <main className="ledgr-specialised-workspace construction-workspace mx-auto max-w-4xl space-y-6 px-4 py-6">
       <Link to="/construction/hse-incidents" className="inline-flex items-center gap-2 text-sm font-medium text-gray-600 hover:text-gray-900"><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t(`${K}.backToList`)}</Link>
       <header>
         <h1 className="text-2xl font-semibold text-gray-900">{t(`${K}.newTitle`)}</h1>
