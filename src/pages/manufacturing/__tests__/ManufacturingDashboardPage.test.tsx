@@ -109,6 +109,22 @@ describe('ManufacturingDashboardPage', () => {
     expect(screen.getByText(en.manufacturing.dashboard.goodOutputThisPeriod)).toBeTruthy();
   });
 
+  it('surfaces aged WIP, material cost overruns and low-yield products for review', async () => {
+    mocks.getDashboard.mockResolvedValue({
+      metrics,
+      previousMetrics: { ...metrics, total_output_this_period: 40 },
+      throughput: [],
+      yieldByProduct: [{ product_id: 'p-low', product_name: 'Low Yield Product', total_output: 20, total_scrap: 8, yield_pct: 71.4, work_order_count: 1 }],
+      wipAging: [{ work_order_id: 'wo-aged', work_order_number: 'WO-AGED', product_name: 'Aged Product', status: 'in_progress', planned_quantity: 40, completed_quantity: 10, days_in_wip: 21, wip_cost: 8000, age_bucket: '15-30 days' }],
+      costVariance: [{ work_order_id: 'wo-over', work_order_number: 'WO-OVER', product_name: 'Over Budget Product', planned_cost: 10000, actual_cost: 11500, variance: 1500, variance_pct: 15 }],
+      productionSummary: [],
+    });
+    renderPage();
+    expect(await screen.findByRole('link', { name: new RegExp(en.manufacturing.dashboard.agedWip) })).toBeTruthy();
+    expect(screen.getByRole('link', { name: new RegExp(en.manufacturing.dashboard.ordersOverMaterialBudget) })).toBeTruthy();
+    expect(screen.getByRole('link', { name: new RegExp(en.manufacturing.dashboard.productsBelowYieldTarget) })).toBeTruthy();
+  });
+
   it('shows helpful empty states when there is no manufacturing data', async () => {
     mocks.getDashboard.mockResolvedValue(emptyData());
     renderPage();
