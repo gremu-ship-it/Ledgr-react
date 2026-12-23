@@ -277,12 +277,12 @@ function ManufacturingDashboardPageContent() {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {[
             { to: '/manufacturing/production', label: t('manufacturing.wo.title'), detail: t(`${tPrefix}.openWorkOrders`), Icon: ClipboardList },
-            { to: '/manufacturing/bom', label: t('navigation.manufacturingBom'), detail: t('manufacturing.bom.title'), Icon: Boxes },
-            { to: '/manufacturing/mrp', label: t('navigation.manufacturingMrp'), detail: t('manufacturing.mrp.description'), Icon: CalendarClock },
-            { to: '/manufacturing/runs', label: t('navigation.manufacturingRuns'), detail: t(`${tPrefix}.productionRunCount`), Icon: Settings2 },
-            { to: '/manufacturing/routings', label: t('navigation.manufacturingRoutings'), detail: t(`${tPrefix}.throughputTrend`), Icon: Route },
-            { to: '/manufacturing/work-centres', label: t('navigation.manufacturingWorkCentres'), detail: t(`${tPrefix}.activeWorkOrders`), Icon: Factory },
-            { to: '/manufacturing/costing', label: t('navigation.manufacturingCosting'), detail: t(`${tPrefix}.totalMaterialCost`), Icon: Calculator },
+            { to: '/manufacturing/bom', label: t('navigation.items.manufacturingBom'), detail: t('manufacturing.bom.title'), Icon: Boxes },
+            { to: '/manufacturing/mrp', label: t('navigation.items.manufacturingMrp'), detail: t('manufacturing.mrp.description'), Icon: CalendarClock },
+            { to: '/manufacturing/runs', label: t('navigation.items.manufacturingRuns'), detail: t(`${tPrefix}.productionRunCount`), Icon: Settings2 },
+            { to: '/manufacturing/routings', label: t('navigation.items.manufacturingRoutings'), detail: t(`${tPrefix}.throughputTrend`), Icon: Route },
+            { to: '/manufacturing/work-centres', label: t('navigation.items.manufacturingWorkCentres'), detail: t(`${tPrefix}.activeWorkOrders`), Icon: Factory },
+            { to: '/manufacturing/costing', label: t('navigation.items.manufacturingCosting'), detail: t(`${tPrefix}.totalMaterialCost`), Icon: Calculator },
           ].map(({ to, label, detail, Icon }) => (
             <Link key={to} to={to} className="group flex min-h-[92px] items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 dark:border-slate-700 dark:bg-slate-900">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700 transition group-hover:bg-blue-100"><Icon className="h-5 w-5" aria-hidden="true" /></span>
