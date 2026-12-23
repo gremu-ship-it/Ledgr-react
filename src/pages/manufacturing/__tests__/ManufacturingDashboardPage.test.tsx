@@ -102,10 +102,11 @@ describe('ManufacturingDashboardPage', () => {
     expect(screen.getByText(en.manufacturing.dashboard.completedThisPeriod)).toBeTruthy();
     expect(screen.getByText(en.manufacturing.dashboard.scrapThisPeriod)).toBeTruthy();
     expect(screen.getAllByText(en.manufacturing.dashboard.totalMaterialCost).length).toBeGreaterThan(0);
-    expect(screen.getByRole('heading', { name: en.manufacturing.dashboard.workspaceTools })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: en.manufacturing.dashboard.productionPosition })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: en.manufacturing.dashboard.itemsToReview })).toBeTruthy();
     expect(screen.getByRole('link', { name: /MRP Workbench/ }).getAttribute('href')).toBe('/manufacturing/mrp');
-    expect(screen.getByRole('link', { name: /Costing & Pricing/ }).getAttribute('href')).toBe('/manufacturing/costing');
-    expect(screen.getByRole('link', { name: /Work Centres/ }).getAttribute('href')).toBe('/manufacturing/work-centres');
+    expect(screen.getByRole('link', { name: en.manufacturing.dashboard.createWorkOrderAction }).getAttribute('href')).toBe('/manufacturing/production/new');
+    expect(screen.getByText(en.manufacturing.dashboard.goodOutputThisPeriod)).toBeTruthy();
   });
 
   it('shows helpful empty states when there is no manufacturing data', async () => {
