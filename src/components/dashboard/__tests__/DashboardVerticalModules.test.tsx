@@ -119,7 +119,6 @@ describe('DashboardVerticalModules', () => {
     renderModules();
 
     for (const slot of [
-      'construction-executive-section',
       'manufacturing-summary-section',
       'healthcare-summary-section',
       'pos-summary-section',
@@ -128,6 +127,9 @@ describe('DashboardVerticalModules', () => {
     ]) {
       expect(screen.getByTestId(slot)).toBeTruthy();
     }
+    // Construction's full executive dashboard is rendered directly by DashboardPage;
+    // the additive summary strip must not repeat the same portfolio KPIs.
+    expect(screen.queryByTestId('construction-executive-section')).toBeNull();
   });
 
   it('does not render a POS snapshot without both POS capability and Retail operating model', () => {
