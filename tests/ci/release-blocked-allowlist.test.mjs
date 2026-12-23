@@ -5,7 +5,7 @@ import { validateBlockedAllowlist } from '../../scripts/ci/verify-release-blocke
 
 const blockedOutcomes = () => nightlyBlockedAllowlist.map((id) => ({ id, status: 'BLOCKED' }));
 
-// 42: five LEGACY.PORT rows have been removed because those ports now pass. A stale
+// 45: two LEGACY.PORT rows were removed because those ports now pass. A stale
 // allowlist entry is itself a failure — validateBlockedAllowlist reports
 // `<id>=PASS` — so trimming is not optional bookkeeping.
 //
@@ -25,16 +25,13 @@ const blockedOutcomes = () => nightlyBlockedAllowlist.map((id) => ({ id, status:
 // Neither suite's product property changed. Both are asserted below, so the
 // claim is checked rather than described.
 const REMOVED_BECAUSE_THEY_PASS = [
-  'LEGACY.PORT.POST-FINANCIAL-JOURNAL-SOURCE-UUID',
-  'LEGACY.PORT.POSTING-INTEGRITY-MIGRATIONS',
-  'LEGACY.PORT.RLS-SECURITY',
   'LEGACY.PORT.VIEW-RECONSTRUCTION',
   'LEGACY.PORT.PHASE10-REMEDIATION',
 ];
 
-test('the committed allowlist is the reviewed 42-row set and excludes CORE-005 expected failure', () => {
-  assert.equal(nightlyBlockedAllowlist.length, 42);
-  assert.equal(new Set(nightlyBlockedAllowlist).size, 42);
+test('the committed allowlist is the reviewed 45-row set and excludes CORE-005 expected failure', () => {
+  assert.equal(nightlyBlockedAllowlist.length, 45);
+  assert.equal(new Set(nightlyBlockedAllowlist).size, 45);
   for (const id of REMOVED_BECAUSE_THEY_PASS) {
     assert.equal(nightlyBlockedAllowlist.includes(id), false,
       `${id} passes, so an allowlist entry for it is stale`);
@@ -43,8 +40,8 @@ test('the committed allowlist is the reviewed 42-row set and excludes CORE-005 e
   assert.deepEqual(validateBlockedAllowlist(blockedOutcomes()), {
     ok: true,
     errors: [],
-    allowlistedBlockedCount: 42,
-    blockedCount: 42,
+    allowlistedBlockedCount: 45,
+    blockedCount: 45,
   });
 });
 

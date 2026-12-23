@@ -43,23 +43,10 @@ function extensionDir() {
   // Resolve the optional platform package itself, rather than guessing a
   // workspace path. The latter only worked in a checkout that happened to be
   // located at /home/user/Ledgr-react and failed on GitHub-hosted runners.
-  const supplied = process.env.LEDGR_LEGACY_EXTENSION_DIR;
-  if (supplied) {
-    assert(fs.existsSync(supplied), 'runner-supplied PostgreSQL extension directory does not exist');
-    return supplied;
-  }
-
-  const native = path.resolve(
-    process.cwd(),
-    'node_modules',
-    '@embedded-postgres',
-    `${process.platform}-${process.arch}`,
-    'native',
-  );
+  const entry = requireFromHere.resolve('@embedded-postgres/linux-x64');
+  const native = path.resolve(path.dirname(entry), '..', 'native');
   assert(fs.existsSync(path.join(native, 'bin/postgres')), 'could not find the bundled Postgres native directory');
-  const extensions = path.join(native, 'share/postgresql/extension');
-  assert(fs.existsSync(extensions), 'could not find the bundled Postgres extension directory');
-  return extensions;
+  return path.join(native, 'share/postgresql/extension');
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -397,7 +384,7 @@ async function bootScenario({ name, port, dataDir }) {
 
   await check('the ghost product got an opening_balance movement for the units it never received, then absorbed its sale at 0 on hand', async () => {
     const { rows } = await s.asUser(
-      `select movement_type, quantity, unit_cost, source_type, movement_date::date::text as movement_date from public.stock_movements where product_id=$1 order by quantity desc`,
+      `select movement_type, quantity, unit_cost, source_type, movement_date from public.stock_movements where product_id=$1 order by quantity desc`,
       [ghost],
     );
     assert(rows.length === 2, `ghost movements: ${rows.length}`);
@@ -407,7 +394,7 @@ async function bootScenario({ name, port, dataDir }) {
     // movement_date is the earliest missing sale's issue date (pg may hand
     // back a Date or a string depending on version).
     assert(
-      opening.source_type === 'inventory_backfill' && opening.movement_date === '2026-07-15',
+      opening.source_type === 'inventory_backfill' && new Date(opening.movement_date).toISOString().startsWith('2026-07-15'),
       `opening meta: ${JSON.stringify(opening)}`,
     );
     assert(sale.movement_type === 'sale' && Number(sale.quantity) === -3 && Number(sale.unit_cost) === 1200, `sale: ${JSON.stringify(sale)}`);
