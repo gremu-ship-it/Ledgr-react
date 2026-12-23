@@ -1384,11 +1384,13 @@ html.dark .ledgr-panel__header {
 
 /* Core accounting workflow polish — presentation only. */
 #main-content .ledgr-accounting-page {
-  display: flex;
   min-width: 0;
-  flex-direction: column;
-  gap: 1.25rem;
   color: var(--ledgr-text-primary, #283746);
+}
+#main-content .ledgr-accounting-page .overflow-hidden.rounded-xl.border {
+  border-color: #DCE5EB;
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 3px rgb(25 45 60 / 0.055);
 }
 #main-content .ledgr-workflow-tabs {
   min-width: 0;
@@ -1419,6 +1421,10 @@ html.dark .ledgr-panel__header {
 }
 #main-content .ledgr-accounting-page > :is(section, article) {
   min-width: 0;
+}
+html.dark #main-content .ledgr-accounting-page .overflow-hidden.rounded-xl.border {
+  border-color: #344658;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
 }
 html.dark #main-content .ledgr-workflow-tabs > div {
   border-color: #344658;
