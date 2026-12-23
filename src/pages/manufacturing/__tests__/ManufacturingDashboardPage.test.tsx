@@ -133,7 +133,7 @@ describe('ManufacturingDashboardPage', () => {
     expect(screen.getByText(en.manufacturing.dashboard.emptyThroughput)).toBeTruthy();
     expect(screen.getByText(en.manufacturing.dashboard.emptyYield)).toBeTruthy();
     expect(screen.getByRole('link', { name: en.manufacturing.dashboard.createWorkOrderAction }).getAttribute('href')).toBe('/manufacturing/production/new');
-    expect(screen.getByRole('link', { name: en.manufacturing.dashboard.defineBillOfMaterialsAction }).getAttribute('href')).toBe('/manufacturing/bom/new');
+    expect(screen.getByRole('link', { name: /MRP Workbench/ }).getAttribute('href')).toBe('/manufacturing/mrp');
     expect(screen.getByRole('link', { name: en.manufacturing.dashboard.viewInventoryStockAction }).getAttribute('href')).toBe('/warehouse');
   });
 
