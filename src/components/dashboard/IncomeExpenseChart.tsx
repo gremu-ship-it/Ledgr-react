@@ -54,8 +54,10 @@ function CustomTooltip({
 }
 
 function fmtShort(v: number) {
-  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
-  if (v >= 1_000)     return `${(v / 1_000).toFixed(0)}K`;
+  const abs = Math.abs(v);
+  if (abs >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(1)}B`;
+  if (abs >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${(v / 1_000).toFixed(0)}K`;
   return String(v);
 }
 
@@ -111,7 +113,7 @@ export function IncomeExpenseChart({ data, isLoading, isError, compact, currency
       </table>
       <div className={compact ? 'h-52' : 'h-72'} aria-hidden="true">
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+        <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
           <defs>
             <linearGradient id="incomeGradient" x1="0" y1="0" x2="0" y2="1">
               <stop offset="5%"  stopColor="#367FAF" stopOpacity={0.2} />
@@ -135,7 +137,7 @@ export function IncomeExpenseChart({ data, isLoading, isError, compact, currency
             tick={{ fontSize: 11, fill: '#778795' }}
             axisLine={false}
             tickLine={false}
-            width={44}
+            width={52}
           />
           <Tooltip content={<CustomTooltip currencyCode={currencyCode} locale={i18n.language} />} />
           <Legend
