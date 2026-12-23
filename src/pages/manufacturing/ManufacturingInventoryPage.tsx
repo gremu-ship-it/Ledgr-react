@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import WarehousePage from '@/pages/WarehousePage';
+import { WarehousePage } from '@/pages/WarehousePage';
 import { ManufacturingWorkspaceTabs } from './ManufacturingWorkspaceTabs';
 
 export default function ManufacturingInventoryPage() {
