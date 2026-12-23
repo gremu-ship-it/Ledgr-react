@@ -61,11 +61,13 @@ describe('useDialogFocus', () => {
     expect(document.activeElement).toBe(last);
   });
 
-  it('returns focus to the dialog if focus is moved outside it', () => {
+  it('returns focus to the dialog on the next Tab if focus is moved outside it', () => {
     render(<DialogHarness onClose={() => {}} />);
     const first = screen.getByRole('button', { name: 'First action' });
+    const outside = screen.getByTestId('outside');
 
-    screen.getByTestId('outside').focus();
+    outside.focus();
+    fireEvent.keyDown(outside, { key: 'Tab' });
     expect(document.activeElement).toBe(first);
   });
 
