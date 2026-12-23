@@ -276,7 +276,7 @@ function WorkOrderDetailPageContent() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-[1200px] px-4 py-6">
+      <div className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1200px] px-4 py-6">
         <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500">
           {t('common.loading')}
         </div>
@@ -286,7 +286,7 @@ function WorkOrderDetailPageContent() {
 
   if (error || !workOrder) {
     return (
-      <div className="mx-auto max-w-[1200px] px-4 py-6">
+      <div className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1200px] px-4 py-6">
         <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
           {error ?? t('common.error')}
         </div>
@@ -301,7 +301,7 @@ function WorkOrderDetailPageContent() {
   const canRecord = workOrder.status === 'released' || workOrder.status === 'in_progress';
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-6">
+    <div className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1200px] px-4 py-6">
       <Link
         to="/manufacturing/production"
         className="mb-3 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700"
