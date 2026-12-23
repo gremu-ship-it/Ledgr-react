@@ -218,53 +218,53 @@ function ManufacturingDashboardPageContent() {
           <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><Factory className="h-5 w-5" aria-hidden="true" /></span>
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-[0.12em] text-blue-700">{t('navigation.sections.manufacturing')}</p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">{t(\`\${tPrefix}.title\`)}</h1>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">{t(`${tPrefix}.title`)}</h1>
             {businessName ? <p className="mt-1 text-sm font-medium text-slate-600">{businessName}</p> : null}
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{t(\`\${tPrefix}.overviewSubtitle\`)}</p>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{t(`${tPrefix}.overviewSubtitle`)}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <label className="grid gap-1 text-xs font-medium text-slate-600 dark:text-slate-300">
-            <span>{t(\`\${tPrefix}.period.label\`)}</span>
-            <select aria-label={t(\`\${tPrefix}.period.label\`)} value={period} onChange={(event) => setPeriod(event.target.value as Period)} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
-              <option value="thisWeek">{t(\`\${tPrefix}.period.thisWeek\`)}</option><option value="thisMonth">{t(\`\${tPrefix}.period.thisMonth\`)}</option><option value="thisQuarter">{t(\`\${tPrefix}.period.thisQuarter\`)}</option><option value="thisYear">{t(\`\${tPrefix}.period.thisYear\`)}</option><option value="custom">{t(\`\${tPrefix}.period.custom\`)}</option>
+            <span>{t(`${tPrefix}.period.label`)}</span>
+            <select aria-label={t(`${tPrefix}.period.label`)} value={period} onChange={(event) => setPeriod(event.target.value as Period)} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+              <option value="thisWeek">{t(`${tPrefix}.period.thisWeek`)}</option><option value="thisMonth">{t(`${tPrefix}.period.thisMonth`)}</option><option value="thisQuarter">{t(`${tPrefix}.period.thisQuarter`)}</option><option value="thisYear">{t(`${tPrefix}.period.thisYear`)}</option><option value="custom">{t(`${tPrefix}.period.custom`)}</option>
             </select>
           </label>
           {period === 'custom' ? <>
-            <label className="grid gap-1 text-xs font-medium text-slate-600 dark:text-slate-300"><span>{t(\`\${tPrefix}.period.from\`)}</span><input type="date" aria-label={t(\`\${tPrefix}.period.from\`)} value={customStart} max={customEnd} onChange={(event) => setCustomStart(event.target.value)} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" /></label>
-            <label className="grid gap-1 text-xs font-medium text-slate-600 dark:text-slate-300"><span>{t(\`\${tPrefix}.period.to\`)}</span><input type="date" aria-label={t(\`\${tPrefix}.period.to\`)} value={customEnd} min={customStart} max={today} onChange={(event) => setCustomEnd(event.target.value)} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" /></label>
+            <label className="grid gap-1 text-xs font-medium text-slate-600 dark:text-slate-300"><span>{t(`${tPrefix}.period.from`)}</span><input type="date" aria-label={t(`${tPrefix}.period.from`)} value={customStart} max={customEnd} onChange={(event) => setCustomStart(event.target.value)} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" /></label>
+            <label className="grid gap-1 text-xs font-medium text-slate-600 dark:text-slate-300"><span>{t(`${tPrefix}.period.to`)}</span><input type="date" aria-label={t(`${tPrefix}.period.to`)} value={customEnd} min={customStart} max={today} onChange={(event) => setCustomEnd(event.target.value)} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" /></label>
           </> : null}
-          <Link to="/manufacturing/production/new" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"><Plus className="h-4 w-4" aria-hidden="true" />{t(\`\${tPrefix}.createWorkOrderAction\`)}</Link>
+          <Link to="/manufacturing/production/new" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"><Plus className="h-4 w-4" aria-hidden="true" />{t(`${tPrefix}.createWorkOrderAction`)}</Link>
         </div>
       </header>
 
       <section aria-labelledby="manufacturing-position-heading" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-2">
-          <div><h2 id="manufacturing-position-heading" className="text-base font-semibold text-slate-900 dark:text-slate-100">{t(\`\${tPrefix}.productionPosition\`)}</h2><p className="mt-1 text-xs text-slate-500">{t(\`\${tPrefix}.period.label\`)}: {formatDate(range.startDate)} – {formatDate(range.endDate)}</p></div>
+          <div><h2 id="manufacturing-position-heading" className="text-base font-semibold text-slate-900 dark:text-slate-100">{t(`${tPrefix}.productionPosition`)}</h2><p className="mt-1 text-xs text-slate-500">{t(`${tPrefix}.period.label`)}: {formatDate(range.startDate)} – {formatDate(range.endDate)}</p></div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500"><Link to="/manufacturing/mrp" className="font-medium text-blue-700 hover:underline">{t('navigation.items.manufacturingMrp')}</Link><Link to="/warehouse" className="font-medium text-blue-700 hover:underline">{t('manufacturing.dashboard.viewInventoryStockAction')}</Link></div>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <MetricCard title={t(\`\${tPrefix}.activeWorkOrders\`)} value={formatQuantity(metrics?.active_work_orders)} href="/manufacturing/production?status=in_progress" detail={t(\`\${tPrefix}.openWorkOrders\`)} />
-          <MetricCard title={t(\`\${tPrefix}.goodOutputThisPeriod\`)} value={\`\${formatQuantity(metrics?.total_output_this_period)} \${t(\`\${tPrefix}.units\`)}\`} detail={outputTrendLabel} trend={trend} emphasis />
-          <MetricCard title={t(\`\${tPrefix}.averageYield\`)} value={\`\${formatQuantity(metrics?.avg_yield_pct)}%\`} accent={yieldColor(Number(metrics?.avg_yield_pct ?? 0))} detail={t(\`\${tPrefix}.yieldThreshold.good\`)} />
-          <MetricCard title={t(\`\${tPrefix}.completedThisPeriod\`)} value={formatQuantity(metrics?.completed_this_period)} detail={t(\`\${tPrefix}.completedWorkOrdersDetail\`)} />
+          <MetricCard title={t(`${tPrefix}.activeWorkOrders`)} value={formatQuantity(metrics?.active_work_orders)} href="/manufacturing/production?status=in_progress" detail={t(`${tPrefix}.openWorkOrders`)} />
+          <MetricCard title={t(`${tPrefix}.goodOutputThisPeriod`)} value={`${formatQuantity(metrics?.total_output_this_period)} ${t(`${tPrefix}.units`)}`} detail={outputTrendLabel} trend={trend} emphasis />
+          <MetricCard title={t(`${tPrefix}.averageYield`)} value={`${formatQuantity(metrics?.avg_yield_pct)}%`} accent={yieldColor(Number(metrics?.avg_yield_pct ?? 0))} detail={t(`${tPrefix}.yieldThreshold.good`)} />
+          <MetricCard title={t(`${tPrefix}.completedThisPeriod`)} value={formatQuantity(metrics?.completed_this_period)} detail={t(`${tPrefix}.completedWorkOrdersDetail`)} />
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
-          <CompactMetric title={t(\`\${tPrefix}.scrapThisPeriod\`)} value={\`\${formatQuantity(metrics?.total_scrap_this_period)} \${t(\`\${tPrefix}.units\`)}\`} detail={t(\`\${tPrefix}.scrapDetail\`)} />
-          <CompactMetric title={t(\`\${tPrefix}.estimatedMaterialConsumption\`)} value={formatCurrency(metrics?.total_material_cost_this_period, currency)} detail={t(\`\${tPrefix}.materialCostDetail\`)} />
-          <CompactMetric title={t(\`\${tPrefix}.estimatedMaterialCostInWip\`)} value={formatCurrency(metrics?.wip_value, currency)} detail={t(\`\${tPrefix}.wipValueDetail\`)} />
+          <CompactMetric title={t(`${tPrefix}.scrapThisPeriod`)} value={`${formatQuantity(metrics?.total_scrap_this_period)} ${t(`${tPrefix}.units`)}`} detail={t(`${tPrefix}.scrapDetail`)} />
+          <CompactMetric title={t(`${tPrefix}.estimatedMaterialConsumption`)} value={formatCurrency(metrics?.total_material_cost_this_period, currency)} detail={t(`${tPrefix}.materialCostDetail`)} />
+          <CompactMetric title={t(`${tPrefix}.estimatedMaterialCostInWip`)} value={formatCurrency(metrics?.wip_value, currency)} detail={t(`${tPrefix}.wipValueDetail`)} />
         </div>
       </section>
 
       <section aria-labelledby="manufacturing-review-heading" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 id="manufacturing-review-heading" className="text-base font-semibold text-slate-900">{t(\`\${tPrefix}.itemsToReview\`)}</h2><p className="mt-1 text-sm text-slate-500">{t(\`\${tPrefix}.itemsToReviewDescription\`)}</p></div>
-          <span className={\`rounded-full px-3 py-1 text-xs font-semibold \${reviewCount > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}\`}>{reviewCount > 0 ? t(\`\${tPrefix}.reviewItemsCount\`, { count: reviewCount }) : t(\`\${tPrefix}.noExceptions\`)}</span>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 id="manufacturing-review-heading" className="text-base font-semibold text-slate-900">{t(`${tPrefix}.itemsToReview`)}</h2><p className="mt-1 text-sm text-slate-500">{t(`${tPrefix}.itemsToReviewDescription`)}</p></div>
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${reviewCount > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>{reviewCount > 0 ? t(`${tPrefix}.reviewItemsCount`, { count: reviewCount }) : t(`${tPrefix}.noExceptions`)}</span>
         </div>
         {reviewCount > 0 ? <div className="mt-4 grid gap-3 md:grid-cols-3">
-          <ReviewCard label={t(\`\${tPrefix}.agedWip\`)} count={agedWipRows.length} href="#wip-aging" detail={t(\`\${tPrefix}.agedWipDetail\`)} />
-          <ReviewCard label={t(\`\${tPrefix}.ordersOverMaterialBudget\`)} count={costOverrunRows.length} href="#cost-control" detail={t(\`\${tPrefix}.ordersOverMaterialBudgetDetail\`)} />
-          <ReviewCard label={t(\`\${tPrefix}.productsBelowYieldTarget\`)} count={lowYieldRows.length} href="#product-performance" detail={t(\`\${tPrefix}.productsBelowYieldTargetDetail\`)} />
-        </div> : <p className="mt-3 rounded-xl border border-emerald-200 bg-white px-4 py-3 text-sm text-emerald-800">{t(\`\${tPrefix}.noExceptionsDetail\`)}</p>}
+          <ReviewCard label={t(`${tPrefix}.agedWip`)} count={agedWipRows.length} href="#wip-aging" detail={t(`${tPrefix}.agedWipDetail`)} />
+          <ReviewCard label={t(`${tPrefix}.ordersOverMaterialBudget`)} count={costOverrunRows.length} href="#cost-control" detail={t(`${tPrefix}.ordersOverMaterialBudgetDetail`)} />
+          <ReviewCard label={t(`${tPrefix}.productsBelowYieldTarget`)} count={lowYieldRows.length} href="#product-performance" detail={t(`${tPrefix}.productsBelowYieldTargetDetail`)} />
+        </div> : <p className="mt-3 rounded-xl border border-emerald-200 bg-white px-4 py-3 text-sm text-emerald-800">{t(`${tPrefix}.noExceptionsDetail`)}</p>}
       </section>
 
       <div className="grid gap-6 xl:grid-cols-2">
