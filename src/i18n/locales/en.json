@@ -4367,7 +4367,27 @@
       "completedWorkOrdersDetail": "Completed in selected period",
       "scrapThisPeriod": "Scrap This Period",
       "scrapDetail": "Recorded production scrap",
-      "materialCostDetail": "Materials issued to production"
+      "materialCostDetail": "Materials issued to production",
+      "financialPerformance": "Financial performance",
+      "financialPerformanceSubtitle": "Posted business results for the selected period, alongside manufacturing cost and WIP indicators above.",
+      "financialLoading": "Loading financial performance",
+      "financialUnavailable": "Financial results are temporarily unavailable. Production reporting remains available; retry the dashboard or open the Profit and Loss report.",
+      "openProfitAndLoss": "Open Profit and Loss",
+      "revenue": "Revenue",
+      "grossProfit": "Gross profit",
+      "grossMargin": "Gross margin: {{margin}}%",
+      "operatingExpenses": "Operating expenses",
+      "operatingExpensesDetail": "Operating expenses and depreciation for the period",
+      "netProfit": "Net profit",
+      "netMargin": "Net margin: {{margin}}%",
+      "profitabilityBreakdown": "Profitability breakdown",
+      "postedLedgerResult": "Posted general-ledger result",
+      "costOfSales": "Cost of sales",
+      "otherIncome": "Other income",
+      "financeCosts": "Finance costs",
+      "taxExpense": "Tax expense",
+      "financialScopeNote": "These are business-wide posted financial results, not a manufacturing-segment profit calculation. Manufacturing material consumption and open WIP above are operational estimates valued using current purchase prices; they are not substituted for ledger cost of sales.");
+
     },
     "costing": {
       "title": "Product Costing & Pricing Engine",
