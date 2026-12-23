@@ -68,7 +68,7 @@ const STAGE_BAR_COLORS: Record<string, string> = {
   in_radiology: '#9333ea',
   in_diagnostics: '#6366f1',
   results_review: '#0284c7',
-  at_pharmacy: '#0d9488',
+  at_pharmacy: '#2563eb',
   in_billing: '#059669',
 };
 
@@ -78,7 +78,7 @@ const STATION_CARDS = [
     labelKey: 'healthcare.dashboard.stations.clinicHub',
     fallback: 'Clinic Hub & Queue',
     icon: Stethoscope,
-    tone: 'bg-teal-50 text-teal-700',
+    tone: 'bg-blue-50 text-blue-700',
   },
   {
     path: '/healthcare/patients',
@@ -134,7 +134,7 @@ const STATION_CARDS = [
     labelKey: 'healthcare.dashboard.stations.inventory',
     fallback: 'Medical Inventory',
     icon: Boxes,
-    tone: 'bg-teal-50 text-teal-700',
+    tone: 'bg-blue-50 text-blue-700',
   },
   {
     path: '/healthcare/wards',
@@ -229,15 +229,15 @@ export function HealthcarePlatformDashboard() {
   return (
     <div data-testid="healthcare-platform-dashboard" className="space-y-6">
       {/* Command Header */}
-      <section className="rounded-2xl border border-teal-200/80 bg-gradient-to-br from-teal-950 via-teal-900 to-slate-900 p-5 text-white shadow-sm sm:p-6">
+      <section className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-slate-900 shadow-sm sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-400/15 px-3 py-1 text-xs font-semibold text-teal-200 ring-1 ring-teal-400/30">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-700 ring-1 ring-blue-200">
                 <Activity className="h-3.5 w-3.5" aria-hidden="true" />
                 {t('healthcare.dashboard.badge', 'Healthcare Command Centre')}
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-2.5 py-1 text-[11px] font-medium text-emerald-200">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 {t('healthcare.dashboard.liveSync', 'Live Clinical Sync')}
               </span>
@@ -245,7 +245,7 @@ export function HealthcarePlatformDashboard() {
             <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
               {businessName} — {t('healthcare.dashboard.title', 'Platform Operations Dashboard')}
             </h1>
-            <p className="max-w-2xl text-xs text-teal-100/80 sm:text-sm">
+            <p className="max-w-2xl text-xs text-slate-600 sm:text-sm">
               {t(
                 'healthcare.dashboard.subtitle',
                 'Real-time patient flow, inpatient bed capacity, diagnostic turnaround, FEFO pharmacy stock, and HMO claims telemetry.',
@@ -257,7 +257,7 @@ export function HealthcarePlatformDashboard() {
             <div
               role="group"
               aria-label={t('healthcare.dashboard.windowLabel', 'Time window')}
-              className="inline-flex rounded-xl bg-white/10 p-1 ring-1 ring-white/15"
+              className="inline-flex rounded-xl border border-slate-200 bg-white p-1"
             >
               {([7, 30, 90] as HealthcareDashboardWindow[]).map((days) => (
                 <button
@@ -266,8 +266,8 @@ export function HealthcarePlatformDashboard() {
                   onClick={() => setWindowDays(days)}
                   className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                     windowDays === days
-                      ? 'bg-white text-teal-950 shadow-sm'
-                      : 'text-teal-100 hover:bg-white/10'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100'
                   }`}
                 >
                   {days}d
@@ -279,7 +279,7 @@ export function HealthcarePlatformDashboard() {
               type="button"
               onClick={() => void refetch()}
               disabled={isFetching}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-white ring-1 ring-white/15 hover:bg-white/20 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? 'animate-spin' : ''}`} aria-hidden="true" />
               {t('common.refresh', 'Refresh')}
@@ -287,7 +287,7 @@ export function HealthcarePlatformDashboard() {
 
             <Link
               to="/healthcare"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-400 px-3.5 py-2 text-xs font-bold text-teal-950 shadow-sm hover:bg-teal-300"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700"
             >
               <Stethoscope className="h-3.5 w-3.5" aria-hidden="true" />
               {t('healthcare.dashboard.openClinicHub', 'Clinic Hub & Queue')}
@@ -318,13 +318,13 @@ export function HealthcarePlatformDashboard() {
         {/* 1. Active Queue */}
         <Link
           to="/healthcare"
-          className="group rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900 transition hover:border-teal-300 hover:shadow-md"
+          className="group rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900 transition hover:border-blue-300 hover:shadow-md"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wide text-gray-500">
               {t('healthcare.dashboard.kpi.activeQueue', 'Active Queue')}
             </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
               <Users className="h-4 w-4" aria-hidden="true" />
             </span>
           </div>
@@ -545,7 +545,7 @@ export function HealthcarePlatformDashboard() {
                   <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#6b7280' }} />
                   <Tooltip />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar dataKey="outpatient" name="Outpatient" stackId="visits" fill="#0d9488" radius={[0, 0, 0, 0]} />
+                  <Bar dataKey="outpatient" name="Outpatient" stackId="visits" fill="#2563eb" radius={[0, 0, 0, 0]} />
                   <Bar dataKey="telemedicine" name="Telemedicine" stackId="visits" fill="#4f46e5" />
                   <Bar dataKey="followUp" name="Follow-Up" stackId="visits" fill="#0ea5e9" />
                   <Bar dataKey="emergency" name="Emergency" stackId="visits" fill="#ef4444" radius={[4, 4, 0, 0]} />
@@ -579,7 +579,7 @@ export function HealthcarePlatformDashboard() {
                 <Tooltip />
                 <Bar dataKey="count" name="Patients" radius={[0, 4, 4, 0]}>
                   {stageChartData.map((entry) => (
-                    <Cell key={entry.stage} fill={STAGE_BAR_COLORS[entry.stage] ?? '#0d9488'} />
+                    <Cell key={entry.stage} fill={STAGE_BAR_COLORS[entry.stage] ?? '#2563eb'} />
                   ))}
                 </Bar>
               </BarChart>
@@ -601,7 +601,7 @@ export function HealthcarePlatformDashboard() {
                 {data?.inpatient.availableBeds ?? 0} available · {data?.inpatient.cleaningBeds ?? 0} cleaning
               </p>
             </div>
-            <Link to="/healthcare/wards" className="text-xs font-semibold text-teal-700 hover:underline">
+            <Link to="/healthcare/wards" className="text-xs font-semibold text-blue-700 hover:underline">
               {t('healthcare.dashboard.manageWards', 'Manage Wards')} →
             </Link>
           </div>
@@ -623,7 +623,7 @@ export function HealthcarePlatformDashboard() {
                           ? 'bg-red-500'
                           : ward.occupancyPct >= 70
                             ? 'bg-amber-500'
-                            : 'bg-teal-600'
+                            : 'bg-blue-600'
                       }`}
                       style={{ width: `${Math.min(100, ward.occupancyPct)}%` }}
                     />
@@ -645,7 +645,7 @@ export function HealthcarePlatformDashboard() {
               <h2 className="text-sm font-bold text-gray-900 dark:text-slate-100">
                 {t('healthcare.dashboard.pharmacyTitle', 'Pharmacy Inventory & FEFO Valuation')}
               </h2>
-              <Link to="/healthcare/pharmacy" className="text-xs font-semibold text-teal-700 hover:underline">
+              <Link to="/healthcare/pharmacy" className="text-xs font-semibold text-blue-700 hover:underline">
                 {t('healthcare.dashboard.openPharmacy', 'Open Pharmacy')} →
               </Link>
             </div>
@@ -691,7 +691,7 @@ export function HealthcarePlatformDashboard() {
                 {data.topDiagnoses.map((diag) => (
                   <div key={diag.label} className="flex items-center justify-between rounded-xl bg-gray-50 px-3 py-2 text-xs dark:bg-slate-800">
                     <span className="min-w-0 flex-1 whitespace-normal break-words font-medium text-gray-800 dark:text-slate-200">{diag.label}</span>
-                    <span className="ml-2 shrink-0 rounded-full bg-teal-100 px-2 py-0.5 text-[11px] font-bold text-teal-800">
+                    <span className="ml-2 shrink-0 rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800">
                       {diag.count}
                     </span>
                   </div>
@@ -720,7 +720,7 @@ export function HealthcarePlatformDashboard() {
                   {format(data.claims.totalDisallowed)}
                 </p>
               </div>
-              <Link to="/healthcare/insurance" className="text-xs font-semibold text-teal-700 hover:underline">
+              <Link to="/healthcare/insurance" className="text-xs font-semibold text-blue-700 hover:underline">
                 {t('healthcare.dashboard.openClaims', 'View Claims')} →
               </Link>
             </div>
@@ -767,7 +767,7 @@ export function HealthcarePlatformDashboard() {
                   Pending payout {format(data.commissions.pendingAmount)} · Settled {format(data.commissions.settledAmount)}
                 </p>
               </div>
-              <Link to="/healthcare/doctor-fees" className="text-xs font-semibold text-teal-700 hover:underline">
+              <Link to="/healthcare/doctor-fees" className="text-xs font-semibold text-blue-700 hover:underline">
                 {t('healthcare.dashboard.openFees', 'Doctor Fees')} →
               </Link>
             </div>
@@ -780,7 +780,7 @@ export function HealthcarePlatformDashboard() {
                     <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#6b7280' }} />
                     <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} />
                     <Tooltip formatter={(val) => format(Number(val ?? 0))} />
-                    <Bar dataKey="amount" name="Revenue Basis" fill="#0d9488" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="amount" name="Revenue Basis" fill="#2563eb" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -797,7 +797,7 @@ export function HealthcarePlatformDashboard() {
       <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-teal-600" aria-hidden="true" />
+            <CheckCircle2 className="h-4 w-4 text-blue-600" aria-hidden="true" />
             <h2 className="text-sm font-bold text-gray-900 dark:text-slate-100">
               {t('healthcare.dashboard.stationsLaunchpad', 'Clinical Stations & Workflows')}
             </h2>
@@ -814,7 +814,7 @@ export function HealthcarePlatformDashboard() {
               <Link
                 key={station.path}
                 to={station.path}
-                className="flex items-center gap-3 rounded-xl border border-gray-100 bg-gray-50/60 p-3 transition hover:border-teal-300 hover:bg-white hover:shadow-sm"
+                className="flex items-center gap-3 rounded-xl border border-gray-100 bg-gray-50/60 p-3 transition hover:border-blue-300 hover:bg-white hover:shadow-sm"
               >
                 <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${station.tone}`}>
                   <Icon className="h-4 w-4" aria-hidden="true" />
