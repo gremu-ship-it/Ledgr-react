@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
+import { ManufacturingWorkspaceTabs } from './ManufacturingWorkspaceTabs';
 import { PlanGate } from '@/components/billing/PlanGate';
 import { Plus, Eye, Play, CheckCircle2, Lock, XCircle, ClipboardList } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
@@ -177,6 +178,7 @@ function WorkOrderListPageContent() {
 
   return (
     <div className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1200px] px-4 py-6">
+      <ManufacturingWorkspaceTabs />
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-gray-900">{t('manufacturing.wo.title')}</h1>
