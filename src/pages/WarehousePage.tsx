@@ -665,7 +665,7 @@ export function WarehousePage() {
   if (!businessId) return null;
 
   return (
-    <div className={isMobile ? 'pb-4' : undefined}>
+    <div className={`ledgr-specialised-workspace inventory-workspace ${isMobile ? 'pb-4' : ''}`}>
       <PageHeader
         className="mb-6"
         title={pageLabels.title}
