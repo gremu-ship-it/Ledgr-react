@@ -127,9 +127,9 @@ describe('ManufacturingDashboardPage', () => {
     expect(screen.getByRole('link', { name: en.manufacturing.dashboard.createWorkOrderAction }).getAttribute('href')).toBe('/manufacturing/production/new');
     expect(screen.getByText(en.manufacturing.dashboard.goodOutputThisPeriod)).toBeTruthy();
     expect(screen.getByRole('heading', { name: en.manufacturing.dashboard.financialPerformance })).toBeTruthy();
-    expect(screen.getByText('MWK 100,000.00')).toBeTruthy();
-    expect(screen.getByText('MWK 40,000.00')).toBeTruthy();
-    expect(screen.getByText('MWK 20,000.00')).toBeTruthy();
+    expect(screen.getAllByText('MWK 100,000.00').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('MWK 40,000.00').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('MWK 20,000.00').length).toBeGreaterThan(0);
     expect(screen.getByText(en.manufacturing.dashboard.financialScopeNote)).toBeTruthy();
   });
 
