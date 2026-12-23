@@ -2272,7 +2272,7 @@ export function SettingsPage() {
   }
 
   return (
-    <div>
+    <div className="ledgr-specialised-workspace settings-workspace">
       <PageHeader
         title="Settings"
         description="Manage your business and account preferences"
