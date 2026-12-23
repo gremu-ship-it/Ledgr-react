@@ -16,7 +16,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Boxes, Calculator, CalendarClock, ClipboardList, Factory, Package, Plus, RefreshCw, Route, Settings2 } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Factory, Plus, RefreshCw } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { getManufacturingDashboard, type DashboardRange } from '@/dal/repositories/ManufacturingDashboardRepository';
 import { pushError } from '@/lib/notifications';
@@ -202,6 +202,10 @@ function ManufacturingDashboardPageContent() {
   const wipRows = data?.wipAging ?? [];
   const varianceRows = data?.costVariance ?? [];
   const summaryRows = data?.productionSummary ?? [];
+  const agedWipRows = wipRows.filter((row) => Number(row.days_in_wip) > 14);
+  const costOverrunRows = varianceRows.filter((row) => Number(row.variance) > 0);
+  const lowYieldRows = yields.filter((row) => Number(row.yield_pct) < 85);
+  const reviewCount = agedWipRows.length + costOverrunRows.length + lowYieldRows.length;
 
   const outputTrendLabel = trend === null
     ? t(`${tPrefix}.newOutput`)
@@ -209,110 +213,58 @@ function ManufacturingDashboardPageContent() {
 
   return (
     <main className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-5 shadow-sm">
-        <div className="flex items-center gap-3">
-          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
-            <Factory className="h-5 w-5" aria-hidden="true" />
-          </span>
-          <div>
-            <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">{t(`${tPrefix}.title`)}</h1>
-            {businessName ? <p className="text-sm font-medium text-slate-600">{businessName}</p> : null}
-            <p className="mt-1 max-w-2xl text-sm text-slate-500">{t(`${tPrefix}.overviewSubtitle`)}</p>
+      <header className="flex flex-col gap-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><Factory className="h-5 w-5" aria-hidden="true" /></span>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-blue-700">{t('navigation.sections.manufacturing')}</p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">{t(\`\${tPrefix}.title\`)}</h1>
+            {businessName ? <p className="mt-1 text-sm font-medium text-slate-600">{businessName}</p> : null}
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{t(\`\${tPrefix}.overviewSubtitle\`)}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <label className="grid gap-1 text-xs font-medium text-slate-600 dark:text-slate-300">
-            <span>{t(`${tPrefix}.period.label`)}</span>
-            <select
-              aria-label={t(`${tPrefix}.period.label`)}
-              value={period}
-              onChange={(event) => setPeriod(event.target.value as Period)}
-              className="min-h-10 rounded-lg border border-gray-300 bg-white dark:border-slate-600 dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100"
-            >
-              <option value="thisWeek">{t(`${tPrefix}.period.thisWeek`)}</option>
-              <option value="thisMonth">{t(`${tPrefix}.period.thisMonth`)}</option>
-              <option value="thisQuarter">{t(`${tPrefix}.period.thisQuarter`)}</option>
-              <option value="thisYear">{t(`${tPrefix}.period.thisYear`)}</option>
-              <option value="custom">{t(`${tPrefix}.period.custom`)}</option>
+            <span>{t(\`\${tPrefix}.period.label\`)}</span>
+            <select aria-label={t(\`\${tPrefix}.period.label\`)} value={period} onChange={(event) => setPeriod(event.target.value as Period)} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+              <option value="thisWeek">{t(\`\${tPrefix}.period.thisWeek\`)}</option><option value="thisMonth">{t(\`\${tPrefix}.period.thisMonth\`)}</option><option value="thisQuarter">{t(\`\${tPrefix}.period.thisQuarter\`)}</option><option value="thisYear">{t(\`\${tPrefix}.period.thisYear\`)}</option><option value="custom">{t(\`\${tPrefix}.period.custom\`)}</option>
             </select>
           </label>
-          {period === 'custom' ? (
-            <>
-              <label className="grid gap-1 text-xs font-medium text-slate-600 dark:text-slate-300">
-                <span>{t(`${tPrefix}.period.from`)}</span>
-                <input type="date" aria-label={t(`${tPrefix}.period.from`)} value={customStart} max={customEnd} onChange={(event) => setCustomStart(event.target.value)} className="min-h-10 rounded-lg border border-gray-300 bg-white dark:border-slate-600 dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100" />
-              </label>
-              <label className="grid gap-1 text-xs font-medium text-slate-600 dark:text-slate-300">
-                <span>{t(`${tPrefix}.period.to`)}</span>
-                <input type="date" aria-label={t(`${tPrefix}.period.to`)} value={customEnd} min={customStart} max={today} onChange={(event) => setCustomEnd(event.target.value)} className="min-h-10 rounded-lg border border-gray-300 bg-white dark:border-slate-600 dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100" />
-              </label>
-            </>
-          ) : null}
+          {period === 'custom' ? <>
+            <label className="grid gap-1 text-xs font-medium text-slate-600 dark:text-slate-300"><span>{t(\`\${tPrefix}.period.from\`)}</span><input type="date" aria-label={t(\`\${tPrefix}.period.from\`)} value={customStart} max={customEnd} onChange={(event) => setCustomStart(event.target.value)} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" /></label>
+            <label className="grid gap-1 text-xs font-medium text-slate-600 dark:text-slate-300"><span>{t(\`\${tPrefix}.period.to\`)}</span><input type="date" aria-label={t(\`\${tPrefix}.period.to\`)} value={customEnd} min={customStart} max={today} onChange={(event) => setCustomEnd(event.target.value)} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" /></label>
+          </> : null}
+          <Link to="/manufacturing/production/new" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"><Plus className="h-4 w-4" aria-hidden="true" />{t(\`\${tPrefix}.createWorkOrderAction\`)}</Link>
         </div>
       </header>
 
-      <section aria-label={t(`${tPrefix}.quickActions`)} className="rounded-2xl border border-blue-100 bg-blue-50/70 p-4 sm:p-5">
-        <h2 className="mb-3 text-sm font-semibold text-slate-800">{t(`${tPrefix}.quickActions`)}</h2>
+      <section aria-labelledby="manufacturing-position-heading" className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div><h2 id="manufacturing-position-heading" className="text-base font-semibold text-slate-900 dark:text-slate-100">{t(\`\${tPrefix}.productionPosition\`)}</h2><p className="mt-1 text-xs text-slate-500">{t(\`\${tPrefix}.period.label\`)}: {formatDate(range.startDate)} – {formatDate(range.endDate)}</p></div>
+          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500"><Link to="/manufacturing/mrp" className="font-medium text-blue-700 hover:underline">{t('navigation.items.manufacturingMrp')}</Link><Link to="/warehouse" className="font-medium text-blue-700 hover:underline">{t('manufacturing.dashboard.viewInventoryStockAction')}</Link></div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard title={t(\`\${tPrefix}.activeWorkOrders\`)} value={formatQuantity(metrics?.active_work_orders)} href="/manufacturing/production?status=in_progress" detail={t(\`\${tPrefix}.openWorkOrders\`)} />
+          <MetricCard title={t(\`\${tPrefix}.goodOutputThisPeriod\`)} value={\`\${formatQuantity(metrics?.total_output_this_period)} \${t(\`\${tPrefix}.units\`)}\`} detail={outputTrendLabel} trend={trend} emphasis />
+          <MetricCard title={t(\`\${tPrefix}.averageYield\`)} value={\`\${formatQuantity(metrics?.avg_yield_pct)}%\`} accent={yieldColor(Number(metrics?.avg_yield_pct ?? 0))} detail={t(\`\${tPrefix}.yieldThreshold.good\`)} />
+          <MetricCard title={t(\`\${tPrefix}.completedThisPeriod\`)} value={formatQuantity(metrics?.completed_this_period)} detail={t(\`\${tPrefix}.completedWorkOrdersDetail\`)} />
+        </div>
         <div className="grid gap-3 sm:grid-cols-3">
-          <Link to="/manufacturing/production/new" className="flex min-h-12 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-blue-300 hover:text-blue-700">
-            <Plus className="h-4 w-4 text-blue-700" aria-hidden="true" />
-            {t(`${tPrefix}.createWorkOrderAction`)}
-          </Link>
-          <Link to="/manufacturing/bom/new" className="flex min-h-12 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-blue-300 hover:text-blue-700">
-            <Factory className="h-4 w-4 text-blue-700" aria-hidden="true" />
-            {t(`${tPrefix}.defineBillOfMaterialsAction`)}
-          </Link>
-          <Link to="/warehouse" className="flex min-h-12 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-blue-300 hover:text-blue-700">
-            <Package className="h-4 w-4 text-blue-700" aria-hidden="true" />
-            {t(`${tPrefix}.viewInventoryStockAction`)}
-          </Link>
+          <CompactMetric title={t(\`\${tPrefix}.scrapThisPeriod\`)} value={\`\${formatQuantity(metrics?.total_scrap_this_period)} \${t(\`\${tPrefix}.units\`)}\`} detail={t(\`\${tPrefix}.scrapDetail\`)} />
+          <CompactMetric title={t(\`\${tPrefix}.estimatedMaterialConsumption\`)} value={formatCurrency(metrics?.total_material_cost_this_period, currency)} detail={t(\`\${tPrefix}.materialCostDetail\`)} />
+          <CompactMetric title={t(\`\${tPrefix}.estimatedMaterialCostInWip\`)} value={formatCurrency(metrics?.wip_value, currency)} detail={t(\`\${tPrefix}.wipValueDetail\`)} />
         </div>
       </section>
 
-      <section aria-label={t(`${tPrefix}.workspaceTools`)} className="space-y-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{t(`${tPrefix}.workspaceTools`)}</h2>
-          <p className="mt-1 text-sm text-slate-500">{t(`${tPrefix}.workspaceToolsDescription`)}</p>
+      <section aria-labelledby="manufacturing-review-heading" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 id="manufacturing-review-heading" className="text-base font-semibold text-slate-900">{t(\`\${tPrefix}.itemsToReview\`)}</h2><p className="mt-1 text-sm text-slate-500">{t(\`\${tPrefix}.itemsToReviewDescription\`)}</p></div>
+          <span className={\`rounded-full px-3 py-1 text-xs font-semibold \${reviewCount > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}\`}>{reviewCount > 0 ? t(\`\${tPrefix}.reviewItemsCount\`, { count: reviewCount }) : t(\`\${tPrefix}.noExceptions\`)}</span>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {[
-            { to: '/manufacturing/production', label: t('manufacturing.wo.title'), detail: t(`${tPrefix}.openWorkOrders`), Icon: ClipboardList },
-            { to: '/manufacturing/bom', label: t('navigation.items.manufacturingBom'), detail: t('manufacturing.bom.title'), Icon: Boxes },
-            { to: '/manufacturing/mrp', label: t('navigation.items.manufacturingMrp'), detail: t('manufacturing.mrp.description'), Icon: CalendarClock },
-            { to: '/manufacturing/runs', label: t('navigation.items.manufacturingRuns'), detail: t(`${tPrefix}.productionRunCount`), Icon: Settings2 },
-            { to: '/manufacturing/routings', label: t('navigation.items.manufacturingRoutings'), detail: t(`${tPrefix}.throughputTrend`), Icon: Route },
-            { to: '/manufacturing/work-centres', label: t('navigation.items.manufacturingWorkCentres'), detail: t(`${tPrefix}.activeWorkOrders`), Icon: Factory },
-            { to: '/manufacturing/costing', label: t('navigation.items.manufacturingCosting'), detail: t(`${tPrefix}.totalMaterialCost`), Icon: Calculator },
-          ].map(({ to, label, detail, Icon }) => (
-            <Link key={to} to={to} className="group flex min-h-[92px] items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 dark:border-slate-700 dark:bg-slate-900">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700 transition group-hover:bg-blue-100"><Icon className="h-5 w-5" aria-hidden="true" /></span>
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold text-slate-800 group-hover:text-blue-700 dark:text-slate-100">{label}</span>
-                <span className="mt-1 block text-xs leading-5 text-slate-500">{detail}</span>
-              </span>
-              <ArrowRight className="ml-auto mt-1 h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-blue-700" aria-hidden="true" />
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      <section aria-label={t(`${tPrefix}.summary`)} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-7">
-        <MetricCard title={t(`${tPrefix}.activeWorkOrders`)} value={formatQuantity(metrics?.active_work_orders)} href="/manufacturing/production?status=in_progress" detail={t(`${tPrefix}.openWorkOrders`)} />
-        <MetricCard title={t(`${tPrefix}.completedThisPeriod`)} value={formatQuantity(metrics?.completed_this_period)} detail={t(`${tPrefix}.completedWorkOrdersDetail`)} />
-        <MetricCard
-          title={t(`${tPrefix}.outputThisPeriod`)}
-          value={`${formatQuantity(metrics?.total_output_this_period)} ${t(`${tPrefix}.units`)}`}
-          detail={outputTrendLabel}
-          trend={trend}
-        />
-        <MetricCard title={t(`${tPrefix}.scrapThisPeriod`)} value={`${formatQuantity(metrics?.total_scrap_this_period)} ${t(`${tPrefix}.units`)}`} detail={t(`${tPrefix}.scrapDetail`)} />
-        <MetricCard
-          title={t(`${tPrefix}.averageYield`)}
-          value={`${formatQuantity(metrics?.avg_yield_pct)}%`}
-          accent={yieldColor(Number(metrics?.avg_yield_pct ?? 0))}
-        />
-        <MetricCard title={t(`${tPrefix}.wipValue`)} value={formatCurrency(metrics?.wip_value, currency)} href="#wip-aging" detail={t(`${tPrefix}.viewAging`)} />
-        <MetricCard title={t(`${tPrefix}.totalMaterialCost`)} value={formatCurrency(metrics?.total_material_cost_this_period, currency)} detail={t(`${tPrefix}.materialCostDetail`)} />
+        {reviewCount > 0 ? <div className="mt-4 grid gap-3 md:grid-cols-3">
+          <ReviewCard label={t(\`\${tPrefix}.agedWip\`)} count={agedWipRows.length} href="#wip-aging" detail={t(\`\${tPrefix}.agedWipDetail\`)} />
+          <ReviewCard label={t(\`\${tPrefix}.ordersOverMaterialBudget\`)} count={costOverrunRows.length} href="#cost-control" detail={t(\`\${tPrefix}.ordersOverMaterialBudgetDetail\`)} />
+          <ReviewCard label={t(\`\${tPrefix}.productsBelowYieldTarget\`)} count={lowYieldRows.length} href="#product-performance" detail={t(\`\${tPrefix}.productsBelowYieldTargetDetail\`)} />
+        </div> : <p className="mt-3 rounded-xl border border-emerald-200 bg-white px-4 py-3 text-sm text-emerald-800">{t(\`\${tPrefix}.noExceptionsDetail\`)}</p>}
       </section>
 
       <div className="grid gap-6 xl:grid-cols-2">
@@ -337,7 +289,7 @@ function ManufacturingDashboardPageContent() {
           ) : <EmptyState>{t(`${tPrefix}.emptyThroughput`)}</EmptyState>}
         </Section>
 
-        <Section title={t(`${tPrefix}.yieldByProduct`)}>
+        <Section id="product-performance" title={t(`${tPrefix}.yieldByProduct`)}>
           {yields.length ? (
             <div className="h-72" role="img" aria-label={t(`${tPrefix}.yieldByProduct`)}>
               <ResponsiveContainer width="100%" height="100%">
@@ -385,7 +337,7 @@ function ManufacturingDashboardPageContent() {
         ) : <EmptyState>{t(`${tPrefix}.emptyWip`)}</EmptyState>}
       </Section>
 
-      <Section title={t(`${tPrefix}.costVariance`)}>
+      <Section id="cost-control" title={t(`${tPrefix}.costVariance`)}>
         {varianceRows.length ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-sm">
@@ -420,6 +372,14 @@ function ManufacturingDashboardPageContent() {
   );
 }
 
+function CompactMetric({ title, value, detail }: { title: string; value: string; detail: string }) {
+  return <article className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"><p className="text-xs font-medium text-slate-500">{title}</p><p className="mt-1 break-words text-lg font-semibold tabular-nums text-slate-900 dark:text-slate-100">{value}</p><p className="mt-1 text-xs leading-5 text-slate-500">{detail}</p></article>;
+}
+
+function ReviewCard({ label, count, href, detail }: { label: string; count: number; href: string; detail: string }) {
+  return <Link to={href} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-blue-300 hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"><span className="min-w-0"><span className="block text-sm font-semibold text-slate-800">{label}</span><span className="mt-1 block text-xs leading-5 text-slate-500">{detail}</span></span><span className="flex shrink-0 items-center gap-2"><span className={`text-xl font-semibold tabular-nums ${count > 0 ? "text-amber-700" : "text-slate-500"}`}>{count}</span><ArrowRight className="h-4 w-4 text-slate-400" aria-hidden="true" /></span></Link>;
+}
+
 function MetricCard({
   title,
   value,
@@ -427,6 +387,7 @@ function MetricCard({
   href,
   trend,
   accent,
+  emphasis,
 }: {
   title: string;
   value: string;
@@ -434,6 +395,7 @@ function MetricCard({
   href?: string;
   trend?: number | null;
   accent?: string;
+  emphasis?: boolean;
 }) {
   const content = (
     <>
@@ -445,7 +407,7 @@ function MetricCard({
       </p> : null}
     </>
   );
-  const className = 'block min-h-32 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900';
+  const className = `block min-h-32 rounded-2xl border p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 ${emphasis ? 'border-blue-200 bg-blue-50/60 dark:bg-slate-900' : 'border-slate-200 bg-white'}`;
   return href ? <Link to={href} className={`${className} transition hover:border-blue-300 hover:shadow`}>{content}</Link> : <article className={className}>{content}</article>;
 }
 
