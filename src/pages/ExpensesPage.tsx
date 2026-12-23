@@ -733,7 +733,7 @@ function QuickExpenseTab({ businessId, onSuccess }: { businessId: string; onSucc
 
   return (
     <div className="mx-auto max-w-lg">
-      <div className="min-w-0 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
+      <div className="ledgr-entry-form min-w-0 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
         <div className="mb-5 flex items-center gap-2">
           <Zap className="h-5 w-5 text-brand-500" />
           <h2 className="text-base font-semibold text-gray-900">Quick Expense Entry</h2>
@@ -1253,7 +1253,7 @@ function ExpenseBuilderTab({ businessId, onSuccess }: { businessId: string; onSu
 
   return (
     <div className="mx-auto max-w-3xl">
-      <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+      <div className="ledgr-entry-form ledgr-entry-form--builder rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
         <div className="mb-5 flex items-center gap-2">
           <Receipt className="h-5 w-5 text-brand-500" />
           <h2 className="text-base font-semibold text-gray-900">New Expense / Supplier Bill</h2>
