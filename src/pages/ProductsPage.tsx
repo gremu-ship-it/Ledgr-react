@@ -1250,7 +1250,7 @@ export function ProductsPage() {
   }
 
   return (
-    <div>
+    <div className="ledgr-specialised-workspace inventory-workspace">
       <PageHeader
         className="mb-6"
         title={pageLabels.title}

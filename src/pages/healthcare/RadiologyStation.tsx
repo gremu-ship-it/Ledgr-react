@@ -255,14 +255,14 @@ export function RadiologyStation() {
 
   if (!businessId) {
     return (
-      <div className="mx-auto max-w-[1200px] px-4 py-6">
+      <div className="ledgr-specialised-workspace healthcare-workspace mx-auto max-w-[1200px] px-4 py-6">
         <ErrorNotice message={t('healthcare.workspace.noBusiness')} />
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-[1500px] px-4 py-6">
+    <div className="ledgr-specialised-workspace healthcare-workspace mx-auto max-w-[1500px] px-4 py-6">
       <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700">

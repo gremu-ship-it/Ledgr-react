@@ -152,7 +152,7 @@ function MrpWorkbenchPageContent() {
   const pageError = runsQuery.isError || productsQuery.isError || recommendationsQuery.isError;
 
   return (
-    <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-6">
+    <main className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-6">
       <header className="flex flex-wrap items-center gap-3">
         <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
           <Factory className="h-5 w-5" aria-hidden="true" />

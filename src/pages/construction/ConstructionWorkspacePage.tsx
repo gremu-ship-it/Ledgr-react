@@ -96,7 +96,7 @@ function ConstructionWorkspacePageContent() {
   }
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-6">
+    <div className="ledgr-specialised-workspace construction-workspace mx-auto max-w-[1200px] px-4 py-6">
       <header className="mb-5">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-700">

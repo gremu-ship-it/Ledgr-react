@@ -159,7 +159,7 @@ function BomListPageContent() {
   };
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-6">
+    <div className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1200px] px-4 py-6">
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-gray-900">{t('manufacturing.bom.title')}</h1>

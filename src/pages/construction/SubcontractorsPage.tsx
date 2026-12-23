@@ -288,7 +288,7 @@ function SubcontractorsWorkspace({ businessId }: { businessId: string }) {
   const contactOptions = contacts.filter((contact) => contact.is_active);
 
   return (
-    <main className="mx-auto w-full max-w-7xl space-y-7 px-4 py-6 sm:px-6 lg:px-8">
+    <main className="ledgr-specialised-workspace construction-workspace mx-auto w-full max-w-7xl space-y-7 px-4 py-6 sm:px-6 lg:px-8">
       <header className="flex flex-col gap-4 rounded-3xl bg-slate-950 px-6 py-7 text-white shadow-xl sm:flex-row sm:items-end sm:justify-between sm:px-8">
         <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-sky-200">{t('construction.eyebrow')}</p><h1 className="mt-2 text-3xl font-extrabold tracking-tight">{t('construction.subcontractor.title')}</h1><p className="mt-2 max-w-2xl text-sm text-slate-300">{t('construction.subcontractor.subtitle')}</p></div>
         <button type="button" onClick={openCreate} className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-slate-950 hover:bg-sky-50"><Plus className="h-4 w-4" />{t('construction.subcontractor.addSubcontractor')}</button>

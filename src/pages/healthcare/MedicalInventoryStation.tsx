@@ -232,7 +232,7 @@ export function HealthcareInventoryPage() {
 
   if (!businessId) {
     return (
-      <div className="mx-auto max-w-[1280px] px-4 py-6">
+      <div className="ledgr-specialised-workspace healthcare-workspace mx-auto max-w-[1280px] px-4 py-6">
         <ErrorNotice message={t('healthcare.workspace.noBusiness')} />
       </div>
     );
@@ -242,7 +242,7 @@ export function HealthcareInventoryPage() {
   const locations = snapshot?.locations ?? [];
 
   return (
-    <div className="mx-auto max-w-[1280px] space-y-5 px-4 py-6">
+    <div className="ledgr-specialised-workspace healthcare-workspace mx-auto max-w-[1280px] space-y-5 px-4 py-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-700">

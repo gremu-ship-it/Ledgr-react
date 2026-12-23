@@ -1610,3 +1610,197 @@ html.dark #main-content .ledgr-accounting-table tbody tr {
     padding: 0.625rem 0.75rem;
   }
 }
+
+
+/* ── Phase 4: specialised workspace consistency ──────────────────────────── */
+/* Scoped to manufacturing, construction, payroll, inventory, reports and
+   settings. These presentation rules intentionally do not alter workflow
+   state, financial calculations, permissions or data access. */
+@layer components {
+  .ledgr-specialised-workspace {
+    min-width: 0;
+    color: var(--color-navy-900);
+  }
+
+  .ledgr-specialised-workspace :where(.overflow-x-auto, .overflow-auto) {
+    max-width: 100%;
+    overscroll-behavior-inline: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .ledgr-specialised-workspace :where(table) {
+    border-collapse: separate;
+    border-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ledgr-specialised-workspace :where(thead th) {
+    white-space: nowrap;
+    letter-spacing: 0.035em;
+  }
+
+  .ledgr-specialised-workspace :where(td.tabular-nums, td.text-right, th.text-right) {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ledgr-specialised-workspace :where(input, select, textarea) {
+    max-width: 100%;
+    border-color: #cbd7e0;
+  }
+
+  .ledgr-specialised-workspace :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .ledgr-specialised-workspace :where(section.rounded-xl, section.rounded-2xl) {
+    border-color: #dce5eb;
+    box-shadow: 0 1px 3px rgb(15 23 42 / 0.045);
+  }
+
+  .ledgr-specialised-workspace [role="tablist"] {
+    max-width: 100%;
+    scrollbar-width: thin;
+  }
+
+  .ledgr-specialised-workspace [role="tab"] {
+    min-height: 2.5rem;
+    flex-shrink: 0;
+  }
+
+  .ledgr-specialised-workspace :where(.min-w-44, .min-w-40, .min-w-36) {
+    min-width: min(100%, 9rem);
+  }
+
+  .ledgr-specialised-workspace :where(p, span, td, th, label) {
+    overflow-wrap: break-word;
+  }
+
+  .ledgr-specialised-workspace :where(td.tabular-nums, td.text-right) {
+    overflow-wrap: normal;
+  }
+
+  .dark .ledgr-specialised-workspace {
+    color: #e2e8f0;
+  }
+
+  .dark .ledgr-specialised-workspace :where(section.rounded-xl, section.rounded-2xl) {
+    border-color: #334155;
+    background-color: #1e293b;
+    box-shadow: none;
+  }
+
+  .dark .ledgr-specialised-workspace :where(input, select, textarea) {
+    border-color: #475569;
+    background-color: #1e293b;
+    color: #e2e8f0;
+  }
+
+  .dark .ledgr-specialised-workspace :where(thead th) {
+    color: #cbd5e1;
+  }
+
+  @media (max-width: 640px) {
+    .ledgr-specialised-workspace {
+      width: 100%;
+    }
+
+    .ledgr-specialised-workspace :where(section.rounded-xl, section.rounded-2xl) {
+      border-radius: 0.75rem;
+    }
+
+    .ledgr-specialised-workspace :where(th, td) {
+      padding-inline: 0.75rem;
+    }
+
+    .ledgr-specialised-workspace :where(input, select, textarea) {
+      min-height: 2.5rem;
+    }
+  }
+}
+
+
+/* ── Phase 4: Healthcare workspace presentation ──────────────────────────── */
+/* Styling only: no clinical, patient, billing, stock, or access behaviour. */
+@layer components {
+  .ledgr-specialised-workspace.healthcare-workspace {
+    min-width: 0;
+    color: var(--color-navy-900);
+  }
+
+  .ledgr-specialised-workspace.healthcare-workspace :where(.overflow-x-auto, .overflow-auto) {
+    max-width: 100%;
+    overscroll-behavior-inline: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .ledgr-specialised-workspace.healthcare-workspace :where(table) {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ledgr-specialised-workspace.healthcare-workspace :where(thead th) {
+    white-space: nowrap;
+    color: #526b80;
+    background: #f3f7fa;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.045em;
+    text-transform: uppercase;
+  }
+
+  .ledgr-specialised-workspace.healthcare-workspace :where(td.tabular-nums, td.text-right, th.text-right) {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ledgr-specialised-workspace.healthcare-workspace :where(.rounded-xl.border, .rounded-2xl.border) {
+    border-color: #dce5eb;
+  }
+
+  .ledgr-specialised-workspace.healthcare-workspace :where(input, select, textarea) {
+    max-width: 100%;
+    border-color: #cbd7e0;
+  }
+
+  .ledgr-specialised-workspace.healthcare-workspace :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .dark .ledgr-specialised-workspace.healthcare-workspace {
+    color: #e2e8f0;
+  }
+
+  .dark .ledgr-specialised-workspace.healthcare-workspace :where(thead th) {
+    color: #cbd5e1;
+    background: #263548;
+  }
+
+  .dark .ledgr-specialised-workspace.healthcare-workspace :where(.rounded-xl.border, .rounded-2xl.border) {
+    border-color: #3b4b5f;
+  }
+
+  .dark .ledgr-specialised-workspace.healthcare-workspace :where(input, select, textarea) {
+    border-color: #475569;
+    background-color: #1e293b;
+    color: #e2e8f0;
+  }
+
+  @media (max-width: 640px) {
+    .ledgr-specialised-workspace.healthcare-workspace {
+      width: 100%;
+    }
+
+    .ledgr-specialised-workspace.healthcare-workspace :where(th, td) {
+      padding-inline: 0.75rem;
+    }
+
+    .ledgr-specialised-workspace.healthcare-workspace :where(input, select, textarea, button) {
+      min-height: 2.5rem;
+    }
+  }
+}

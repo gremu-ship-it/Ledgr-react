@@ -242,7 +242,7 @@ export function ProductCostingPage() {
   const newLocalId = (prefix: string) => `${prefix}-${++nextLocalId.current}`;
 
   return (
-    <div className="mx-auto max-w-[1200px] space-y-5 px-4 py-6">
+    <div className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1200px] space-y-5 px-4 py-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-semibold text-gray-900">
