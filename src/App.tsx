@@ -165,6 +165,14 @@ const ManufacturingDashboardPage = lazyPage(
   () => import('@/pages/manufacturing/ManufacturingDashboardPage'),
   'ManufacturingDashboardPage',
 );
+const ManufacturingQualityPage = lazyPage(
+  () => import('@/pages/manufacturing/ManufacturingQualityPage'),
+  'ManufacturingQualityPage',
+);
+const ManufacturingInventoryPage = lazyPage(
+  () => import('@/pages/manufacturing/ManufacturingInventoryPage'),
+  'ManufacturingInventoryPage',
+);
 const BomListPage = lazyPage(() => import('@/pages/manufacturing/BomListPage'), 'BomListPage');
 const BomEditorPage = lazyPage(() => import('@/pages/manufacturing/BomEditorPage'), 'BomEditorPage');
 const BomDetailPage = lazyPage(() => import('@/pages/manufacturing/BomDetailPage'), 'BomDetailPage');
@@ -918,6 +926,30 @@ function App() {
                       <PlanGate minPlan="enterprise" featureName={t('navigation.sections.manufacturing')}>
                         <CapabilityGate capability="manufacturing">
                           <ManufacturingDashboardPage />
+                        </CapabilityGate>
+                      </PlanGate>
+                    }
+                  />
+                  <Route
+                    path="/manufacturing/inventory"
+                    element={
+                      <PlanGate minPlan="enterprise" featureName={t('navigation.sections.manufacturing')}>
+                        <CapabilityGate capability="manufacturing">
+                          <PartnerPlanGate featureKey="inventory" capability="inventory" featureName="Manufacturing inventory">
+                            <CapabilityGate capability="inventory" rolePath="/warehouse">
+                              <ManufacturingInventoryPage />
+                            </CapabilityGate>
+                          </PartnerPlanGate>
+                        </CapabilityGate>
+                      </PlanGate>
+                    }
+                  />
+                  <Route
+                    path="/manufacturing/quality"
+                    element={
+                      <PlanGate minPlan="enterprise" featureName={t('navigation.sections.manufacturing')}>
+                        <CapabilityGate capability="manufacturing">
+                          <ManufacturingQualityPage />
                         </CapabilityGate>
                       </PlanGate>
                     }

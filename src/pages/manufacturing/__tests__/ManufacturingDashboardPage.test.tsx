@@ -99,6 +99,33 @@ describe('ManufacturingDashboardPage', () => {
     expect(screen.getByText('WO-2026-001')).toBeTruthy();
     expect(screen.getByText('WO-2026-002')).toBeTruthy();
     expect(screen.getByText(en.manufacturing.dashboard.productionSummary)).toBeTruthy();
+    expect(screen.getByText(en.manufacturing.dashboard.completedThisPeriod)).toBeTruthy();
+    expect(screen.getByText(en.manufacturing.dashboard.scrapThisPeriod)).toBeTruthy();
+    expect(screen.getAllByText(en.manufacturing.dashboard.totalMaterialCost).length).toBeGreaterThan(0);
+    expect(screen.getByRole('heading', { name: en.manufacturing.dashboard.productionPosition })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: en.manufacturing.dashboard.itemsToReview })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /MRP Workbench/ }).getAttribute('href')).toBe('/manufacturing/mrp');
+    expect(screen.getByRole('link', { name: en.manufacturing.dashboard.createWorkOrderAction }).getAttribute('href')).toBe('/manufacturing/production/new');
+    expect(screen.getByText(en.manufacturing.dashboard.goodOutputThisPeriod)).toBeTruthy();
+    expect(screen.queryByTestId('manufacturing-financial-performance')).toBeNull();
+    expect(screen.queryByRole('heading', { name: en.manufacturing.dashboard.financialPerformance })).toBeNull();
+    expect(screen.getByRole('link', { name: en.manufacturing.dashboard.openProfitAndLoss }).getAttribute('href')).toBe('/reports/profit-loss');
+  });
+
+  it('surfaces aged WIP, material cost overruns and low-yield products for review', async () => {
+    mocks.getDashboard.mockResolvedValue({
+      metrics,
+      previousMetrics: { ...metrics, total_output_this_period: 40 },
+      throughput: [],
+      yieldByProduct: [{ product_id: 'p-low', product_name: 'Low Yield Product', total_output: 20, total_scrap: 8, yield_pct: 71.4, work_order_count: 1 }],
+      wipAging: [{ work_order_id: 'wo-aged', work_order_number: 'WO-AGED', product_name: 'Aged Product', status: 'in_progress', planned_quantity: 40, completed_quantity: 10, days_in_wip: 21, wip_cost: 8000, age_bucket: '15-30 days' }],
+      costVariance: [{ work_order_id: 'wo-over', work_order_number: 'WO-OVER', product_name: 'Over Budget Product', planned_cost: 10000, actual_cost: 11500, variance: 1500, variance_pct: 15 }],
+      productionSummary: [],
+    });
+    renderPage();
+    expect(await screen.findByRole('link', { name: new RegExp(en.manufacturing.dashboard.agedWip) })).toBeTruthy();
+    expect(screen.getByRole('link', { name: new RegExp(en.manufacturing.dashboard.ordersOverMaterialBudget) })).toBeTruthy();
+    expect(screen.getByRole('link', { name: new RegExp(en.manufacturing.dashboard.productsBelowYieldTarget) })).toBeTruthy();
   });
 
   it('shows helpful empty states when there is no manufacturing data', async () => {
@@ -109,7 +136,7 @@ describe('ManufacturingDashboardPage', () => {
     expect(screen.getByText(en.manufacturing.dashboard.emptyThroughput)).toBeTruthy();
     expect(screen.getByText(en.manufacturing.dashboard.emptyYield)).toBeTruthy();
     expect(screen.getByRole('link', { name: en.manufacturing.dashboard.createWorkOrderAction }).getAttribute('href')).toBe('/manufacturing/production/new');
-    expect(screen.getByRole('link', { name: en.manufacturing.dashboard.defineBillOfMaterialsAction }).getAttribute('href')).toBe('/manufacturing/bom/new');
+    expect(screen.getByRole('link', { name: /MRP Workbench/ }).getAttribute('href')).toBe('/manufacturing/mrp');
     expect(screen.getByRole('link', { name: en.manufacturing.dashboard.viewInventoryStockAction }).getAttribute('href')).toBe('/warehouse');
   });
 
