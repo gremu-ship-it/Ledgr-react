@@ -4333,7 +4333,7 @@
       "wipCost": "WIP Cost",
       "ageBucketLabel": "Age Bucket",
       "totalOutput": "Total Output",
-      "totalMaterialCost": "Total Material Cost",
+      "totalMaterialCost": "Material Cost This Period",
       "yieldThreshold": {
         "good": "≥95%",
         "warning": "85–94%",
@@ -4342,7 +4342,15 @@
       "quickActions": "Quick actions",
       "createWorkOrderAction": "Create Work Order",
       "defineBillOfMaterialsAction": "Define Bill of Materials",
-      "viewInventoryStockAction": "View Inventory Stock"
+      "viewInventoryStockAction": "View Inventory Stock",
+      "overviewSubtitle": "Monitor production execution, material performance, work in progress and manufacturing costs.",
+      "workspaceTools": "Production workspace",
+      "workspaceToolsDescription": "Move directly into the planning, production and costing tools used to run your factory.",
+      "completedThisPeriod": "Completed Work Orders",
+      "completedWorkOrdersDetail": "Completed in selected period",
+      "scrapThisPeriod": "Scrap This Period",
+      "scrapDetail": "Recorded production scrap",
+      "materialCostDetail": "Materials issued to production"
     },
     "costing": {
       "title": "Product Costing & Pricing Engine",
