@@ -61,17 +61,7 @@ async function main() {
     GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
     GRANT ALL ON storage.objects TO anon, authenticated, service_role;
     GRANT ALL ON storage.buckets TO anon, authenticated, service_role;`);
-  const EXT = process.env.LEDGR_LEGACY_EXTENSION_DIR || path.resolve(
-  process.cwd(),
-  'node_modules',
-  '@embedded-postgres',
-  `${process.platform}-${process.arch}`,
-  'native/share/postgresql/extension',
-);
-
-  if (!fs.existsSync(EXT)) {
-    throw new Error(`PostgreSQL extension directory does not exist: ${EXT}`);
-  }
+  const EXT = path.resolve(process.cwd(), 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension');
   fs.writeFileSync(path.join(EXT, 'pg_cron.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
   fs.writeFileSync(path.join(EXT, 'pg_cron--1.0.sql'), "create schema if not exists cron;\ncreate sequence if not exists cron.jobid_seq;\ncreate table if not exists cron.job (\n  jobid bigint primary key default nextval('cron.jobid_seq'),\n  schedule text not null,\n  command text not null,\n  nodename text default 'localhost',\n  nodeport integer default 5432,\n  database text default current_database(),\n  username text default current_user,\n  active boolean default true,\n  jobname text\n);\ncreate unique index if not exists cron_job_name_user_uniq on cron.job (jobname, username) where jobname is not null;\ncreate or replace function cron.schedule(name text, schedule text, command text) returns bigint language plpgsql as $$\ndeclare v bigint;\nbegin\n  select jobid into v from cron.job where jobname=$1 and username=current_user;\n  if v is null then\n    insert into cron.job (jobname,schedule,command,username,active) values ($1,$2,$3,current_user,true) returning jobid into v;\n  else\n    update cron.job set schedule=$2, command=$3 where jobid=v;\n  end if;\n  return v;\nend $$;\ncreate or replace function cron.alter_job(job_id bigint, schedule text default null, command text default null, database text default null, username text default null, active boolean default null) returns void language sql as $$\n  update cron.job set schedule=coalesce($2,schedule), command=coalesce($3,command), database=coalesce($4,database), username=coalesce($5,username), active=coalesce($6,active) where jobid=$1\n$$;\ncreate or replace function cron.unschedule(job_name text) returns boolean language plpgsql as $$ begin delete from cron.job where jobname=$1 and username=current_user; return found; end $$;\ncreate or replace function cron.unschedule(job_id bigint) returns boolean language plpgsql as $$ begin delete from cron.job where jobid=$1; return found; end $$;\n");
   fs.writeFileSync(path.join(EXT, 'pg_net.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
@@ -137,14 +127,14 @@ async function main() {
     ok('approved reference-data migration applied (idempotent re-run)');
 
     // A: exactly 4 bands, correct values
-    const bandsA = (await q(`select band_from, band_to, rate, band_label, fiscal_year, effective_from::text as effective_from
+    const bandsA = (await q(`select band_from, band_to, rate, band_label, fiscal_year, effective_from
       from public.paye_bands where business_id=$1 and fiscal_year='2026/27' order by band_from`, [bizA])).rows;
     if (bandsA.length === 4
       && Number(bandsA[0].band_from) === 0 && Number(bandsA[0].band_to) === 2_040_000 && Number(bandsA[0].rate) === 0
       && Number(bandsA[1].band_from) === 2_040_000 && Number(bandsA[1].band_to) === 18_840_000 && Number(bandsA[1].rate) === 30
       && Number(bandsA[2].band_from) === 18_840_000 && Number(bandsA[2].band_to) === 120_000_000 && Number(bandsA[2].rate) === 35
       && Number(bandsA[3].band_from) === 120_000_000 && bandsA[3].band_to === null && Number(bandsA[3].rate) === 40
-      && bandsA[0].effective_from === '2025-12-30')
+      && bandsA[0].effective_from.toISOString().slice(0, 10) === '2025-12-30')
       ok('business A seeded with 4 approved bands (0/30/35/40, effective 2025-12-30)');
     else fail('business A bands', JSON.stringify(bandsA));
 

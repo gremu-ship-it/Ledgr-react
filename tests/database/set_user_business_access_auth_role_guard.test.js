@@ -99,13 +99,7 @@ async function main() {
     GRANT ALL ON storage.objects TO anon, authenticated, service_role;
     GRANT ALL ON storage.buckets TO anon, authenticated, service_role;`);
 
-  const EXT = process.env.LEDGR_LEGACY_EXTENSION_DIR || path.resolve(
-  process.cwd(),
-  'node_modules',
-  '@embedded-postgres',
-  `${process.platform}-${process.arch}`,
-  'native/share/postgresql/extension',
-);
+  const EXT = path.resolve(process.cwd(), 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension');
   fs.writeFileSync(path.join(EXT, 'pg_cron.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
   fs.writeFileSync(path.join(EXT, 'pg_cron--1.0.sql'), `create schema if not exists cron;
 create sequence if not exists cron.jobid_seq;

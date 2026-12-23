@@ -20,17 +20,6 @@ import { isExpectedFailureLegacyDatabaseSource } from './expected-failure-contra
 const root = resolve(new URL('../../', import.meta.url).pathname);
 const legacyDirectory = join(root, 'tests/database');
 const migrationDirectory = join(root, 'supabase/migrations');
-const embeddedPostgresNativeDirectory = join(
-  root,
-  'node_modules',
-  '@embedded-postgres',
-  `${process.platform}-${process.arch}`,
-  'native',
-);
-const embeddedPostgresExtensionDirectory = join(
-  embeddedPostgresNativeDirectory,
-  'share/postgresql/extension',
-);
 
 // The embedded PostgreSQL package deliberately ships no Supabase-only
 // pg_cron/pg_net extensions. Every legacy replay needs these local API stubs
@@ -77,7 +66,7 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
 };
 
 export function hydrateLocalPlatformExtensionStubs(
-  extensionDirectory = embeddedPostgresExtensionDirectory,
+  extensionDirectory = join(root, 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension'),
 ) {
   mkdirSync(extensionDirectory, { recursive: true });
   for (const [name, contents] of Object.entries(localPlatformExtensionStubs)) {
@@ -132,7 +121,7 @@ export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) 
   const ports = new Set();
   while (ports.size < 3) ports.add(await port());
   const [selectedPort, secondaryPort, tertiaryPort] = [...ports];
-  const extensionDirectory = embeddedPostgresExtensionDirectory;
+  const extensionDirectory = join(root, 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension');
   const extensionNames = ['pg_cron.control', 'pg_cron--1.0.sql', 'pg_net.control', 'pg_net--1.0.sql'];
   const extensionSnapshot = extensionNames.map((name) => {
     const path = join(extensionDirectory, name);
@@ -149,7 +138,6 @@ export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) 
     LEDGR_LEGACY_PORT_THIRD: String(tertiaryPort),
     LEDGR_LEGACY_DATA_DIR: dataDirectory,
     LEDGR_MIGRATIONS_DIR: migrationDirectory,
-    LEDGR_LEGACY_EXTENSION_DIR: extensionDirectory,
     // Absolute path to the test-only platform shim. Historical CommonJS suites
     // are copied to a transient .cjs outside tests/database, so a relative
     // require would not resolve; an absolute path always does, from ESM too.
@@ -193,7 +181,7 @@ export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) 
   } finally {
     // A historical script may leave a child postgres process behind on error.
     // Its data directory is unique/owned; ask pg_ctl to stop it before cleanup.
-    const pgCtl = join(embeddedPostgresNativeDirectory, 'bin/pg_ctl');
+    const pgCtl = join(root, 'node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl');
     if (existsSync(join(dataDirectory, 'postmaster.pid')) && existsSync(pgCtl)) {
       spawnSync(pgCtl, ['-D', dataDirectory, '-m', 'immediate', 'stop'], { cwd: root, stdio: 'ignore', timeout: 15_000 });
     }

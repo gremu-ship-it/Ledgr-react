@@ -58,7 +58,6 @@ async function waitUntilBlockedBy(monitorClient, blockedPid, blockerPid, timeout
 async function openAuthedClient(uid) {
   const client = new Client({ host: '127.0.0.1', port: PORT, user: 'postgres', password: 'postgres', database: 'postgres' });
   await client.connect();
-  await client.query("SET TIME ZONE 'UTC'");
   const pid = (await client.query('select pg_backend_pid() as pid')).rows[0].pid;
   await client.query(`select set_config('request.jwt.claim.sub', $1, false)`, [uid]);
   await client.query(`select set_config('request.jwt.claim.role', 'authenticated', false)`);
@@ -74,7 +73,6 @@ async function main() {
   await PG.start();
   const c = new Client({ host: '127.0.0.1', port: PORT, user: 'postgres', password: 'postgres', database: 'postgres' });
   await c.connect();
-  await c.query("SET TIME ZONE 'UTC'");
 
   let pass = 0;
   let failN = 0;
@@ -107,13 +105,7 @@ async function main() {
     GRANT ALL ON storage.objects TO anon, authenticated, service_role;
     GRANT ALL ON storage.buckets TO anon, authenticated, service_role;`);
 
-  const EXT = process.env.LEDGR_LEGACY_EXTENSION_DIR || path.resolve(
-  process.cwd(),
-  'node_modules',
-  '@embedded-postgres',
-  `${process.platform}-${process.arch}`,
-  'native/share/postgresql/extension',
-);
+  const EXT = path.resolve(process.cwd(), 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension');
   fs.writeFileSync(path.join(EXT, 'pg_cron.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
   fs.writeFileSync(path.join(EXT, 'pg_cron--1.0.sql'), `create schema if not exists cron;
 create sequence if not exists cron.jobid_seq;
