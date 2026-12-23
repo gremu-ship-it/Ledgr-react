@@ -96,7 +96,7 @@ export function JournalsPage() {
   }
 
   return (
-    <div>
+    <div className="ledgr-accounting-page">
       <PageHeader
         title="Journals"
         description={<>Browse and search all journal entries for {currentBusiness?.business.name}</>}
