@@ -1380,3 +1380,61 @@ html.dark .ledgr-panel__header {
   border-color: var(--ledgr-border-subtle);
 }
 
+
+
+/* Core accounting workflow polish — presentation only. */
+#main-content .ledgr-accounting-page {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1.25rem;
+  color: var(--ledgr-text-primary, #283746);
+}
+#main-content .ledgr-workflow-tabs {
+  min-width: 0;
+}
+#main-content .ledgr-workflow-tabs > div {
+  display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border: 1px solid #DCE5EB;
+  border-radius: 0.75rem;
+  background: #F3F6F8;
+  padding: 0.25rem;
+}
+#main-content .ledgr-workflow-tabs > div > button {
+  min-height: 2.5rem;
+  border-radius: 0.5rem;
+  padding-inline: 0.875rem;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+#main-content .ledgr-workflow-tabs > div > button:focus-visible {
+  outline: 2px solid #609FC5;
+  outline-offset: 2px;
+}
+#main-content .ledgr-workflow-tabs > div > button[class*="bg-white"] {
+  color: #205575;
+  box-shadow: 0 1px 2px rgb(25 45 60 / 0.08);
+}
+#main-content .ledgr-accounting-page > :is(section, article) {
+  min-width: 0;
+}
+html.dark #main-content .ledgr-workflow-tabs > div {
+  border-color: #344658;
+  background: #172435;
+}
+html.dark #main-content .ledgr-workflow-tabs > div > button[class*="bg-white"] {
+  color: #D8EBF8;
+  background: #26394B;
+}
+@media (max-width: 640px) {
+  #main-content .ledgr-workflow-tabs > div {
+    width: 100%;
+  }
+  #main-content .ledgr-workflow-tabs > div > button {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding-inline: 0.625rem;
+  }
+}
