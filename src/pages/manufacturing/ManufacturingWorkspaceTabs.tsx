@@ -7,7 +7,7 @@ const tabs = [
   { to: '/manufacturing/production', key: 'production', icon: Factory },
   { to: '/manufacturing/quality', key: 'quality', icon: ShieldCheck },
   { to: '/manufacturing/work-centres', key: 'machines', icon: Wrench },
-  { to: '/warehouse', key: 'inventory', icon: Boxes },
+  { to: '/manufacturing/inventory', key: 'inventory', icon: Boxes },
 ] as const;
 
 export function ManufacturingWorkspaceTabs() {
