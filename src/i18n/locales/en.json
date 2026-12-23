@@ -3958,6 +3958,33 @@
   },
   "manufacturing": {
     "title": "Manufacturing",
+    "workspaceTabs": {
+      "label": "Manufacturing workspace sections",
+      "overview": "Overview",
+      "production": "Production",
+      "quality": "Quality",
+      "machines": "Machines",
+      "inventory": "Inventory"
+    },
+    "qualityWorkspace": {
+      "title": "Quality performance",
+      "description": "Monitor production yield, scrap and product-level quality signals for the selected reporting period.",
+      "periodLabel": "{{from}} to {{to}}",
+      "averageYield": "Average production yield",
+      "yieldDescription": "Good output as a share of total reported production.",
+      "scrapRate": "Scrap rate",
+      "scrapDescription": "Reported scrapped units in the period.",
+      "productsBelowTarget": "Products below yield target",
+      "targetDescription": "Products with reported yield below the current 85% review threshold.",
+      "productYield": "Product yield review",
+      "productYieldDescription": "Compare reported yield and output by product to identify where production needs attention.",
+      "review": "Review",
+      "onTrack": "On track",
+      "noProductData": "No product-level yield data is available for this period.",
+      "loadError": "Quality performance data could not be loaded. Please try again.",
+      "scopeTitle": "Current scope:",
+      "scopeNote": "This workspace reports production yield and scrap indicators from recorded manufacturing activity. It is not yet a formal quality-management system: inspection plans, defect classifications, quarantine, CAPA and batch-release controls are not available here."
+    },
     "mrp": {
       "title": "MRP Workbench",
       "description": "Time-phase demand, net available supply, and review make-or-buy suggestions.",
