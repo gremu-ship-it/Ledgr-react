@@ -50,9 +50,11 @@
 2. Keep estimated WIP/material values explicitly marked as estimates until actual production-cost accounting is implemented and reconciled.
 3. Display the reporting period and data freshness where available. Do not imply live telemetry or a connected external ERP when no such integration exists.
 4. Replace hardcoded review thresholds (currently aged WIP over 14 days, yield below 85%, and positive cost variance) with validated company-level settings in a later configuration phase.
-5. Use a consistent empty, unavailable, loading and error state. A failed financial query must never be presented as zero profit.
-6. Do not add finance cards to operator experiences until both the UI and underlying query/RLS permission checks establish finance access.
-7. Preserve the current business-scoped reporting RPCs and inventory/journal atomicity. No direct ledger writes from dashboard code.
+5. Do not add generic business-wide revenue, gross-profit, operating-expense or net-profit KPI cards to the manufacturing dashboard. Keep the manufacturing workspace focused on production economics (material consumption, WIP exposure, planned-versus-actual material cost and product/work-order cost per unit). Provide a restrained link to the company Profit & Loss report; do not imply business-wide results are manufacturing-segment results.
+6. The manufacturing dashboard should use the shared Ledgr light blue-grey workspace styling. Do not reproduce the separate dark-card financial dashboard shown in the source brief.
+7. Use a consistent empty, unavailable, loading and error state. A failed manufacturing-cost query must never be presented as zero cost.
+8. Do not add finance cards to operator experiences until both the UI and underlying query/RLS permission checks establish finance access.
+9. Preserve the current business-scoped reporting RPCs and inventory/journal atomicity. No direct ledger writes from dashboard code.
 
 ## 5. Delivery sequence and gates
 
@@ -112,6 +114,6 @@
 ## 7. Immediate implementation status
 
 - The existing manufacturing dashboard was expanded to include production position, WIP/material estimates, exceptions for review, throughput/yield reporting and posted business-wide financial context.
-- The dashboard regression test initially failed because the same formatted currency amount appeared in both a KPI card and its breakdown. The test was corrected to assert all matching occurrences rather than assuming uniqueness.
+- The dashboard regression tests now verify that generic company-wide P&L cards are absent and that the full Profit & Loss report remains accessible.
 - CI must be re-run on the updated branch before the work can be described as green.
 - This document is a scoped product/architecture alignment; it does not claim the missing phases above have been implemented.
