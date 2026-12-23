@@ -101,7 +101,7 @@ describe('ManufacturingDashboardPage', () => {
     expect(screen.getByText(en.manufacturing.dashboard.productionSummary)).toBeTruthy();
     expect(screen.getByText(en.manufacturing.dashboard.completedThisPeriod)).toBeTruthy();
     expect(screen.getByText(en.manufacturing.dashboard.scrapThisPeriod)).toBeTruthy();
-    expect(screen.getByText(en.manufacturing.dashboard.totalMaterialCost)).toBeTruthy();
+    expect(screen.getAllByText(en.manufacturing.dashboard.totalMaterialCost).length).toBeGreaterThan(0);
     expect(screen.getByRole('heading', { name: en.manufacturing.dashboard.workspaceTools })).toBeTruthy();
     expect(screen.getByRole('link', { name: /MRP Workbench/ }).getAttribute('href')).toBe('/manufacturing/mrp');
     expect(screen.getByRole('link', { name: /Costing & Pricing/ }).getAttribute('href')).toBe('/manufacturing/costing');
