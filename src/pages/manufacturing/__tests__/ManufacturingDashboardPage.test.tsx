@@ -6,10 +6,16 @@ import { MemoryRouter } from 'react-router';
 import en from '@/i18n/locales/en.json';
 import { useAppStore } from '@/store/useAppStore';
 
-const mocks = vi.hoisted(() => ({ getDashboard: vi.fn(), pushError: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getDashboard: vi.fn(), getProfitOrLoss: vi.fn(), pushError: vi.fn() }));
 vi.mock('@/dal/repositories/ManufacturingDashboardRepository', () => ({
   getManufacturingDashboard: mocks.getDashboard,
 }));
+vi.mock('@/dal/repositories/FinancialStatementRepository', () => ({
+  FinancialStatementRepository: class {
+    getProfitOrLoss = mocks.getProfitOrLoss;
+  },
+}));
+vi.mock('@/lib/supabase', () => ({ supabase: {} }));
 vi.mock('@/lib/notifications', () => ({ pushError: mocks.pushError }));
 vi.mock('react-i18next', async () => {
   const translations = (await import('@/i18n/locales/en.json')).default as unknown as Record<string, unknown>;
@@ -71,6 +77,19 @@ function renderPage() {
 beforeEach(() => {
   vi.clearAllMocks();
   useAppStore.setState({ currentBusiness: business as never });
+  mocks.getProfitOrLoss.mockResolvedValue({
+    totalRevenue: 100000,
+    totalCostOfSales: 60000,
+    grossProfit: 40000,
+    totalOtherIncome: 1000,
+    totalOperatingExpenses: 12000,
+    totalDepreciationAmortisation: 3000,
+    operatingProfit: 26000,
+    totalFinanceCosts: 2000,
+    profitBeforeTax: 24000,
+    totalTaxExpense: 4000,
+    netProfit: 20000,
+  });
   mocks.getDashboard.mockResolvedValue({
     metrics,
     previousMetrics: { ...metrics, total_output_this_period: 40 },
@@ -107,6 +126,11 @@ describe('ManufacturingDashboardPage', () => {
     expect(screen.getByRole('link', { name: /MRP Workbench/ }).getAttribute('href')).toBe('/manufacturing/mrp');
     expect(screen.getByRole('link', { name: en.manufacturing.dashboard.createWorkOrderAction }).getAttribute('href')).toBe('/manufacturing/production/new');
     expect(screen.getByText(en.manufacturing.dashboard.goodOutputThisPeriod)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: en.manufacturing.dashboard.financialPerformance })).toBeTruthy();
+    expect(screen.getByText('MWK 100,000.00')).toBeTruthy();
+    expect(screen.getByText('MWK 40,000.00')).toBeTruthy();
+    expect(screen.getByText('MWK 20,000.00')).toBeTruthy();
+    expect(screen.getByText(en.manufacturing.dashboard.financialScopeNote)).toBeTruthy();
   });
 
   it('surfaces aged WIP, material cost overruns and low-yield products for review', async () => {
