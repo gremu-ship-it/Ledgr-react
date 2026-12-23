@@ -142,7 +142,7 @@ export function PayRunDetailPage() {
   };
 
   if (payRunQuery.isPending) {
-    return <main className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6"><TableSkeleton rows={6} /></main>;
+    return <main className="ledgr-specialised-workspace payroll-workspace mx-auto max-w-7xl space-y-5 p-4 sm:p-6"><TableSkeleton rows={6} /></main>;
   }
   if (payRunQuery.isError || !run) {
     return (
