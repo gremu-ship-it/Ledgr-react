@@ -20,8 +20,11 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, Factory, Plus, RefreshCw } fr
 import { useAppStore } from '@/store/useAppStore';
 import { getManufacturingDashboard, type DashboardRange } from '@/dal/repositories/ManufacturingDashboardRepository';
 import { pushError } from '@/lib/notifications';
+import { FinancialStatementRepository } from '@/dal/repositories/FinancialStatementRepository';
+import { supabase } from '@/lib/supabase';
 
 const tPrefix = 'manufacturing.dashboard';
+const financialStatementRepository = new FinancialStatementRepository(supabase);
 type Period = 'thisWeek' | 'thisMonth' | 'thisQuarter' | 'thisYear' | 'custom';
 
 function dateKey(date: Date): string {
@@ -165,6 +168,23 @@ function ManufacturingDashboardPageContent() {
     refetchOnWindowFocus: false,
   });
 
+  // Use the posted general ledger P&L as the financial source of truth.
+  // This is deliberately labelled business-wide: the current ledger does not
+  // allocate revenue and overheads to the manufacturing segment.
+  const financialQuery = useQuery({
+    queryKey: ['manufacturing', 'dashboard-financial-performance', businessId, range],
+    queryFn: () => financialStatementRepository.getProfitOrLoss(
+      businessId,
+      range.startDate,
+      range.endDate,
+      range.previousStartDate,
+      range.previousEndDate,
+    ),
+    enabled: Boolean(businessId),
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
   useEffect(() => {
     if (query.error) {
       pushError(t(`${tPrefix}.errorTitle`), t(`${tPrefix}.errorMessage`), { businessId });
@@ -255,6 +275,49 @@ function ManufacturingDashboardPageContent() {
           <CompactMetric title={t(`${tPrefix}.estimatedMaterialCostInWip`)} value={formatCurrency(metrics?.wip_value, currency)} detail={t(`${tPrefix}.wipValueDetail`)} />
         </div>
         <p className="text-xs leading-5 text-slate-500">{t(`${tPrefix}.costBasisNote`)}</p>
+      </section>
+
+      <section aria-labelledby="manufacturing-financial-heading" className="space-y-3" data-testid="manufacturing-financial-performance">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 id="manufacturing-financial-heading" className="text-base font-semibold text-slate-900 dark:text-slate-100">{t(`${tPrefix}.financialPerformance`)}</h2>
+            <p className="mt-1 text-xs leading-5 text-slate-500">{t(`${tPrefix}.financialPerformanceSubtitle`)}</p>
+          </div>
+          <Link to="/reports/profit-loss" className="text-xs font-semibold text-blue-700 hover:underline">{t(`${tPrefix}.openProfitAndLoss`)}</Link>
+        </div>
+        {financialQuery.isLoading ? (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label={t(`${tPrefix}.financialLoading`)}>
+            {[0, 1, 2, 3].map((item) => <div key={item} className="h-28 animate-pulse rounded-xl border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800" />)}
+          </div>
+        ) : financialQuery.isError || !financialQuery.data ? (
+          <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{t(`${tPrefix}.financialUnavailable`)}</div>
+        ) : (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <FinancialMetric title={t(`${tPrefix}.revenue`)} value={formatCurrency(financialQuery.data.totalRevenue, currency)} detail={t(`${tPrefix}.postedLedgerResult`)} />
+              <FinancialMetric title={t(`${tPrefix}.grossProfit`)} value={formatCurrency(financialQuery.data.grossProfit, currency)} detail={t(`${tPrefix}.grossMargin`, { margin: financialQuery.data.totalRevenue > 0 ? formatQuantity((financialQuery.data.grossProfit / financialQuery.data.totalRevenue) * 100) : '0' })} positive={financialQuery.data.grossProfit >= 0} />
+              <FinancialMetric title={t(`${tPrefix}.operatingExpenses`)} value={formatCurrency(financialQuery.data.totalOperatingExpenses + financialQuery.data.totalDepreciationAmortisation, currency)} detail={t(`${tPrefix}.operatingExpensesDetail`)} />
+              <FinancialMetric title={t(`${tPrefix}.netProfit`)} value={formatCurrency(financialQuery.data.netProfit, currency)} detail={t(`${tPrefix}.netMargin`, { margin: financialQuery.data.totalRevenue > 0 ? formatQuantity((financialQuery.data.netProfit / financialQuery.data.totalRevenue) * 100) : '0' })} positive={financialQuery.data.netProfit >= 0} emphasis />
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">{t(`${tPrefix}.profitabilityBreakdown`)}</h3>
+                <span className="text-xs text-slate-500">{formatDate(range.startDate)} – {formatDate(range.endDate)}</span>
+              </div>
+              <div className="grid gap-x-8 gap-y-2 sm:grid-cols-2">
+                <FinancialLine label={t(`${tPrefix}.revenue`)} value={financialQuery.data.totalRevenue} currency={currency} />
+                <FinancialLine label={t(`${tPrefix}.costOfSales`)} value={-financialQuery.data.totalCostOfSales} currency={currency} />
+                <FinancialLine label={t(`${tPrefix}.grossProfit`)} value={financialQuery.data.grossProfit} currency={currency} strong />
+                <FinancialLine label={t(`${tPrefix}.otherIncome`)} value={financialQuery.data.totalOtherIncome} currency={currency} />
+                <FinancialLine label={t(`${tPrefix}.operatingExpenses`)} value={-financialQuery.data.totalOperatingExpenses - financialQuery.data.totalDepreciationAmortisation} currency={currency} />
+                <FinancialLine label={t(`${tPrefix}.financeCosts`)} value={-financialQuery.data.totalFinanceCosts} currency={currency} />
+                <FinancialLine label={t(`${tPrefix}.taxExpense`)} value={-financialQuery.data.totalTaxExpense} currency={currency} />
+                <FinancialLine label={t(`${tPrefix}.netProfit`)} value={financialQuery.data.netProfit} currency={currency} strong />
+              </div>
+            </div>
+            <p className="text-xs leading-5 text-slate-500">{t(`${tPrefix}.financialScopeNote`)}</p>
+          </>
+        )}
       </section>
 
       <section aria-labelledby="manufacturing-review-heading" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
@@ -375,6 +438,20 @@ function ManufacturingDashboardPageContent() {
 
 function CompactMetric({ title, value, detail }: { title: string; value: string; detail: string }) {
   return <article className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"><p className="text-xs font-medium text-slate-500">{title}</p><p className="mt-1 break-words text-lg font-semibold tabular-nums text-slate-900 dark:text-slate-100">{value}</p><p className="mt-1 text-xs leading-5 text-slate-500">{detail}</p></article>;
+}
+
+function FinancialMetric({ title, value, detail, positive, emphasis }: { title: string; value: string; detail: string; positive?: boolean; emphasis?: boolean }) {
+  return <article className={`min-h-28 rounded-xl border p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900 ${emphasis ? 'border-blue-200 bg-blue-50/60 dark:bg-slate-900' : 'border-slate-200 bg-white'}`}>
+    <p className="text-xs font-medium text-slate-500">{title}</p>
+    <p className={`mt-2 break-words text-[clamp(1rem,1.5vw,1.35rem)] font-semibold leading-tight tabular-nums ${positive === undefined ? 'text-slate-900 dark:text-slate-100' : positive ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>{value}</p>
+    <p className="mt-2 text-xs leading-5 text-slate-500">{detail}</p>
+  </article>;
+}
+
+function FinancialLine({ label, value, currency, strong }: { label: string; value: number; currency: string; strong?: boolean }) {
+  return <div className={`flex items-center justify-between gap-3 border-b border-slate-100 py-2 text-sm last:border-0 dark:border-slate-800 ${strong ? 'font-semibold text-slate-900 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'}`}>
+    <span>{label}</span><span className="whitespace-nowrap text-right tabular-nums">{formatCurrency(value, currency)}</span>
+  </div>;
 }
 
 function ReviewCard({ label, count, href, detail }: { label: string; count: number; href: string; detail: string }) {
