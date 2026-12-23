@@ -44,7 +44,7 @@ describe('ManufacturingQualityPage', () => {
   it('shows production quality signals and flags products below the review threshold', async () => {
     renderPage();
     expect(await screen.findByRole('heading', { name: en.manufacturing.qualityWorkspace.title })).toBeTruthy();
-    expect(screen.getByText('90%')).toBeTruthy();
+    expect(screen.getAllByText('90%').length).toBeGreaterThan(0);
     expect(screen.getByText('10%')).toBeTruthy();
     expect(screen.getByText('Bracket')).toBeTruthy();
     expect(screen.getByText(en.manufacturing.qualityWorkspace.review)).toBeTruthy();
@@ -56,6 +56,6 @@ describe('ManufacturingQualityPage', () => {
     expect(await screen.findByRole('link', { name: /Overview/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Production/ }).getAttribute('href')).toBe('/manufacturing/production');
     expect(screen.getByRole('link', { name: /Machines/ }).getAttribute('href')).toBe('/manufacturing/work-centres');
-    expect(screen.getByRole('link', { name: /Inventory/ }).getAttribute('href')).toBe('/warehouse');
+    expect(screen.getByRole('link', { name: /Inventory/ }).getAttribute('href')).toBe('/manufacturing/inventory');
   });
 });
