@@ -92,8 +92,7 @@ export function RecentTransactions({ entries, isLoading, isError }: RecentTransa
         key={col}
         scope="col"
         aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
-        className="cursor-pointer select-none px-4 py-3 text-start text-xs font-bold uppercase tracking-wide text-gray-600 hover:text-brand-700"
-        onClick={() => handleSort(col)}
+        className="select-none px-4 py-3 text-start text-xs font-bold uppercase tracking-wide text-gray-600 hover:text-brand-700"
       >
         <button
           type="button"
@@ -126,6 +125,7 @@ export function RecentTransactions({ entries, isLoading, isError }: RecentTransa
 
       <div className="overflow-x-auto">
         <table className="w-full min-w-[480px] border-collapse text-sm">
+          <caption className="sr-only">{t('dashboard.recentTransactions')}</caption>
           <thead>
             <tr className="border-b border-gray-100">
               {renderSortTh('entry_date', t('dashboard.date'))}
