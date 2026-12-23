@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useTranslation } from 'react-i18next';
 import { AiChatView } from './AiChatView';
 
@@ -10,14 +10,7 @@ export interface LedgrAiChatDrawerProps {
 /** Global slide-over conversational assistant launched from AppLayout. */
 export function LedgrAiChatDrawer({ isOpen, onClose }: LedgrAiChatDrawerProps) {
   const { t } = useTranslation();
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  const dialogRef = useDialogFocus(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -30,6 +23,7 @@ export function LedgrAiChatDrawer({ isOpen, onClose }: LedgrAiChatDrawerProps) {
         className="absolute inset-0 h-full w-full bg-slate-950/40"
       />
       <aside
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl"
