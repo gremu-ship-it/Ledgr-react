@@ -93,6 +93,24 @@ for (const [fn, { file, body }] of effectiveFunctions(join(root, 'supabase/migra
   }
 }
 
+test('shape branches remain aligned when comments precede the branch', () => {
+  const body = `
+    -- A leading comment must not shift the write-site offsets.
+    IF coalesce(v_source_id_type, 'text') = 'uuid' THEN
+      INSERT INTO stock_movements (source_id) VALUES (v_line.expense_id);
+    ELSE
+      INSERT INTO stock_movements (source_id) VALUES (v_line.expense_id::text);
+    END IF;
+  `;
+  const { sites } = writeSites(body);
+  const uuidSite = sites.find((site) => site.expression.trim() === 'v_line.expense_id');
+  const textSite = sites.find((site) => site.expression.trim() === 'v_line.expense_id::text');
+  assert.ok(uuidSite, 'UUID branch write was not found');
+  assert.ok(textSite, 'TEXT branch write was not found');
+  assert.equal(shapeBranchAt(body, uuidSite.offset), 'uuid');
+  assert.equal(shapeBranchAt(body, textSite.offset), 'text');
+});
+
 test('no effective function writes text into a column that is uuid on production', () => {
   assert.deepEqual(hits, [],
     `these effective definitions write a text value into a typed column; on production the column is ${
