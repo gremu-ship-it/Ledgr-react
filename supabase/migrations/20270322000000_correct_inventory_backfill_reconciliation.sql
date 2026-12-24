@@ -41,6 +41,7 @@ declare
   v_touched_keys text[];
   v_line record;
   v_inserted_id uuid;
+  v_source_id_type text;
 begin
   -- Defence in depth. EXECUTE is granted only to service_role below.
   if auth.role() is distinct from 'service_role' then
@@ -51,6 +52,17 @@ begin
       raise exception 'Not authorized to backfill this business.' using errcode = '42501';
     end if;
   end if;
+
+  -- stock_movements.source_id is TEXT in the repository migration shape and
+  -- UUID in production. Keep both write paths explicit: a cast to text is not
+  -- assignment-compatible with the production UUID column.
+  select format_type(a.atttypid, a.atttypmod)
+    into v_source_id_type
+    from pg_attribute a
+   where a.attrelid = 'public.stock_movements'::regclass
+     and a.attname = 'source_id'
+     and a.attnum > 0
+     and not a.attisdropped;
 
   for v_business_id in
     select b.id
@@ -176,20 +188,37 @@ begin
       end if;
 
       begin
-        insert into public.stock_movements (
-          business_id, location_id, product_id, movement_date,
-          movement_type, quantity, unit_cost, total_cost,
-          source_type, source_id, reference, notes
-        )
-        values (
-          v_business_id, v_location_id, v_line.product_id, v_line.expense_date,
-          'purchase', v_line.quantity, v_line.unit_cost,
-          v_line.quantity * v_line.unit_cost,
-          'expense', v_line.expense_id::text,
-          'EXPENSE-BACKFILL',
-          'Backfilled from an eligible recorded expense line; canonical stock trigger applies the balance delta.'
-        )
-        returning id into v_inserted_id;
+        if coalesce(v_source_id_type, 'text') = 'uuid' then
+          insert into public.stock_movements (
+            business_id, location_id, product_id, movement_date,
+            movement_type, quantity, unit_cost, total_cost,
+            source_type, source_id, reference, notes
+          )
+          values (
+            v_business_id, v_location_id, v_line.product_id, v_line.expense_date,
+            'purchase', v_line.quantity, v_line.unit_cost,
+            v_line.quantity * v_line.unit_cost,
+            'expense', v_line.expense_id,
+            'EXPENSE-BACKFILL',
+            'Backfilled from an eligible recorded expense line; canonical stock trigger applies the balance delta.'
+          )
+          returning id into v_inserted_id;
+        else
+          insert into public.stock_movements (
+            business_id, location_id, product_id, movement_date,
+            movement_type, quantity, unit_cost, total_cost,
+            source_type, source_id, reference, notes
+          )
+          values (
+            v_business_id, v_location_id, v_line.product_id, v_line.expense_date,
+            'purchase', v_line.quantity, v_line.unit_cost,
+            v_line.quantity * v_line.unit_cost,
+            'expense', v_line.expense_id::text,
+            'EXPENSE-BACKFILL',
+            'Backfilled from an eligible recorded expense line; canonical stock trigger applies the balance delta.'
+          )
+          returning id into v_inserted_id;
+        end if;
 
         -- The stock-movement integrity trigger returns NULL (not an error)
         -- when another writer has already inserted this source movement.
@@ -326,20 +355,37 @@ begin
       end if;
 
       begin
-        insert into public.stock_movements (
-          business_id, location_id, product_id, movement_date,
-          movement_type, quantity, unit_cost, total_cost,
-          source_type, source_id, reference, notes
-        )
-        values (
-          v_business_id, v_location_id, v_line.product_id, v_line.issue_date,
-          'sale', -v_line.quantity, v_unit_cost,
-          v_line.quantity * v_unit_cost,
-          'invoice', v_line.invoice_id::text,
-          v_line.invoice_number,
-          'Backfilled only against recorded on-hand stock and positive inbound cost evidence at this location. This does not independently prove historical physical availability.'
-        )
-        returning id into v_inserted_id;
+        if coalesce(v_source_id_type, 'text') = 'uuid' then
+          insert into public.stock_movements (
+            business_id, location_id, product_id, movement_date,
+            movement_type, quantity, unit_cost, total_cost,
+            source_type, source_id, reference, notes
+          )
+          values (
+            v_business_id, v_location_id, v_line.product_id, v_line.issue_date,
+            'sale', -v_line.quantity, v_unit_cost,
+            v_line.quantity * v_unit_cost,
+            'invoice', v_line.invoice_id,
+            v_line.invoice_number,
+            'Backfilled only against recorded on-hand stock and positive inbound cost evidence at this location. This does not independently prove historical physical availability.'
+          )
+          returning id into v_inserted_id;
+        else
+          insert into public.stock_movements (
+            business_id, location_id, product_id, movement_date,
+            movement_type, quantity, unit_cost, total_cost,
+            source_type, source_id, reference, notes
+          )
+          values (
+            v_business_id, v_location_id, v_line.product_id, v_line.issue_date,
+            'sale', -v_line.quantity, v_unit_cost,
+            v_line.quantity * v_unit_cost,
+            'invoice', v_line.invoice_id::text,
+            v_line.invoice_number,
+            'Backfilled only against recorded on-hand stock and positive inbound cost evidence at this location. This does not independently prove historical physical availability.'
+          )
+          returning id into v_inserted_id;
+        end if;
 
         if found then
           v_sales := v_sales + 1;
