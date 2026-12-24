@@ -585,6 +585,7 @@ export function WarehousePage() {
       repos.inventory.findAllWithDetails(
         businessId!,
         locationFilter !== 'all' ? locationFilter : undefined,
+        false,
       ),
     enabled: Boolean(businessId),
   });

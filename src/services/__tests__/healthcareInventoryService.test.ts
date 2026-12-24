@@ -8,6 +8,9 @@ const mockState = vi.hoisted(() => ({
   movements: [] as Array<Record<string, unknown>>,
   batchUpdateResult: null as Record<string, unknown> | null,
   batchLookupResult: null as Record<string, unknown> | null,
+  adjustmentRpcResult: null as Record<string, unknown> | null,
+  adjustmentRpcError: null as unknown,
+  adjustBatchRpc: vi.fn(),
   recordInventoryJournalMovement: vi.fn(),
   createLocation: vi.fn(),
 }));
@@ -53,6 +56,10 @@ vi.mock('@/lib/repositories', () => ({
 
 vi.mock('@/lib/supabase', () => ({
   supabase: {
+    rpc: (name: string, args: Record<string, unknown>) => {
+      mockState.adjustBatchRpc(name, args);
+      return Promise.resolve({ data: mockState.adjustmentRpcResult, error: mockState.adjustmentRpcError });
+    },
     from: vi.fn((table: string) => {
       if (table === 'stock_movements') {
         return {
@@ -94,6 +101,7 @@ import {
   adjustMedicationBatchStock,
   ensureDefaultClinicLocation,
   getHealthcareInventorySnapshot,
+  isHealthcareSupplyMovementItem,
   recordHealthcareSupplyMovement,
 } from '../healthcareInventoryService';
 
@@ -106,6 +114,9 @@ describe('healthcareInventoryService', () => {
     mockState.movements = [];
     mockState.batchLookupResult = null;
     mockState.batchUpdateResult = null;
+    mockState.adjustmentRpcResult = null;
+    mockState.adjustmentRpcError = null;
+    mockState.adjustBatchRpc.mockReset();
     mockState.recordInventoryJournalMovement.mockReset().mockResolvedValue({
       idempotent: false,
       movement_ids: ['mov-1'],
@@ -117,6 +128,14 @@ describe('healthcareInventoryService', () => {
       name: 'Main Clinic Store',
       is_default: true,
     });
+  });
+
+  it('keeps lot-tracked drugs out of generic supply movement choices', () => {
+    expect(isHealthcareSupplyMovementItem({ kind: 'supply', is_active: true, track_inventory: true })).toBe(true);
+    expect(isHealthcareSupplyMovementItem({ kind: 'product', is_active: true, track_inventory: true })).toBe(true);
+    expect(isHealthcareSupplyMovementItem({ kind: 'drug', is_active: true, track_inventory: true })).toBe(false);
+    expect(isHealthcareSupplyMovementItem({ kind: 'service', is_active: true, track_inventory: false })).toBe(false);
+    expect(isHealthcareSupplyMovementItem({ kind: 'supply', is_active: false, track_inventory: true })).toBe(false);
   });
 
   it('unifies drug FEFO batches and supply inventory balances in one snapshot', async () => {
@@ -287,21 +306,13 @@ describe('healthcareInventoryService', () => {
     ).rejects.toThrow(/reference or reason/i);
   });
 
-  it('adjusts medication batches and syncs linked product stock movements', async () => {
-    mockState.locations = [{ id: 'loc-default', name: 'Main Clinic Store', is_default: true }];
-    mockState.batchLookupResult = {
-      id: 'b-1',
-      business_id: 'biz-1',
-      product_id: 'drug-1',
-      medication_name: 'Amoxicillin 500mg',
-      batch_number: 'AMX-26',
-      quantity_on_hand: 100,
-      unit_cost: 200,
-      notes: null,
-    };
-    mockState.batchUpdateResult = {
-      ...mockState.batchLookupResult,
-      quantity_on_hand: 90,
+  it('adjusts medication batch and linked stock movement through one atomic RPC', async () => {
+    mockState.adjustmentRpcResult = {
+      batch: {
+        id: 'b-1', business_id: 'biz-1', product_id: 'drug-1',
+        medication_name: 'Amoxicillin 500mg', batch_number: 'AMX-26', quantity_on_hand: 90,
+      },
+      movement_ids: ['mov-1'], journal_entry_id: 'je-1', idempotent: false,
     };
 
     const updated = await adjustMedicationBatchStock({
@@ -310,19 +321,21 @@ describe('healthcareInventoryService', () => {
       deltaQuantity: -10,
       reason: 'Issued to Maternity Ward',
       movementDate: '2026-12-02',
+      clientKey: '55555555-5555-4555-8555-555555555555',
     });
 
     expect(updated.quantity_on_hand).toBe(90);
-    expect(mockState.recordInventoryJournalMovement).toHaveBeenCalledWith(
-      expect.objectContaining({
-        businessId: 'biz-1',
-        kind: 'adjustment',
-        movementType: 'adjustment_out',
-        reference: 'BATCH-AMX-26',
-        notes: 'Issued to Maternity Ward',
-      }),
-    );
+    expect(mockState.adjustBatchRpc).toHaveBeenCalledWith('adjust_medication_batch_stock', {
+      p_business_id: 'biz-1',
+      p_batch_id: 'b-1',
+      p_delta_quantity: -10,
+      p_reason: 'Issued to Maternity Ward',
+      p_movement_date: '2026-12-02',
+      p_client_key: '55555555-5555-4555-8555-555555555555',
+    });
+    expect(mockState.recordInventoryJournalMovement).not.toHaveBeenCalled();
 
+    mockState.adjustmentRpcError = new Error('Cannot reduce batch below zero');
     await expect(
       adjustMedicationBatchStock({
         businessId: 'biz-1',

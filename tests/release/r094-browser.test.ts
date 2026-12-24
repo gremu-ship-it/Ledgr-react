@@ -21,8 +21,8 @@
  * Additive: all ids use the R094.BROWSER.* namespace; R13 gate semantics
  * (evidenceExit) are unchanged by this suite.
  */
-import { beforeAll, afterAll } from 'vitest';
-import { execFileSync, execSync } from 'node:child_process';
+import { beforeAll, afterAll, expect } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -148,19 +148,25 @@ beforeAll(async () => {
     if (!(await sw).includes(host)) needsBuild = true;
   }
   if (needsBuild) {
-    execSync('npm run build', {
-      cwd: ROOT, stdio: 'inherit', timeout: 360_000,
-      env: {
-        ...process.env,
-        // Deterministic: the release harness stub-env is r13.invalid; the SW
-        // runtime cache pattern MUST key to this origin for R09.4 evidence.
-        VITE_SUPABASE_URL: EXPECTED_HOST,
-        VITE_SUPABASE_ANON_KEY: 'r094-anon',
-      },
+    const buildEnv = {
+      ...process.env,
+      // Deterministic: the release harness stub-env is r13.invalid; the SW
+      // runtime cache pattern MUST key to this origin for R09.4 evidence.
+      VITE_SUPABASE_URL: EXPECTED_HOST,
+      VITE_SUPABASE_ANON_KEY: 'r094-anon',
+    };
+    execFileSync(process.execPath, [join(ROOT, 'scripts', 'check-env.mjs')], {
+      cwd: ROOT, stdio: 'inherit', timeout: 120_000, env: buildEnv,
+    });
+    // This suite validates a real Vite PWA artifact. TypeScript typechecking
+    // belongs to CI's dedicated typecheck step; invoking the composite npm
+    // build here duplicates it and can exhaust the isolated runner's heap.
+    execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], {
+      cwd: ROOT, stdio: 'inherit', timeout: 360_000, env: buildEnv,
     });
   }
   stub = await createStubServer({ distDir: DIST, pagesDir: PAGES_OUT, tlsCertDir: join(ROOT, '.cache', 'r094', 'tls') } as any);
-  browser = await launchBrowser({ pacUrl: stub.pacUrl as any });
+  browser = await launchBrowser({ proxyUrl: stub.proxyUrl as any });
 }, 420_000);
 
 afterAll(async () => {
@@ -175,9 +181,38 @@ test(meta('R094.BROWSER.ENVIRONMENT', 'Real-browser gate declaration: genuine he
   );
 });
 
+test({
+  ...meta('R094.BROWSER.EGRESS-LOCAL-ONLY',
+    'Chromium routes the synthetic harness HTTPS origin through the loopback CONNECT proxy and refuses unrelated HTTPS and HTTP hosts; the proxy audit proves the request was blocked locally, with no DNS lookup or remote service.'),
+  source: 'tests/browser/browser-runtime.mjs, tests/browser/stub-server.mjs',
+  remediation: 'R13',
+  layer: 'real Chromium process; loopback-only proxy audit; .invalid canary hosts; no external DNS/service dependency',
+}, async () => {
+  const ctx = await browser.newContext({ serviceWorkers: 'allow' });
+  const page = await newHarnessPage(ctx);
+  await stub.control({ action: 'resetProxyAudit' });
+  const outcome = await ev(page, async () => {
+    const allowed = await fetch('https://r094.invalid/rest/v1/products?select=id&r13proxy=allow');
+    let deniedHttps = false;
+    let deniedHttp = false;
+    try { deniedHttps = !(await fetch('https://r13-egress-canary.invalid/r13-probe')).ok; } catch { deniedHttps = true; }
+    try { deniedHttp = (await fetch('http://r13-egress-canary.invalid/r13-probe')).status === 403; } catch { deniedHttp = true; }
+    return { allowedStatus: allowed.status, deniedHttps, deniedHttp };
+  });
+  const decisions = (await stub.control({ action: 'proxyAudit' })).decisions as Array<{
+    kind: string; host: string; port: number; allowed: boolean;
+  }>;
+  await ctx.close();
+
+  expect(outcome).toEqual({ allowedStatus: 200, deniedHttps: true, deniedHttp: true });
+  expect(decisions).toContainEqual({ kind: 'connect', host: 'r094.invalid', port: 443, allowed: true });
+  expect(decisions).toContainEqual({ kind: 'connect', host: 'r13-egress-canary.invalid', port: 443, allowed: false });
+  expect(decisions).toContainEqual({ kind: 'http', host: 'r13-egress-canary.invalid', port: 80, allowed: false });
+});
+
 test(meta('R094.BROWSER.SW-LIFECYCLE', 'The real built service worker reaches state=activated and controls the page after reload; a workbox precache with entries exists; the app shell is served on the controlled second load'), async () => {
   // No interception: app-side traffic to the harness host really traverses
-  // PAC→CONNECT→TLS into the local terminator (environmental seam, labelled).
+  // the loopback proxy→CONNECT→TLS into the local terminator (labelled seam).
   const ctx = await browser.newContext({ serviceWorkers: 'allow' });
   const page = await ctx.newPage();
   await page.goto(stub.origin + '/', { waitUntil: 'load' });
@@ -202,7 +237,7 @@ test(meta('R094.BROWSER.SW-LIFECYCLE', 'The real built service worker reaches st
 test(meta('R094.BROWSER.SW-API-CACHE-FLUSH', 'A real SW-intercepted fetch to the Supabase /rest/v1 url pattern lands in the workbox runtime API cache; the PRODUCTION signed-out wipe (real SW flush request/reply messaging) then empties every entry'), async () => {
   const ctx = await browser.newContext({ serviceWorkers: 'allow' });
   // No Playwright routing: the SW's own workbox NetworkFirst fetch goes out
-  // via PAC→CONNECT→TLS to the local terminator (Playwright context routes
+  // via the loopback proxy→CONNECT→TLS to the local terminator (Playwright context routes
   // cannot intercept SW-originated fetches — this is the real network path).
   // ORDER MATTERS (real SW semantics): the harness page must be loaded
   // BEFORE the app SW exists, because the production workbox NavigationRoute
@@ -288,7 +323,7 @@ test(meta('IC.CACHE.BROWSER-FINANCIAL-NETWORK-ONLY', 'Incident containment P8 (a
 
 test(meta('R094.BROWSER.PERSIST-RESTART', 'A queued sale with full provenance (originUser/branch/device/terminal/shift, payloadVersion, payloadHash) and the legacy POS localStorage key survive a REAL browser-process restart (profile-on-disk relaunch); payload integrity re-verifies after restart'), async () => {
   const profile = mkdtempSync(join(tmpdir(), 'r094-profile-restart-'));
-  let ctx = await launchPersistent(profile);
+  let ctx = await launchPersistent(profile, { proxyUrl: stub.proxyUrl });
   let page = await newHarnessPage(ctx);
   const before = await ev(page, async ([org, uid]: any) => {
     const api = (window as any).r094;
@@ -311,10 +346,10 @@ test(meta('R094.BROWSER.PERSIST-RESTART', 'A queued sale with full provenance (o
   // Under full-gate CPU load, Chromium may take a few ms after close() to release SingletonLock on profile.
   await new Promise((r) => setTimeout(r, 200));
   try {
-    ctx = await launchPersistent(profile);
+    ctx = await launchPersistent(profile, { proxyUrl: stub.proxyUrl });
   } catch {
     await new Promise((r) => setTimeout(r, 500));
-    ctx = await launchPersistent(profile);
+    ctx = await launchPersistent(profile, { proxyUrl: stub.proxyUrl });
   }
   page = await newHarnessPage(ctx);
   const afterR = await ev(page, async ([lid]: any) => {

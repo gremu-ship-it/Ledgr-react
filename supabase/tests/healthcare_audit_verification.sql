@@ -76,7 +76,7 @@ INSERT INTO public.business_users (business_id,user_id,role,clinical_role,branch
  ('71000000-0000-4000-8000-000000000003','72000000-0000-4000-8000-00000000000e','supervisor','billing_clerk','71100000-0000-4000-8000-000000000011',true),
  ('71000000-0000-4000-8000-000000000003','72000000-0000-4000-8000-00000000000f','cashier','billing_clerk','71100000-0000-4000-8000-000000000011',true),
  ('71000000-0000-4000-8000-000000000001','72000000-0000-4000-8000-000000000010','accountant',NULL,NULL,true),
- ('71000000-0000-4000-8000-000000000002','72000000-0000-4000-8000-000000000011','sales_clerk',NULL,NULL,true);
+ ('71000000-0000-4000-8000-000000000002','72000000-0000-4000-8000-000000000011','sales_clerk',NULL,'71100000-0000-4000-8000-000000000004',true);
 
 INSERT INTO public.patients (id,business_id,branch_id,mrn,first_name,last_name,billing_type,status) VALUES
  ('73000000-0000-4000-8000-000000000001','71000000-0000-4000-8000-000000000003','71100000-0000-4000-8000-000000000012','AUD-S-0001','Synthetic','South','cash','active');
@@ -239,11 +239,12 @@ SET LOCAL ROLE authenticated;
 DO $$ BEGIN ASSERT NOT public.can_access_healthcare_station('71000000-0000-4000-8000-000000000003','billing_station_write'), 'cashier+billing_clerk must be denied'; END $$;
 RESET ROLE;
 
--- Shared ERP read/write helpers remain independent of healthcare station RBAC.
--- This proves the base financial authority and cross-branch grant only. Actual
--- create/read/pay invoice and journal round trips are TODO-stubbed until the
--- disposable fixture also seeds a complete contact, invoice, accounts, periods,
--- payment method, and balanced journal chart.
+-- Shared ERP authority helpers remain independent of healthcare station RBAC.
+-- Sales clerks can create sales documents, but must not receive core ledger
+-- write authority. This proves the role boundary and cross-branch grant only.
+-- Actual create/read/pay invoice and journal round trips remain TODO-stubbed
+-- until the disposable fixture seeds complete contacts, accounts, periods,
+-- payment methods, and a balanced journal chart.
 SELECT set_config('request.jwt.claim.sub','72000000-0000-4000-8000-000000000010',true);
 SELECT set_config('request.jwt.claims','{"sub":"72000000-0000-4000-8000-000000000010","role":"authenticated"}',true);
 SET LOCAL ROLE authenticated;
@@ -257,9 +258,11 @@ SELECT set_config('request.jwt.claim.sub','72000000-0000-4000-8000-000000000011'
 SELECT set_config('request.jwt.claims','{"sub":"72000000-0000-4000-8000-000000000011","role":"authenticated"}',true);
 SET LOCAL ROLE authenticated;
 DO $$ BEGIN
-  ASSERT public.can_write_financial_data('71000000-0000-4000-8000-000000000002'), 'ERP sales_clerk lost financial write access';
-  ASSERT public.can_read_financial_data('71000000-0000-4000-8000-000000000002'), 'ERP sales_clerk lost financial read access';
-  ASSERT public.can_access_branch('71000000-0000-4000-8000-000000000002','71100000-0000-4000-8000-000000000004'), 'ERP sales_clerk lost cross-branch access';
+  ASSERT public.can_write_sales_invoice_data('71000000-0000-4000-8000-000000000002'), 'ERP sales_clerk lost sales-invoice write access';
+  ASSERT NOT public.can_write_financial_data('71000000-0000-4000-8000-000000000002'), 'ERP sales_clerk gained core financial write access';
+  ASSERT NOT public.can_read_financial_data('71000000-0000-4000-8000-000000000002'), 'ERP sales_clerk gained core financial read access';
+  ASSERT public.can_access_branch('71000000-0000-4000-8000-000000000002','71100000-0000-4000-8000-000000000004'), 'ERP sales_clerk lost assigned-branch access';
+  ASSERT NOT public.can_access_branch('71000000-0000-4000-8000-000000000002','71100000-0000-4000-8000-000000000003'), 'ERP sales_clerk crossed into an unassigned branch';
 END $$;
 RESET ROLE;
 
@@ -280,31 +283,70 @@ BEGIN
 END $$;
 RESET ROLE;
 
--- receive_medication_batch must reject NULL branch and a branch without a
--- matching active inventory_location, with its internal subtransaction leaving
--- no batch or journal row. South alone has an active location in this fixture.
+-- receive_medication_batch must reject a NULL branch, a NULL location even
+-- when the branch has an active default store, and a location outside the
+-- selected branch. Rejections leave no batch or journal row.
 INSERT INTO public.inventory_locations (id,business_id,branch_id,name,code,is_default,is_active)
-VALUES ('71200000-0000-4000-8000-000000000002','71000000-0000-4000-8000-000000000003','71100000-0000-4000-8000-000000000012','Audit South only','AUD-S2',false,true);
+VALUES
+ ('71200000-0000-4000-8000-000000000002','71000000-0000-4000-8000-000000000003','71100000-0000-4000-8000-000000000012','Audit South only','AUD-S2',false,true),
+ ('71200000-0000-4000-8000-000000000003','71000000-0000-4000-8000-000000000003','71100000-0000-4000-8000-000000000011','Audit North default','AUD-N1',true,true);
+SELECT set_config('ledgr.audit_pharmacy_branch','71100000-0000-4000-8000-000000000011',true);
+SELECT set_config('ledgr.audit_has_branch_default',
+  CASE WHEN EXISTS (SELECT 1 FROM public.inventory_locations
+    WHERE business_id='71000000-0000-4000-8000-000000000003'
+      AND branch_id='71100000-0000-4000-8000-000000000011'
+      AND is_active IS TRUE AND is_default IS TRUE) THEN 'true' ELSE 'false' END, true);
 SELECT set_config('request.jwt.claim.sub','72000000-0000-4000-8000-00000000000b',true);
 SELECT set_config('request.jwt.claims','{"sub":"72000000-0000-4000-8000-00000000000b","role":"authenticated"}',true);
 SET LOCAL ROLE authenticated;
 DO $$
-DECLARE v_denied boolean; v_batches bigint; v_journals bigint;
+DECLARE v_denied boolean; v_message text; v_branch uuid;
 BEGIN
-  SELECT count(*) INTO v_batches FROM public.medication_batches WHERE business_id='71000000-0000-4000-8000-000000000003';
+  v_branch:=current_setting('ledgr.audit_pharmacy_branch',true)::uuid;
+  ASSERT v_branch='71100000-0000-4000-8000-000000000011', 'pharmacist branch fixture is missing';
+  ASSERT current_setting('ledgr.audit_has_branch_default',true)='true',
+    'the NULL-location probe requires an active branch default to prove it is not inferred';
+
   v_denied:=false;
-  BEGIN PERFORM public.receive_medication_batch('71000000-0000-4000-8000-000000000003','Audit medication','AUD-NULL',1,CURRENT_DATE+30,NULL,0,CURRENT_DATE,NULL,NULL,NULL,NULL);
+  BEGIN PERFORM public.receive_medication_batch(
+    '71000000-0000-4000-8000-000000000003','Audit medication','AUD-NULL-BRANCH',1,CURRENT_DATE+30,
+    NULL,'71200000-0000-4000-8000-000000000002',0,CURRENT_DATE,NULL,NULL,NULL,NULL
+  );
   EXCEPTION WHEN OTHERS THEN v_denied:=true; END;
   ASSERT v_denied, 'receive_medication_batch accepted NULL branch';
   v_denied:=false;
-  BEGIN PERFORM public.receive_medication_batch('71000000-0000-4000-8000-000000000003','Audit medication','AUD-NORTH',1,CURRENT_DATE+30,NULL,0,CURRENT_DATE,NULL,NULL,NULL,'71100000-0000-4000-8000-000000000011');
+  BEGIN PERFORM public.receive_medication_batch(
+    '71000000-0000-4000-8000-000000000003','Audit medication','AUD-CROSS-BRANCH',1,CURRENT_DATE+30,
+    NULL,'71200000-0000-4000-8000-000000000002',0,CURRENT_DATE,NULL,NULL,NULL,v_branch
+  );
   EXCEPTION WHEN OTHERS THEN v_denied:=true; END;
-  ASSERT v_denied, 'receive_medication_batch accepted North with no North inventory_location';
-  SELECT count(*) INTO v_journals FROM public.journal_entries WHERE business_id='71000000-0000-4000-8000-000000000003' AND description ILIKE '%Audit medication%';
-  ASSERT (SELECT count(*) FROM public.medication_batches WHERE business_id='71000000-0000-4000-8000-000000000003')=v_batches, 'rejected batch left a medication_batches row';
-  ASSERT v_journals=0, 'rejected batch left an inventory journal row';
+  ASSERT v_denied, 'receive_medication_batch accepted a South location for North branch';
+
+  v_message:=NULL;
+  BEGIN PERFORM public.receive_medication_batch(
+    '71000000-0000-4000-8000-000000000003','Audit medication','AUD-NULL-LOCATION',1,CURRENT_DATE+30,
+    NULL,NULL,0,CURRENT_DATE,NULL,NULL,NULL,v_branch
+  );
+  EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_message=MESSAGE_TEXT; END;
+  ASSERT v_message ILIKE '%explicit pharmacy inventory location%',
+    'receive_medication_batch inferred a branch default instead of rejecting NULL location';
 END $$;
 RESET ROLE;
+DO $$
+BEGIN
+  ASSERT NOT EXISTS (SELECT 1 FROM public.medication_batches
+    WHERE business_id='71000000-0000-4000-8000-000000000003'
+      AND batch_number IN ('AUD-NULL-BRANCH','AUD-CROSS-BRANCH','AUD-NULL-LOCATION')),
+    'a rejected receipt left a medication_batches row';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.stock_movements
+    WHERE business_id='71000000-0000-4000-8000-000000000003'
+      AND reference IN ('BATCH-AUD-NULL-BRANCH','BATCH-AUD-CROSS-BRANCH','BATCH-AUD-NULL-LOCATION')),
+    'a rejected receipt left a stock movement';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.journal_entries
+    WHERE business_id='71000000-0000-4000-8000-000000000003'
+      AND description ILIKE '%Audit medication%'),
+    'a rejected receipt left an inventory journal';
+END $$;
 
 -- EXPLICIT FIXTURE STUBS (not asserted here):
 -- * Invoice/finalize/pay/claim acceptance and South/NULL visit rejection need

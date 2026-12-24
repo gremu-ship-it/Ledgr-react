@@ -3,24 +3,23 @@ name: Deploy
 # ---------------------------------------------------------------------------
 # Deployment pipeline
 #
-#   * successful internal CI push to `main` -> deploy to STAGING (automatic)
-#   * workflow_dispatch                     -> explicit manual re-deploy of staging or production
+#   * workflow_dispatch -> reports a failed rollout-hold check; both application
+#     deployment jobs remain hard-disabled while the hold is active.
 #
-# Automatic staging deployment is intentionally triggered by CI's completed
-# workflow, not directly by a push. Its job predicate requires a successful
-# `push` CI run, `head_branch == main`, and both workflow repositories to equal
-# this repository; PR and fork runs cannot deploy. Production remains manual.
-# A failed or cancelled CI run therefore never reaches a database/frontend
-# deployment. Manual dispatch remains an explicit operator action and retains
-# the environment's approval controls.
+# FAIL-CLOSED ROLLOUT HOLD: `deploy-staging` and `deploy-production` both use
+# `if: ${{ false }}`. This skips checkout, credential exposure, migration push,
+# Edge Function/secret changes, Vercel/Railway deployment, and verification.
+# Do not re-enable either job until a separately approved and tested staged
+# rollout exists, including owner sign-off for the 20270327000000/28000000
+# boundary and disposition of the release blockers. A dispatch is not approval.
 #
-# Production uses a GitHub Environment named `Production` that has a "Required
-# reviewers" protection rule, which gives the manual approval gate the prompt
-# asks for. Configure it under Settings > Environments in the repo
-# (see DEPLOYMENT.md).
+# A push, merge, CI completion, tag, PR, or fork does not start this workflow.
+# GitHub Environment reviewers are configured outside this file; the YAML does
+# not create those rules. See DEPLOYMENT.md.
 #
-# What gets deployed on each environment:
-#   1. Frontend  -> Vercel (staging = production deploy of staging project, production = --prod)
+# When a separately approved change re-enables these held jobs, the pipeline
+# is designed to deploy:
+#   1. Frontend  -> Vercel (staging = deploy of staging project, production = --prod)
 #   2. Backend   -> Supabase Edge Functions + DB migrations + function secrets
 #                   (separate staging and production Supabase projects)
 #   3. Optional  -> Containerised Express gateway to Railway, if RAILWAY_TOKEN
@@ -28,12 +27,7 @@ name: Deploy
 # ---------------------------------------------------------------------------
 
 on:
-  # Filter at the event boundary, then repeat all trust checks on the job.
-  # The job predicate is authoritative for PR/fork rejection.
-  workflow_run:
-    workflows: ["CI"]
-    types: [completed]
-    branches: [main]
+  # Deployment (including staging migration push) is operator-triggered only.
   workflow_dispatch:
     inputs:
       environment:
@@ -56,24 +50,31 @@ concurrency:
 env:
   # Shared Vercel org; project id is swapped per environment below.
   VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
-  # workflow_run's GITHUB_SHA is the default-branch tip, not necessarily the
-  # commit CI tested. Build, migrate, and verify the CI-tested SHA instead.
-  DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+  # Manual dispatch checks out and builds exactly the selected dispatch SHA.
+  DEPLOY_SHA: ${{ github.sha }}
 
 jobs:
+  deployment-hold:
+    name: Deployment blocked by healthcare rollout hold
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: none
+      deployments: none
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail visibly without accessing deployment credentials or targets
+        shell: bash
+        run: |
+          echo "::error::Deployment is held. Staging and production jobs are disabled until a separately approved and tested staged rollout is authorized."
+          exit 1
+
   # =========================================================================
-  # STAGING — automatic on merge to main (and manual dispatch)
+  # STAGING — currently held; a dispatch does not run this job
   # =========================================================================
   deploy-staging:
-    name: Deploy to staging
-    if: >-
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main' &&
-       github.event.workflow_run.repository.full_name == github.repository &&
-       github.event.workflow_run.head_repository.full_name == github.repository) ||
-      (github.event_name == 'workflow_dispatch' && inputs.environment == 'staging')
+    name: Deploy to staging (held)
+    # Hard-disabled until an independently approved and tested staged rollout.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     environment:
       name: staging
@@ -508,11 +509,12 @@ jobs:
           if-no-files-found: warn
 
   # =========================================================================
-  # PRODUCTION — explicit manual dispatch only, behind its environment gate
+  # PRODUCTION — currently held; a dispatch does not run this job
   # =========================================================================
   deploy-production:
-    name: Deploy to production
-    if: github.event_name == 'workflow_dispatch' && inputs.environment == 'production'
+    name: Deploy to production (held)
+    # Hard-disabled until an independently approved and tested staged rollout.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     environment:
       name: Production

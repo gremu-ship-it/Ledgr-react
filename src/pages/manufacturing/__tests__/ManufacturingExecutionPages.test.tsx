@@ -24,14 +24,14 @@ vi.mock('@/components/billing/PlanGate', () => ({ PlanGate: ({ children }: { chi
 vi.mock('@/components/billing/CapabilityGate', () => ({ CapabilityGate: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/lib/supabase', () => {
   const results: Record<string, unknown[]> = {
-    products: [{ id: 'product-1', name: 'Widget', sku: 'W-1' }],
+    products: [{ id: 'product-1', name: 'Widget', sku: 'W-1', healthcare_item_type: null }],
     manufacturing_boms: [],
     inventory_locations: [{ id: 'location-fg', name: 'Finished Goods', location_type: 'finished_goods_store', is_default: true }],
   };
   return { supabase: { from: (table: string) => {
     const data = results[table] ?? [];
     const chain: Record<string, unknown> = {};
-    for (const method of ['select', 'eq', 'neq', 'in', 'order', 'limit']) chain[method] = () => chain;
+    for (const method of ['select', 'eq', 'neq', 'in', 'is', 'order', 'limit']) chain[method] = () => chain;
     chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve(resolve({ data, error: null }));
     return chain;
   } } };

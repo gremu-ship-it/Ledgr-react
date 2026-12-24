@@ -58,6 +58,7 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
   let biz: string;
   let owner: string;
   let contact: string;
+  let branch: string;
 
   const one = async (sql: string, values: unknown[] = []) => (await db.client.query(sql, values)).rows[0];
 
@@ -93,6 +94,9 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
        values ('Gen Shape Ltd','MWK','mw','1','1','1','01-01','Africa/Blantyre',true) returning id`)).id;
     await db.client.query(
       `insert into public.business_users (business_id, user_id, role, is_active) values ($1,$2,'owner',true)`, [biz, owner]);
+    branch = (await one(
+      `insert into public.branches(business_id, name, code, is_active)
+       values($1, 'Main Branch', 'MAIN', true) returning id`, [biz])).id;
     contact = (await one(
       `insert into public.contacts(business_id, name, contact_type, is_active, wht_exempt)
        values($1, 'Customer', 'customer', true, false) returning id`, [biz])).id;
@@ -285,21 +289,39 @@ describe('production generated shape: amount_due is GENERATED ALWAYS', () => {
     expect(Number(invoice.amount_due)).toBe(100);
 
     const patient = await one(
-      `insert into public.patients(business_id, mrn, first_name, last_name)
-       values($1,'MRN-GEN-1','Gen','Patient') returning id`, [biz]);
+      `insert into public.patients(business_id, branch_id, mrn, first_name, last_name)
+       values($1,$2,'MRN-GEN-1','Gen','Patient') returning id`, [biz, branch]);
     const visit = await one(
-      `insert into public.patient_visits(business_id, patient_id, visit_number)
-       values($1,$2,'VST-GEN-1') returning id`, [biz, patient.id]);
+      `insert into public.patient_visits(business_id, branch_id, patient_id, visit_number)
+       values($1,$2,$3,'VST-GEN-1') returning id`, [biz, branch, patient.id]);
+    await db.client.query(
+      'update public.invoices set branch_id=$1, visit_id=$2 where id=$3',
+      [branch, visit.id, invoice.id],
+    );
     const provider = await one(
       `insert into public.insurance_providers(business_id, name, receivable_account_id, settlement_account_id)
        values($1,'Gen Insurer',
               (select id from public.accounts where business_id=$1 and code='1131'),
               (select id from public.accounts where business_id=$1 and code='1110')) returning id`, [biz]);
-    const claim = await one(
-      `insert into public.insurance_claims(business_id, visit_id, patient_id, provider_id, invoice_id,
-                                           claim_number, total_bill_amount, insurer_claim_amount)
-       values($1,$2,$3,$4,$5,'CLM-GEN-1',100,100) returning id`,
-      [biz, visit.id, patient.id, provider.id, invoice.id]);
+    const claimItems = JSON.stringify([{
+      category: 'consultation',
+      description: 'Outpatient consultation',
+      grossAmount: 100,
+      patientShare: 0,
+      insurerShare: 100,
+    }]);
+    const created = await asOwner(
+      `select public.create_claim_for_visit(
+         $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,NULL::uuid,
+         $6::text,NULL::text,NULL::text,NULL::text,
+         $7::numeric,0::numeric,$8::numeric,$9::jsonb
+       ) as claim`,
+      [biz, visit.id, patient.id, provider.id, invoice.id, 'CLM-GEN-1', 100, 100, claimItems]);
+    const claim = created.claim;
+    expect(claim.status).toBe('submitted');
+    await asOwner(
+      "select public.transition_insurance_claim_status($1,$2,'approved',null)",
+      [biz, claim.id]);
 
     // Settle the full claim: amount_paid goes 0 -> 100, so amount_due is driven
     // to 0 by the generation expression rather than by the command.

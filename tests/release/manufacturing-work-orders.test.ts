@@ -31,18 +31,20 @@
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { beforeAll, afterAll, expect } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { createDatabaseFixture } from './database.mjs';
 import { seedFixture, identities } from './fixtures';
 import { evidenceSuite, Blocked, safeError } from './evidence';
 
 const test = evidenceSuite('manufacturing-work-orders');
 const MS = 'supabase/migrations/20261105000001_manufacturing_work_orders.sql';
+const HEALTHCARE_GUARDS = 'supabase/migrations/20270330000000_manufacturing_healthcare_catalogue_guards.sql';
 const LAYER = 'real PostgreSQL17 roles + JWT claims; synthetic identities; full migration replay (incl. 20261105000000/20261105000001); probes as authenticated';
-const meta = (id: string, expected: string) => ({
+const meta = (id: string, expected: string, source = MS) => ({
   id,
   expected,
   remediation: 'MANUFACTURING-WORK-ORDERS-2026-11-05',
-  source: MS,
+  source,
   layer: LAYER,
 });
 
@@ -55,6 +57,7 @@ let seedError = '';
 
 /** M = the manufacturing business. Every id the suite needs hangs off it. */
 const M: Record<string, string> = {};
+let legacyHealthcareBom: { owner: string; business: string; output: string; component: string; bom: string } | null = null;
 
 let sku = 9500;
 const nextSku = () => `R13WO-${++sku}`;
@@ -121,6 +124,46 @@ async function newProduct(name: string, productType: string, purchasePrice: numb
   return id;
 }
 
+/** Create a BOM through the Enterprise command contract; fixture code must not
+ * rely on direct DML, which is intentionally closed to client roles. */
+async function saveBomVersion(
+  owner: string,
+  output: string,
+  components: Array<{ product: string; quantity: number; scrapPct?: number }>,
+) {
+  const payload = components.map((component) => ({
+    component_product_id: component.product,
+    component_bom_id: null,
+    quantity: component.quantity,
+    unit_of_measure: 'pcs',
+    scrap_pct: component.scrapPct ?? 0,
+    notes: null,
+  }));
+  return (await commitScalar(
+    owner,
+    'select public.save_bom_version($1::uuid,null::uuid,$2::uuid,null::text,$3::jsonb) as id',
+    [M.id, output, JSON.stringify(payload)],
+  )) as string;
+}
+
+async function createDraftBom(
+  owner: string,
+  output: string,
+  components: Array<{ product: string; quantity: number; scrapPct?: number }>,
+) {
+  return saveBomVersion(owner, output, components);
+}
+
+async function createActiveBom(
+  owner: string,
+  output: string,
+  components: Array<{ product: string; quantity: number; scrapPct?: number }>,
+) {
+  const bom = await saveBomVersion(owner, output, components);
+  await commitScalar(owner, 'select public.manufacturing_bom_activate($1::uuid)', [bom]);
+  return bom;
+}
+
 /**
  * A draft work order for `productId`, released when `release` is set. Each call
  * creates a fresh output product and BOM so the tests never share state.
@@ -132,20 +175,7 @@ async function newWorkOrder(
 ) {
   const owner = identities.A_owner.id;
   const output = await newProduct(`output ${nextSku()}`, 'finished_good', 0);
-  const bom = (await commitScalar(
-    owner,
-    `insert into public.manufacturing_boms(business_id,product_id,version,status,created_by)
-     values($1,$2,1,'draft',$3) returning id`,
-    [M.id, output, owner],
-  )) as string;
-  for (const c of components) {
-    await db.client.query(
-      `insert into public.manufacturing_bom_lines(bom_id,component_product_id,quantity,unit_of_measure,scrap_pct)
-       values($1,$2,$3,'pcs',$4)`,
-      [bom, c.product, c.quantity, c.scrapPct ?? 0],
-    );
-  }
-  await commitScalar(owner, 'select public.manufacturing_bom_activate($1)', [bom]);
+  const bom = await createActiveBom(owner, output, components);
   const wo = (await commitScalar(
     owner,
     'select public.manufacturing_wo_create($1,$2,$3,null,null,null,null,null) as r',
@@ -155,6 +185,83 @@ async function newWorkOrder(
     await commitScalar(owner, 'select public.manufacturing_wo_release($1)', [wo]);
   }
   return { wo, bom, output };
+}
+
+/** Simulate a pre-boundary record without reclassifying or rewriting anything
+ * after the guard migration: a legacy active generic-output BOM references a
+ * real synthetic healthcare catalogue product and must fail closed at use.
+ * The privileged direct BOM inserts below are deliberate legacy-state setup,
+ * not ordinary fixtures; all valid post-migration BOMs use save_bom_version
+ * followed by manufacturing_bom_activate, and authenticated direct-write
+ * refusal probes remain covered separately. */
+async function seedLegacyHealthcareBom({ client, name }: { client: any; name: string }) {
+  if (name !== '20270330000000_manufacturing_healthcare_catalogue_guards.sql') return;
+
+  const owner = randomUUID();
+  await client.query('insert into auth.users(id,email) values($1,$2)', [
+    owner, 'r13-legacy-manufacturing-healthcare@example.invalid',
+  ]);
+  await client.query('begin');
+  await client.query(
+    "select set_config('request.jwt.claim.sub',$1,true),set_config('request.jwt.claim.role','service_role',true)",
+    [owner],
+  );
+  const business = (await client.query(
+    `select public.create_business_with_owner(
+       'R13 Legacy Healthcare Manufacturing','R13',null,null,null,false,'MWK','07-01','UTC',
+       null,null,'Malawi',null,null,null,'INV','EXP','PAY','FOR_PROFIT',
+       array['MANUFACTURING','HEALTHCARE']) as id`,
+  )).rows[0].id as string;
+  await client.query('commit');
+  await client.query(
+    "update public.businesses set plan_tier='enterprise',plan_expires_at='2099-01-01' where id=$1",
+    [business],
+  );
+
+  const output = (await client.query(
+    `insert into public.products(
+       business_id,name,sku,product_type,unit_of_measure,currency,sale_price,purchase_price,
+       track_inventory,sales_tax_code,purchase_tax_code
+     ) values($1,'Legacy generic output','R13-LEGACY-MFG-OUT','finished_good','ea','MWK',0,0,true,'none','none')
+     returning id`,
+    [business],
+  )).rows[0].id as string;
+
+  await client.query('begin');
+  await client.query(
+    "select set_config('request.jwt.claim.sub',$1,true),set_config('request.jwt.claim.role','authenticated',true)",
+    [owner],
+  );
+  await client.query('set local role authenticated');
+  const catalogue = await client.query(
+    'select public.save_healthcare_catalogue_item($1,NULL::uuid,$2::jsonb,$3) as item',
+    [business, JSON.stringify({
+      name: 'Legacy synthetic catalogue drug',
+      sku: 'R13-LEGACY-HEALTH-DRUG',
+      healthcare_item_type: 'drug',
+      unit_of_measure: 'pack',
+      sale_price: 30,
+      purchase_price: 15,
+      track_inventory: true,
+      is_active: true,
+    }), 'MWK'],
+  );
+  const component = catalogue.rows[0].item.id as string;
+  await client.query('commit');
+
+  const bom = (await client.query(
+    `insert into public.manufacturing_boms(business_id,product_id,version,status,created_by)
+     values($1,$2,1,'draft',$3) returning id`,
+    [business, output, owner],
+  )).rows[0].id as string;
+  await client.query(
+    `insert into public.manufacturing_bom_lines(
+       bom_id,component_product_id,quantity,unit_of_measure,scrap_pct
+     ) values($1,$2,1,'ea',0)`,
+    [bom, component],
+  );
+  await client.query("update public.manufacturing_boms set status='active' where id=$1", [bom]);
+  legacyHealthcareBom = { owner, business, output, component, bom };
 }
 
 async function setup() {
@@ -247,7 +354,7 @@ async function setup() {
 
 beforeAll(async () => {
   try {
-    db = await createDatabaseFixture();
+    db = await createDatabaseFixture({ beforeMigration: seedLegacyHealthcareBom });
     // Adversarial effective-ACL assumption, NOT a change to the migration-only
     // R13 bootstrap and NOT a product migration edit — the same convention
     // tests/release/r01-security.test.ts uses for user_profiles and
@@ -407,17 +514,7 @@ async () => {
   ready();
   const owner = identities.A_owner.id;
   const output = await newProduct('sequenced output', 'finished_good', 0);
-  const bom = (await commitScalar(
-    owner,
-    `insert into public.manufacturing_boms(business_id,product_id,version,status,created_by)
-     values($1,$2,1,'draft',$3) returning id`,
-    [M.id, output, owner],
-  )) as string;
-  await db.client.query(
-    `insert into public.manufacturing_bom_lines(bom_id,component_product_id,quantity,scrap_pct) values($1,$2,1,0)`,
-    [bom, M.steel],
-  );
-  await commitScalar(owner, 'select public.manufacturing_bom_activate($1)', [bom]);
+  const bom = await createActiveBom(owner, output, [{ product: M.steel, quantity: 1 }]);
 
   // Earlier fixtures have already taken numbers in this business, so the test
   // asserts the sequence continues from wherever it is rather than from 001.
@@ -458,16 +555,7 @@ async () => {
   const owner = identities.A_owner.id;
   const orphan = await newProduct('orphan output', 'finished_good', 0);
   const draftOnly = await newProduct('draft-only output', 'finished_good', 0);
-  const draftBom = (await commitScalar(
-    owner,
-    `insert into public.manufacturing_boms(business_id,product_id,version,status,created_by)
-     values($1,$2,1,'draft',$3) returning id`,
-    [M.id, draftOnly, owner],
-  )) as string;
-  await db.client.query(
-    `insert into public.manufacturing_bom_lines(bom_id,component_product_id,quantity,scrap_pct) values($1,$2,1,0)`,
-    [draftBom, M.steel],
-  );
+  await createDraftBom(owner, draftOnly, [{ product: M.steel, quantity: 1 }]);
 
   for (const [label, product] of [['no BOM at all', orphan], ['only a draft BOM', draftOnly]] as const) {
     const result = await db.asRole('authenticated', owner, async (client: any) => {
@@ -1004,17 +1092,7 @@ async () => {
   ready();
   const owner = identities.A_owner.id;
   const output = await newProduct('shared output', 'finished_good', 0);
-  const bom = (await commitScalar(
-    owner,
-    `insert into public.manufacturing_boms(business_id,product_id,version,status,created_by)
-     values($1,$2,1,'draft',$3) returning id`,
-    [M.id, output, owner],
-  )) as string;
-  await db.client.query(
-    `insert into public.manufacturing_bom_lines(bom_id,component_product_id,quantity,scrap_pct) values($1,$2,1,0)`,
-    [bom, M.steel],
-  );
-  await commitScalar(owner, 'select public.manufacturing_bom_activate($1)', [bom]);
+  const bom = await createActiveBom(owner, output, [{ product: M.steel, quantity: 1 }]);
 
   const create = async () =>
     (await commitScalar(
@@ -1458,4 +1536,65 @@ test(executionMeta('MFG.EXECUTION.RLS.MEMBER-READ-MANAGER-WRITE',
   expect(await rowsAs(identities.A_viewer.id, 'select id from public.work_centres where business_id=$1', [M.id])).toHaveLength(1);
   expect(await attemptAs(identities.A_viewer.id,
     `insert into public.work_centres(business_id,code,name) values($1,'VIEWER-01','Denied')`, [M.id])).toBe('42501');
+});
+
+test(meta('MFG.WO.HEALTHCARE-LEGACY-BOM-REFUSED',
+  'manufacturing_wo_create rejects a legacy active BOM whose component is a healthcare catalogue product, even for an authorized Enterprise owner; no work order persists.', HEALTHCARE_GUARDS), async () => {
+  ready();
+  expect(legacyHealthcareBom).toBeTruthy();
+  const legacy = legacyHealthcareBom!;
+  const before = await num(
+    'select count(*)::int from public.manufacturing_work_orders where business_id=$1', [legacy.business],
+  );
+  let error: any;
+  try {
+    await commitScalar(legacy.owner,
+      'select public.manufacturing_wo_create($1::uuid,$2::uuid,1,null,null,null,null,null) as id',
+      [legacy.business, legacy.output],
+    );
+  } catch (cause) { error = cause; }
+  expect(error?.code).toBe('42501');
+  expect(error?.message).toMatch(/Healthcare catalogue products are not available to manufacturing commands/i);
+  expect(await num(
+    'select count(*)::int from public.manufacturing_work_orders where business_id=$1', [legacy.business],
+  )).toBe(before);
+});
+
+test(meta('MFG.BOM.COST.HEALTHCARE-LEGACY-REFUSED',
+  'The authenticated BOM cost rollup refuses a legacy BOM containing a healthcare catalogue product rather than quietly pricing healthcare inventory as manufacturing stock.', HEALTHCARE_GUARDS), async () => {
+  ready();
+  expect(legacyHealthcareBom).toBeTruthy();
+  const legacy = legacyHealthcareBom!;
+  let error: any;
+  try {
+    await db!.asRole('authenticated', legacy.owner,
+      'select public.manufacturing_bom_cost($1::uuid)', [legacy.bom]);
+  } catch (cause) { error = cause; }
+  expect(error?.code).toBe('42501');
+  expect(error?.message).toMatch(/Healthcare catalogue products are not available to manufacturing commands/i);
+});
+
+test(meta('MFG.MRP.HEALTHCARE-LEGACY-BOM-REFUSED',
+  'MRP refuses to emit a make recommendation from a legacy active BOM that includes a healthcare catalogue product; the run and recommendation both roll back.', HEALTHCARE_GUARDS), async () => {
+  ready();
+  expect(legacyHealthcareBom).toBeTruthy();
+  const legacy = legacyHealthcareBom!;
+  const horizon = String(await scalar('select current_date::text'));
+  const before = await num(
+    'select count(*)::int from public.manufacturing_mrp_runs where business_id=$1', [legacy.business],
+  );
+  let error: any;
+  try {
+    await commitScalar(legacy.owner,
+      'select public.run_mrp($1::uuid,$2::date,$3::date,$4::jsonb) as id',
+      [legacy.business, horizon, horizon, JSON.stringify([{
+        product_id: legacy.output, quantity: 1, required_date: horizon,
+      }])],
+    );
+  } catch (cause) { error = cause; }
+  expect(error?.code).toBe('42501');
+  expect(error?.message).toMatch(/Healthcare catalogue products are not available to manufacturing commands/i);
+  expect(await num(
+    'select count(*)::int from public.manufacturing_mrp_runs where business_id=$1', [legacy.business],
+  )).toBe(before);
 });

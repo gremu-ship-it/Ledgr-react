@@ -23,6 +23,10 @@ function makeClient(store: Store, rpcData: unknown = null, rpcError: unknown = n
       filters.push((row) => values.includes(row[column]));
       return builder;
     };
+    builder.is = (column: string, value: unknown) => {
+      filters.push((row) => row[column] === value);
+      return builder;
+    };
     builder.order = () => builder;
     const rows = () => (store[table] as unknown as Record<string, unknown>[]).filter((row) => filters.every((filter) => filter(row)));
     builder.maybeSingle = async () => ({ data: rows()[0] ?? null, error: null });
@@ -52,7 +56,7 @@ const componentRow = (
 });
 const productRow = (id: string, name: string): Row<'products'> => ({
   id, business_id: 'business-1', name, sku: null, unit_of_measure: 'ea',
-  product_type: 'product', purchase_price: 10, cost_price: 10,
+  product_type: 'product', healthcare_item_type: null, purchase_price: 10, cost_price: 10,
 } as Row<'products'>);
 const emptyStore = (): Store => ({ manufacturing_boms: [], manufacturing_bom_lines: [], products: [] });
 

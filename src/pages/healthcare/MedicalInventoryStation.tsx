@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useAppStore } from '@/store/useAppStore';
-import { usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareStationPermission, usePermissions } from '@/hooks/usePermissions';
 import { useHealthcareRealtime } from '@/hooks/useHealthcareRealtime';
 import { formatCurrency } from '@/lib/formatters';
 import {
@@ -90,7 +90,9 @@ export function HealthcareInventoryPage() {
   const business = useAppStore((state) => state.currentBusiness?.business ?? null);
   const businessId = business?.id ?? null;
   const currency = business?.base_currency ?? 'MWK';
-  const { canWrite } = usePermissions();
+  const { canWrite, canDelete } = usePermissions();
+  const canWriteCatalogue = useHealthcareStationPermission('pharmacy_write');
+  const isPlatformAdmin = useAppStore((state) => state.currentUser?.profile?.is_platform_admin === true);
 
   useHealthcareRealtime(
     businessId,
@@ -305,7 +307,7 @@ export function HealthcareInventoryPage() {
           </Button>
           <Button
             size="sm"
-            disabled={!canWrite}
+            disabled={!canWriteCatalogue}
             onClick={() => {
               setEditItem(null);
               setCatalogueModalOpen(true);
@@ -745,7 +747,8 @@ export function HealthcareInventoryPage() {
         item={editItem}
         businessId={businessId}
         currency={currency}
-        canWrite={canWrite}
+        canWrite={canWriteCatalogue}
+        canDelete={canDelete || isPlatformAdmin}
         onClose={() => {
           setCatalogueModalOpen(false);
           setEditItem(null);

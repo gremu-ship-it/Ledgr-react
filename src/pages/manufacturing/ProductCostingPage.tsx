@@ -103,6 +103,9 @@ export function ProductCostingPage() {
             .from('products')
             .select('id, name, sale_price, cost_price, purchase_price')
             .in('id', productIds)
+            // Healthcare catalogue items are managed by healthcare commands;
+            // the generic costing page must not offer them for price sync.
+            .is('healthcare_item_type', null)
         : { data: [], error: null };
       if (productError) throw productError;
       const productsById = new Map((productRows ?? []).map((row) => [row.id, row]));
@@ -165,6 +168,7 @@ export function ProductCostingPage() {
               .from('products')
               .select('id, name, cost_price, purchase_price')
               .in('id', componentIds)
+              .is('healthcare_item_type', null)
           : { data: [] };
         const byId = new Map((componentRows ?? []).map((row) => [row.id, row as ComponentProduct]));
 

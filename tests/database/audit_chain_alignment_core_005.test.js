@@ -601,8 +601,8 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
 
   await runTwoConnForkTest(
     'log_healthcare_audit_event (patients INSERT)',
-    `insert into public.patients (business_id, mrn, first_name, last_name) values ($1, 'PAT-FK-001', 'Grace', 'Hopper')`,
-    [forkBiz]
+    `select public.save_healthcare_patient($1, NULL::uuid, $2, $3::jsonb)`,
+    [forkBiz, fBranch, JSON.stringify({ first_name: 'Grace', last_name: 'Hopper' })]
   );
 
   await runTwoConnForkTest(

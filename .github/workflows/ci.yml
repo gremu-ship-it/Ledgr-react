@@ -8,7 +8,7 @@ name: CI
 #
 # Gate policy (see deploy.yml for the deployment half of the pipeline):
 #   * pull_request  -> typecheck + lint + unit tests + build; never a deployment
-#   * push main     -> same checks; an internal successful CI run can deploy staging
+#   * push main     -> same checks; deployment is separately triggered by explicit workflow_dispatch
 #   * schedule      -> full healthcare matrix plus release-evidence allowlist drift checks
 
 on:
@@ -89,19 +89,14 @@ jobs:
   release-evidence:
     name: Isolated release evidence (R13)
     runs-on: ubuntu-latest
-    # 20, not 10. Measured wall-clock for `npm run test:release`: 547s on
-    # 331223a, 717s after #406 (which added a 42-assertion suite that replays the
-    # full 252-migration corpus, plus an ACL-comparison test that revokes and
-    # re-grants every public function). At 10 the job timed out on main -- the
-    # run was cancelled mid-step at 10m17s on all three attempts, which reads as
-    # a cancel rather than a failure. The suite itself is green: 1112 PASS,
-    # 0 FAIL, 47 BLOCKED on both trees.
-    #
-    # This is headroom, not a fix for slowness. The real cost is the legacy-port
-    # replay (each of ~15 suites builds a fresh database from 252 migrations), and
-    # sharding or caching that is the follow-up. 20 matches the healthcare-nightly
-    # job below.
-    timeout-minutes: 20
+    # The strict R13 gate previously hit its 15-minute child-process deadline
+    # (1,009 PASS / 40 FAIL / 61 BLOCKED); that was not a green result. The
+    # runner now has an explicit 28-minute deadline and records timeout and
+    # missing-suite outcomes separately. This 45-minute job budget leaves
+    # headroom for install/type checks and the deliberate second-shape replays
+    # that run before the strict gate. No FAIL or BLOCKED check is weakened or
+    # converted to PASS to fit the budget.
+    timeout-minutes: 45
     # No deployment environment, secrets, external database or provider credentials.
     steps:
       - uses: actions/checkout@v7
@@ -136,7 +131,7 @@ jobs:
       - name: Run the void port in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs void_invoice_command.test.js
+          scripts/ci/run-r13-isolated.sh env LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs void_invoice_command.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -147,7 +142,7 @@ jobs:
       - name: Run the supplier-bill void port in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs void_supplier_bill_command.test.js
+          scripts/ci/run-r13-isolated.sh env LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs void_supplier_bill_command.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -158,7 +153,7 @@ jobs:
       - name: Run the journal-resolution port in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs void_invoice_journal_resolution.test.js
+          scripts/ci/run-r13-isolated.sh env LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs void_invoice_journal_resolution.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -169,7 +164,7 @@ jobs:
       - name: Run the payment-reversal port in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs reverse_invoice_payment_command.test.js
+          scripts/ci/run-r13-isolated.sh env LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs reverse_invoice_payment_command.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -180,7 +175,7 @@ jobs:
       - name: Run the void-after-reversal port in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs void_invoice_after_reversal.test.js
+          scripts/ci/run-r13-isolated.sh env LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs void_invoice_after_reversal.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -197,7 +192,7 @@ jobs:
       - name: Stock transfer dispatch in production's shape
         run: |
           set +e
-          node tests/release/legacy-database-runner.mjs dispatch_stock_transfer_atomically.test.js
+          scripts/ci/run-r13-isolated.sh node tests/release/legacy-database-runner.mjs dispatch_stock_transfer_atomically.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -208,7 +203,7 @@ jobs:
       - name: Stock transfer dispatch in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs dispatch_stock_transfer_atomically.test.js
+          scripts/ci/run-r13-isolated.sh env LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs dispatch_stock_transfer_atomically.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -223,7 +218,7 @@ jobs:
       - name: One audit event, in production's shape
         run: |
           set +e
-          node tests/release/legacy-database-runner.mjs one_audit_event_writes.test.js
+          scripts/ci/run-r13-isolated.sh node tests/release/legacy-database-runner.mjs one_audit_event_writes.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -234,7 +229,7 @@ jobs:
       - name: One audit event, in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs one_audit_event_writes.test.js
+          scripts/ci/run-r13-isolated.sh env LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs one_audit_event_writes.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -248,7 +243,7 @@ jobs:
       - name: Employee audit body, in production's shape
         run: |
           set +e
-          node tests/release/legacy-database-runner.mjs employee_audit_body.test.js
+          scripts/ci/run-r13-isolated.sh node tests/release/legacy-database-runner.mjs employee_audit_body.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -259,7 +254,7 @@ jobs:
       - name: Employee audit body, in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs employee_audit_body.test.js
+          scripts/ci/run-r13-isolated.sh env LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs employee_audit_body.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -272,7 +267,7 @@ jobs:
       - name: The till under the 15-role body, in production's shape
         run: |
           set +e
-          node tests/release/legacy-database-runner.mjs pos_under_fifteen_role_body.test.js
+          scripts/ci/run-r13-isolated.sh node tests/release/legacy-database-runner.mjs pos_under_fifteen_role_body.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -283,7 +278,7 @@ jobs:
       - name: The till under the 15-role body, in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs pos_under_fifteen_role_body.test.js
+          scripts/ci/run-r13-isolated.sh env LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs pos_under_fifteen_role_body.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -297,7 +292,7 @@ jobs:
       - name: The pos_sale audit entry, in production's shape
         run: |
           set +e
-          node tests/release/legacy-database-runner.mjs pos_sale_audit_inside_command.test.js
+          scripts/ci/run-r13-isolated.sh node tests/release/legacy-database-runner.mjs pos_sale_audit_inside_command.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -308,7 +303,7 @@ jobs:
       - name: The pos_sale audit entry, in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs pos_sale_audit_inside_command.test.js
+          scripts/ci/run-r13-isolated.sh env LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs pos_sale_audit_inside_command.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -322,7 +317,7 @@ jobs:
       - name: Audit event types, in production's shape
         run: |
           set +e
-          node tests/release/legacy-database-runner.mjs list_audit_event_types.test.js
+          scripts/ci/run-r13-isolated.sh node tests/release/legacy-database-runner.mjs list_audit_event_types.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -333,7 +328,7 @@ jobs:
       - name: Audit event types, in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs list_audit_event_types.test.js
+          scripts/ci/run-r13-isolated.sh env LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs list_audit_event_types.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -346,7 +341,7 @@ jobs:
       - name: Audit chain alignment (CORE-005), in production's shape
         run: |
           set +e
-          node tests/release/legacy-database-runner.mjs audit_chain_alignment_core_005.test.js
+          scripts/ci/run-r13-isolated.sh node tests/release/legacy-database-runner.mjs audit_chain_alignment_core_005.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -357,7 +352,7 @@ jobs:
       - name: Audit chain alignment (CORE-005), in the repository-shape profile
         run: |
           set +e
-          LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs audit_chain_alignment_core_005.test.js
+          scripts/ci/run-r13-isolated.sh env LEDGR_R13_REPO_SHAPE=1 node tests/release/legacy-database-runner.mjs audit_chain_alignment_core_005.test.js
           rc=$?
           set -e
           if [ $rc -ne 0 ]; then
@@ -382,9 +377,10 @@ jobs:
         # an owned directory; the same shape as the generated-shape step below.
         run: |
           set +e
-          EVIDENCE=$(mktemp -d)
-          LEDGR_TEST_ENV=local R13_EVIDENCE_DIR="$EVIDENCE" \
-            npx vitest run --config tests/release/vitest.config.ts \
+          mkdir -p .cache/r13
+          EVIDENCE=$(mktemp -d .cache/r13/payroll-roundtrip.XXXXXX)
+          scripts/ci/run-r13-isolated.sh env R13_EVIDENCE_DIR="$EVIDENCE" \
+            node_modules/vitest/vitest.mjs run --config tests/release/vitest.config.ts \
               tests/release/payroll-branch-attribution-roundtrip.test.ts
           status=$?
           if [ $status -ne 0 ]; then
@@ -397,10 +393,14 @@ jobs:
           }
 
       - name: Run isolated release evidence
-        # Gate: FAIL (1) → CI fail; BLOCKED (2) → CI pass but evidence retained (documented gate, not a defect)
+        # The wrapper proves a loopback-only netns, runs the full subprocess tree
+        # as a non-root identity, and fails closed if loopback, IPv4/IPv6
+        # egress, or configured-DNS denial controls do not behave as expected.
+        # Gate: FAIL (1) and BLOCKED (2) both fail CI. The allowlist validates
+        # known blocker inventory; it is not an exception or a passing signal.
         run: |
           set +e
-          npm run test:release
+          scripts/ci/run-r13-isolated.sh node tests/release/run.mjs
           rc=$?
           set -e
           # A run that produced no usable evidence is not a pass. Before this
@@ -409,8 +409,9 @@ jobs:
           # `elif` below exited 0 -- green CI, zero ports executed. That is how
           # #410's manifest conflict hid nine broken ports for a day.
           #
-          # So: any BLOCKED outcome that is NOT on the reviewed allowlist fails,
-          # and an exit-2 run with no evidence file fails, on every trigger.
+          # The allowlist is inventory/drift validation only, not permission to
+          # pass unresolved BLOCKED outcomes. Any exit-2 run stays failed after
+          # validating its evidence, on every trigger.
           if [ $rc -eq 1 ]; then
             evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
             if [ -n "$evidence" ]; then
@@ -451,8 +452,8 @@ jobs:
             if (harness.length) process.exit(1);
           NODE
             node scripts/ci/verify-release-blocked-allowlist.mjs "$evidence"
-            echo "BLOCKED remaining (exit 2) — every BLOCKED id is on the reviewed allowlist; evidence retained"
-            exit 0
+            echo "::error::BLOCKED outcomes remain (exit 2). The allowlist is not a release exception; evidence retained and CI remains failed."
+            exit 1
           else
             exit $rc
           fi
@@ -470,9 +471,10 @@ jobs:
         # an owned directory; without one it passes and then fails in afterAll.
         run: |
           set +e
-          EVIDENCE=$(mktemp -d)
-          LEDGR_TEST_ENV=local R13_EVIDENCE_DIR="$EVIDENCE" \
-            npx vitest run --config tests/release/vitest.config.ts \
+          mkdir -p .cache/r13
+          EVIDENCE=$(mktemp -d .cache/r13/generated-shape.XXXXXX)
+          scripts/ci/run-r13-isolated.sh env R13_EVIDENCE_DIR="$EVIDENCE" \
+            node_modules/vitest/vitest.mjs run --config tests/release/vitest.config.ts \
               tests/release/generated-shape.test.ts
           status=$?
           if [ $status -ne 0 ]; then
@@ -485,7 +487,7 @@ jobs:
           }
           echo "generated-shape.test.ts: amount_due generated, four writers correct"
 
-      - name: Run per-PR healthcare gate (types + RPC smoke + fast RLS subset via tests/release/database.mjs)
+      - name: Run per-PR healthcare gate (types + RPC smoke + fast RLS + synthetic migration-upgrade)
         # REPOSITORY SHAPE, for the reason recorded at the nightly matrix: on
         # production `verify_audit_chain` passes a uuid `resource_id` into
         # audit_chain_hash's text parameter and raises 42883 for every entry, so
@@ -494,11 +496,15 @@ jobs:
         # 20270218000000_fix_post_pay_run_actor_uuid.sql, not guessed.
         run: |
           node scripts/database/generate-db-types.mjs --check
-          LEDGR_TEST_ENV=local LEDGR_R13_REPO_SHAPE=1 npx vitest run --config tests/release/vitest.config.ts \
-            tests/release/healthcare-sequence-rpcs.test.ts \
-            tests/release/healthcare-dispense-stock.test.ts \
-            tests/release/healthcare-rbac-rls.test.ts \
-            tests/release/healthcare-insurance-claims.test.ts
+          mkdir -p .cache/r13
+          EVIDENCE=$(mktemp -d .cache/r13/healthcare-pr.XXXXXX)
+          scripts/ci/run-r13-isolated.sh env LEDGR_R13_REPO_SHAPE=1 R13_EVIDENCE_DIR="$EVIDENCE" \
+            node_modules/vitest/vitest.mjs run --config tests/release/vitest.config.ts \
+              tests/release/healthcare-sequence-rpcs.test.ts \
+              tests/release/healthcare-dispense-stock.test.ts \
+              tests/release/healthcare-rbac-rls.test.ts \
+              tests/release/healthcare-insurance-claims.test.ts \
+              tests/release/healthcare-migration-upgrade.test.ts
       - name: Publish release counts to the job summary
         if: always()
         run: |
@@ -664,7 +670,10 @@ jobs:
     name: Nightly healthcare live-gate (full RLS matrix, concurrency races & Chromium PWA)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # This job runs the full healthcare matrix before the same 28-minute R13
+    # gate. Keep a 60-minute job budget so neither the matrix nor the explicit
+    # gate deadline is silently cut short by the job timeout.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -696,23 +705,27 @@ jobs:
         # The matrix therefore runs in the repository's shape, where both
         # writers are the repository's, until that decision is made.
         run: |
-          LEDGR_TEST_ENV=local LEDGR_R13_REPO_SHAPE=1 npx vitest run --config tests/release/vitest.config.ts tests/release/healthcare-*.test.ts
-          LEDGR_TEST_ENV=local LEDGR_R13_LIVE_UUID_SHAPE=1 npx vitest run --config tests/release/vitest.config.ts \
-            tests/release/healthcare-dispense-stock.test.ts \
-            tests/release/healthcare-sequence-rpcs.test.ts \
-            tests/release/healthcare-rbac-rls.test.ts \
-            tests/release/healthcare-races-appointments-invoices.test.ts \
-            tests/release/healthcare-inpatient-adt.test.ts \
-            tests/release/healthcare-insurance-claims.test.ts
-      # The scheduled run accepts only the reviewed committed exception list.
-      # It fails if evidence gains a BLOCKED row, or if a listed row resolves
-      # but has not been removed from the allowlist. Manual dispatch remains
-      # diagnostic-only and does not enforce this recurring-drift contract.
+          mkdir -p .cache/r13
+          REPO_EVIDENCE=$(mktemp -d .cache/r13/healthcare-repo-shape.XXXXXX)
+          scripts/ci/run-r13-isolated.sh env LEDGR_R13_REPO_SHAPE=1 R13_EVIDENCE_DIR="$REPO_EVIDENCE" \
+            node_modules/vitest/vitest.mjs run --config tests/release/vitest.config.ts tests/release/healthcare-*.test.ts
+          UUID_EVIDENCE=$(mktemp -d .cache/r13/healthcare-live-uuid-shape.XXXXXX)
+          scripts/ci/run-r13-isolated.sh env LEDGR_R13_LIVE_UUID_SHAPE=1 R13_EVIDENCE_DIR="$UUID_EVIDENCE" \
+            node_modules/vitest/vitest.mjs run --config tests/release/vitest.config.ts \
+              tests/release/healthcare-dispense-stock.test.ts \
+              tests/release/healthcare-sequence-rpcs.test.ts \
+              tests/release/healthcare-rbac-rls.test.ts \
+              tests/release/healthcare-races-appointments-invoices.test.ts \
+              tests/release/healthcare-inpatient-adt.test.ts \
+              tests/release/healthcare-insurance-claims.test.ts
+      # This allowlist check detects evidence drift but does not waive a blocker.
+      # Any exit-2 result remains a failed job after validation, on both schedule
+      # and manual dispatch; only a clean exit-0 run can pass this release gate.
       - name: Verify scheduled release-evidence blocked allowlist
         if: github.event_name == 'schedule'
         run: |
           set +e
-          npm run test:release
+          scripts/ci/run-r13-isolated.sh node tests/release/run.mjs
           rc=$?
           set -e
           if [ "$rc" -eq 1 ]; then
@@ -729,6 +742,10 @@ jobs:
             exit 1
           fi
           node scripts/ci/verify-release-blocked-allowlist.mjs "$evidence"
+          if [ "$rc" -eq 2 ]; then
+            echo "::error::BLOCKED outcomes remain (exit 2). The allowlist is not a release exception; CI remains failed."
+            exit 1
+          fi
       - name: Publish release counts to the job summary
         if: always()
         run: |

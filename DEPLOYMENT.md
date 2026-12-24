@@ -30,25 +30,39 @@ pipeline for Ledgr, and the manual one-time setup required in each provider.
 
 | Workflow            | Trigger                                   | What it does |
 |---------------------|-------------------------------------------|--------------|
-| `ci.yml`            | PR to `main`, push to `main`              | TypeScript typecheck, ESLint, unit tests (`vitest`), production build |
-| `deploy.yml`        | push to `main`                            | **Deploy to STAGING** (Vercel + Supabase staging project) |
-| `deploy.yml`        | push of a `v*` tag (`refs/tags/v*`)       | **Deploy to PRODUCTION** behind a manual approval gate |
-| `deploy.yml`        | `workflow_dispatch` (choose env)          | Manual re-deploy of staging or production |
+| `ci.yml`            | PR to `main`, push to `main`              | TypeScript typecheck, ESLint, unit tests (`vitest`), production build; never deploys |
+| `deploy.yml`        | `workflow_dispatch` (staging or production) | **Held:** both deployment jobs have `if: ${{ false }}`; dispatch runs no target steps |
 | `backup-verify.yml` | weekly cron (Mon 03:17 UTC) + dispatch    | Restore the latest backup to a throwaway Postgres and compare row counts |
 
-### Manual approval gate (production)
-`deploy.yml`'s `deploy-production` job uses a GitHub **Environment** named
-`production`. Add a protection rule to that environment
-(*Settings → Environments → production → Required reviewers*) so the job pauses
-for human approval before deploying. (Required reviewers on environments need
-GitHub Team/Enterprise; on free plans, the environment wait timer or a
-`workflow_dispatch` confirmation achieves the same gate.)
+**Rollout hold (2026-12-21):** the `deploy-staging` and `deploy-production`
+jobs in this branch are hard-disabled with `if: ${{ false }}`. A manual
+dispatch runs only a hold job with no target secrets or token permissions; it fails visibly; both target
+jobs are skipped before checkout, secret exposure, migration push, Supabase
+function/secret changes, Vercel or Railway deployment, and verification. This is a code-level fail-closed stop,
+not an approval gate. Do not remove it until a separately approved and tested
+staged rollout exists, including the migration 27/28 boundary authorization and
+release-blocker disposition.
 
-### Tag-based production releases
-```bash
-git tag v1.2.3
-git push origin v1.2.3      # triggers deploy-production (awaits approval)
-```
+Merging or pushing to `main` does not trigger `deploy.yml` and cannot apply
+migrations. Under this hold, a dispatch also cannot deploy or migrate. Local
+or target rollout remains separately on hold.
+
+### Approval controls before any future re-enable
+The deploy jobs target GitHub Environments (`staging` and `Production`), but
+workflow YAML does not create their protection rules. They are currently
+hard-disabled, so environment rules cannot re-enable them. Before a separately
+authorized change removes the hold, configure and verify **Required reviewers**
+for each selected environment (*Settings → Environments → [environment] →
+Required reviewers*), and complete the distinct preflight and
+rollout/reconciliation approvals. A manual dispatch is not a second-person
+review. On plans without required reviewers, do not describe dispatch
+confirmation as equivalent review; use an approved operational control.
+
+### Production releases
+Production deployment is currently held: dispatching `Deploy` with
+`environment: production` leaves `deploy-production` skipped. Creating or
+pushing a version tag does not start a deployment. Re-enable only through a
+separately approved, tested staged rollout with verified environment controls.
 
 ## 3. Environments & separation
 
@@ -59,9 +73,17 @@ Two independent environments, **never sharing data or credentials**:
 
 All environment-specific values are injected at deploy time (see §4). The
 staging and production Supabase projects must each run the **same** migrations
-from `supabase/migrations/`; `deploy.yml` runs `supabase db push` against each.
+from `supabase/migrations/`. The workflow jobs that previously pushed those
+migrations are currently hard-disabled; no dispatch in this branch can run
+`supabase db push`.
 
 ## 4. GitHub repository configuration
+
+> **Current hold:** the deployment jobs are disabled in this branch. The
+> troubleshooting and retry instructions below document historical behavior
+> and apply only after a separately approved change re-enables a tested rollout.
+> A `workflow_dispatch` now skips both target jobs; do not use a retry or dispatch
+> as a workaround or as rollout authorization.
 
 ### Repository Variables (`Settings → Secrets and variables → Actions → Variables`)
 | Variable | Example | Used by |
@@ -154,7 +176,7 @@ so a missing `PRODUCTION_URL` no longer blocks the deploy — the fallback Verce
 * `PRODUCTION_URL = https://ledgr-react.vercel.app` (or your custom `https://app.ledgr.app`)
 * `STAGING_URL = https://ledgr-react-prod.vercel.app` (or your custom `https://staging.ledgr.app`)
 
-If you use a custom domain, also set `APP_URL_PROD` / `APP_URL_STAGING` to the same origin (they are consumed as Edge Function secrets and for CORS). Re-run the failed workflow via **Actions → Deploy → Run workflow** choosing `production` (or push a `v*` tag). The pre-flight now prints `Frontend live URL for production: …` so you can confirm which URL was resolved without opening the deploy log's environment URL field.
+If you use a custom domain, also set `APP_URL_PROD` / `APP_URL_STAGING` to the same origin (they are consumed as Edge Function secrets and for CORS). After separately approving the operation, re-run the workflow via **Actions → Deploy → Run workflow** choosing `production`. The pre-flight now prints `Frontend live URL for production: …` so you can confirm which URL was resolved without opening the deploy log's environment URL field.
 
 #### `Unexpected error retrieving remote project status: {"message":"Unauthorized"}`
 
@@ -419,23 +441,8 @@ For **each** environment:
 1. Create a new Supabase project (distinct Org/region is fine).
 2. Note the Project Ref → `SUPABASE_PROJECT_REF_*` and the DB password →
    `SUPABASE_DB_PASSWORD_*`.
-3. Run migrations: `deploy.yml` does `supabase db push` on every deploy. To seed
-   locally first: `supabase link --project-ref <ref> --password <pw>` then
-   `supabase db push`.
-4. Set Edge Function secrets (done automatically by `deploy.yml`):
-   ```bash
-   supabase secrets set SENTRY_DSN=... SENDGRID_API_KEY=... PAYCHANGU_SECRET_KEY=... \
-     APP_URL=... CRON_SECRET=... --project-ref <ref>
-   ```
-5. Deploy functions (automatic in `deploy.yml`). The workflow deploys every function under `supabase/functions/`, then runs an OPTIONS/CORS smoke check for `initiate-subscription-payment`, `verify-subscription-payment`, and `paychangu-webhook`. To repair or verify a single project manually, run:
-   ```bash
-   supabase functions deploy initiate-subscription-payment --project-ref <ref>
-   supabase functions deploy verify-subscription-payment --project-ref <ref>
-   supabase functions deploy paychangu-webhook --project-ref <ref>
-   curl -i -X OPTIONS "https://<ref>.supabase.co/functions/v1/initiate-subscription-payment" \
-     -H "Origin: https://your-app-domain.example"
-   ```
-   The OPTIONS response must contain `Access-Control-Allow-Origin` for the app's exact origin. If it does not, set `APP_URL` and `ALLOWED_ORIGINS` (including the protocol, no trailing slash) and deploy again.
+3. **Do not apply migrations to staging or production during the current rollout hold.** Both `deploy.yml` jobs are hard-disabled. A future staged rollout requires separate approval, tested preflight and stop criteria, migration-27/28 boundary authorization, and disposition of the release blockers. Local disposable PostgreSQL testing is not target authorization or target-state evidence.
+4. Do not set hosted Edge Function secrets or deploy hosted functions as a workaround for the disabled workflow. These are deployment mutations and remain on hold with the frontend, gateway, cron, and migration steps. After an independently approved re-enable, verify the OPTIONS/CORS checks and environment-specific secrets as part of the approved plan.
 
 The public API rate-limit table is `public.api_usage` (`supabase/migrations/20250724_api_usage.sql`).
 The Edge Function fixes a prior bug (it now uses the correct `api_key` text
@@ -574,7 +581,7 @@ npm run dev                   # http://localhost:3000/api/health
 ## 12. Files added/changed by this setup
 
 - `.github/workflows/ci.yml` — typecheck/lint/test/build on PR + main
-- `.github/workflows/deploy.yml` — staging (main), prod (tag, manual gate)
+- `.github/workflows/deploy.yml` — manual-dispatch shell retained, but staging and production jobs are hard-disabled during the healthcare rollout hold
 - `.github/workflows/backup-verify.yml` — weekly backup restore & verify
 - `scripts/verify-backup.sh` — restore + row-count comparison
 - `vercel.json` — SPA security headers (excludes `/api`)

@@ -18,7 +18,6 @@
 
 import { supabase } from '@/lib/supabase';
 import { getAssignedHealthcareBranchId } from '@/services/healthcareBranch';
-import { nextEntryNumber, postKeyedEntry } from '@/services/journalService';
 import type {
   DispensationRecord,
   DispenseItemPayload,
@@ -221,6 +220,8 @@ export async function createMedicationBatch(
   input: MedicationBatchInput,
 ): Promise<MedicationBatch> {
   if (!input.businessId) throw new Error('A business is required.');
+  if (!input.productId) throw new Error('Select an explicit catalogue medication product.');
+  if (!input.locationId) throw new Error('Select an explicit active pharmacy inventory location.');
   if (!input.medicationName?.trim()) throw new Error('A medication name is required.');
   if (!input.batchNumber?.trim()) throw new Error('A batch number is required.');
   if (!input.expiryDate) throw new Error('An expiry date is required.');
@@ -243,7 +244,8 @@ export async function createMedicationBatch(
     p_batch_number: input.batchNumber.trim(),
     p_quantity_received: quantity,
     p_expiry_date: input.expiryDate,
-    p_product_id: input.productId ?? null,
+    p_product_id: input.productId,
+    p_location_id: input.locationId,
     p_unit_cost: unitCost,
     p_received_date: receivedDate,
     p_supplier_name: input.supplierName?.trim() || null,
@@ -258,130 +260,37 @@ export async function createMedicationBatch(
   return data as unknown as MedicationBatch;
 }
 
-async function resolvePharmacyAccounts(
-  businessId: string,
-  productId?: string | null,
-): Promise<{
-  inventoryAccountId: string | null;
-  cogsAccountId: string | null;
-  grniAccountId: string | null;
-  departmentId: string | null;
-}> {
-  let inventoryAccountId: string | null = null;
-  let cogsAccountId: string | null = null;
-  let departmentId: string | null = null;
-
-  if (productId) {
-    const { data: prod, error: prodError } = await db
-      .from('products')
-      .select('inventory_account_id, cogs_account_id, department_id')
-      .eq('business_id', businessId)
-      .eq('id', productId)
-      .maybeSingle();
-    if (prodError) throw prodError;
-    const row = prod as {
-      inventory_account_id?: string | null;
-      cogs_account_id?: string | null;
-      department_id?: string | null;
-    } | null;
-    inventoryAccountId = row?.inventory_account_id ?? null;
-    cogsAccountId = row?.cogs_account_id ?? null;
-    departmentId = row?.department_id ?? null;
+/**
+ * Explicitly assign a previously NULL legacy lot location after physical
+ * reconciliation. The database verifies pharmacy/branch authorization and
+ * requires the supplied location to match the batch; this never guesses a
+ * default location.
+ */
+export async function reconcileLegacyMedicationBatchLocation(input: {
+  businessId: string;
+  batchId: string;
+  locationId: string;
+  reason: string;
+  clientKey: string;
+}): Promise<Record<string, unknown>> {
+  if (!input.businessId || !input.batchId || !input.locationId || !input.clientKey) {
+    throw new Error('Business, batch, location and reconciliation key are required.');
   }
-
-  const { data: accounts, error: acctError } = await db
-    .from('accounts')
-    .select('id, code')
-    .eq('business_id', businessId)
-    .in('code', ['1141', '5100', '2114']);
-  if (acctError) throw acctError;
-
-  const byCode = new Map(
-    ((accounts ?? []) as Array<{ id?: string; code?: string }>)
-      .filter((a) => a.id && a.code)
-      .map((a) => [String(a.code), String(a.id)]),
-  );
-
-  return {
-    inventoryAccountId: inventoryAccountId ?? byCode.get('1141') ?? null,
-    cogsAccountId: cogsAccountId ?? byCode.get('5100') ?? null,
-    grniAccountId: byCode.get('2114') ?? null,
-    departmentId,
-  };
-}
-
-async function postPharmacyDispenseCogs(
-  businessId: string,
-  dispensationId: string,
-  productId: string | null,
-  cogsAmount: number,
-  notes?: string | null,
-): Promise<void> {
-  const rounded = Math.round(cogsAmount * 100) / 100;
-  if (!dispensationId || rounded <= 0) return;
-
-  const { inventoryAccountId, cogsAccountId, departmentId } = await resolvePharmacyAccounts(
-    businessId,
-    productId,
-  );
-  if (!inventoryAccountId || !cogsAccountId) return;
-
-  const entryNumber = await nextEntryNumber(businessId);
-  const entry = await postKeyedEntry(
-    {
-      business_id: businessId,
-      entry_number: entryNumber,
-      entry_date: toDateKey(),
-      description: notes?.trim()
-        ? `Cost of drugs dispensed — ${notes.trim()}`
-        : `Cost of drugs dispensed (${dispensationId.slice(0, 8)})`,
-      source_type: 'dispensation',
-      source_id: dispensationId,
-      posting_key: `dispense:${dispensationId}:cogs`,
-      currency: 'MWK',
-      exchange_rate: 1,
-      status: 'draft',
-      department_id: departmentId,
-    },
-    [
-      {
-        line_number: 1,
-        account_id: cogsAccountId,
-        is_debit: true,
-        amount: rounded,
-        amount_base: rounded,
-        currency: 'MWK',
-        exchange_rate: 1,
-        tax_code: 'none',
-        tax_amount: 0,
-        reconciled: false,
-        description: 'Cost of Drugs Dispensed',
-        department_id: departmentId ?? null,
-      },
-      {
-        line_number: 2,
-        account_id: inventoryAccountId,
-        is_debit: false,
-        amount: rounded,
-        amount_base: rounded,
-        currency: 'MWK',
-        exchange_rate: 1,
-        tax_code: 'none',
-        tax_amount: 0,
-        reconciled: false,
-        description: 'Pharmacy Inventory relieved on dispense',
-        department_id: departmentId ?? null,
-      },
-    ],
-  );
-
-  if (entry?.id) {
-    await db
-      .from('dispensation_records')
-      .update({ journal_entry_id: entry.id })
-      .eq('id', dispensationId)
-      .eq('business_id', businessId);
+  if (!input.reason?.trim() || input.reason.trim().length < 8) {
+    throw new Error('A reconciliation reason of at least eight characters is required.');
   }
+  const { data, error } = await db.rpc('reconcile_legacy_medication_batch_location', {
+    p_business_id: input.businessId,
+    p_batch_id: input.batchId,
+    p_location_id: input.locationId,
+    p_reason: input.reason.trim(),
+    p_client_key: input.clientKey,
+  });
+  if (error) throw error;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Batch location reconciliation did not return a confirmation.');
+  }
+  return data as Record<string, unknown>;
 }
 
 /**
@@ -457,6 +366,7 @@ export async function dispensePrescriptionItem(
   if (!input.businessId) throw new Error('A business is required.');
   if (!input.prescriptionItemId) throw new Error('A prescription item is required.');
   if (!input.batchId) throw new Error('A medication batch is required.');
+  if (!input.clientKey) throw new Error('A stable dispense idempotency key is required.');
 
   const quantity = Math.round(toNumber(input.quantity) * 100) / 100;
   if (quantity <= 0) throw new Error('Dispensing quantity must be greater than zero.');
@@ -466,6 +376,7 @@ export async function dispensePrescriptionItem(
     p_prescription_item_id: input.prescriptionItemId,
     p_batch_id: input.batchId,
     p_quantity: quantity,
+    p_client_key: input.clientKey,
     p_notes: input.notes?.trim() || null,
   });
 
@@ -481,14 +392,10 @@ export async function dispensePrescriptionItem(
   const cogsAmount = toNumber(result.cogsAmount ?? result.cogs_amount, 0);
   const journalEntryId = (result.journalEntryId ?? result.journal_entry_id ?? null) as string | null;
 
-  if (dispensationId && cogsAmount > 0 && !journalEntryId) {
-    void postPharmacyDispenseCogs(
-      input.businessId,
-      dispensationId,
-      productId,
-      cogsAmount,
-      input.notes,
-    ).catch(() => undefined);
+  // COGS is part of the same database transaction as the dispense. Never
+  // attempt a best-effort client-side journal fallback after stock has moved.
+  if (cogsAmount > 0 && !journalEntryId) {
+    throw new Error('Costed dispensing did not return its atomic COGS journal confirmation.');
   }
 
   return {

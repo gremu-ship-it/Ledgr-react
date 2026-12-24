@@ -201,6 +201,7 @@ export interface MedicationBatch {
   id: string;
   business_id: string;
   branch_id?: string | null;
+  location_id?: string | null;
   product_id?: string | null;
   medication_name: string;
   batch_number: string;
@@ -222,6 +223,10 @@ export interface MedicationBatch {
 export interface MedicationBatchInput {
   businessId: string;
   branchId?: string | null;
+  /** Explicit catalogue identity; receipt never matches by display name. */
+  productId: string;
+  /** Explicit physical store selection; receipt never chooses a branch default. */
+  locationId: string;
   medicationName: string;
   batchNumber: string;
   quantityReceived: number;
@@ -231,7 +236,6 @@ export interface MedicationBatchInput {
   supplierName?: string | null;
   storageLocation?: string | null;
   notes?: string | null;
-  productId?: string | null;
 }
 
 /** An immutable audit row written by `dispense_prescription_item`. */
@@ -336,6 +340,8 @@ export interface DispenseItemPayload {
   prescriptionItemId: string;
   batchId: string;
   quantity: number;
+  /** Stable UUID reused when retrying the same client dispense request. */
+  clientKey: string;
   notes?: string | null;
 }
 

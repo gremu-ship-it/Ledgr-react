@@ -17,8 +17,8 @@ import { nightlyBlockedAllowlist } from '../release/nightly-blocked-allowlist.mj
  * (the test command and the exit code), and runs it against synthetic evidence.
  *
  * Four cases, each asserting the exit code:
- *   A. rc=2, evidence present, every BLOCKED id allowlisted  -> 0
- *   B. rc=2, evidence present, HARNESS.EXECUTION BLOCKED     -> 1  (the bug)
+ *   A. rc=2, evidence present, every BLOCKED id allowlisted  -> 1 (hold remains)
+ *   B. rc=2, evidence present, HARNESS.EXECUTION BLOCKED     -> 1
  *   C. rc=2, evidence present, unallowlisted BLOCKED id      -> 1
  *   D. rc=2, no evidence at all                              -> 1
  */
@@ -51,7 +51,7 @@ function evidence(name, outcomes) {
 function run({ rc, findPath }) {
   const body = stepBody()
     .join('\n')
-    .replace('npm run test:release', 'true')
+    .replace('scripts/ci/run-r13-isolated.sh node tests/release/run.mjs', 'true')
     .replace(/^rc=\$\?$/m, `rc=${rc}`)
     // Point the evidence lookup at the probe directory instead of the newest
     // real run, so the test does not depend on a prior test:release.
@@ -80,10 +80,10 @@ function run({ rc, findPath }) {
 const ALLOWLISTED = nightlyBlockedAllowlist.map((id) => ({ id, status: 'BLOCKED' }));
 const PASSING = [{ id: 'HARNESS.CLEANUP', status: 'PASS' }];
 
-test('rc=2 with allowlisted BLOCKED evidence exits 0', () => {
+test('rc=2 with allowlisted BLOCKED evidence remains a failing release hold', () => {
   rmSync(work, { recursive: true, force: true });
   const dir = evidence('a', [...ALLOWLISTED, ...PASSING]);
-  assert.equal(run({ rc: 2, findPath: dir }), 0);
+  assert.equal(run({ rc: 2, findPath: dir }), 1);
 });
 
 test('rc=2 with a HARNESS.EXECUTION BLOCKED outcome exits 1', () => {

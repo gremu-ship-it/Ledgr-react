@@ -164,7 +164,9 @@ export async function syncPriceToCatalog(
   // the generated client types predate it, hence the narrow structural cast.
   const products = supabase.from('products') as unknown as {
     update: (values: Record<string, unknown>) => {
-      eq: (column: string, value: string) => PromiseLike<{ error: Error | null }>;
+      eq: (column: string, value: string) => {
+        is: (column: string, value: null) => PromiseLike<{ error: Error | null }>;
+      };
     };
   };
   const { error } = await products
@@ -173,7 +175,8 @@ export async function syncPriceToCatalog(
       cost_price: newCostPrice,
       updated_at: new Date().toISOString(),
     })
-    .eq('id', productId);
+    .eq('id', productId)
+    .is('healthcare_item_type', null);
 
   if (error) throw error;
 }

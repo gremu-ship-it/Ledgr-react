@@ -8,6 +8,7 @@ import { Blocked, evidenceSuite, safeError } from './evidence';
 const test = evidenceSuite('r13-manufacturing-bom');
 const migration = 'supabase/migrations/20261120000000_manufacturing_bom_schema.sql';
 const commands = 'supabase/migrations/20261120000001_manufacturing_bom_rpcs.sql';
+const healthcareGuards = 'supabase/migrations/20270330000000_manufacturing_healthcare_catalogue_guards.sql';
 const OBS = 'Isolated PostgreSQL 17 full migration replay; synthetic tenant identities and products; authenticated-owner RPC calls; no customer data.';
 const meta = (id: string, expected: string, source = commands) => ({ id, expected, remediation: 'Phase 5B-1b', source, layer: OBS });
 
@@ -84,6 +85,28 @@ async function saveVersion(
   return result.rows[0].id as string;
 }
 
+async function createHealthcareCatalogueItem(businessId: string, userId: string) {
+  await db!.client.query(
+    "update public.businesses set operating_models=ARRAY['MANUFACTURING','HEALTHCARE']::text[] where id=$1",
+    [businessId],
+  );
+  const result = await db!.commitAsRole(
+    'authenticated', userId,
+    'select public.save_healthcare_catalogue_item($1,NULL::uuid,$2::jsonb,$3) as item',
+    [businessId, JSON.stringify({
+      name: 'R13 synthetic catalogue drug for manufacturing boundary',
+      sku: `R13-BOM-HEALTH-${++skuCounter}`,
+      healthcare_item_type: 'drug',
+      unit_of_measure: 'pack',
+      sale_price: 30,
+      purchase_price: 15,
+      track_inventory: true,
+      is_active: true,
+    }), 'MWK'],
+  );
+  return result.rows[0].item.id as string;
+}
+
 type ReleaseQueryClient = {
   query: (sql: string, values?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
 };
@@ -141,6 +164,11 @@ test(meta(
     component_product_id: componentOutputId,
     leaf_quantity: '3',
   });
+
+  await db!.client.query('update public.products set cost_price=100 where id=$1', [rawProductId]);
+  const cost = await db!.asRole('authenticated', identities.A_owner.id,
+    'select public.manufacturing_bom_cost($1::uuid) as cost', [assemblyBomId]);
+  expect(Number(cost.rows[0].cost)).toBe(2400);
 });
 
 test(meta(
@@ -212,4 +240,39 @@ test(meta(
   const visible = await db!.asRole('authenticated', identities.A_owner.id,
     'select count(*)::int as count from public.manufacturing_boms where business_id=$1', [businessB]);
   expect(visible.rows[0].count).toBe(0);
+});
+
+test(meta(
+  'R13.BOM.HEALTHCARE-CATALOGUE-BYPASS',
+  'Even an authorized Enterprise owner cannot save a healthcare catalogue product as a manufacturing BOM output or component; only generic inventory products are accepted by the server command.',
+  healthcareGuards,
+), async () => {
+  ready();
+  const businessId = orgs!.A.business;
+  const ownerId = identities.A_owner.id;
+  const healthcareProductId = await createHealthcareCatalogueItem(businessId, ownerId);
+  const genericOutputId = await newProduct(businessId, 'Healthcare boundary output');
+
+  const outputError = await captureError(() => saveVersion(
+    businessId, null, healthcareProductId, [productComponent(orgs!.A.product)], ownerId,
+  ));
+  expect(outputError.code).toBe('42501');
+  expect(outputError.message).toMatch(/Healthcare catalogue products are not available to manufacturing commands/i);
+
+  const componentError = await captureError(() => saveVersion(
+    businessId, null, genericOutputId, [productComponent(healthcareProductId)], ownerId,
+  ));
+  expect(componentError.code).toBe('42501');
+  expect(componentError.message).toMatch(/Healthcare catalogue products are not available to manufacturing commands/i);
+
+  expect(Number((await db!.client.query(
+    'select count(*)::int as count from public.manufacturing_boms where product_id=$1',
+    [healthcareProductId],
+  )).rows[0].count)).toBe(0);
+  expect(Number((await db!.client.query(
+    `select count(*)::int as count from public.manufacturing_bom_lines line
+      join public.products product on product.id=line.component_product_id
+     where product.id=$1`,
+    [healthcareProductId],
+  )).rows[0].count)).toBe(0);
 });

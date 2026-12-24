@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { PackagePlus } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -6,6 +7,8 @@ import { ErrorNotice } from '@/components/healthcare/healthcareUi';
 import { HealthcareBranchSelect } from '@/components/healthcare/HealthcareBranchSelect';
 import { useHealthcareBranchSelection } from '@/hooks/useHealthcareBranchSelection';
 import { HealthcareModal } from '@/components/healthcare/HealthcareModal';
+import { repos } from '@/lib/repositories';
+import { listHealthcareCatalogue } from '@/services/healthcareCatalogueService';
 import {
   addDaysToDateKey,
   createMedicationBatch,
@@ -57,6 +60,8 @@ function ReceiveBatchBody({
   const today = toDateKey();
   const earliestExpiry = addDaysToDateKey(today, 1);
   const [medicationName, setMedicationName] = useState(defaultMedicationName);
+  const [productId, setProductId] = useState(defaultProductId ?? '');
+  const [locationId, setLocationId] = useState('');
   const [batchNumber, setBatchNumber] = useState('');
   const [quantity, setQuantity] = useState('');
   const [unitCost, setUnitCost] = useState('');
@@ -68,6 +73,29 @@ function ReceiveBatchBody({
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const branchSelection = useHealthcareBranchSelection(businessId);
+  const productsQuery = useQuery({
+    queryKey: ['healthcare', 'receive-medication-products', businessId],
+    queryFn: () => listHealthcareCatalogue(businessId as string, { kind: 'drug' }),
+    enabled: Boolean(businessId),
+    staleTime: 60_000,
+  });
+  const locationsQuery = useQuery({
+    queryKey: ['healthcare', 'receive-medication-locations', businessId],
+    queryFn: () => repos.inventory.findLocations(businessId as string),
+    enabled: Boolean(businessId),
+    staleTime: 60_000,
+  });
+  const products = (productsQuery.data ?? []).filter(
+    (product) => product.business_id === businessId && product.is_active && product.kind === 'drug',
+  );
+  const branchLocations = (locationsQuery.data ?? []).filter(
+    (location) => location.business_id === businessId
+      && location.branch_id === branchSelection.branchId
+      && location.is_active,
+  );
+  const selectedLocationId = branchLocations.some((location) => location.id === locationId)
+    ? locationId
+    : '';
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -81,11 +109,32 @@ function ReceiveBatchBody({
       setError(branchSelection.error instanceof Error ? branchSelection.error.message : t('healthcare.branch.loadError', 'Could not load branches.'));
       return;
     }
+    if (productsQuery.isLoading || locationsQuery.isLoading) {
+      setError(t('healthcare.pharmacy.receive.referencesLoading', 'Wait for catalogue products and branch locations to finish loading.'));
+      return;
+    }
+    if (productsQuery.error) {
+      setError(t('healthcare.pharmacy.receive.productLoadError', 'Could not load medication products.'));
+      return;
+    }
+    if (locationsQuery.error) {
+      setError(t('healthcare.pharmacy.receive.locationLoadError', 'Could not load inventory locations.'));
+      return;
+    }
+    if (!products.some((product) => product.id === productId)) {
+      setError(t('healthcare.pharmacy.receive.productRequired', 'Select an active catalogue medication product.'));
+      return;
+    }
+    if (!branchLocations.some((location) => location.id === locationId)) {
+      setError(t('healthcare.pharmacy.receive.locationRequired', 'Select an active inventory location for this branch. Branch defaults are not selected automatically.'));
+      return;
+    }
     setIsSaving(true);
     try {
       const batch = await createMedicationBatch({
         businessId,
-        productId: defaultProductId,
+        productId,
+        locationId,
         branchId: branchSelection.branchId,
         medicationName,
         batchNumber,
@@ -124,7 +173,18 @@ function ReceiveBatchBody({
           <Button variant="secondary" onClick={onClose}>
             {t('healthcare.common.cancel')}
           </Button>
-          <Button type="submit" form="receive-batch-form" isLoading={isSaving} disabled={!canWrite}>
+          <Button
+            type="submit"
+            form="receive-batch-form"
+            isLoading={isSaving}
+            disabled={
+              !canWrite
+              || !products.some((product) => product.id === productId)
+              || !selectedLocationId
+              || productsQuery.isLoading
+              || locationsQuery.isLoading
+            }
+          >
             <PackagePlus className="h-4 w-4" aria-hidden />
             {t('healthcare.pharmacy.receive.submit')}
           </Button>
@@ -134,6 +194,8 @@ function ReceiveBatchBody({
       <form id="receive-batch-form" onSubmit={submit} className="space-y-4">
         {error ? <ErrorNotice message={error} /> : null}
         {branchSelection.error && <ErrorNotice message={branchSelection.error instanceof Error ? branchSelection.error.message : t('healthcare.branch.loadError', 'Could not load branches.')} />}
+        {productsQuery.error && <ErrorNotice message={productsQuery.error instanceof Error ? productsQuery.error.message : t('healthcare.pharmacy.receive.productLoadError', 'Could not load medication products.')} />}
+        {locationsQuery.error && <ErrorNotice message={locationsQuery.error instanceof Error ? locationsQuery.error.message : t('healthcare.pharmacy.receive.locationLoadError', 'Could not load inventory locations.')} />}
         <HealthcareBranchSelect branches={branchSelection.branches} value={branchSelection.branchId} required={branchSelection.requiresSelection} disabled={branchSelection.isLoading || branchSelection.locked} onChange={branchSelection.setBranchId} />
         {!canWrite ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
@@ -142,6 +204,56 @@ function ReceiveBatchBody({
         ) : null}
 
         <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className="text-xs font-semibold text-gray-600">
+              {t('healthcare.pharmacy.receive.catalogueProduct', 'Catalogue medication')} <span className="text-red-600">*</span>
+            </span>
+            <select
+              required
+              value={productId}
+              disabled={productsQuery.isLoading || products.length === 0}
+              onChange={(event) => {
+                const nextProductId = event.target.value;
+                const product = products.find((item) => item.id === nextProductId);
+                setProductId(nextProductId);
+                if (!medicationName.trim() && product) setMedicationName(product.name);
+                if (!unitCost && product) setUnitCost(String(product.purchase_price || 0));
+              }}
+              className={INPUT_CLASS}
+            >
+              <option value="">{t('healthcare.pharmacy.receive.chooseProduct', 'Select an active catalogue drug')}</option>
+              {products.map((product) => (
+                <option key={product.id} value={product.id}>
+                  {product.name}{product.strength ? ` · ${product.strength}` : ''}{product.sku ? ` (${product.sku})` : ''}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block text-[11px] text-gray-500">
+              {t('healthcare.pharmacy.receive.productIdentityHint', 'Product identity is selected explicitly; matching the name alone is not used.')}
+            </span>
+          </label>
+
+          <label className="block">
+            <span className="text-xs font-semibold text-gray-600">
+              {t('healthcare.pharmacy.receive.physicalLocation', 'Physical inventory location')} <span className="text-red-600">*</span>
+            </span>
+            <select
+              required
+              value={selectedLocationId}
+              disabled={!branchSelection.branchId || locationsQuery.isLoading}
+              onChange={(event) => setLocationId(event.target.value)}
+              className={INPUT_CLASS}
+            >
+              <option value="">{t('healthcare.pharmacy.receive.chooseLocation', 'Select the actual branch store')}</option>
+              {branchLocations.map((location) => (
+                <option key={location.id} value={location.id}>{location.name}</option>
+              ))}
+            </select>
+            <span className="mt-1 block text-[11px] text-gray-500">
+              {t('healthcare.pharmacy.receive.locationIdentityHint', 'Choose the store holding this delivery. Branch defaults are not selected automatically.')}
+            </span>
+          </label>
+
           <label className="block sm:col-span-2">
             <span className="text-xs font-semibold text-gray-600">
               {t('healthcare.pharmacy.receive.medicationName')}

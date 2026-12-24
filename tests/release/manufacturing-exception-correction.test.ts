@@ -71,17 +71,18 @@ async function newProduct(name: string, type: string, price = 10) {
     [businessId, `R13 MFG-EX ${name}`, `R13-MFGEX-${++sku}`, price, type],
   ).then((r) => r.id as string);
 }
-async function createBom(productId: string, component: { productId?: string; bomId?: string; quantity: number }, version = 1) {
+async function createBom(productId: string, component: { productId?: string; bomId?: string; quantity: number }) {
   const bomId = await commitScalar(
-    `insert into public.manufacturing_boms(business_id,product_id,version,status,created_by)
-     values($1,$2,$3,'draft',$4) returning id`,
-    [businessId, productId, version, ownerId],
+    'select public.save_bom_version($1::uuid,null::uuid,$2::uuid,null::text,$3::jsonb) as id',
+    [businessId, productId, JSON.stringify([{
+      component_product_id: component.productId ?? null,
+      component_bom_id: component.bomId ?? null,
+      quantity: component.quantity,
+      unit_of_measure: 'ea',
+      scrap_pct: 0,
+      notes: null,
+    }])],
   ) as string;
-  await db!.client.query(
-    `insert into public.manufacturing_bom_lines(bom_id,component_product_id,component_bom_id,quantity,unit_of_measure,scrap_pct)
-     values($1,$2,$3,$4,'ea',0)`,
-    [bomId, component.productId ?? null, component.bomId ?? null, component.quantity],
-  );
   await commitScalar('select public.manufacturing_bom_activate($1::uuid)', [bomId]);
   return bomId;
 }
@@ -339,11 +340,11 @@ async () => {
   ready();
   const assembly = await newProduct('sup-assembly', 'finished_good');
   const component = await newProduct('sup-component', 'raw_material');
-  const v1 = await createBom(assembly, { productId: component, quantity: 3 }, 1);
+  const v1 = await createBom(assembly, { productId: component, quantity: 3 });
   const run1 = await runMrp([{ product_id: assembly, quantity: 4, required_date: await today() }]);
   const stale = (await recsOf(run1)).find((r: any) => r.recommendation_type === 'make') as any;
   expect(stale.bom_id).toBe(v1);
-  const v2 = await createBom(assembly, { productId: component, quantity: 3 }, 2);
+  const v2 = await createBom(assembly, { productId: component, quantity: 3 });
   expect((await scalar('select status from public.manufacturing_boms where id=$1', [v1])).status).toBe('archived');
   await refusal((c) => c.query('select public.convert_mrp_recommendation($1)', [stale.id]), '22023', 'Run MRP again before converting');
   const run2 = await runMrp([{ product_id: assembly, quantity: 4, required_date: await today() }]);

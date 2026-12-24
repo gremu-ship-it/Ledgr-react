@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const hc = vi.hoisted(() => ({
   handlers: new Map<string, (operation: string, values: unknown) => { data?: unknown; error?: unknown }>(),
   calls: [] as Array<{ table: string; operation: string; values: unknown }>,
+  rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
+  rpcResults: new Map<string, { data: unknown; error: unknown }>(),
 }));
 
 vi.mock('@/lib/supabase', () => {
@@ -59,7 +61,21 @@ vi.mock('@/lib/supabase', () => {
     return builder;
   };
 
-  return { supabase: { from: makeBuilder } };
+  return { supabase: {
+    from: makeBuilder,
+    rpc: (name: string, args: Record<string, unknown>) => {
+      hc.rpcCalls.push({ name, args });
+      const preset = hc.rpcResults.get(name);
+      if (preset) return Promise.resolve(preset);
+      if (name === 'update_healthcare_telemedicine_status') {
+        return Promise.resolve({ data: { id: VISIT_ID, business_id: BUSINESS_ID, telemedicine_status: args.p_status, meeting_url: 'https://meet.jit.si/Ledgr-abc-def', patient: PATIENT }, error: null });
+      }
+      if (name === 'save_healthcare_telemedicine_notes') {
+        return Promise.resolve({ data: { id: VISIT_ID, business_id: BUSINESS_ID, telemedicine_notes: args.p_notes, patient: PATIENT }, error: null });
+      }
+      return Promise.resolve({ data: null, error: null });
+    },
+  } };
 });
 
 import {
@@ -90,6 +106,8 @@ const PATIENT = {
 beforeEach(() => {
   hc.handlers.clear();
   hc.calls.length = 0;
+  hc.rpcCalls.length = 0;
+  hc.rpcResults.clear();
 });
 
 describe('telemedicine room URLs', () => {
@@ -191,16 +209,18 @@ describe('virtual waiting room', () => {
       };
     });
 
+    hc.rpcResults.set('ensure_healthcare_telemedicine_room', {
+      data: { id: VISIT_ID, business_id: BUSINESS_ID, visit_type: 'telemedicine', meeting_url: buildTelemedicineRoomUrl(BUSINESS_ID, VISIT_ID), telemedicine_status: 'waiting', patient: PATIENT },
+      error: null,
+    });
     const visit = await ensureTelemedicineMeeting(BUSINESS_ID, VISIT_ID);
 
     expect(visit.meeting_url).toBe(buildTelemedicineRoomUrl(BUSINESS_ID, VISIT_ID));
-    const update = hc.calls.find(
-      (call) => call.table === 'patient_visits' && call.operation === 'update',
-    );
-    expect(update?.values).toMatchObject({
-      visit_type: 'telemedicine',
-      telemedicine_status: 'waiting',
+    expect(hc.rpcCalls.at(-1)).toMatchObject({
+      name: 'ensure_healthcare_telemedicine_room',
+      args: { p_business_id: BUSINESS_ID, p_visit_id: VISIT_ID, p_meeting_url: buildTelemedicineRoomUrl(BUSINESS_ID, VISIT_ID) },
     });
+    expect(hc.calls.filter((call) => call.operation === 'update')).toHaveLength(0);
   });
 
   it('marks the invite link as sent and starts the call', async () => {
@@ -221,12 +241,10 @@ describe('virtual waiting room', () => {
     await markTelemedicineLinkSent(BUSINESS_ID, VISIT_ID);
     await startTelemedicineCall(BUSINESS_ID, VISIT_ID);
 
-    const updates = hc.calls.filter(
-      (call) => call.table === 'patient_visits' && call.operation === 'update',
-    );
-    expect(updates[0]?.values).toMatchObject({ telemedicine_status: 'link_sent' });
-    expect(updates[1]?.values).toMatchObject({ telemedicine_status: 'in_call' });
-    expect((updates[1]?.values as { telemedicine_started_at: string }).telemedicine_started_at).toBeTruthy();
+    const statusCalls = hc.rpcCalls.filter((call) => call.name === 'update_healthcare_telemedicine_status');
+    expect(statusCalls.map((call) => call.args.p_status)).toEqual(['link_sent', 'in_call']);
+    expect(statusCalls.every((call) => call.args.p_business_id === BUSINESS_ID && call.args.p_visit_id === VISIT_ID)).toBe(true);
+    expect(hc.calls).toHaveLength(0);
   });
 
   it("persists the doctor's split-screen notes", async () => {
@@ -243,9 +261,10 @@ describe('virtual waiting room', () => {
     const visit = await saveTelemedicineNotes(BUSINESS_ID, VISIT_ID, 'Cough for 4 days, no fever.');
 
     expect(visit.telemedicine_notes).toBe('Cough for 4 days, no fever.');
-    const update = hc.calls.find(
-      (call) => call.table === 'patient_visits' && call.operation === 'update',
-    );
-    expect(update?.values).toEqual({ telemedicine_notes: 'Cough for 4 days, no fever.' });
+    expect(hc.rpcCalls.at(-1)).toEqual({
+      name: 'save_healthcare_telemedicine_notes',
+      args: { p_business_id: BUSINESS_ID, p_visit_id: VISIT_ID, p_notes: 'Cough for 4 days, no fever.' },
+    });
+    expect(hc.calls).toHaveLength(0);
   });
 });

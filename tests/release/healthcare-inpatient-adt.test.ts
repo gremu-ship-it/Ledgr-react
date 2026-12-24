@@ -56,28 +56,31 @@ describe('WP-11: Bed allocation uniqueness (race 5d) & atomic inpatient ADT RPCs
       "update public.businesses set operating_models = ARRAY['HEALTHCARE']::text[], plan_tier = 'enterprise', plan_expires_at = '2099-01-01'::date where id = $1",
       [bizId],
     );
+    const branchId = (
+      await db.client.query("insert into public.branches(business_id, name, code, is_active) values($1, 'Inpatient Branch', 'IP1', true) returning id", [bizId])
+    ).rows[0].id as string;
     await db.client.query(
-      "insert into public.business_users(business_id, user_id, role, clinical_role, is_active) values($1, $2, 'admin', 'medical_director', true), ($1, $3, 'viewer', 'nurse', true), ($1, $4, 'viewer', 'clinician', true)",
-      [bizId, adminId, nurseId, doctorId],
+      "insert into public.business_users(business_id, user_id, role, clinical_role, branch_id, is_active) values($1, $2, 'admin', 'medical_director', null, true), ($1, $3, 'supervisor', 'nurse', $4, true), ($1, $5, 'supervisor', 'clinician', $4, true)",
+      [bizId, adminId, nurseId, branchId, doctorId],
     );
 
     const deptId = (
-      await db.client.query("insert into public.departments(business_id, name, code, is_active) values($1, 'Ward Dept', 'WD1', true) returning id", [bizId])
+      await db.client.query("insert into public.departments(business_id, branch_id, name, code, is_active) values($1, $2, 'Ward Dept', 'WD1', true) returning id", [bizId, branchId])
     ).rows[0].id;
     wardId = (
-      await db.client.query("insert into public.hospital_wards(business_id, department_id, name, ward_type, is_active) values($1, $2, 'General Ward', 'general', true) returning id", [bizId, deptId])
+      await db.client.query("insert into public.hospital_wards(business_id, branch_id, department_id, name, ward_type, is_active) values($1, $2, $3, 'General Ward', 'general', true) returning id", [bizId, branchId, deptId])
     ).rows[0].id;
     bed1Id = (
-      await db.client.query("insert into public.hospital_beds(business_id, ward_id, bed_number, daily_rate, status) values($1, $2, 'BED-1', 500, 'available') returning id", [bizId, wardId])
+      await db.client.query("insert into public.hospital_beds(business_id, branch_id, ward_id, bed_number, daily_rate, status) values($1, $2, $3, 'BED-1', 500, 'available') returning id", [bizId, branchId, wardId])
     ).rows[0].id;
     bed2Id = (
-      await db.client.query("insert into public.hospital_beds(business_id, ward_id, bed_number, daily_rate, status) values($1, $2, 'BED-2', 650, 'available') returning id", [bizId, wardId])
+      await db.client.query("insert into public.hospital_beds(business_id, branch_id, ward_id, bed_number, daily_rate, status) values($1, $2, $3, 'BED-2', 650, 'available') returning id", [bizId, branchId, wardId])
     ).rows[0].id;
 
     const mkPat = async (mrn: string) =>
-      (await db.client.query("insert into public.patients(business_id, mrn, first_name, last_name) values($1, $2, 'Pat', $2) returning id", [bizId, mrn])).rows[0].id as string;
+      (await db.client.query("insert into public.patients(business_id, branch_id, mrn, first_name, last_name) values($1, $2, $3, 'Pat', $3) returning id", [bizId, branchId, mrn])).rows[0].id as string;
     const mkVisit = async (patId: string, vnum: string) =>
-      (await db.client.query("insert into public.patient_visits(business_id, patient_id, visit_number, visit_type, stage, visit_date) values($1, $2, $3, 'emergency', 'with_doctor', current_date) returning id", [bizId, patId, vnum])).rows[0].id as string;
+      (await db.client.query("insert into public.patient_visits(business_id, branch_id, patient_id, visit_number, visit_type, stage, visit_date) values($1, $2, $3, $4, 'emergency', 'with_doctor', current_date) returning id", [bizId, branchId, patId, vnum])).rows[0].id as string;
 
     pat1Id = await mkPat('MRN-WP11-1');
     pat2Id = await mkPat('MRN-WP11-2');
@@ -91,29 +94,31 @@ describe('WP-11: Bed allocation uniqueness (race 5d) & atomic inpatient ADT RPCs
     await db?.cleanup();
   });
 
-  it('race 5d: two concurrent bed allocations to the same bed allow exactly one winner', async () => {
+  it('race 5d: two independent sessions admit concurrently to one bed without conflicting persisted state', async () => {
     const c2 = await db.createSecondClient();
     const c3 = await db.createSecondClient();
+    let arrivals = 0;
+    let releaseStart!: () => void;
+    const startGate = new Promise<void>((resolve) => { releaseStart = resolve; });
+    const startTogether = async () => {
+      arrivals += 1;
+      if (arrivals === 2) releaseStart();
+      await startGate;
+    };
     try {
-      const admitRaw = (clientWrap: any, uid: string, patId: string, visId: string, admNum: string) =>
+      expect(c2.client).not.toBe(c3.client);
+      const admit = (clientWrap: any, uid: string, patId: string, visId: string) =>
         clientWrap.commitAsRole('authenticated', uid, async (c: any) => {
-          const adm = (
-            await c.query(
-              "insert into public.patient_admissions(business_id, visit_id, patient_id, admission_number, admission_reason, admitting_doctor_id, attending_doctor_id, status) values($1, $2, $3, $4, 'Race 5d', $5, $5, 'admitted') returning id",
-              [bizId, visId, patId, admNum, doctorId],
-            )
-          ).rows[0].id;
-          await c.query(
-            'insert into public.bed_allocations(business_id, admission_id, bed_id, daily_rate_applied) values($1, $2, $3, 500)',
-            [bizId, adm, bed1Id],
-          );
-          await c.query("update public.hospital_beds set status='occupied', current_admission_id=$1 where id=$2", [adm, bed1Id]);
-          return adm;
+          await startTogether();
+          return (await c.query(
+            'select public.admit_patient_to_bed($1, $2, $3, $4, $5, $6, $7) as admission',
+            [bizId, visId, patId, bed1Id, doctorId, doctorId, 'Race 5d'],
+          )).rows[0].admission;
         });
 
       const [r1, r2] = await Promise.allSettled([
-        admitRaw(c2, ownerId, pat1Id, visit1Id, 'ADM-RACE-1'),
-        admitRaw(c3, adminId, pat2Id, visit2Id, 'ADM-RACE-2'),
+        admit(c2, ownerId, pat1Id, visit1Id),
+        admit(c3, adminId, pat2Id, visit2Id),
       ]);
 
       const winners = [r1, r2].filter((r) => r.status === 'fulfilled');
@@ -121,10 +126,43 @@ describe('WP-11: Bed allocation uniqueness (race 5d) & atomic inpatient ADT RPCs
       expect(winners).toHaveLength(1);
       expect(losers).toHaveLength(1);
 
-      const activeAllocs = Number(
-        (await db.client.query('select count(*)::int as cnt from public.bed_allocations where bed_id = $1 and released_at is null', [bed1Id])).rows[0].cnt,
+      const winnerIndex = r1.status === 'fulfilled' ? 0 : 1;
+      const winnerVisitId = winnerIndex === 0 ? visit1Id : visit2Id;
+      const loserVisitId = winnerIndex === 0 ? visit2Id : visit1Id;
+      const winningAdmission = (winners[0] as PromiseFulfilledResult<any>).value;
+      const persisted = await db.client.query(
+        `select pa.id, pa.visit_id, pa.patient_id, pa.status, ba.id as allocation_id, ba.bed_id
+           from public.patient_admissions pa
+           join public.bed_allocations ba on ba.admission_id=pa.id and ba.business_id=pa.business_id
+          where pa.visit_id = any($1::uuid[])`,
+        [[visit1Id, visit2Id]],
       );
+      expect(persisted.rows).toHaveLength(1);
+      expect(persisted.rows[0]).toMatchObject({
+        id: winningAdmission.id,
+        visit_id: winnerVisitId,
+        patient_id: winnerIndex === 0 ? pat1Id : pat2Id,
+        status: 'admitted',
+        allocation_id: winningAdmission.allocation_id,
+        bed_id: bed1Id,
+      });
+
+      const activeAllocs = Number((await db.client.query(
+        'select count(*)::int as cnt from public.bed_allocations where bed_id=$1 and released_at is null',
+        [bed1Id],
+      )).rows[0].cnt);
       expect(activeAllocs).toBe(1);
+      const bed = (await db.client.query(
+        'select status, current_admission_id from public.hospital_beds where id=$1',
+        [bed1Id],
+      )).rows[0];
+      expect(bed).toEqual({ status: 'occupied', current_admission_id: winningAdmission.id });
+      const visitStates = await db.client.query(
+        'select id, stage from public.patient_visits where id=any($1::uuid[]) order by id',
+        [[visit1Id, visit2Id]],
+      );
+      expect(visitStates.rows.find((row: any) => row.id === winnerVisitId)?.stage).toBe('admitted');
+      expect(visitStates.rows.find((row: any) => row.id === loserVisitId)?.stage).toBe('with_doctor');
     } finally {
       await c2.close();
       await c3.close();

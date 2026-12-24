@@ -9,8 +9,10 @@ specified here.
 
 ## 1. Prerequisites (order matters)
 
-1. **Deploy the merged Phase 8B migrations to staging** — run the
-   **Deploy (staging)** workflow (main → staging). This applies
+1. **Deploy the merged Phase 8B migrations to staging** — only after the
+   separately required preflight and rollout approval, explicitly dispatch the
+   **Deploy (staging)** workflow from the approved `main` revision. A merge or
+   push does not deploy or migrate. A staging dispatch applies
    `2026081500000{0,1,2,3,4,5}_*.sql` so staging contains the reconstructed
    RPCs, views, RLS and storage objects. Types regenerated before this step
    would omit the Phase 8B objects.

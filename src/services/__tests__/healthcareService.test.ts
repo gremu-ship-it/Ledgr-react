@@ -39,6 +39,7 @@ const hc = vi.hoisted(() => ({
   invoiceRpcResult: { data: null as unknown, error: null as unknown },
   insuranceRpcResult: { data: null as unknown, error: null as unknown },
   rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
+  rpcOverrides: new Map<string, { data: unknown; error: unknown }>(),
   calls: [] as Array<{
     table: string;
     operation: string;
@@ -109,9 +110,11 @@ vi.mock('@/lib/supabase', () => {
 
   return { supabase: {
     from: makeBuilder,
-    auth: { getUser: async () => ({ data: { user: { id: 'staff-1' } }, error: null }) },
+    auth: { getUser: async () => ({ data: { user: { id: 'doctor-1' } }, error: null }) },
     rpc: (name: string, args: Record<string, unknown>) => {
       hc.rpcCalls.push({ name, args });
+      const override = hc.rpcOverrides.get(name);
+      if (override) return Promise.resolve(override);
       if (name === 'next_patient_mrn') return Promise.resolve(hc.rpcResult.data !== null ? hc.rpcResult : { data: 'PAT-2026-0001', error: null });
       if (name === 'next_patient_visit_number') return Promise.resolve({ data: 'VST-2026-0005', error: null });
       if (name === 'next_healthcare_queue_token') return Promise.resolve({ data: 'Q-007', error: null });
@@ -204,6 +207,7 @@ beforeEach(() => {
   hc.handlers.clear();
   hc.calls.length = 0;
   hc.rpcCalls.length = 0;
+  hc.rpcOverrides.clear();
   hc.rpcResult = { data: null, error: null };
   hc.invoiceRpcResult = { data: { invoice: { id: 'invoice-1', invoice_number: 'INV-0042', total_amount: 15000 } }, error: null };
   reserveInvoiceNumber.mockClear();
@@ -211,18 +215,21 @@ beforeEach(() => {
 
 describe('queue stage advance guard', () => {
   it('requires discharge before advancing an admitted visit from the queue', async () => {
-    hc.handlers.set('patient_visits', (operation) => operation === 'select'
-      ? { data: { id: VISIT_ID, business_id: BUSINESS_ID, stage: 'admitted', invoice_id: null, copay_invoice_id: null }, error: null }
-      : { data: null, error: null });
+    hc.handlers.set('patient_visits', () => ({ data: { business_id: BUSINESS_ID }, error: null }));
+    hc.rpcOverrides.set('advance_healthcare_visit_stage', {
+      data: null, error: new Error('Discharge the patient through Admissions before advancing this visit.'),
+    });
     await expect(advanceVisitStage(VISIT_ID, 'completed')).rejects.toThrow(/Discharge.*Admissions/);
+    expect(hc.rpcCalls.at(-1)?.name).toBe('advance_healthcare_visit_stage');
   });
 
   it('blocks advancing beyond results review while diagnostics remain open', async () => {
-    hc.handlers.set('patient_visits', (operation) => operation === 'select'
-      ? { data: { id: VISIT_ID, business_id: BUSINESS_ID, stage: 'results_review', invoice_id: null, copay_invoice_id: null }, error: null }
-      : { data: null, error: null });
-    hc.handlers.set('lab_orders', () => ({ data: [{ id: 'lab-1', status: 'ordered' }], error: null }));
-    await expect(advanceVisitStage(VISIT_ID, 'at_pharmacy')).rejects.toThrow(/Complete all open lab/);
+    hc.handlers.set('patient_visits', () => ({ data: { business_id: BUSINESS_ID }, error: null }));
+    hc.rpcOverrides.set('advance_healthcare_visit_stage', {
+      data: null, error: new Error('Complete all open diagnostic and procedure orders before routing this visit onward.'),
+    });
+    await expect(advanceVisitStage(VISIT_ID, 'at_pharmacy')).rejects.toThrow(/Complete all open diagnostic/);
+    expect(hc.rpcCalls.at(-1)?.name).toBe('advance_healthcare_visit_stage');
   });
 });
 
@@ -256,10 +263,9 @@ describe('MRN and document numbering', () => {
 
 describe('visit check-in and triage', () => {
   it('registers a visit with the next number, tenant id and the registered stage', async () => {
-    hc.handlers.set('patient_visits', (operation) => {
-      if (operation === 'select') return { data: [{ visit_number: 'VST-2026-0004' }], error: null };
-      if (operation === 'insert') return { data: visitRow({ visit_number: 'VST-2026-0005' }), error: null };
-      return { data: null, error: null };
+    hc.handlers.set('patients', () => ({ data: { branch_id: 'branch-1' }, error: null }));
+    hc.rpcOverrides.set('create_healthcare_visit', {
+      data: visitRow({ visit_number: 'VST-2026-0005', queue_token: 'Q-007' }), error: null,
     });
 
     const visit = await checkInPatientVisit(
@@ -273,20 +279,19 @@ describe('visit check-in and triage', () => {
     expect(visit.stage).toBe('registered');
     expect(visit.patient?.mrn).toBe('PAT-2026-0001');
 
-    const insert = hc.calls.find((call) => call.table === 'patient_visits' && call.operation === 'insert');
-    expect(insert?.values).toMatchObject({
-      business_id: BUSINESS_ID,
-      patient_id: PATIENT_ID,
-      visit_number: 'VST-2026-0005',
-      visit_date: '2026-11-27',
-      visit_type: 'outpatient',
-      stage: 'registered',
-      queue_token: 'Q-007',
+    const checkInRpc = hc.rpcCalls.find((call) => call.name === 'create_healthcare_visit');
+    expect(checkInRpc?.args).toMatchObject({
+      p_business_id: BUSINESS_ID,
+      p_patient_id: PATIENT_ID,
+      p_branch_id: 'branch-1',
+      p_visit_type: 'outpatient',
+      p_visit_date: '2026-11-27',
     });
+    expect(hc.calls.some((call) => call.table === 'patient_visits' && call.operation === 'insert')).toBe(false);
   });
 
   it('records vitals and moves the visit to triaged with an audit timestamp', async () => {
-    hc.handlers.set('patient_visits', () => ({ data: null, error: null }));
+    hc.handlers.set('patient_visits', () => ({ data: { business_id: BUSINESS_ID }, error: null }));
 
     await recordTriageVitals(
       VISIT_ID,
@@ -302,19 +307,23 @@ describe('visit check-in and triage', () => {
       'doctor-1',
     );
 
-    const update = hc.calls.find((call) => call.operation === 'update');
-    expect(update?.values).toMatchObject({
-      systolic_bp: 120,
-      diastolic_bp: 80,
-      temperature: 37.2,
-      heart_rate: 72,
-      oxygen_saturation: 98,
-      weight_kg: 70,
-      height_cm: 175,
-      stage: 'triaged',
-      triaged_by: 'doctor-1',
+    const triageRpc = hc.rpcCalls.find((call) => call.name === 'record_healthcare_triage');
+    expect(triageRpc?.args).toMatchObject({
+      p_business_id: BUSINESS_ID,
+      p_visit_id: VISIT_ID,
+      p_acuity: 'routine',
+      p_vitals: {
+        systolic_bp: 120,
+        diastolic_bp: 80,
+        temperature: 37.2,
+        heart_rate: 72,
+        oxygen_saturation: 98,
+        weight_kg: 70,
+        height_cm: 175,
+      },
+      p_triaged_by: 'doctor-1',
     });
-    expect(typeof (update?.values as Record<string, unknown>).triaged_at).toBe('string');
+    expect(hc.calls.some((call) => call.table === 'patient_visits' && call.operation === 'update')).toBe(false);
   });
 
   it('derives BMI from weight and height without persisting it', () => {
@@ -654,19 +663,18 @@ describe('patient bill calculation', () => {
   });
 
   it('stamps the treating clinician on the visit so billing can accrue commission', async () => {
-    hc.handlers.set('clinical_consultations', () => ({
-      data: {
-        id: 'consultation-1',
-        business_id: BUSINESS_ID,
-        visit_id: VISIT_ID,
-        patient_id: PATIENT_ID,
-        doctor_id: 'doctor-1',
-        chief_complaint: 'Fever',
-        diagnosis: 'Malaria',
-      },
-      error: null,
-    }));
-    hc.handlers.set('patient_visits', () => ({ data: null, error: null }));
+    const consultation = {
+      id: 'consultation-1',
+      business_id: BUSINESS_ID,
+      visit_id: VISIT_ID,
+      patient_id: PATIENT_ID,
+      doctor_id: 'doctor-1',
+      chief_complaint: 'Fever',
+      diagnosis: 'Malaria',
+    };
+    hc.rpcOverrides.set('save_healthcare_consultation', {
+      data: { consultation, visit: visitRow({ attending_doctor_id: 'doctor-1' }) }, error: null,
+    });
 
     await saveConsultation({
       business_id: BUSINESS_ID,
@@ -677,12 +685,14 @@ describe('patient bill calculation', () => {
       diagnosis: 'Malaria',
     });
 
-    const visitUpdate = hc.calls.find(
-      (call) => call.table === 'patient_visits' && call.operation === 'update',
-    );
-    expect(visitUpdate?.values).toMatchObject({
-      attending_doctor_id: 'doctor-1',
+    expect(hc.rpcCalls.find((call) => call.name === 'save_healthcare_consultation')?.args).toMatchObject({
+      p_business_id: BUSINESS_ID,
+      p_visit_id: VISIT_ID,
+      p_patient_id: PATIENT_ID,
+      p_doctor_id: 'doctor-1',
+      p_status: 'draft',
     });
+    expect(hc.calls.some((call) => call.table === 'patient_visits' && call.operation === 'update')).toBe(false);
   });
 
   it('refuses to post an invoice without a payer contact', async () => {
@@ -888,6 +898,14 @@ describe('vital sign red flags & clinical safety helpers', () => {
 describe('finalizeAndPayVisitInvoice idempotency key (DEF-01)', () => {
   beforeEach(() => {
     recordInvoicePayment.mockClear();
+    hc.rpcOverrides.set('finalize_and_pay_visit_invoice', {
+      data: null,
+      error: { code: '42883', message: 'function public.finalize_and_pay_visit_invoice does not exist' },
+    });
+    hc.rpcOverrides.set('finalize_visit_invoice', {
+      data: { invoice: { id: '44444444-4444-4444-8444-444444444444', business_id: BUSINESS_ID, visit_id: VISIT_ID, status: 'sent' } },
+      error: null,
+    });
   });
 
   it('passes a valid UUID clientKey and mints distinct UUIDs for equal-amount split payments', async () => {
@@ -1052,11 +1070,10 @@ describe('WP-07 prescription safety override enforcement', () => {
 });
 
 describe('WP-14 patient update & appointment reschedule/check-in guards', () => {
-  it('updates patient demographic & clinical fields scoped to business_id without altering MRN', async () => {
-    hc.handlers.set('patients', () => ({
-      data: { ...BASE_PATIENT, phone: '+265991234567', allergies: ['Penicillin', 'Sulfa'] },
-      error: null,
-    }));
+  it('updates patient demographic & clinical fields through the authorized command without altering MRN', async () => {
+    hc.rpcOverrides.set('save_healthcare_patient', {
+      data: { ...BASE_PATIENT, phone: '+265991234567', allergies: ['Penicillin', 'Sulfa'] }, error: null,
+    });
 
     const updated = await updatePatient(BUSINESS_ID, PATIENT_ID, {
       first_name: 'Jane',
@@ -1065,11 +1082,14 @@ describe('WP-14 patient update & appointment reschedule/check-in guards', () => 
       allergies: ['Penicillin', 'Sulfa'],
     });
 
-    const updateCall = hc.calls.find(
-      (call) => call.table === 'patients' && call.operation === 'update',
-    );
-    expect(updateCall).toBeDefined();
-    expect((updateCall?.values as Record<string, unknown>)?.mrn).toBeUndefined();
+    const patientRpc = hc.rpcCalls.find((call) => call.name === 'save_healthcare_patient');
+    expect(patientRpc?.args).toMatchObject({
+      p_business_id: BUSINESS_ID,
+      p_patient_id: PATIENT_ID,
+      p_branch_id: null,
+      p_patient: { first_name: 'Jane', last_name: 'Banda', phone: '+265991234567', allergies: ['Penicillin', 'Sulfa'] },
+    });
+    expect((patientRpc?.args.p_patient as Record<string, unknown>).mrn).toBeUndefined();
     expect(updated.phone).toBe('+265991234567');
   });
 
@@ -1330,6 +1350,13 @@ describe('WP-08b (DEF-10b): consultation signed-note lock & addendum workflow', 
       };
     });
 
+    hc.rpcOverrides.set('sign_clinical_consultation', {
+      data: {
+        id: 'consult-draft-1', business_id: BUSINESS_ID, status: 'signed',
+        signed_at: '2026-12-03T11:00:00Z', signed_by: 'doctor-1',
+      },
+      error: null,
+    });
     const signed = await signConsultation(BUSINESS_ID, 'consult-draft-1', 'doctor-1');
     expect(signed.status).toBe('signed');
     expect(signed.signed_at).toBeTruthy();

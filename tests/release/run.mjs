@@ -1,14 +1,58 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertLocalOnly } from './safety.mjs';
 import { evidenceExit, suites } from './gate.mjs';
 import { isExpectedFailureLegacyDatabaseSource } from './expected-failure-contracts.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
-try { assertLocalOnly(process.env, process.argv.slice(2)); }
-catch { console.error('BLOCKED: R13 accepts only local disposable runs; external configuration refused.'); process.exit(2); }
+const RELEASE_TIMEOUT_MS = 1_680_000; // 28 minutes; CI job budget is 45 minutes.
+
+function assertLoopbackOnlyNetworkNamespace() {
+  if (process.getuid?.() === 0) throw new Error('R13 requires a non-root test identity.');
+  const current = readlinkSync('/proc/self/ns/net');
+  const initial = process.env.R13_PARENT_NETNS;
+  if (!/^net:\[\d+\]$/.test(initial ?? '')) throw new Error('R13 wrapper did not provide the caller network namespace identity.');
+  if (current === initial) throw new Error('R13 is still in the caller network namespace.');
+
+  const ipJson = (...args) => JSON.parse(execFileSync('ip', ['-j', ...args], { encoding: 'utf8' }));
+  const links = ipJson('link', 'show');
+  if (links.length !== 1 || links[0]?.ifname !== 'lo') {
+    throw new Error('R13 network namespace is not loopback-only.');
+  }
+  const addresses = ipJson('address', 'show');
+  const localAddresses = new Set();
+  for (const link of addresses) {
+    if (link.ifname !== 'lo') throw new Error('R13 network namespace has a non-loopback address.');
+    for (const address of link.addr_info ?? []) {
+      localAddresses.add(`${address.family}:${address.local}/${address.prefixlen}`);
+    }
+  }
+  if (localAddresses.size !== 2 || !localAddresses.has('inet:127.0.0.1/8')
+      || !localAddresses.has('inet6:::1/128')) {
+    throw new Error('R13 network namespace does not expose only IPv4/IPv6 loopback.');
+  }
+  for (const family of ['-4', '-6']) {
+    if (execFileSync('ip', [family, 'route', 'show'], { encoding: 'utf8' }).trim()) {
+      throw new Error(`R13 network namespace has a ${family} route.`);
+    }
+  }
+  const networkProof = execFileSync('python3', [resolve(root, 'scripts/ci/verify-r13-netns.py'), initial], {
+    encoding: 'utf8', maxBuffer: 1024 * 1024,
+  });
+  if (!networkProof.includes('configured DNS resolvers returned no response.')) {
+    throw new Error('R13 DNS negative control did not produce its required proof.');
+  }
+}
+
+try {
+  assertLocalOnly(process.env, process.argv.slice(2));
+  assertLoopbackOnlyNetworkNamespace();
+} catch {
+  console.error('BLOCKED: R13 requires local-only configuration and a verified loopback-only network namespace; no tests were run.');
+  process.exit(2);
+}
 process.chdir(root);
 mkdirSync('.cache/r13', { recursive: true });
 const directory = mkdtempSync(resolve('.cache/r13/ledgr-r13-'));
@@ -16,12 +60,17 @@ const directory = mkdtempSync(resolve('.cache/r13/ledgr-r13-'));
 const env = { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR,
   LEDGR_TEST_ENV: 'local', R13_EVIDENCE_DIR: directory, NO_COLOR: '1' };
 const child = spawnSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--config', 'tests/release/vitest.config.ts', '--exclude', 'tests/release/healthcare-*.test.ts'],
-  { env, encoding: 'utf8', timeout: 900000 /* R09.4 browser runtime: binary extract + PWA build inside the suite */, maxBuffer: 8 * 1024 * 1024 });
+  { env, encoding: 'utf8', timeout: RELEASE_TIMEOUT_MS /* 28 minutes; R09.4 browser extraction/build plus full replay headroom */, maxBuffer: 8 * 1024 * 1024 });
+const timedOut = child.error?.code === 'ETIMEDOUT';
 // Raw framework/application output is intentionally not retained or uploaded.
 const outcomes = readdirSync(directory).filter(f => f.endsWith('.json')).flatMap(f => JSON.parse(readFileSync(join(directory, f), 'utf8')));
 for (const [source, artifact] of Object.entries(suites)) {
   if (!readdirSync(directory).includes(artifact)) outcomes.push({
-    id: `HARNESS.MISSING.${source}`, status: 'BLOCKED', expected: 'Suite produces its full evidence artifact', actual: 'Suite missing or failed during import/setup.',
+    id: `HARNESS.MISSING.${source}`, status: 'BLOCKED', expected: 'Suite produces its full evidence artifact',
+    actual: timedOut
+      ? `NOT COMPLETED DUE TO TIMEOUT: no evidence artifact was written before the ${RELEASE_TIMEOUT_MS / 60_000}-minute Vitest deadline; the suite may have been pending or still executing when the process stopped.`
+      : 'Suite missing or failed during import/setup.',
+    executionStatus: timedOut ? 'not_completed_due_to_timeout' : 'incomplete',
     environment: 'local', source: `tests/release/${source}`, remediation: 'R13', customerDataTouched: false, productionVerificationRequired: false,
   });
 }
@@ -42,10 +91,17 @@ for (const source of readdirSync('tests/database').filter(n=>n.endsWith('.test.j
     environment:'local',source:`tests/database/${source}`,remediation:'R13-LEGACY-PORT',customerDataTouched:false,productionVerificationRequired:false,
   });
 }
-if ((child.error || child.signal || (child.status !== 0 && child.status !== 2)) && !outcomes.some(r => r.status === 'FAIL')) outcomes.push({
+if (timedOut) outcomes.push({
+  id: 'HARNESS.TIMEOUT', status: 'BLOCKED', expected: `Vitest completes within ${RELEASE_TIMEOUT_MS / 60_000} minutes`,
+  actual: 'The Vitest subprocess exceeded its explicit deadline. Suite artifacts present in this directory completed; missing artifacts are not counted as passes and are classified NOT COMPLETED DUE TO TIMEOUT.',
+  executionStatus: 'timed_out', environment: 'local', source: 'tests/release/run.mjs', remediation: 'R13',
+  customerDataTouched: false, productionVerificationRequired: false,
+});
+else if ((child.error || child.signal || (child.status !== 0 && child.status !== 2))
+    && !outcomes.some(r => r.status === 'FAIL')) outcomes.push({
   id: 'HARNESS.EXECUTION', status: 'BLOCKED', expected: 'All release suites execute',
   actual: 'Vitest did not complete successfully; no raw output retained. Check local tooling/configuration.',
-  environment: 'local', source: 'tests/release/vitest.config.ts', remediation: 'R13',
+  executionStatus: 'incomplete', environment: 'local', source: 'tests/release/vitest.config.ts', remediation: 'R13',
   customerDataTouched: false, productionVerificationRequired: false,
 });
 if (!outcomes.length) outcomes.push({ id: 'HARNESS.EMPTY', status: 'BLOCKED', environment: 'local',
@@ -62,6 +118,21 @@ const evidence = { environment: 'local', productionVerified: false,
   migrations: hashes('supabase/migrations'), harness: hashes('tests/release'),
   tooling: Object.fromEntries(['vitest','pg','embedded-postgres'].map(n=>[n,JSON.parse(readFileSync(`node_modules/${n}/package.json`,'utf8')).version])),
   commit: spawnSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).stdout.trim(),
+  gateExecution: {
+    status: timedOut ? 'TIMED_OUT' : child.status === 0 ? 'COMPLETED' : 'EXITED_NONZERO',
+    exitCode: child.status,
+    signal: child.signal,
+    timeoutMs: RELEASE_TIMEOUT_MS,
+    timeoutReached: timedOut,
+    completedSuiteArtifacts: Object.values(suites).filter((artifact) => readdirSync(directory).includes(artifact)).length,
+    missingSuiteArtifacts: Object.values(suites).filter((artifact) => !readdirSync(directory).includes(artifact)).length,
+    networkIsolationVerified: true,
+    parentNetworkNamespace: process.env.R13_PARENT_NETNS,
+    networkNamespace: readlinkSync('/proc/self/ns/net'),
+    loopbackTcpPositiveControl: true,
+    ipv4AndIpv6EgressNegativeControls: true,
+    dnsResolutionNegativeControl: true,
+  },
   counts, outcomes: outcomes.sort((a,b) => a.id.localeCompare(b.id)) };
 writeFileSync(join(directory, 'evidence.json'), JSON.stringify(evidence, null, 2), { mode: 0o600 });
 for (const r of evidence.outcomes) console.log(`${r.status} ${r.id} [${r.remediation}]`);

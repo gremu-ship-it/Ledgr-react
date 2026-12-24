@@ -45,7 +45,7 @@ vi.mock('@/hooks/useCapability', () => ({
 vi.mock('@/lib/supabase', () => {
   const makeChain = (table: string, result: unknown) => {
     const chain: Record<string, unknown> = {};
-    for (const method of ['select', 'eq', 'neq', 'in', 'order', 'limit']) {
+    for (const method of ['select', 'eq', 'neq', 'in', 'is', 'order', 'limit']) {
       chain[method] = () => chain;
     }
     // `.single()` resolves the one row a detail page would receive.

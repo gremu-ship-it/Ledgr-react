@@ -5813,6 +5813,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "expense_lines_product_business_fkey"
+            columns: ["product_id","business_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id","business_id"]
+          },
+          {
             foreignKeyName: "expense_lines_product_id_fkey"
             columns: ["product_id"]
             isOneToOne: false
@@ -6532,6 +6539,74 @@ export type Database = {
           },
         ]
       }
+      healthcare_dispense_requests: {
+        Row: {
+          batch_id: string
+          branch_id: string | null
+          business_id: string
+          client_key: string
+          created_at: string
+          id: string
+          prescription_item_id: string
+          request_hash: string
+          requested_by: string
+          result: Json
+        }
+        Insert: {
+          batch_id: string
+          branch_id?: string | null
+          business_id: string
+          client_key: string
+          created_at?: string
+          id?: string
+          prescription_item_id: string
+          request_hash: string
+          requested_by: string
+          result: Json
+        }
+        Update: {
+          batch_id?: string
+          branch_id?: string | null
+          business_id?: string
+          client_key?: string
+          created_at?: string
+          id?: string
+          prescription_item_id?: string
+          request_hash?: string
+          requested_by?: string
+          result?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "healthcare_dispense_requests_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "medication_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_dispense_requests_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_dispense_requests_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_dispense_requests_prescription_item_id_fkey"
+            columns: ["prescription_item_id"]
+            isOneToOne: false
+            referencedRelation: "prescription_items"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       healthcare_document_counters: {
         Row: {
           business_id: string
@@ -6564,6 +6639,266 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "businesses"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      healthcare_medication_batch_adjustments: {
+        Row: {
+          batch_id: string
+          branch_id: string
+          business_id: string
+          client_key: string
+          created_at: string
+          created_by: string | null
+          delta_quantity: number
+          id: string
+          journal_entry_id: string | null
+          location_id: string
+          movement_date: string
+          movement_ids: string[]
+          product_id: string | null
+          quantity_after: number
+          quantity_before: number
+          reason: string
+          request_hash: string
+          result: Json
+        }
+        Insert: {
+          batch_id: string
+          branch_id: string
+          business_id: string
+          client_key: string
+          created_at?: string
+          created_by?: string | null
+          delta_quantity: number
+          id?: string
+          journal_entry_id?: string | null
+          location_id: string
+          movement_date: string
+          movement_ids?: string[]
+          product_id?: string | null
+          quantity_after: number
+          quantity_before: number
+          reason: string
+          request_hash: string
+          result: Json
+        }
+        Update: {
+          batch_id?: string
+          branch_id?: string
+          business_id?: string
+          client_key?: string
+          created_at?: string
+          created_by?: string | null
+          delta_quantity?: number
+          id?: string
+          journal_entry_id?: string | null
+          location_id?: string
+          movement_date?: string
+          movement_ids?: string[]
+          product_id?: string | null
+          quantity_after?: number
+          quantity_before?: number
+          reason?: string
+          request_hash?: string
+          result?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "healthcare_medication_batch_adjustments_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "medication_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_medication_batch_adjustments_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_medication_batch_adjustments_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_medication_batch_adjustments_journal_entry_id_fkey"
+            columns: ["journal_entry_id"]
+            isOneToOne: false
+            referencedRelation: "journal_entries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_medication_batch_adjustments_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "inventory_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_medication_batch_adjustments_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      healthcare_medication_batch_location_reconciliations: {
+        Row: {
+          assigned_location_id: string
+          batch_id: string
+          branch_id: string | null
+          business_id: string
+          client_key: string
+          id: string
+          prior_location_id: string | null
+          reason: string
+          reconciled_at: string
+          reconciled_by: string
+          request_hash: string
+          result: Json
+        }
+        Insert: {
+          assigned_location_id: string
+          batch_id: string
+          branch_id?: string | null
+          business_id: string
+          client_key: string
+          id?: string
+          prior_location_id?: string | null
+          reason: string
+          reconciled_at?: string
+          reconciled_by: string
+          request_hash: string
+          result: Json
+        }
+        Update: {
+          assigned_location_id?: string
+          batch_id?: string
+          branch_id?: string | null
+          business_id?: string
+          client_key?: string
+          id?: string
+          prior_location_id?: string | null
+          reason?: string
+          reconciled_at?: string
+          reconciled_by?: string
+          request_hash?: string
+          result?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "healthcare_medication_batch_location__assigned_location_id_fkey"
+            columns: ["assigned_location_id"]
+            isOneToOne: false
+            referencedRelation: "inventory_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_medication_batch_location_rec_prior_location_id_fkey"
+            columns: ["prior_location_id"]
+            isOneToOne: false
+            referencedRelation: "inventory_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_medication_batch_location_reconcili_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_medication_batch_location_reconciliat_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_medication_batch_location_reconciliati_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "medication_batches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      healthcare_service_classification_reviews: {
+        Row: {
+          applied_at: string | null
+          applied_by: string | null
+          approval_reference: string | null
+          approved_at: string | null
+          approved_by: string | null
+          business_id: string
+          expected_healthcare_item_type: string | null
+          id: string
+          product_id: string
+          rationale: string
+          requested_at: string
+          requested_by: string
+          result: Json | null
+          target_healthcare_item_type: string | null
+        }
+        Insert: {
+          applied_at?: string | null
+          applied_by?: string | null
+          approval_reference?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
+          business_id: string
+          expected_healthcare_item_type?: string | null
+          id?: string
+          product_id: string
+          rationale: string
+          requested_at?: string
+          requested_by: string
+          result?: Json | null
+          target_healthcare_item_type?: string | null
+        }
+        Update: {
+          applied_at?: string | null
+          applied_by?: string | null
+          approval_reference?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
+          business_id?: string
+          expected_healthcare_item_type?: string | null
+          id?: string
+          product_id?: string
+          rationale?: string
+          requested_at?: string
+          requested_by?: string
+          result?: Json | null
+          target_healthcare_item_type?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "healthcare_service_classification_reviews_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_service_classification_reviews_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "healthcare_service_review_product_business_fkey"
+            columns: ["product_id","business_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id","business_id"]
           },
         ]
       }
@@ -6907,6 +7242,7 @@ export type Database = {
           settled_amount: number
           settlement_date: string | null
           settlement_journal_entry_id: string | null
+          settlement_request_hash: string | null
           status: string
           submission_date: string | null
           total_bill_amount: number
@@ -6935,6 +7271,7 @@ export type Database = {
           settled_amount?: number
           settlement_date?: string | null
           settlement_journal_entry_id?: string | null
+          settlement_request_hash?: string | null
           status?: string
           submission_date?: string | null
           total_bill_amount: number
@@ -6963,6 +7300,7 @@ export type Database = {
           settled_amount?: number
           settlement_date?: string | null
           settlement_journal_entry_id?: string | null
+          settlement_request_hash?: string | null
           status?: string
           submission_date?: string | null
           total_bill_amount?: number
@@ -7248,6 +7586,41 @@ export type Database = {
             columns: ["project_id"]
             isOneToOne: false
             referencedRelation: "construction_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      inventory_movement_requests: {
+        Row: {
+          business_id: string
+          client_key: string
+          created_at: string
+          payload_hash: string
+          result: Json | null
+          source_type: string
+        }
+        Insert: {
+          business_id: string
+          client_key: string
+          created_at?: string
+          payload_hash: string
+          result?: Json | null
+          source_type: string
+        }
+        Update: {
+          business_id?: string
+          client_key?: string
+          created_at?: string
+          payload_hash?: string
+          result?: Json | null
+          source_type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inventory_movement_requests_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
             referencedColumns: ["id"]
           },
         ]
@@ -8889,6 +9262,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "manufacturing_boms_product_business_fkey"
+            columns: ["product_id","business_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id","business_id"]
+          },
+          {
             foreignKeyName: "manufacturing_boms_product_id_fkey"
             columns: ["product_id"]
             isOneToOne: false
@@ -9549,6 +9929,7 @@ export type Database = {
           expiry_date: string
           id: string
           journal_entry_id: string | null
+          location_id: string | null
           medication_name: string
           notes: string | null
           product_id: string | null
@@ -9569,6 +9950,7 @@ export type Database = {
           expiry_date: string
           id?: string
           journal_entry_id?: string | null
+          location_id?: string | null
           medication_name: string
           notes?: string | null
           product_id?: string | null
@@ -9589,6 +9971,7 @@ export type Database = {
           expiry_date?: string
           id?: string
           journal_entry_id?: string | null
+          location_id?: string | null
           medication_name?: string
           notes?: string | null
           product_id?: string | null
@@ -9620,6 +10003,13 @@ export type Database = {
             columns: ["journal_entry_id"]
             isOneToOne: false
             referencedRelation: "journal_entries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "medication_batches_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "inventory_locations"
             referencedColumns: ["id"]
           },
           {
@@ -10084,6 +10474,7 @@ export type Database = {
           respiratory_rate: number | null
           results_ready_at: string | null
           results_ready_for_review: boolean
+          results_reviewed_at: string | null
           stage: string
           systolic_bp: number | null
           telemedicine_ended_at: string | null
@@ -10124,6 +10515,7 @@ export type Database = {
           respiratory_rate?: number | null
           results_ready_at?: string | null
           results_ready_for_review?: boolean
+          results_reviewed_at?: string | null
           stage?: string
           systolic_bp?: number | null
           telemedicine_ended_at?: string | null
@@ -10164,6 +10556,7 @@ export type Database = {
           respiratory_rate?: number | null
           results_ready_at?: string | null
           results_ready_for_review?: boolean
+          results_reviewed_at?: string | null
           stage?: string
           systolic_bp?: number | null
           telemedicine_ended_at?: string | null
@@ -14776,9 +15169,17 @@ export type Database = {
         Args: { p_business_id: string; p_visit_id: string }
         Returns: Json
       }
+      _hc_record_inventory_journal_movement_request: {
+        Args: { p_payload: Json | null; p_healthcare_batch_id?: string | null; p_expected_batch_delta?: number | null }
+        Returns: Json
+      }
       _hc_reserve_document_counter: {
         Args: { p_business_id: string; p_counter_name: string; p_scope_key: string; p_period_key: string; p_existing_max: number | null }
         Returns: number
+      }
+      _healthcare_service_classification_reviewer: {
+        Args: { p_business_id: string }
+        Returns: boolean
       }
       _ledgr_account_by_code: {
         Args: { p_business_id: string; p_code: string }
@@ -14795,6 +15196,14 @@ export type Database = {
       _ledgr_assert_account: {
         Args: { p_account_id: string | null; p_business_id: string; p_role: string }
         Returns: string
+      }
+      _ledgr_assert_generic_manufacturing_bom: {
+        Args: { p_business_id: string | null; p_bom_id: string | null }
+        Returns: undefined
+      }
+      _ledgr_assert_generic_manufacturing_product: {
+        Args: { p_business_id: string | null; p_product_id: string | null }
+        Returns: undefined
       }
       _ledgr_assert_period_open: {
         Args: { p_business: string | null; p_date: string | null; p_what: string }
@@ -15127,6 +15536,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: { id: string; name: string; trading_name: string; logo_url: string; brand_color: string }[]
       }
+      _record_inventory_journal_movement_v1: {
+        Args: { p_payload: Json | null }
+        Returns: Json
+      }
       _redact_audit_pii: {
         Args: { p_data: Json | null }
         Returns: Json
@@ -15155,8 +15568,16 @@ export type Database = {
         Args: { p_partner_id: string; p_user_email_or_id: string; p_role?: string | null }
         Returns: undefined
       }
+      adjust_medication_batch_stock: {
+        Args: { p_business_id: string | null; p_batch_id: string | null; p_delta_quantity: number | null; p_reason: string | null; p_movement_date: string | null; p_client_key: string | null }
+        Returns: Json
+      }
       admit_patient_to_bed: {
         Args: { p_business_id: string | null; p_visit_id: string | null; p_patient_id: string | null; p_bed_id: string | null; p_admitting_doctor_id: string | null; p_attending_doctor_id: string | null; p_admission_reason: string | null; p_expected_discharge_date?: string | null; p_admitted_at?: string | null }
+        Returns: Json
+      }
+      advance_healthcare_visit_stage: {
+        Args: { p_business_id: string | null; p_visit_id: string | null; p_stage: string | null }
         Returns: Json
       }
       ai_context:
@@ -15168,6 +15589,10 @@ export type Database = {
             Args: { p_business_id: string }
             Returns: Json
           }
+      apply_healthcare_service_classification_review: {
+        Args: { p_review_id: string | null }
+        Returns: Json
+      }
       apply_subscription_payment: {
         Args: { p_tx_ref: string; p_status: string; p_gateway_reference: string | null; p_raw_response: Json | null }
         Returns: Database["public"]["Tables"]["subscription_payments"]["Row"]
@@ -15180,6 +15605,10 @@ export type Database = {
       }
       approve_construction_receipt_posting_policy: {
         Args: { p_business_id: string; p_enable: boolean | null; p_reason: string | null; p_evidence: string | null }
+        Returns: Json
+      }
+      approve_healthcare_service_classification_review: {
+        Args: { p_review_id: string | null; p_approval_reference: string | null }
         Returns: Json
       }
       approve_invoice: {
@@ -15282,6 +15711,10 @@ export type Database = {
       }
       can_current_user_access_partner_client: {
         Args: { p_partner_id: string; p_business_id: string }
+        Returns: boolean
+      }
+      can_manage_healthcare_catalogue: {
+        Args: { p_business_id: string | null; p_delete?: boolean }
         Returns: boolean
       }
       can_manage_partner_assignment: {
@@ -15400,6 +15833,10 @@ export type Database = {
         Args: { p_business_id: string; p_run_id: string; p_quantity_produced: number | null; p_quantity_scrapped: number | null; p_scrap_reason: string | null; p_output_location_id: string | null }
         Returns: Json
       }
+      complete_radiology_order: {
+        Args: { p_business_id: string | null; p_order_id: string | null }
+        Returns: Json
+      }
       confirm_stock_transfer_receipt_atomically: {
         Args: { p_transfer_id: string; p_received_by: string | null; p_lines: Json | null }
         Returns: Database["public"]["Tables"]["stock_transfers"]["Row"]
@@ -15482,6 +15919,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      create_healthcare_visit: {
+        Args: { p_business_id: string | null; p_patient_id: string | null; p_branch_id: string | null; p_visit_type?: string | null; p_visit_date?: string | null; p_acuity_level?: string | null; p_attending_doctor_id?: string | null; p_meeting_url?: string | null }
+        Returns: Json
+      }
       create_insurance_visit_billing: {
         Args: { p_business_id: string | null; p_visit_id: string | null; p_insurer_invoice: Json | null; p_insurer_lines: Json | null; p_copay_invoice?: Json | null; p_copay_lines?: Json | null; p_claim?: Json | null; p_finalize_insurer?: boolean | null }
         Returns: Json
@@ -15502,6 +15943,10 @@ export type Database = {
       }
       create_project_purchase_order: {
         Args: { p_payload: Json; p_client_key: string; p_project_id: string }
+        Returns: Json
+      }
+      create_radiology_order: {
+        Args: { p_business_id: string | null; p_visit_id: string | null; p_patient_id: string | null; p_doctor_id: string | null; p_items: Json | null; p_clinical_indication?: string | null; p_urgency?: string | null }
         Returns: Json
       }
       create_valuation: {
@@ -15527,6 +15972,10 @@ export type Database = {
       current_user_role: {
         Args: { p_business_id: string }
         Returns: Database["public"]["Enums"]["user_role"]
+      }
+      deactivate_healthcare_catalogue_item: {
+        Args: { p_business_id: string | null; p_item_id: string | null }
+        Returns: Json
       }
       delete_bank_reconciliation_match: {
         Args: { p_business_id: string; p_match_id: string }
@@ -15563,12 +16012,16 @@ export type Database = {
         }
       }
       dispense_prescription_item: {
-        Args: { p_business_id: string | null; p_prescription_item_id: string | null; p_batch_id: string | null; p_quantity: number | null; p_notes?: string | null }
+        Args: { p_business_id: string | null; p_prescription_item_id: string | null; p_batch_id: string | null; p_quantity: number | null; p_client_key: string | null; p_notes?: string | null }
         Returns: Json
       }
       effective_plan_tier: {
         Args: { p_plan_tier: string | null; p_plan_expires_at: string | null }
         Returns: string
+      }
+      ensure_healthcare_telemedicine_room: {
+        Args: { p_business_id: string | null; p_visit_id: string | null; p_meeting_url: string | null }
+        Returns: Json
       }
       export_audit_log_head: {
         Args: { p_business_id: string; p_from_date?: string | null; p_to_date?: string | null; p_user_id?: string | null; p_resource_type?: string | null; p_event_type?: string | null; p_search?: string | null }
@@ -16010,7 +16463,7 @@ export type Database = {
         Returns: number
       }
       receive_medication_batch: {
-        Args: { p_business_id: string | null; p_medication_name: string | null; p_batch_number: string | null; p_quantity_received: number | null; p_expiry_date: string | null; p_product_id?: string | null; p_unit_cost?: number | null; p_received_date?: string | null; p_supplier_name?: string | null; p_storage_location?: string | null; p_notes?: string | null; p_branch_id?: string | null }
+        Args: { p_business_id: string | null; p_medication_name: string | null; p_batch_number: string | null; p_quantity_received: number | null; p_expiry_date: string | null; p_product_id: string; p_location_id: string | null; p_unit_cost?: number | null; p_received_date?: string | null; p_supplier_name?: string | null; p_storage_location?: string | null; p_notes?: string | null; p_branch_id?: string | null }
         Returns: Json
       }
       reclassify_construction_receipt_line: {
@@ -16019,6 +16472,14 @@ export type Database = {
       }
       reconcile_bank_statement: {
         Args: { p_business_id: string; p_statement_id: string }
+        Returns: Json
+      }
+      reconcile_healthcare_visit_diagnostics: {
+        Args: { p_business_id: string | null; p_visit_id: string | null }
+        Returns: Json
+      }
+      reconcile_legacy_medication_batch_location: {
+        Args: { p_business_id: string | null; p_batch_id: string | null; p_location_id: string | null; p_reason: string | null; p_client_key: string | null }
         Returns: Json
       }
       reconcile_offline_queue_item: {
@@ -16053,12 +16514,20 @@ export type Database = {
         Args: { p_payment: Json | null; p_client_key: string | null }
         Returns: Json
       }
+      record_healthcare_triage: {
+        Args: { p_business_id: string | null; p_visit_id: string | null; p_acuity: string | null; p_vitals: Json | null; p_notes?: string | null; p_triaged_by?: string | null }
+        Returns: Json
+      }
       record_inventory_journal_movement: {
-        Args: { p_payload: Json | null }
+        Args: { p_payload: Json }
         Returns: Json
       }
       record_invoice_payment: {
         Args: { p_payment: Json | null; p_client_key: string | null }
+        Returns: Json
+      }
+      record_lab_result: {
+        Args: { p_business_id: string | null; p_lab_item_id: string | null; p_result_value: string | null; p_reference_range: string | null; p_unit_of_measure?: string | null; p_min_normal?: number | null; p_max_normal?: number | null; p_critical_low?: number | null; p_critical_high?: number | null; p_technician_notes?: string | null; p_technician_id?: string | null }
         Returns: Json
       }
       record_payment_certificate_payment: {
@@ -16067,6 +16536,10 @@ export type Database = {
       }
       record_pos_cash_movement_command: {
         Args: { p_payload: Json | null }
+        Returns: Json
+      }
+      record_radiology_findings: {
+        Args: { p_business_id: string | null; p_item_id: string | null; p_findings: string | null; p_impression: string | null; p_recommendations?: string | null; p_image_urls?: Json | null; p_radiologist_id?: string | null; p_technician_id?: string | null }
         Returns: Json
       }
       record_sale_stock_and_cogs: {
@@ -16119,6 +16592,10 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      request_healthcare_service_classification_review: {
+        Args: { p_business_id: string | null; p_product_id: string | null; p_target_healthcare_item_type: string | null; p_rationale: string | null }
+        Returns: string
+      }
       request_pos_approval: {
         Args: { p_business_id: string; p_action: string; p_document_id: string; p_amount?: number | null; p_reason?: string | null; p_ttl_minutes?: number }
         Returns: Json
@@ -16163,6 +16640,10 @@ export type Database = {
         Args: { p_pay_run_id: string }
         Returns: Json
       }
+      review_healthcare_visit_results: {
+        Args: { p_business_id: string | null; p_visit_id: string | null; p_next_stage?: string | null }
+        Returns: Json
+      }
       revoke_construction_procurement_capability: {
         Args: { p_grant_id: string; p_reason: string | null }
         Returns: Json
@@ -16190,6 +16671,22 @@ export type Database = {
       save_cash_deposit_draft: {
         Args: { p_business_id: string; p_deposit_id: string | null; p_deposit_date: string; p_bank_account_id: string; p_reference: string | null; p_notes: string | null; p_lines: Json | null }
         Returns: string
+      }
+      save_healthcare_catalogue_item: {
+        Args: { p_business_id: string | null; p_item_id: string | null; p_item: Json | null; p_currency?: string | null }
+        Returns: Json
+      }
+      save_healthcare_consultation: {
+        Args: { p_business_id: string | null; p_visit_id: string | null; p_patient_id: string | null; p_doctor_id: string | null; p_consultation_id: string | null; p_chief_complaint: string | null; p_history_of_present_illness: string | null; p_physical_examination: string | null; p_diagnosis: string | null; p_icd10_code: string | null; p_treatment_plan: string | null; p_doctor_notes: string | null; p_follow_up_date: string; p_status: string | null }
+        Returns: Json
+      }
+      save_healthcare_patient: {
+        Args: { p_business_id: string | null; p_patient_id?: string | null; p_branch_id?: string | null; p_patient?: Json | null }
+        Returns: Json
+      }
+      save_healthcare_telemedicine_notes: {
+        Args: { p_business_id: string | null; p_visit_id: string | null; p_notes: string | null }
+        Returns: Json
       }
       save_quick_expense: {
         Args: { p_payload: Json | null }
@@ -16279,6 +16776,10 @@ export type Database = {
         Args: { p_incident_id: string; p_new_status: string }
         Returns: undefined
       }
+      transition_insurance_claim_status: {
+        Args: { p_business_id: string | null; p_claim_id: string | null; p_status: string | null; p_rejection_reason?: string | null }
+        Returns: Json
+      }
       transition_itp_status: {
         Args: { p_itp_id: string; p_new_status: string }
         Returns: undefined
@@ -16339,6 +16840,14 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      update_healthcare_telemedicine_status: {
+        Args: { p_business_id: string | null; p_visit_id: string | null; p_status: string | null }
+        Returns: Json
+      }
+      update_lab_specimen_status: {
+        Args: { p_business_id: string | null; p_specimen_id: string | null; p_status: string | null; p_rejection_reason?: string | null }
+        Returns: Json
+      }
       update_project: {
         Args: { p_project_id: string; p_name: string | null; p_client_name: string | null; p_contract_sum: number | null; p_retention_pct: number | null; p_budget: number | null; p_start_date: string; p_end_date: string; p_client_id?: string | null }
         Returns: Database["public"]["Tables"]["construction_projects"]["Row"]
@@ -16348,6 +16857,10 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      update_radiology_order_status: {
+        Args: { p_business_id: string | null; p_order_id: string | null; p_status: string | null }
+        Returns: Json
       }
       update_task_progress: {
         Args: { p_task_id: string; p_progress: number }

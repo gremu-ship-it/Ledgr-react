@@ -75,7 +75,7 @@ export function ProjectBoqVersionEditor({
     queryKey: ['construction', 'boq-products', project.business_id],
     queryFn: async () => {
       const { data, error } = await supabase.from('products').select('id,name,sku')
-        .eq('business_id', project.business_id).order('name');
+        .eq('business_id', project.business_id).is('healthcare_item_type', null).order('name');
       if (error) throw error;
       return (data ?? []) as ProductOption[];
     },

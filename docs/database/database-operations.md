@@ -9,8 +9,8 @@ migrated, verified, backed up, and how environment-specific configuration
 
 | Environment | Supabase project | DB URL pattern | Used by |
 |---|---|---|---|
-| Staging | `ledgr-staging` (ref in GitHub var `SUPABASE_PROJECT_REF_STAGING`) | `postgresql://postgres:<pw>@db.<ref>.supabase.co:5432/postgres` | deploy.yml on push to `main` |
-| Production | `ledgr-production` (ref in GitHub var `SUPABASE_PROJECT_REF_PROD`) | same pattern | deploy.yml on `v*` tags (manual approval) |
+| Staging | `ledgr-staging` (ref in GitHub var `SUPABASE_PROJECT_REF_STAGING`) | `postgresql://postgres:<pw>@db.<ref>.supabase.co:5432/postgres` | deploy.yml `workflow_dispatch` for staging (explicit operator action; may apply migrations) |
+| Production | `ledgr-production` (ref in GitHub var `SUPABASE_PROJECT_REF_PROD`) | same pattern | deploy.yml `workflow_dispatch` for production (manual approval) |
 
 **Isolation rule (Phase 8A.1):** staging and production are separate projects.
 Every database interaction during Phase 8A/8B must target staging only; the
@@ -19,7 +19,10 @@ distinct.
 
 ## 2. Migration workflow
 
-Migrations live in `supabase/migrations/` and are applied by CI:
+Migrations live in `supabase/migrations/` and are applied only by an explicitly
+dispatched deployment after the required operator preflight and rollout
+approval. A push or merge to `main` does not deploy or apply migrations. The
+deploy workflow's staging option runs:
 
 ```bash
 supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"

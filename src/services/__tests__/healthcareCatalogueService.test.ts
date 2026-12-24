@@ -15,6 +15,8 @@ import type { MedicationBatch } from '@/types/healthcare';
 const hc = vi.hoisted(() => ({
   handlers: new Map<string, (operation: string, values: unknown) => { data?: unknown; error?: unknown }>(),
   calls: [] as Array<{ table: string; operation: string; values: unknown }>,
+  rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
+  rpcResponse: { data: null as unknown, error: null as unknown },
 }));
 
 vi.mock('@/lib/supabase', () => {
@@ -57,7 +59,13 @@ vi.mock('@/lib/supabase', () => {
     return builder;
   };
 
-  return { supabase: { from: makeBuilder } };
+  return { supabase: {
+    from: makeBuilder,
+    rpc: (name: string, args: Record<string, unknown>) => {
+      hc.rpcCalls.push({ name, args });
+      return Promise.resolve(hc.rpcResponse);
+    },
+  } };
 });
 
 const BUSINESS_ID = '11111111-1111-4111-8111-111111111111';
@@ -105,6 +113,8 @@ function batch(overrides: Partial<MedicationBatch> = {}): MedicationBatch {
 beforeEach(() => {
   hc.handlers.clear();
   hc.calls.length = 0;
+  hc.rpcCalls.length = 0;
+  hc.rpcResponse = { data: null, error: null };
 });
 
 describe('catalogue vocabulary', () => {
@@ -195,11 +205,8 @@ describe('catalogue data access', () => {
     expect(hc.calls[0]).toMatchObject({ table: 'products', operation: 'select' });
   });
 
-  it('creates a tenant-scoped product with the healthcare payload', async () => {
-    hc.handlers.set('products', (_operation, values) => ({
-      data: row({ ...(values as Record<string, unknown>), id: ITEM_ID }),
-      error: null,
-    }));
+  it('creates a tenant-scoped product through the authorized catalogue command', async () => {
+    hc.rpcResponse = { data: row(), error: null };
 
     const created = await createHealthcareCatalogueItem({
       businessId: BUSINESS_ID,
@@ -212,18 +219,20 @@ describe('catalogue data access', () => {
     });
 
     expect(created.id).toBe(ITEM_ID);
-    expect(hc.calls[0]).toMatchObject({ table: 'products', operation: 'insert' });
-    expect(hc.calls[0].values).toMatchObject({
-      business_id: BUSINESS_ID,
-      currency: 'MWK',
+    expect(hc.calls).toHaveLength(0);
+    expect(hc.rpcCalls[0]).toMatchObject({
+      name: 'save_healthcare_catalogue_item',
+      args: { p_business_id: BUSINESS_ID, p_item_id: null, p_currency: 'MWK' },
+    });
+    expect(hc.rpcCalls[0]?.args.p_item).toMatchObject({
       healthcare_item_type: 'drug',
       is_dispensable: true,
       name: 'Amoxicillin',
     });
   });
 
-  it('updates and deactivates with business_id + id filters', async () => {
-    hc.handlers.set('products', () => ({ data: row({ is_active: false }), error: null }));
+  it('updates and deactivates through their authorized business-scoped commands', async () => {
+    hc.rpcResponse = { data: row({ is_active: false }), error: null };
 
     const updated = await updateHealthcareCatalogueItem(BUSINESS_ID, ITEM_ID, {
       businessId: BUSINESS_ID,
@@ -232,12 +241,19 @@ describe('catalogue data access', () => {
       salePrice: 1500,
     });
     expect(updated.is_active).toBe(false);
-    expect(hc.calls[0]).toMatchObject({ table: 'products', operation: 'update' });
+    expect(hc.rpcCalls[0]).toMatchObject({
+      name: 'save_healthcare_catalogue_item',
+      args: { p_business_id: BUSINESS_ID, p_item_id: ITEM_ID },
+    });
+    expect(hc.calls).toHaveLength(0);
 
-    hc.calls.length = 0;
+    hc.rpcCalls.length = 0;
     await deactivateHealthcareCatalogueItem(BUSINESS_ID, ITEM_ID);
-    expect(hc.calls[0]).toMatchObject({ table: 'products', operation: 'update' });
-    expect(hc.calls[0].values).toMatchObject({ is_active: false, is_dispensable: false });
+    expect(hc.rpcCalls[0]).toEqual({
+      name: 'deactivate_healthcare_catalogue_item',
+      args: { p_business_id: BUSINESS_ID, p_item_id: ITEM_ID },
+    });
+    expect(hc.calls).toHaveLength(0);
   });
 });
 

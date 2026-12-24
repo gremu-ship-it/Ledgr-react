@@ -285,7 +285,7 @@ async function syncItem(item: QueueItem): Promise<string> {
       // than being expensed — and correct the stored line to match, so the
       // expense document and the ledger tell the same story.
       await retryNonCritical(async () => {
-        const products = await repos.inventory.findAllProducts(item.businessId);
+        const products = await repos.inventory.findAllProducts(item.businessId, true);
         for (const line of result.lines) {
           if (!line.product_id || !line.account_id) continue;
           const product = products.find((p) => p.id === line.product_id) ?? null;

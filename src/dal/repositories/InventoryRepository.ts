@@ -156,8 +156,9 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
   /** Small, fully paginated projection for the dashboard's low-stock check. */
   async findDashboardStockBalances(businessId: string): Promise<DashboardStockBalance[]> {
     const query = this.client.from('inventory_balances')
-      .select('id,quantity_on_hand,quantity_reserved,quantity_available,products(name,sku,reorder_level)')
-      .eq('business_id', businessId);
+      .select('id,quantity_on_hand,quantity_reserved,quantity_available,products!inner(name,sku,reorder_level,healthcare_item_type)')
+      .eq('business_id', businessId)
+      .is('products.healthcare_item_type', null);
     try {
       return await fetchAllRows<DashboardStockBalance>(query);
     } catch (error) {
@@ -173,16 +174,18 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
   async findAllWithDetails(
     businessId: string,
     locationId?: string,
+    includeHealthcare = true,
   ): Promise<BalanceWithProduct[]> {
     let query = this.client
       .from('inventory_balances')
       .select(`
         *,
-        products ( name, sku, reorder_level ),
+        products!inner ( name, sku, reorder_level, healthcare_item_type ),
         inventory_locations ( name )
       `)
       .eq('business_id', businessId);
 
+    if (!includeHealthcare) query = query.is('products.healthcare_item_type', null);
     if (locationId) query = query.eq('location_id', locationId);
 
     const { data, error } = await query.order('updated_at', { ascending: false });
@@ -739,14 +742,19 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
       quantity_on_hand: number;
       quantity_reserved: number;
       average_cost: number;
-      products: { reorder_level: number | null; track_inventory: boolean; is_active: boolean; deleted_at: string | null } | null;
+      products: { reorder_level: number | null; track_inventory: boolean; is_active: boolean; deleted_at: string | null; healthcare_item_type: string | null } | null;
     };
     const rows = await fetchAllRows<BalanceSummaryRow>(
       this.client.from('inventory_balances')
-        .select('id, quantity_on_hand, quantity_reserved, average_cost, products!inner(reorder_level, track_inventory, is_active, deleted_at)')
-        .eq('business_id', businessId),
+        .select('id, quantity_on_hand, quantity_reserved, average_cost, products!inner(reorder_level, track_inventory, is_active, deleted_at, healthcare_item_type)')
+        .eq('business_id', businessId)
+        .is('products.healthcare_item_type', null),
     );
-    const tracked = rows.filter((row) => row.products?.track_inventory && row.products.is_active && !row.products.deleted_at);
+    const tracked = rows.filter((row) => {
+      const product = row.products;
+      return product !== null && product.healthcare_item_type === null
+        && product.track_inventory && product.is_active && !product.deleted_at;
+    });
     return tracked.reduce((summary, row) => {
       const available = Number(row.quantity_on_hand ?? 0) - Number(row.quantity_reserved ?? 0);
       const reorderLevel = row.products?.reorder_level;
@@ -759,8 +767,8 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
   }
 
   /**
-   * Fetch all active, inventory-tracked products for a business.
-   * Used by WarehousePage and TransfersPage product pickers.
+   * Fetch all active, inventory-tracked generic products for warehouse/transfer
+   * pickers. Healthcare stock is managed through the pharmacy commands.
    */
   async findTrackableProducts(businessId: string): Promise<Row<'products'>[]> {
     const { data, error } = await this.client
@@ -770,34 +778,38 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
       .eq('is_active', true)
       .eq('track_inventory', true)
       .is('deleted_at', null)
+      .is('healthcare_item_type', null)
       .order('name', { ascending: true });
     if (error) throw toRepositoryError('products', error);
     return data ?? [];
   }
 
   /**
-   * Fetch every live product for a business — trading goods, raw materials,
-   * work in progress, finished goods and services alike.
-   *
-   * This is the picker source for supplier bills and expenses, which is why it
-   * must NOT filter on `product_type`: a raw material is the single most common
-   * thing a user buys, and an earlier version of the purchasing flow only ever
-   * showed end products. Type grouping belongs to the UI (see
-   * `@/lib/products/productTypes`), not to this query.
+   * Fetch every live generic product for a business — trading goods, raw
+   * materials, work in progress, finished goods and services alike. This is the
+   * source for generic invoices, purchasing, POS and construction pickers, so
+   * it deliberately does not filter on `product_type`; a raw material is a
+   * common thing a user buys. Healthcare catalogue rows are handled by their
+   * own pharmacy and clinical commands and are excluded unless an internal
+   * accounting/export caller explicitly opts in.
    *
    * Soft-deleted rows are excluded. `ProductsPage` deletes by setting
-   * `deleted_at` AND `is_active = false`, but other paths (and direct edits)
-   * can set `deleted_at` alone; without this filter a deleted product stayed
+   * `deleted_at` AND `is_active = false`, but other paths can set
+   * `deleted_at` alone; without this filter a deleted product stayed
    * selectable on every bill and invoice forever.
    */
-  async findAllProducts(businessId: string): Promise<Row<'products'>[]> {
-    const { data, error } = await this.client
+  async findAllProducts(
+    businessId: string,
+    includeHealthcare = false,
+  ): Promise<Row<'products'>[]> {
+    let query = this.client
       .from('products')
       .select('*')
       .eq('business_id', businessId)
       .eq('is_active', true)
-      .is('deleted_at', null)
-      .order('name', { ascending: true });
+      .is('deleted_at', null);
+    if (!includeHealthcare) query = query.is('healthcare_item_type', null);
+    const { data, error } = await query.order('name', { ascending: true });
     if (error) throw toRepositoryError('products', error);
     return data ?? [];
   }

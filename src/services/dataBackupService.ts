@@ -257,7 +257,7 @@ const fetchers: Record<string, TableFetcher> = {
     return rows.slice(0, CAPS.contacts).map((r) => ({ ...r })) as unknown as Record<string, unknown>[];
   },
   async products(businessId) {
-    const rows = await repos.inventory.findAllProducts(businessId);
+    const rows = await repos.inventory.findAllProducts(businessId, true);
     return rows.slice(0, CAPS.products).map((r) => ({ ...r })) as unknown as Record<string, unknown>[];
   },
   async journal_entries(businessId) {

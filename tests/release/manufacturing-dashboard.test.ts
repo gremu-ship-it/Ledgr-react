@@ -44,6 +44,25 @@ async function product(name: string, type: string, price: number) {
   ) as string;
 }
 
+async function activeBom(productId: string) {
+  const components = [{
+    component_product_id: M.raw,
+    component_bom_id: null,
+    quantity: 1,
+    unit_of_measure: 'kg',
+    scrap_pct: 0,
+    notes: null,
+  }];
+  const saved = await db.commitAsRole('authenticated', owner(),
+    'select public.save_bom_version($1::uuid,null::uuid,$2::uuid,null::text,$3::jsonb) as id',
+    [M.id, productId, JSON.stringify(components)],
+  );
+  const bomId = saved.rows[0].id as string;
+  await db.commitAsRole('authenticated', owner(),
+    'select public.manufacturing_bom_activate($1::uuid)', [bomId]);
+  return bomId;
+}
+
 async function workOrder({
   productId,
   bomId,
@@ -83,6 +102,12 @@ async function setup() {
     );
     return result.rows[0].id as string;
   });
+  // BOM commands enforce the production Enterprise entitlement; provision a
+  // synthetic local entitlement so fixture creation uses the authorized path.
+  await db.client.query(
+    "update public.businesses set plan_tier='enterprise',plan_expires_at='2099-01-01' where id=$1",
+    [M.id],
+  );
   await db.commitAsRole('authenticated', owner, (client: any) =>
     (client as C).query('select public.provision_manufacturing_defaults($1,$2)', [M.id, owner]));
   M.empty = await db.commitAsRole('authenticated', owner, async (client: any) =>
@@ -98,14 +123,8 @@ async function setup() {
   M.finished = await product('Dashboard Finished Frame', 'finished_good', 0);
   M.finished2 = await product('Dashboard Bolt Assembly', 'finished_good', 0);
   M.raw = await product('Dashboard Steel', 'raw_material', 100);
-  M.bom = await scalar(
-    `insert into public.manufacturing_boms(business_id,product_id,version,status,created_by)
-     values($1,$2,1,'active',$3) returning id`, [M.id, M.finished, owner],
-  ) as string;
-  M.bom2 = await scalar(
-    `insert into public.manufacturing_boms(business_id,product_id,version,status,created_by)
-     values($1,$2,1,'active',$3) returning id`, [M.id, M.finished2, owner],
-  ) as string;
+  M.bom = await activeBom(M.finished);
+  M.bom2 = await activeBom(M.finished2);
 
   const woActive = await workOrder({ productId: M.finished, bomId: M.bom, number: 'WO-2026-001', status: 'released', planned: 10, ageDays: 5 });
   const woActive2 = await workOrder({ productId: M.finished, bomId: M.bom, number: 'WO-2026-002', status: 'in_progress', planned: 12, completed: 3, ageDays: 10 });

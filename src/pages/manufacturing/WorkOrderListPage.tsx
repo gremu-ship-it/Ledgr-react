@@ -112,7 +112,7 @@ function WorkOrderListPageContent() {
         setProductsById({});
         return;
       }
-      const { data: prodData } = await sb.from('products').select('id,name').in('id', productIds);
+      const { data: prodData } = await sb.from('products').select('id,name').in('id', productIds).is('healthcare_item_type', null);
       const map: Record<string, ProductRow> = {};
       for (const p of (prodData as ProductRow[]) ?? []) map[p.id] = p;
       setProductsById(map);

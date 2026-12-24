@@ -269,6 +269,29 @@ describe('manufacturing foundation migration contract', () => {
       // TARGET 1C: narrow budget reads for payroll_manager without narrowing
       // the shared financial reader or changing write rules.
       '20270321000000',
+      // Healthcare clinical lifecycle writes are serialized through authorized
+      // commands; verified results are immutable and visit transitions reconcile.
+      '20270322000000',
+      // Healthcare claim settlement uses an atomic, retry-safe billing command.
+      '20270323000000',
+      // Pharmacy batch adjustments write stock and journal movement atomically.
+      '20270324000000',
+      // Healthcare diagnostics and radiology preserve visit/branch invariants.
+      '20270325000000',
+      // Healthcare keeps legacy branchless patient history intact and closes
+      // direct procedure/order mutations behind lifecycle-aware commands.
+      '20270326000000',
+      // Manufacturing/expense writes gain tenant-bound product constraints;
+      // historical mismatches remain NOT VALID for reviewed preflight.
+      '20270327000000',
+      // Legacy pharmacy locations require explicit reconciliation; dispense
+      // COGS and retries are atomic and fail closed.
+      '20270328000000',
+      // Service classification corrections require an explicit mapping and
+      // second-person approval; the applied catalogue backfill is untouched.
+      '20270329000000',
+      // Manufacturing commands reject products with a healthcare classification.
+      '20270330000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

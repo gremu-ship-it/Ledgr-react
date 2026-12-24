@@ -468,6 +468,7 @@ export class ManufacturingRepository {
         .select('id,name,sku,unit_of_measure')
         .eq('business_id', businessId)
         .in('id', productIds)
+        .is('healthcare_item_type', null)
       : { data: [], error: null };
     if (products.error) throw products.error;
     const productById = new Map((products.data ?? []).map((product) => [product.id, product]));
@@ -585,7 +586,7 @@ export class ManufacturingRepository {
     const unique = [...new Set(ids)];
     if (!unique.length) return new Map<string, Pick<Row<'products'>, 'id' | 'name' | 'sku' | 'unit_of_measure'>>();
     const { data, error } = await this.client.from('products').select('id,name,sku,unit_of_measure')
-      .eq('business_id', businessId).in('id', unique);
+      .eq('business_id', businessId).in('id', unique).is('healthcare_item_type', null);
     if (error) throw error;
     return new Map((data ?? []).map((product) => [product.id, product]));
   }

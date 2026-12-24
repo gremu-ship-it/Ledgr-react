@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowDownUp, Building2, PackagePlus, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -6,8 +6,10 @@ import { ErrorNotice, Field } from '@/components/healthcare/healthcareUi';
 import { HealthcareModal } from '@/components/healthcare/HealthcareModal';
 import { repos } from '@/lib/repositories';
 import { toDateKey } from '@/services/pharmacyService';
+import { newSaveClientKey } from '@/services/quickSaveService';
 import {
   adjustMedicationBatchStock,
+  isHealthcareSupplyMovementItem,
   recordHealthcareSupplyMovement,
 } from '@/services/healthcareInventoryService';
 import type { Row } from '@/dal/types/database';
@@ -69,7 +71,7 @@ function SupplyStockMovementBody({
   onSaved,
 }: Omit<SupplyStockModalProps, 'open'>) {
   const { t } = useTranslation();
-  const trackableItems = items.filter((item) => item.is_active && item.track_inventory && item.kind !== 'service');
+  const trackableItems = items.filter(isHealthcareSupplyMovementItem);
   const initialProduct =
     trackableItems.find((i) => i.id === defaultProductId) ?? trackableItems[0] ?? null;
 
@@ -335,6 +337,7 @@ function AdjustBatchStockBody({
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const adjustmentRequest = useRef({ fingerprint: '', clientKey: newSaveClientKey(), movementDate: '' });
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -342,12 +345,24 @@ function AdjustBatchStockBody({
     setSaving(true);
     try {
       const mag = Math.abs(Number(quantity));
+      const deltaQuantity = direction === 'out' ? -mag : mag;
+      const fingerprint = `${batch.id}|${deltaQuantity}|${reason.trim()}`;
+      if (adjustmentRequest.current.fingerprint !== fingerprint) {
+        adjustmentRequest.current = {
+          fingerprint,
+          clientKey: newSaveClientKey(),
+          movementDate: new Date().toISOString().slice(0, 10),
+        };
+      }
       await adjustMedicationBatchStock({
         businessId,
         batchId: batch.id,
-        deltaQuantity: direction === 'out' ? -mag : mag,
+        deltaQuantity,
         reason,
+        movementDate: adjustmentRequest.current.movementDate,
+        clientKey: adjustmentRequest.current.clientKey,
       });
+      adjustmentRequest.current = { fingerprint: '', clientKey: newSaveClientKey(), movementDate: '' };
       onSaved?.();
       onClose();
     } catch (err) {

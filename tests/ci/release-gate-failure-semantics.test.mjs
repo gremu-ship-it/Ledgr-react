@@ -34,18 +34,18 @@ function releaseStep() {
   return ci.slice(start, end === -1 ? undefined : end);
 }
 
-test('exit 2 does not pass unconditionally', () => {
+test('exit 2 remains failed after allowlist validation', () => {
   const step = releaseStep();
   const branch = step.slice(step.indexOf('elif [ $rc -eq 2 ]'));
   assert.ok(branch.length > 0, 'the exit-2 branch is missing');
-  // The branch may reach exit 0 only after the allowlist has vetted it.
   const allowlistAt = branch.indexOf('verify-release-blocked-allowlist');
-  const firstExit0 = branch.indexOf('exit 0');
-  assert.notEqual(allowlistAt, -1,
-    'exit 2 must run the reviewed allowlist before succeeding');
-  assert.notEqual(firstExit0, -1, 'the exit-2 branch must still be able to succeed');
-  assert.ok(allowlistAt < firstExit0,
-    'the allowlist must be consulted before the branch reaches exit 0');
+  const blockedErrorAt = branch.indexOf('BLOCKED outcomes remain (exit 2)');
+  const finalExit1 = branch.indexOf('exit 1', blockedErrorAt);
+  assert.notEqual(allowlistAt, -1, 'exit 2 must validate the reviewed blocker inventory');
+  assert.notEqual(blockedErrorAt, -1, 'allowlisted blockers must still be reported as unresolved');
+  assert.ok(allowlistAt < blockedErrorAt, 'validate the inventory before failing the release gate');
+  assert.notEqual(finalExit1, -1, 'exit 2 must fail after validation');
+  assert.doesNotMatch(branch, /exit 0/, 'a BLOCKED result must never become a passing CI step');
 });
 
 test('a BLOCKED run without evidence fails', () => {

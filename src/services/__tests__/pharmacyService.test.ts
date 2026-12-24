@@ -118,6 +118,7 @@ const {
   isBatchNearExpiry,
   isPrescriptionAwaitingDispense,
   isVisitAwaitingDispense,
+  reconcileLegacyMedicationBatchLocation,
   pendingPrescriptionItems,
   pickFefoBatch,
   remainingAfterDispense,
@@ -302,6 +303,8 @@ describe('createMedicationBatch', () => {
   const input = {
     businessId: BUSINESS_ID,
     branchId: 'branch-1',
+    productId: 'prod-1',
+    locationId: 'location-1',
     medicationName: '  Amoxicillin 500mg ',
     batchNumber: ' AMX-99 ',
     quantityReceived: 120,
@@ -318,6 +321,8 @@ describe('createMedicationBatch', () => {
       args: expect.objectContaining({
         p_business_id: BUSINESS_ID,
         p_branch_id: 'branch-1',
+        p_product_id: 'prod-1',
+        p_location_id: 'location-1',
         p_medication_name: 'Amoxicillin 500mg',
         p_quantity_received: 120,
       }),
@@ -339,6 +344,13 @@ describe('createMedicationBatch', () => {
     await expect(createMedicationBatch({ ...input, unitCost: -1 })).rejects.toThrow(/negative/i);
   });
 
+  it('requires explicit product identity and physical location before receiving stock', async () => {
+    await expect(createMedicationBatch({ ...input, productId: '' })).rejects.toThrow(/catalogue medication product/i);
+    await expect(createMedicationBatch({ ...input, locationId: '' })).rejects.toThrow(/inventory location/i);
+    expect(ph.rpcCalls).toHaveLength(0);
+    expect(ph.calls).toHaveLength(0);
+  });
+
   it('uses atomic receive_medication_batch RPC when available and fails closed on RPC error (DEF-04e)', async () => {
     ph.rpc = { data: batch({ id: 'rpc-batch-1' }), error: null };
     const created = await createMedicationBatch(input);
@@ -348,6 +360,8 @@ describe('createMedicationBatch', () => {
       args: expect.objectContaining({
         p_business_id: BUSINESS_ID,
         p_branch_id: 'branch-1',
+        p_product_id: 'prod-1',
+        p_location_id: 'location-1',
         p_medication_name: 'Amoxicillin 500mg',
         p_batch_number: 'AMX-99',
         p_quantity_received: 120,
@@ -363,6 +377,44 @@ describe('createMedicationBatch', () => {
   it('does not fall back to direct inserts if the RPC is missing or errors', async () => {
     ph.rpc = { data: null, error: new Error('function receive_medication_batch does not exist') };
     await expect(createMedicationBatch({ ...input, productId: 'prod-1' })).rejects.toThrow(/does not exist/i);
+    expect(ph.calls).toHaveLength(0);
+  });
+});
+
+describe('reconcileLegacyMedicationBatchLocation', () => {
+  const input = {
+    businessId: BUSINESS_ID,
+    batchId: 'legacy-batch-1',
+    locationId: 'location-1',
+    reason: 'Physical count confirmed at pharmacy store',
+    clientKey: 'client-key-1',
+  };
+
+  it('uses the explicit reconciliation RPC and returns its audit confirmation', async () => {
+    const result = { batch_id: input.batchId, location_id: input.locationId, idempotent: false };
+    ph.rpc = { data: result, error: null };
+    await expect(reconcileLegacyMedicationBatchLocation(input)).resolves.toEqual(result);
+    expect(ph.rpcCalls[0]).toEqual({
+      name: 'reconcile_legacy_medication_batch_location',
+      args: {
+        p_business_id: BUSINESS_ID,
+        p_batch_id: input.batchId,
+        p_location_id: input.locationId,
+        p_reason: input.reason,
+        p_client_key: input.clientKey,
+      },
+    });
+    expect(ph.calls).toHaveLength(0);
+  });
+
+  it('requires a reason and fails closed on an RPC error or missing confirmation', async () => {
+    await expect(reconcileLegacyMedicationBatchLocation({ ...input, reason: '  ' }))
+      .rejects.toThrow(/reason/i);
+    expect(ph.rpcCalls).toHaveLength(0);
+
+    ph.rpc = { data: null, error: new Error('not authorized') };
+    await expect(reconcileLegacyMedicationBatchLocation(input)).rejects.toThrow(/not authorized/i);
+    expect(ph.rpcCalls).toHaveLength(1);
     expect(ph.calls).toHaveLength(0);
   });
 });
@@ -416,6 +468,7 @@ describe('dispensePrescriptionItem', () => {
     prescriptionItemId: 'item-1',
     batchId: 'batch-1',
     quantity: 15,
+    clientKey: '61d4047e-ef14-43e5-850f-97c998b02865',
     notes: 'Counselled on completion',
   };
 
@@ -455,6 +508,7 @@ describe('dispensePrescriptionItem', () => {
           p_prescription_item_id: 'item-1',
           p_batch_id: 'batch-1',
           p_quantity: 15,
+          p_client_key: '61d4047e-ef14-43e5-850f-97c998b02865',
           p_notes: 'Counselled on completion',
         },
       },
@@ -486,16 +540,27 @@ describe('dispensePrescriptionItem', () => {
     });
   });
 
-  it('rejects zero quantities before the RPC', async () => {
+  it('rejects zero quantities and missing retry keys before the RPC', async () => {
     await expect(dispensePrescriptionItem({ ...input, quantity: 0 })).rejects.toThrow(
       /greater than zero/i,
     );
+    await expect(dispensePrescriptionItem({ ...input, clientKey: '' })).rejects.toThrow(/idempotency key/i);
     expect(ph.rpcCalls).toHaveLength(0);
   });
 
   it('propagates the stock guard from the database', async () => {
     ph.rpc = { data: null, error: new Error('Insufficient stock: 5 on hand, 15 requested.') };
     await expect(dispensePrescriptionItem(input)).rejects.toThrow(/Insufficient stock/);
+  });
+
+  it('fails closed on a costed confirmation without a journal link and never uses a client fallback', async () => {
+    ph.rpc = {
+      data: { dispensationId: 'disp-costed', cogsAmount: 50, journalEntryId: null },
+      error: null,
+    };
+    await expect(dispensePrescriptionItem(input)).rejects.toThrow(/atomic COGS journal confirmation/i);
+    expect(ph.rpcCalls).toHaveLength(1);
+    expect(ph.calls).toHaveLength(0);
   });
 
   it('refuses a silent success with no confirmation body', async () => {

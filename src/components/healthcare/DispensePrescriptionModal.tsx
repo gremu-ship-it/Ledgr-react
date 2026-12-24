@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, PackageCheck, Pill, Printer } from 'lucide-react';
@@ -86,6 +86,7 @@ function DispenseModalBody({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<DispenseResult | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const requestKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
   const medicationName = target.item.medication_name;
   const allergies = useMemo(
@@ -141,6 +142,17 @@ function DispenseModalBody({
 
   const submit = async () => {
     if (!businessId || !selectedBatch || !quantityValid) return;
+    const normalizedNotes = notes.trim() || null;
+    const fingerprint = JSON.stringify({
+      businessId,
+      prescriptionItemId: target.item.id,
+      batchId: selectedBatch.id,
+      quantity: quantityNumber,
+      notes: normalizedNotes,
+    });
+    if (!requestKeyRef.current || requestKeyRef.current.fingerprint !== fingerprint) {
+      requestKeyRef.current = { fingerprint, key: globalThis.crypto.randomUUID() };
+    }
     setError(null);
     setIsSaving(true);
     try {
@@ -149,8 +161,10 @@ function DispenseModalBody({
         prescriptionItemId: target.item.id,
         batchId: selectedBatch.id,
         quantity: quantityNumber,
-        notes: notes.trim() || null,
+        clientKey: requestKeyRef.current.key,
+        notes: normalizedNotes,
       });
+      requestKeyRef.current = null;
       setResult(dispensed);
       onDispensed?.(dispensed);
     } catch (submitError) {

@@ -135,6 +135,7 @@ export class BomRepository {
         .select('id,name,sku,unit_of_measure')
         .eq('id', bom.product_id)
         .eq('business_id', businessId)
+        .is('healthcare_item_type', null)
         .maybeSingle(),
     ]);
     if (lineResult.error) throw lineResult.error;
@@ -148,7 +149,8 @@ export class BomRepository {
         .from('products')
         .select('id,name,sku,unit_of_measure')
         .eq('business_id', businessId)
-        .in('id', productIds);
+        .in('id', productIds)
+        .is('healthcare_item_type', null);
       if (error) throw error;
       for (const product of data ?? []) productById.set(product.id, product);
     }

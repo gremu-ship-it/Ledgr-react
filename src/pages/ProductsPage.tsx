@@ -502,6 +502,10 @@ function ProductsTab({ businessId, initialSearch, businessName }: {
         .eq('business_id', businessId);
       const scoped = showInactive ? base : base.eq('is_active', true);
       const { data, error } = await scoped
+        // Healthcare catalogue rows have their own authorized management UI;
+        // keeping them out of the generic product table avoids dead-end edits
+        // that the database correctly rejects.
+        .is('healthcare_item_type', null)
         .is('deleted_at', null)
         .order('name', { ascending: true });
       if (error) throw new Error(error.message);
@@ -804,6 +808,7 @@ function StockTab({ businessId, businessName }: { businessId: string; businessNa
         .select('*')
         .eq('business_id', businessId)
         .eq('is_active', true)
+        .is('healthcare_item_type', null)
         .is('deleted_at', null)
         .order('name', { ascending: true });
       if (error) throw new Error(error.message);
@@ -976,6 +981,7 @@ function MovementsTab({ businessId }: { businessId: string }) {
         .eq('business_id', businessId)
         .eq('is_active', true)
         .eq('track_inventory', true)
+        .is('healthcare_item_type', null)
         .is('deleted_at', null)
         .order('name', { ascending: true });
       if (error) throw new Error(error.message);
@@ -1000,7 +1006,7 @@ function MovementsTab({ businessId }: { businessId: string }) {
   // average cost so the user can see the value the ledger will release.
   const { data: balances = [] } = useQuery({
     queryKey: ['balances', businessId, 'by-location'],
-    queryFn: () => repos.inventory.findAllWithDetails(businessId),
+    queryFn: () => repos.inventory.findAllWithDetails(businessId, undefined, false),
     enabled: Boolean(businessId),
   });
 

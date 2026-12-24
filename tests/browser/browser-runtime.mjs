@@ -47,33 +47,47 @@ export async function browserLaunchOptions(extraArgs = []) {
 }
 
 /**
- * Fresh browser process. extraArgs carries the R09.4 PAC/cert flags
- * (--proxy-pac-url=<pacUrl> --ignore-certificate-errors) so service-worker
- * fetches to the harness host traverse the real network stack (no Playwright
- * interception of SW-originated fetches exists); the seam is labelled on the
- * records that use it.
+ * Fresh browser process. Every real browser requires the local-only proxy;
+ * its TLS tunnel returns only to the in-process synthetic harness, while all
+ * other HTTP and CONNECT destinations are refused. Service-worker requests
+ * still traverse Chromium's real network stack; Playwright does not intercept
+ * SW-originated fetches.
  */
-const proxyArgs = (pacUrl) => {
-  // Direct proxy flag: '--proxy-pac-url' is not honoured by the headless
-  // chromium build used here (verified 2026-09-23); CONNECT-tunnel mode is.
-  // Sensitive scope: only the harness host traverses the tunnel; loopback is
-  // bypassed so the app/stub origin stays direct.
-  if (!pacUrl) return [];
-  const { hostname, port } = new URL(pacUrl);
+const proxyArgs = (proxyUrl) => {
+  // Every real Chromium process must be fenced by the harness's loopback-only
+  // proxy. Without it, a browser-side regression could bypass the Node fetch
+  // stub and reach a configured Supabase origin directly.
+  if (!proxyUrl) throw new Error('R13 browser runtime requires a local-only proxy endpoint.');
+  const endpoint = new URL(proxyUrl);
+  if (endpoint.protocol !== 'http:' || endpoint.hostname !== '127.0.0.1'
+      || !endpoint.port || Number(endpoint.port) < 1 || Number(endpoint.port) > 65535
+      || endpoint.pathname !== '/' || endpoint.search || endpoint.hash || /[?#]/.test(proxyUrl)
+      || endpoint.username || endpoint.password) {
+    throw new Error('R13 browser runtime rejected a non-loopback proxy endpoint.');
+  }
+  // The explicit proxy sends all non-loopback traffic to the local CONNECT
+  // gate. Host resolver rules independently prevent direct external DNS; the
+  // harness target is resolved only by the in-process proxy's allowlisted map.
   return [
-    `--proxy-server=${hostname}:${port}`,
+    `--proxy-server=${endpoint.hostname}:${endpoint.port}`,
     '--proxy-bypass-list=127.0.0.1;localhost',
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
+    '--disable-background-networking',
+    '--disable-component-update',
+    '--disable-sync',
+    '--disable-quic',
+    '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
     '--ignore-certificate-errors',
   ];
 };
 
-export async function launchBrowser({ pacUrl = null } = {}) {
-  const opts = await browserLaunchOptions(proxyArgs(pacUrl));
+export async function launchBrowser({ proxyUrl = null } = {}) {
+  const opts = await browserLaunchOptions(proxyArgs(proxyUrl));
   return chromium.launch(opts);
 }
 
-export async function launchPersistent(userDataDir, { pacUrl = null } = {}) {
-  const opts = await browserLaunchOptions(proxyArgs(pacUrl));
+export async function launchPersistent(userDataDir, { proxyUrl = null } = {}) {
+  const opts = await browserLaunchOptions(proxyArgs(proxyUrl));
   return chromium.launchPersistentContext(userDataDir, { ...opts, serviceWorkers: 'allow' });
 }
 
