@@ -14636,6 +14636,54 @@ export type Database = {
         }
         Relationships: []
       }
+      v_inventory_backfill_reconciliation: {
+        Row: {
+          branch_id: string | null
+          business_id: string | null
+          historical_inbound_average_cost: number | null
+          invoice_id: string | null
+          invoice_number: string | null
+          invoice_quantity: number | null
+          issue_date: string | null
+          location_id: string | null
+          product_id: string | null
+          product_name: string | null
+          quantity_on_hand: number | null
+          quantity_shortfall: number | null
+          reconciliation_status: string | null
+        }
+        Insert: {
+          branch_id?: string | null
+          business_id?: string | null
+          historical_inbound_average_cost?: number | null
+          invoice_id?: string | null
+          invoice_number?: string | null
+          invoice_quantity?: number | null
+          issue_date?: string | null
+          location_id?: string | null
+          product_id?: string | null
+          product_name?: string | null
+          quantity_on_hand?: number | null
+          quantity_shortfall?: number | null
+          reconciliation_status?: string | null
+        }
+        Update: {
+          branch_id?: string | null
+          business_id?: string | null
+          historical_inbound_average_cost?: number | null
+          invoice_id?: string | null
+          invoice_number?: string | null
+          invoice_quantity?: number | null
+          issue_date?: string | null
+          location_id?: string | null
+          product_id?: string | null
+          product_name?: string | null
+          quantity_on_hand?: number | null
+          quantity_shortfall?: number | null
+          reconciliation_status?: string | null
+        }
+        Relationships: []
+      }
       v_inventory_ledger_variance: {
         Row: {
           business_id: string | null
