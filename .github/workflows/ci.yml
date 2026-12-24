@@ -397,6 +397,7 @@ jobs:
           }
 
       - name: Run isolated release evidence
+        id: release_evidence
         # Gate: FAIL (1) → CI fail; BLOCKED (2) → CI pass but evidence retained (documented gate, not a defect)
         run: |
           set +e
@@ -569,7 +570,15 @@ jobs:
           cat /tmp/release-counts.md
 
       - name: Retain sanitized evidence, including failures
-        if: always()
+        # If an earlier check failed, the evidence producer was skipped and the
+        # job is already red. Do not turn that root cause into a second missing-file
+        # failure. Once the producer ran, keep the strict missing-evidence error.
+        if: >-
+          ${{ always() && (
+            steps.release_evidence.conclusion == 'success' ||
+            steps.release_evidence.conclusion == 'failure' ||
+            steps.release_evidence.conclusion == 'cancelled'
+          ) }}
         uses: actions/upload-artifact@v7
         with:
           name: r13-local-evidence

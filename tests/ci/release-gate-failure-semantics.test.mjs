@@ -101,3 +101,29 @@ test('pushes to main still run CI', () => {
   assert.match(push, /branches:\s*\[\s*["']main["']\s*\]/,
     'push to main must still be gated');
 });
+
+test('evidence upload does not mask a failure that skipped the producer', () => {
+  const producerStart = ci.indexOf('- name: Run isolated release evidence');
+  assert.notEqual(producerStart, -1, 'release-evidence producer is missing');
+  const uploadStart = ci.indexOf('- name: Retain sanitized evidence, including failures', producerStart);
+  assert.notEqual(uploadStart, -1, 'per-PR evidence upload is missing');
+  const jobEnd = ci.indexOf('\n  expected-failure-contracts:', uploadStart);
+  assert.notEqual(jobEnd, -1, 'release-evidence job boundary is missing');
+
+  const producer = ci.slice(producerStart, uploadStart);
+  assert.match(producer, /^\s+id: release_evidence$/m,
+    'the producer needs an id so the upload can inspect its outcome');
+
+  const upload = ci.slice(uploadStart, jobEnd);
+  // A skipped producer has conclusion=skipped, so it does not satisfy any of
+  // these executed-outcome checks. A real producer run still uploads, and a
+  // missing file remains a hard error rather than being silently ignored.
+  for (const outcome of ['success', 'failure', 'cancelled']) {
+    assert.match(upload, new RegExp(`steps\\.release_evidence\\.conclusion == '${outcome}'`),
+      `the upload must still run after the producer ${outcome}`);
+  }
+  assert.doesNotMatch(upload, /steps\.release_evidence\.conclusion == 'skipped'/,
+    'a skipped producer must not trigger the upload');
+  assert.match(upload, /if-no-files-found: error/,
+    'missing evidence after a real producer run must remain a hard failure');
+});
