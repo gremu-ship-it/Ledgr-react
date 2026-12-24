@@ -256,11 +256,6 @@ const DEFERRED = [
   // Two arms, so two entries: the list is compared as a multiset.
   { function: 'dispatch_stock_transfer_atomically', column: 'stock_movements.created_by', name: 'v_actor' },
   { function: 'dispatch_stock_transfer_atomically', column: 'stock_movements.created_by', name: 'v_actor' },
-  // journal_entries.source_id is uuid; the text arm of the shape idiom is
-  // reached when v_source_id_type is not 'uuid', which cannot happen on
-  // production — so the arm is dead there and the guard's uuid-arm check is
-  // what matters.
-  { function: 'post_financial_journal', column: 'journal_entries.source_id', name: 'v_source_text' },
 ];
 
 test('the guard covers the typed set it claims to', () => {
