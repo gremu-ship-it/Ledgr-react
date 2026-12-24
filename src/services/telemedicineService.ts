@@ -1,5 +1,4 @@
 import { supabase } from '@/lib/supabase';
-import type { UpdateDto } from '@/dal/types/database';
 import type { TelemedicineStatus } from '@/types/healthcare';
 import type { ClinicalFlowVisit } from '@/services/clinicalFlowService';
 
@@ -139,20 +138,18 @@ export async function ensureTelemedicineMeeting(
   if (visit.meeting_url) return visit;
 
   const meetingUrl = buildTelemedicineRoomUrl(businessId, visitId);
-  const { data, error } = await db
-    .from('patient_visits')
-    .update({
-      meeting_url: meetingUrl,
-      visit_type: 'telemedicine',
-      telemedicine_status: normalizeTelemedicineStatus(visit.telemedicine_status),
-    })
-    .eq('business_id', businessId)
-    .eq('id', visitId)
-    .select('*, patient:patients(*)')
-    .single();
-
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('ensure_healthcare_telemedicine_room', {
+    p_business_id: businessId,
+    p_visit_id: visitId,
+    p_meeting_url: meetingUrl,
+  });
   if (error) throw error;
-  return data as unknown as ClinicalFlowVisit;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Telemedicine room provisioning returned no visit.');
+  }
+  return data as ClinicalFlowVisit;
 }
 
 export async function updateTelemedicineStatus(
@@ -160,25 +157,18 @@ export async function updateTelemedicineStatus(
   visitId: string,
   status: TelemedicineStatus,
 ): Promise<ClinicalFlowVisit> {
-  const nowIso = new Date().toISOString();
-  const payload: UpdateDto<'patient_visits'> = { telemedicine_status: status };
-  if (status === 'in_call') {
-    payload.telemedicine_started_at = nowIso;
-  }
-  if (status === 'completed') {
-    payload.telemedicine_ended_at = nowIso;
-  }
-
-  const { data, error } = await db
-    .from('patient_visits')
-    .update(payload)
-    .eq('business_id', businessId)
-    .eq('id', visitId)
-    .select('*, patient:patients(*)')
-    .single();
-
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('update_healthcare_telemedicine_status', {
+    p_business_id: businessId,
+    p_visit_id: visitId,
+    p_status: status,
+  });
   if (error) throw error;
-  return data as unknown as ClinicalFlowVisit;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Telemedicine status update returned no visit.');
+  }
+  return data as ClinicalFlowVisit;
 }
 
 /** Mark the invite as dispatched after WhatsApp/SMS opens or clipboard copies. */
@@ -195,16 +185,18 @@ export async function saveTelemedicineNotes(
   visitId: string,
   notes: string,
 ): Promise<ClinicalFlowVisit> {
-  const { data, error } = await db
-    .from('patient_visits')
-    .update({ telemedicine_notes: notes })
-    .eq('business_id', businessId)
-    .eq('id', visitId)
-    .select('*, patient:patients(*)')
-    .single();
-
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('save_healthcare_telemedicine_notes', {
+    p_business_id: businessId,
+    p_visit_id: visitId,
+    p_notes: notes,
+  });
   if (error) throw error;
-  return data as unknown as ClinicalFlowVisit;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Telemedicine notes were not saved.');
+  }
+  return data as ClinicalFlowVisit;
 }
 
 export async function startTelemedicineCall(

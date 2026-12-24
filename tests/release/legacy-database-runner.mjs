@@ -15,6 +15,7 @@ import { basename, join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { assertLocalOnly } from './safety.mjs';
+import { embeddedPostgresLibraryPath, prepareEmbeddedPostgresRuntime } from './postgres-runtime.mjs';
 import { isExpectedFailureLegacyDatabaseSource } from './expected-failure-contracts.mjs';
 
 const root = resolve(new URL('../../', import.meta.url).pathname);
@@ -100,6 +101,7 @@ function safeName(name) {
  */
 export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) {
   assertLocalOnly();
+  await prepareEmbeddedPostgresRuntime(root);
   const source = safeName(name);
   const owner = randomUUID();
   const directory = mkdtempSync(join(tmpdir(), 'ledgr-r13-legacy-'));
@@ -132,6 +134,7 @@ export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) 
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     TMPDIR: process.env.TMPDIR,
+    LD_LIBRARY_PATH: embeddedPostgresLibraryPath(root, process.env.LD_LIBRARY_PATH),
     LEDGR_TEST_ENV: 'local',
     LEDGR_LEGACY_PORT: String(selectedPort),
     LEDGR_LEGACY_PORT_SECOND: String(secondaryPort),

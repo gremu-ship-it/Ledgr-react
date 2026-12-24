@@ -13,22 +13,20 @@
  * supabase-js/PostgREST, which the harness deliberately blocks (setup.ts
  * stubs fetch). What is proven here against the real engine:
  *
- *  T1  the optimistic-lock predicate the service uses —
- *      `UPDATE … WHERE id=$1 AND verified_at IS NULL` — matches exactly one
- *      row before verification and ZERO rows after a concurrent verification,
- *      which is the precise mechanism that makes the service throw.
- *  T2  control: an UPDATE *without* the predicate still overwrites a verified
- *      row → the database itself does not lock verified results; enforcement
- *      lives in the service predicate. Recorded as the enforcement
- *      classification (client/service-side, DB-permissive).
+ *  T1  a sequential SQL probe of the optimistic-lock predicate the service
+ *      uses — `UPDATE … WHERE id=$1 AND verified_at IS NULL` — matches exactly
+ *      one row before a verification stamp and ZERO rows afterward. This is
+ *      not an overlapping-session lab race.
+ *  T2  a direct SQL UPDATE that omits the service predicate is rejected by
+ *      the new verified-result mutation trigger, and the persisted result is
+ *      unchanged. This deliberately uses the fixture owner session to bypass
+ *      RLS and isolate the database invariant itself.
  *  T3  schema facts: `verified_at` exists on both `lab_order_items` and
- *      `lab_orders` (20261230000000), and no verification-related trigger
- *      exists on `lab_order_items` — pinning current behaviour so that adding
- *      a DB-side lock turns this spec RED and forces a register update.
+ *      `lab_orders`, and the healthcare lab-item mutation guard is installed.
  *
- * Clinical RLS write authority for lab staff is covered separately by
- * healthcare-rbac-rls.test.ts; this spec writes in service context for
- * determinism and tests the verification semantics, not the role matrix.
+ * The fixture is embedded PostgreSQL with synthetic Auth rows and claim GUCs;
+ * it is not Supabase Auth/PostgREST. Authenticated-role direct-table and
+ * command tests are covered by healthcare-hardening-boundaries.test.ts.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -114,7 +112,7 @@ describe('DEF-10c — verified lab result overwrite guard (live PG)', () => {
     );
     expect(before.rowCount).toBe(1);
 
-    // A concurrent verifier stamps verified_at (labService verification path).
+    // A sequential test write stamps verified_at (labService verification path).
     const stamped = await q.query(
       'update public.lab_order_items set verified_at=now(), updated_at=now() where id=$1 and verified_at is null',
       [item],
@@ -138,27 +136,159 @@ describe('DEF-10c — verified lab result overwrite guard (live PG)', () => {
     expect(row.verified_at).not.toBeNull();
   });
 
-  it('T2 control: WITHOUT the predicate the DB still overwrites a verified row — enforcement is service-side, not a DB lock', async () => {
+  it('T2: the database guard rejects overwrites of a verified result even when the client omits the service predicate', async () => {
     await su();
     const { item } = await seedItem('Liver Panel');
     await q.query(
       `update public.lab_order_items set result_value='ALT 30', result_status='normal', verified_at=now(), updated_at=now() where id=$1`,
       [item],
     );
-    const overwrite = await q.query(
-      `update public.lab_order_items set result_value='ALT 999 (overwrite)', updated_at=now() where id=$1`,
-      [item],
-    );
-    expect(overwrite.rowCount).toBe(1);
-    const row = (await q.query('select result_value from public.lab_order_items where id=$1', [item])).rows[0];
-    expect(row.result_value).toBe('ALT 999 (overwrite)');
-    // Classification recorded: the database permits overwriting verified
-    // results; DEF-10c's protection is the service predicate proven in T1.
-    // A DB-side immutability trigger here would be defence-in-depth, not a
-    // replacement for T1.
+    await expect(
+      q.query(
+        `update public.lab_order_items set result_value='ALT 999 (overwrite)', updated_at=now() where id=$1`,
+        [item],
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+    const row = (await q.query('select result_value, result_status, verified_at from public.lab_order_items where id=$1', [item])).rows[0];
+    expect(row.result_value).toBe('ALT 30');
+    expect(row.result_status).toBe('normal');
+    expect(row.verified_at).not.toBeNull();
   });
 
-  it('T3 schema facts: verified_at exists on lab_order_items and lab_orders; no verification trigger on lab_order_items', async () => {
+  it('T5: verified orders, items and specimens reject direct update, delete, reparent and unfinalize paths', async () => {
+    await su();
+    const { order, item } = await seedItem('Finality Panel');
+    const otherVisit = randomUUID();
+    const otherOrder = randomUUID();
+    const specimen = randomUUID();
+    await q.query(
+      "insert into public.patient_visits(id,business_id,patient_id,visit_number,visit_type,stage,visit_date) values($1,$2,$3,'DEF10C-V-OTHER','outpatient','in_lab',current_date)",
+      [otherVisit, business, PATIENT],
+    );
+    await q.query(
+      "insert into public.lab_orders(id,business_id,visit_id,patient_id,doctor_id,status) values($1,$2,$3,$4,$5,'ordered')",
+      [otherOrder, business, otherVisit, PATIENT, OWNER],
+    );
+    await q.query(
+      "insert into public.lab_specimens(id,business_id,lab_order_id,specimen_barcode,specimen_type,status,collected_at,collected_by) values($1,$2,$3,'DEF10C-FINALITY','blood','collected',now(),$4)",
+      [specimen, business, order, OWNER],
+    );
+    await q.query(
+      'update public.lab_order_items set result_value=$2,result_status=\'normal\',verified_at=now(),technician_id=$3,updated_at=now() where id=$1',
+      [item, '5.4 mmol/L', OWNER],
+    );
+    await q.query(
+      "update public.lab_orders set status='completed',verified_at=now(),verified_by=$2,updated_at=now() where id=$1",
+      [order, OWNER],
+    );
+
+    // PostgREST-facing role has read-only diagnostic table policies; it cannot
+    // overwrite or delete a signed result directly.
+    const apiUpdate = await db.asRole('authenticated', OWNER,
+      "update public.lab_order_items set result_value='api overwrite' where id=$1 returning id", [item],
+    ).then((result: any) => ({ rowCount: result.rowCount, code: null }), (error: any) => ({ rowCount: null, code: error.code }));
+    expect(apiUpdate.code === '42501' || apiUpdate.rowCount === 0).toBe(true);
+    const apiDelete = await db.asRole('authenticated', OWNER,
+      'delete from public.lab_order_items where id=$1 returning id', [item],
+    ).then((result: any) => ({ rowCount: result.rowCount, code: null }), (error: any) => ({ rowCount: null, code: error.code }));
+    expect(apiDelete.code === '42501' || apiDelete.rowCount === 0).toBe(true);
+
+    // Superuser SQL bypasses RLS but still executes the migration's mutation
+    // triggers, isolating the database invariant for each prohibited change.
+    await expect(q.query(
+      "update public.lab_order_items set result_value='owner overwrite' where id=$1", [item],
+    )).rejects.toMatchObject({ code: '42501' });
+    await expect(q.query(
+      'delete from public.lab_order_items where id=$1', [item],
+    )).rejects.toMatchObject({ code: '42501' });
+    await expect(q.query(
+      'update public.lab_order_items set lab_order_id=$2 where id=$1', [item, otherOrder],
+    )).rejects.toMatchObject({ code: '42501' });
+    await expect(q.query(
+      'update public.lab_order_items set verified_at=null where id=$1', [item],
+    )).rejects.toMatchObject({ code: '42501' });
+    await expect(q.query(
+      'update public.lab_orders set visit_id=$2 where id=$1', [order, otherVisit],
+    )).rejects.toMatchObject({ code: '42501' });
+    await expect(q.query(
+      'update public.lab_orders set verified_at=null where id=$1', [order],
+    )).rejects.toMatchObject({ code: '42501' });
+    await expect(q.query(
+      'delete from public.lab_orders where id=$1', [order],
+    )).rejects.toMatchObject({ code: '42501' });
+    await expect(q.query(
+      'update public.lab_specimens set lab_order_id=$2 where id=$1', [specimen, otherOrder],
+    )).rejects.toMatchObject({ code: '42501' });
+    await expect(q.query(
+      'delete from public.lab_specimens where id=$1', [specimen],
+    )).rejects.toMatchObject({ code: '42501' });
+
+    expect((await q.query(
+      'select result_value,verified_at from public.lab_order_items where id=$1', [item],
+    )).rows[0]).toMatchObject({ result_value: '5.4 mmol/L' });
+    expect((await q.query(
+      'select status,verified_at,visit_id from public.lab_orders where id=$1', [order],
+    )).rows[0]).toMatchObject({ status: 'completed', visit_id: VISIT });
+    expect(Number((await q.query(
+      'select count(*)::int as count from public.lab_specimens where id=$1 and lab_order_id=$2', [specimen, order],
+    )).rows[0].count)).toBe(1);
+  });
+
+  it('T4: only the authenticated verifier can be recorded as the lab technician and completion is atomic', async () => {
+    await su();
+    const branch = randomUUID();
+    const patient = randomUUID();
+    const visit = randomUUID();
+    const order = randomUUID();
+    const item = randomUUID();
+    await q.query(
+      "insert into public.branches(id,business_id,name,code,is_active) values($1,$2,'DEF10C Branch','DEF10C',true)",
+      [branch, business],
+    );
+    await q.query(
+      "insert into public.patients(id,business_id,branch_id,mrn,first_name,last_name) values($1,$2,$3,$4,'Verification','Patient')",
+      [patient, business, branch, `DEF10C-${randomUUID().slice(0, 8)}`],
+    );
+    await q.query(
+      "insert into public.patient_visits(id,business_id,branch_id,patient_id,visit_number,visit_type,stage,visit_date) values($1,$2,$3,$4,$5,'outpatient','in_lab',current_date)",
+      [visit, business, branch, patient, `DEF10C-V-${randomUUID().slice(0, 8)}`],
+    );
+    await q.query(
+      "insert into public.lab_orders(id,business_id,branch_id,visit_id,patient_id,doctor_id,status) values($1,$2,$3,$4,$5,$6,'ordered')",
+      [order, business, branch, visit, patient, OWNER],
+    );
+    await q.query(
+      "insert into public.lab_order_items(id,business_id,lab_order_id,test_name,test_code,unit_price,result_value,result_status,completed_at) values($1,$2,$3,'Glucose','DEF10C-GLUCOSE',100,'5.1 mmol/L','normal',now())",
+      [item, business, order],
+    );
+
+    const otherActor = randomUUID();
+    await expect(db.asRole('authenticated', OWNER,
+      'select public.verify_lab_order($1,$2,$3)', [business, order, otherActor]
+    )).rejects.toMatchObject({ code: '42501' });
+    expect((await q.query(
+      'select status,verified_at from public.lab_orders where id=$1', [order],
+    )).rows[0]).toEqual({ status: 'ordered', verified_at: null });
+
+    const verified = await db.commitAsRole('authenticated', OWNER,
+      'select public.verify_lab_order($1,$2,$3) as result', [business, order, OWNER]);
+    expect(verified.rows[0].result.status).toBe('completed');
+    const finalOrder = (await q.query(
+      'select status,verified_by,verified_at from public.lab_orders where id=$1', [order],
+    )).rows[0];
+    expect(finalOrder.status).toBe('completed');
+    expect(finalOrder.verified_by).toBe(OWNER);
+    expect(finalOrder.verified_at).not.toBeNull();
+    const finalItem = (await q.query(
+      'select technician_id,verified_at,result_value,result_status from public.lab_order_items where id=$1', [item],
+    )).rows[0];
+    expect(finalItem.technician_id).toBe(OWNER);
+    expect(finalItem.verified_at).not.toBeNull();
+    expect(finalItem.result_value).toBe('5.1 mmol/L');
+    expect(finalItem.result_status).toBe('normal');
+  });
+
+  it('T3 schema facts: verified_at exists on lab_order_items and lab_orders; item mutation guard is installed', async () => {
     await su();
     const cols = (await q.query(
       `select table_name from information_schema.columns
@@ -172,7 +302,7 @@ describe('DEF-10c — verified lab result overwrite guard (live PG)', () => {
          from pg_trigger t
         where tgrelid='public.lab_order_items'::regclass and not tgisinternal`,
     )).rows as Array<{ def: string }>;
-    const verifyTriggers = triggers.filter((t) => /verif/i.test(t.def));
-    expect(verifyTriggers).toHaveLength(0);
+    const mutationGuards = triggers.filter((t) => /healthcare_lab_item_mutation_guard/i.test(t.def));
+    expect(mutationGuards).toHaveLength(1);
   });
 });

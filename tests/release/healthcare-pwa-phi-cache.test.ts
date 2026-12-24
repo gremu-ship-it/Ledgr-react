@@ -525,12 +525,12 @@ describe('WP-03 (DEF-05): PWA PHI cache policy & switchBusiness/logout purge', (
       clientSocket.on('error', () => upstream.destroy());
     });
     await new Promise<void>((r) => pacServer.listen(0, '127.0.0.1', r));
-    const pacUrl = `http://127.0.0.1:${(pacServer.address() as net.AddressInfo).port}/proxy.pac`;
+    const proxyUrl = `http://127.0.0.1:${(pacServer.address() as net.AddressInfo).port}`;
 
     await new Promise<void>((r) => httpServer.listen(0, '127.0.0.1', r));
     baseUrl = `http://127.0.0.1:${(httpServer.address() as net.AddressInfo).port}`;
 
-    browser = await launchBrowser({ pacUrl } as any);
+    browser = await launchBrowser({ proxyUrl } as any);
     const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
     const page = await ctx.newPage();
 

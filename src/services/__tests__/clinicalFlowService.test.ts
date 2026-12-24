@@ -158,21 +158,21 @@ describe('acuity prioritisation', () => {
 
 describe('reception check-in', () => {
   it('creates a registered visit with a Q-NNN token and a Jitsi room for telemedicine', async () => {
-    hc.handlers.set('patient_visits', (operation, values) => {
-      if (operation === 'select') {
-        return {
-          data: [{ visit_number: 'VST-2026-0006', queue_token: 'Q-006' }],
-          error: null,
-        };
-      }
-      if (operation === 'insert') {
-        return {
-          data: { id: VISIT_ID, ...(values as Record<string, unknown>), patient: PATIENT },
-          error: null,
-        };
-      }
-      return { data: null, error: null };
-    });
+    const createdVisit = {
+      id: VISIT_ID,
+      business_id: BUSINESS_ID,
+      patient_id: PATIENT_ID,
+      branch_id: 'branch-1',
+      visit_number: 'VST-2026-0007',
+      visit_date: '2026-11-27',
+      visit_type: 'telemedicine',
+      stage: 'registered',
+      queue_token: 'Q-007',
+      telemedicine_status: 'waiting',
+      patient: PATIENT,
+    };
+    hc.handlers.set('patients', () => ({ data: { branch_id: 'branch-1' }, error: null }));
+    hc.rpcValues.set('create_healthcare_visit', { data: createdVisit, error: null });
 
     const visit = await checkInPatient(BUSINESS_ID, {
       patientId: PATIENT_ID,
@@ -180,20 +180,18 @@ describe('reception check-in', () => {
       now: new Date('2026-11-27T08:00:00Z'),
     });
 
-    const insert = hc.calls.find(
-      (call) => call.table === 'patient_visits' && call.operation === 'insert',
-    );
-    expect(insert?.values).toMatchObject({
-      business_id: BUSINESS_ID,
-      patient_id: PATIENT_ID,
-      visit_type: 'telemedicine',
-      stage: 'registered',
-      queue_token: 'Q-007',
-      telemedicine_status: 'waiting',
+    const createRpc = hc.rpcCalls.find((call) => call.name === 'create_healthcare_visit');
+    expect(createRpc?.args).toMatchObject({
+      p_business_id: BUSINESS_ID,
+      p_patient_id: PATIENT_ID,
+      p_branch_id: 'branch-1',
+      p_visit_type: 'telemedicine',
+      p_visit_date: '2026-11-27',
     });
-    expect((insert?.values as { meeting_url: string }).meeting_url).toMatch(
+    expect(createRpc?.args.p_meeting_url).toMatch(
       /^https:\/\/meet\.jit\.si\/Ledgr-[a-z0-9]+-[a-z0-9]+#config\.prejoinPageEnabled=false$/,
     );
+    expect(hc.calls.some((call) => call.table === 'patient_visits' && call.operation === 'insert')).toBe(false);
     expect(visit.queue_token).toBe('Q-007');
     expect(visit.patient?.mrn).toBe('PAT-2026-0001');
   });
@@ -201,11 +199,10 @@ describe('reception check-in', () => {
 
 describe('nurse triage', () => {
   it('persists acuity + vitals and moves the visit to triaged', async () => {
-    hc.handlers.set('patient_visits', (operation, values) =>
-      operation === 'update'
-        ? { data: { id: VISIT_ID, ...(values as Record<string, unknown>), patient: PATIENT }, error: null }
-        : { data: null, error: null },
-    );
+    const triagedVisit = {
+      id: VISIT_ID, business_id: BUSINESS_ID, stage: 'triaged', acuity_level: 'urgent', patient: PATIENT,
+    };
+    hc.rpcValues.set('record_healthcare_triage', { data: triagedVisit, error: null });
 
     const visit = await submitNurseTriage({
       visitId: VISIT_ID,
@@ -221,19 +218,21 @@ describe('nurse triage', () => {
       notes: 'Febrile, priority review.',
     });
 
-    const update = hc.calls.find(
-      (call) => call.table === 'patient_visits' && call.operation === 'update',
-    );
-    expect(update?.values).toMatchObject({
-      stage: 'triaged',
-      acuity_level: 'urgent',
-      systolic_bp: 138,
-      diastolic_bp: 92,
-      heart_rate: 104,
-      temperature: 38.2,
-      oxygen_saturation: 96,
-      triage_notes: 'Febrile, priority review.',
+    const triageRpc = hc.rpcCalls.find((call) => call.name === 'record_healthcare_triage');
+    expect(triageRpc?.args).toMatchObject({
+      p_business_id: BUSINESS_ID,
+      p_visit_id: VISIT_ID,
+      p_acuity: 'urgent',
+      p_vitals: {
+        systolic_bp: 138,
+        diastolic_bp: 92,
+        heart_rate: 104,
+        temperature: 38.2,
+        oxygen_saturation: 96,
+      },
+      p_notes: 'Febrile, priority review.',
     });
+    expect(hc.calls.some((call) => call.table === 'patient_visits' && call.operation === 'update')).toBe(false);
     expect(visit.stage).toBe('triaged');
   });
 
@@ -259,39 +258,30 @@ describe('clinical procedure completion', () => {
 });
 
 describe('diagnostic loop-back', () => {
-  it('does not loop back while the lab still has an open order', async () => {
-    hc.handlers.set('lab_orders', () => ({ data: [{ id: 'lab-1', status: 'ordered' }], error: null }));
-    hc.handlers.set('radiology_orders', () => ({ data: [], error: null }));
+  it('reconciles pending diagnostics through the guarded command', async () => {
+    hc.rpcValues.set('reconcile_healthcare_visit_diagnostics', {
+      data: { id: VISIT_ID, results_ready_for_review: false }, error: null,
+    });
 
     const loopedBack = await checkAndTriggerResultsReview(VISIT_ID, BUSINESS_ID);
 
     expect(loopedBack).toBe(false);
-    const update = hc.calls.find(
-      (call) => call.table === 'patient_visits' && call.operation === 'update',
-    );
-    expect(update?.values).toMatchObject({
-      has_pending_lab: true,
-      has_pending_radiology: false,
-      results_ready_for_review: false,
+    expect(hc.rpcCalls.at(-1)).toEqual({
+      name: 'reconcile_healthcare_visit_diagnostics',
+      args: { p_business_id: BUSINESS_ID, p_visit_id: VISIT_ID },
     });
+    expect(hc.calls).toHaveLength(0);
   });
 
-  it('loops the patient back to results_review once labs and scans are complete', async () => {
-    hc.handlers.set('lab_orders', () => ({ data: [], error: null }));
-    hc.handlers.set('radiology_orders', () => ({ data: [], error: null }));
+  it('returns the server result when diagnostics are ready for clinician review', async () => {
+    hc.rpcValues.set('reconcile_healthcare_visit_diagnostics', {
+      data: { id: VISIT_ID, stage: 'results_review', results_ready_for_review: true }, error: null,
+    });
 
     const loopedBack = await checkAndTriggerResultsReview(VISIT_ID, BUSINESS_ID);
 
     expect(loopedBack).toBe(true);
-    const update = hc.calls.find(
-      (call) => call.table === 'patient_visits' && call.operation === 'update',
-    );
-    expect(update?.values).toMatchObject({
-      stage: 'results_review',
-      has_pending_lab: false,
-      has_pending_radiology: false,
-      results_ready_for_review: true,
-    });
-    expect((update?.values as { results_ready_at: string }).results_ready_at).toBeTruthy();
+    expect(hc.rpcCalls.at(-1)?.name).toBe('reconcile_healthcare_visit_diagnostics');
+    expect(hc.calls).toHaveLength(0);
   });
 });

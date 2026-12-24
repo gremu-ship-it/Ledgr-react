@@ -26,7 +26,7 @@
  * The harness follows this lifecycle and never triggers activation itself.
  */
 import { beforeAll, afterAll } from 'vitest';
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
@@ -444,9 +444,12 @@ beforeAll(async () => {
   const aMarkerOk = existsSync(aMarker) && readFileSync(aMarker, 'utf8').includes('r094.invalid');
   if (!aMarkerOk) {
     if (!existsSync(join(DIST_BASE, 'sw.js')) || !readFileSync(join(DIST_BASE, 'sw.js'), 'utf8').includes('r094.invalid')) {
-      execSync('npm run build', {
-        cwd: ROOT, stdio: 'inherit', timeout: 360_000,
-        env: { ...process.env, VITE_SUPABASE_URL: 'https://r094.invalid', VITE_SUPABASE_ANON_KEY: 'r094-anon' },
+      const buildEnv = { ...process.env, VITE_SUPABASE_URL: 'https://r094.invalid', VITE_SUPABASE_ANON_KEY: 'r094-anon' };
+      execFileSync(process.execPath, [join(ROOT, 'scripts', 'check-env.mjs')], {
+        cwd: ROOT, stdio: 'inherit', timeout: 120_000, env: buildEnv,
+      });
+      execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], {
+        cwd: ROOT, stdio: 'inherit', timeout: 360_000, env: buildEnv,
       });
     }
     rmSync(DIST_A, { recursive: true, force: true });
@@ -460,7 +463,9 @@ beforeAll(async () => {
   const bMarkerOk = existsSync(bMarker) && readFileSync(bMarker, 'utf8').includes('r094-anon-key-v2');
   if (!bMarkerOk) {
     rmSync(DIST_B, { recursive: true, force: true });
-    execSync('node_modules/.bin/vite build --outDir ' + DIST_B, {
+    execFileSync(process.execPath, [
+      join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', DIST_B,
+    ], {
       cwd: ROOT, stdio: 'inherit', timeout: 360_000,
       env: { ...process.env, VITE_SUPABASE_URL: 'https://r094.invalid', VITE_SUPABASE_ANON_KEY: 'r094-anon-key-v2' },
     });
@@ -477,7 +482,7 @@ beforeAll(async () => {
   must(entryAssetA !== entryAssetB, `Entry module name unchanged across versions (${entryAssetA}); cascade verification failed`);
 
   stub = await createStubServer({ distDir: DIST_A, pagesDir: PAGES_OUT, tlsCertDir: join(CACHE_DIR, 'tls') } as any);
-  browser = await launchBrowser({ pacUrl: stub.pacUrl } as any);
+  browser = await launchBrowser({ proxyUrl: stub.proxyUrl } as any);
 }, 420_000);
 
 afterAll(async () => {

@@ -31,9 +31,9 @@ vi.mock('@/store/useAppStore', () => ({
 }));
 
 const products = [
-  { id: 'finished-1', business_id: 'business-1', name: 'Finished pack', product_type: 'finished_good', unit_of_measure: 'ea', purchase_price: 0, cost_price: 0 },
-  { id: 'material-1', business_id: 'business-1', name: 'Steel sheet', product_type: 'raw_material', unit_of_measure: 'kg', purchase_price: 10, cost_price: 10 },
-  { id: 'wip-1', business_id: 'business-1', name: 'Inner assembly', product_type: 'wip', unit_of_measure: 'ea', purchase_price: 0, cost_price: 0 },
+  { id: 'finished-1', business_id: 'business-1', name: 'Finished pack', product_type: 'finished_good', healthcare_item_type: null, unit_of_measure: 'ea', purchase_price: 0, cost_price: 0 },
+  { id: 'material-1', business_id: 'business-1', name: 'Steel sheet', product_type: 'raw_material', healthcare_item_type: null, unit_of_measure: 'kg', purchase_price: 10, cost_price: 10 },
+  { id: 'wip-1', business_id: 'business-1', name: 'Inner assembly', product_type: 'wip', healthcare_item_type: null, unit_of_measure: 'ea', purchase_price: 0, cost_price: 0 },
 ];
 const boms = [
   { id: 'bom-wip-v1', business_id: 'business-1', product_id: 'wip-1', version: 1, status: 'active', bom_locked_at: null, notes: null },
@@ -46,6 +46,7 @@ function configureQueries() {
     builder.select = () => builder;
     builder.eq = (column: string, value: unknown) => { filters.push((row) => row[column] === value); return builder; };
     builder.neq = (column: string, value: unknown) => { filters.push((row) => row[column] !== value); return builder; };
+    builder.is = (column: string, value: unknown) => { filters.push((row) => row[column] === value); return builder; };
     builder.order = () => builder;
     const rows = () => (table === 'products' ? products : table === 'manufacturing_boms' ? boms : [])
       .filter((row) => filters.every((filter) => filter(row as unknown as Record<string, unknown>)));

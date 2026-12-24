@@ -39,10 +39,14 @@ const account = vi.hoisted(() => ({
  * of these assertions are about query plumbing. `catalogue` is mutated per test.
  */
 const catalogue: { products: unknown[]; error: Error | null } = { products: [], error: null };
+const queryCapture = vi.hoisted(() => ({
+  productQueryFn: undefined as (() => Promise<unknown>) | undefined,
+}));
 
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: (options?: { queryKey?: unknown[] }) => {
+  useQuery: (options?: { queryKey?: unknown[]; queryFn?: () => Promise<unknown> }) => {
     if (options?.queryKey?.[0] !== 'products') return { data: [], isLoading: false };
+    queryCapture.productQueryFn = options.queryFn;
     if (catalogue.error) return { data: undefined, isLoading: false, error: catalogue.error };
     return { data: catalogue.products, isLoading: false, error: null };
   },
@@ -161,6 +165,7 @@ function typeSelect(): HTMLSelectElement {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  queryCapture.productQueryFn = undefined;
   useAppStore.setState({
     currentBusiness: {
       role: 'owner',
@@ -237,6 +242,19 @@ describe('Products page — type vocabulary', () => {
 });
 
 describe('Products page — list clarity', () => {
+  it('queries only generic products; healthcare catalogue rows have their own management screen', async () => {
+    renderProducts();
+    await screen.findByText('Cement 50kg');
+    const runQuery = queryCapture.productQueryFn;
+    expect(runQuery).toBeTypeOf('function');
+    await runQuery?.();
+
+    const query = inventory.client.from.mock.results[inventory.client.from.mock.results.length - 1]?.value as {
+      is: ReturnType<typeof vi.fn>;
+    };
+    expect(query.is).toHaveBeenCalledWith('healthcare_item_type', null);
+  });
+
   it('labels a raw material as "Raw Material" rather than a generic "Product"', async () => {
     renderProducts();
     await screen.findByText('Cement 50kg');

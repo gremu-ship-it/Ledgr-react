@@ -3,21 +3,18 @@ name: Deploy
 # ---------------------------------------------------------------------------
 # Deployment pipeline
 #
-#   * successful internal CI push to `main` -> deploy to STAGING (automatic)
-#   * workflow_dispatch                     -> explicit manual re-deploy of staging or production
+#   * workflow_dispatch -> explicit manual deployment of staging or production
 #
-# Automatic staging deployment is intentionally triggered by CI's completed
-# workflow, not directly by a push. Its job predicate requires a successful
-# `push` CI run, `head_branch == main`, and both workflow repositories to equal
-# this repository; PR and fork runs cannot deploy. Production remains manual.
-# A failed or cancelled CI run therefore never reaches a database/frontend
-# deployment. Manual dispatch remains an explicit operator action and retains
-# the environment's approval controls.
+# A push, merge, completed CI run, tag, PR, or fork does not start deployment.
+# Both staging and production require an explicit workflow_dispatch. Production
+# also retains its environment approval controls. Staging dispatches can apply
+# migrations, so they remain a separate operator action after preflight and
+# rollout approval; merge-to-main alone never migrates a database.
 #
-# Production uses a GitHub Environment named `Production` that has a "Required
-# reviewers" protection rule, which gives the manual approval gate the prompt
-# asks for. Configure it under Settings > Environments in the repo
-# (see DEPLOYMENT.md).
+# GitHub Environment reviewers are configured outside this workflow file. Before
+# any dispatch, verify the selected environment has the required reviewer and
+# branch protections; a workflow_dispatch alone is not a second-person approval.
+# See DEPLOYMENT.md. The YAML itself does not create these environment rules.
 #
 # What gets deployed on each environment:
 #   1. Frontend  -> Vercel (staging = production deploy of staging project, production = --prod)
@@ -28,12 +25,7 @@ name: Deploy
 # ---------------------------------------------------------------------------
 
 on:
-  # Filter at the event boundary, then repeat all trust checks on the job.
-  # The job predicate is authoritative for PR/fork rejection.
-  workflow_run:
-    workflows: ["CI"]
-    types: [completed]
-    branches: [main]
+  # Deployment (including staging migration push) is operator-triggered only.
   workflow_dispatch:
     inputs:
       environment:
@@ -56,24 +48,16 @@ concurrency:
 env:
   # Shared Vercel org; project id is swapped per environment below.
   VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
-  # workflow_run's GITHUB_SHA is the default-branch tip, not necessarily the
-  # commit CI tested. Build, migrate, and verify the CI-tested SHA instead.
-  DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+  # Manual dispatch checks out and builds exactly the selected dispatch SHA.
+  DEPLOY_SHA: ${{ github.sha }}
 
 jobs:
   # =========================================================================
-  # STAGING — automatic on merge to main (and manual dispatch)
+  # STAGING — explicit manual dispatch only (can apply database migrations)
   # =========================================================================
   deploy-staging:
     name: Deploy to staging
-    if: >-
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main' &&
-       github.event.workflow_run.repository.full_name == github.repository &&
-       github.event.workflow_run.head_repository.full_name == github.repository) ||
-      (github.event_name == 'workflow_dispatch' && inputs.environment == 'staging')
+    if: github.event_name == 'workflow_dispatch' && inputs.environment == 'staging'
     runs-on: ubuntu-latest
     environment:
       name: staging

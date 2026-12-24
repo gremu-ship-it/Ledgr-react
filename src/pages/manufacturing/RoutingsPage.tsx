@@ -45,7 +45,7 @@ function RoutingsContent() {
       const [routeRows, centreRows, productResult, bomResult] = await Promise.all([
         repos.manufacturing.listRoutings(businessId),
         repos.manufacturing.listWorkCentres(businessId),
-        supabase.from('products').select('id,name,sku').eq('business_id', businessId).order('name'),
+        supabase.from('products').select('id,name,sku').eq('business_id', businessId).is('healthcare_item_type', null).order('name'),
         supabase.from('manufacturing_boms').select('id,product_id,version').eq('business_id', businessId).eq('status', 'active').order('version', { ascending: false }),
       ]);
       if (productResult.error) throw productResult.error;

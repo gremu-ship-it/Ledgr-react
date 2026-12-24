@@ -5,7 +5,8 @@ describe('DEF-04e: medication batch receipt uses the atomic stock and GL RPC', (
   it('propagates receive_medication_batch errors instead of swallowing them', () => {
     const src = readRepoFile('src/services/pharmacyService.ts');
     const fnStart = src.indexOf('export async function createMedicationBatch');
-    const fnEnd = src.indexOf('async function resolvePharmacyAccounts', fnStart);
+    const nextExport = src.indexOf('\nexport async function ', fnStart + 1);
+    const fnEnd = nextExport === -1 ? src.length : nextExport;
     expect(fnStart).toBeGreaterThan(-1);
     expect(fnEnd).toBeGreaterThan(fnStart);
     const body = src.slice(fnStart, fnEnd);

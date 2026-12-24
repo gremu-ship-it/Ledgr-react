@@ -6,8 +6,9 @@ import { Blocked, evidenceSuite, safeError } from './evidence';
 
 const test = evidenceSuite('r13-manufacturing-mrp');
 const migration = 'supabase/migrations/20261124000000_manufacturing_mrp.sql';
+const healthcareGuards = 'supabase/migrations/20270330000000_manufacturing_healthcare_catalogue_guards.sql';
 const layer = 'Isolated PostgreSQL 17 full migration replay; synthetic tenant identities/products; authenticated-owner RPC calls; no customer data.';
-const meta = (id: string, expected: string) => ({ id, expected, remediation: 'Phase 5B-3a', source: migration, layer });
+const meta = (id: string, expected: string, source = migration) => ({ id, expected, remediation: 'Phase 5B-3a', source, layer });
 
 type QueryClient = { query: (sql: string, values?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }> };
 
@@ -41,16 +42,16 @@ async function newProduct(name: string, type: string) {
 
 async function createBom(productId: string, component: { productId?: string; bomId?: string; quantity: number }) {
   const bomId = await commitScalar(
-    `insert into public.manufacturing_boms(business_id,product_id,version,status,created_by)
-     values($1,$2,1,'draft',$3) returning id`,
-    [businessId, productId, ownerId],
+    'select public.save_bom_version($1::uuid,null::uuid,$2::uuid,null::text,$3::jsonb) as id',
+    [businessId, productId, JSON.stringify([{
+      component_product_id: component.productId ?? null,
+      component_bom_id: component.bomId ?? null,
+      quantity: component.quantity,
+      unit_of_measure: 'ea',
+      scrap_pct: 0,
+      notes: null,
+    }])],
   ) as string;
-  await db!.client.query(
-    `insert into public.manufacturing_bom_lines
-       (bom_id,component_product_id,component_bom_id,quantity,unit_of_measure,scrap_pct)
-     values($1,$2,$3,$4,'ea',0)`,
-    [bomId, component.productId ?? null, component.bomId ?? null, component.quantity],
-  );
   await commitScalar('select public.manufacturing_bom_activate($1::uuid)', [bomId]);
   return bomId;
 }
@@ -157,4 +158,51 @@ test(meta(
     recommendation_status: 'converted',
     converted_work_order_id: workOrderId,
   });
+});
+
+test(meta(
+  'MFG.MRP.HEALTHCARE-CATALOGUE-DEMAND-BYPASS',
+  'An authorized Enterprise caller cannot submit a non-NULL healthcare catalogue item as independent MRP demand; the server returns 42501 and persists no run.',
+  healthcareGuards,
+), async () => {
+  ready();
+  await db!.client.query(
+    "update public.businesses set operating_models=ARRAY['MANUFACTURING','HEALTHCARE']::text[] where id=$1",
+    [businessId],
+  );
+  const catalogue = await db!.commitAsRole('authenticated', ownerId,
+    'select public.save_healthcare_catalogue_item($1,NULL::uuid,$2::jsonb,$3) as item',
+    [businessId, JSON.stringify({
+      name: 'R13 synthetic healthcare MRP demand',
+      sku: `R13-MRP-HEALTH-${++sku}`,
+      healthcare_item_type: 'drug',
+      unit_of_measure: 'pack',
+      sale_price: 30,
+      purchase_price: 15,
+      track_inventory: true,
+      is_active: true,
+    }), 'MWK'],
+  );
+  const healthcareProductId = catalogue.rows[0].item.id as string;
+  const horizon = String(await scalar('select current_date::text'));
+  const before = Number(await scalar(
+    'select count(*)::int from public.manufacturing_mrp_runs where business_id=$1', [businessId],
+  ));
+
+  let error: any;
+  try {
+    await commitScalar(
+      'select public.run_mrp($1::uuid,$2::date,$3::date,$4::jsonb) as id',
+      [businessId, horizon, horizon, JSON.stringify([{
+        product_id: healthcareProductId, quantity: 1, required_date: horizon,
+      }])],
+    );
+  } catch (cause) {
+    error = cause;
+  }
+  expect(error?.code).toBe('42501');
+  expect(error?.message).toMatch(/Healthcare catalogue products are not available to manufacturing commands/i);
+  expect(Number(await scalar(
+    'select count(*)::int from public.manufacturing_mrp_runs where business_id=$1', [businessId],
+  ))).toBe(before);
 });

@@ -76,7 +76,7 @@ function WorkOrderCreatePageContent() {
       setLoading(true);
       try {
         const [{ data: prodData }, { data: bomData }, { data: locData }, routes] = await Promise.all([
-          sb.from('products').select('id,name,product_type,unit_of_measure').eq('business_id', businessId).order('name'),
+          sb.from('products').select('id,name,product_type,unit_of_measure').eq('business_id', businessId).is('healthcare_item_type', null).order('name'),
           sb.from('manufacturing_boms').select('id,product_id,version').eq('business_id', businessId).eq('status', 'active').order('version', { ascending: false }),
           sb.from('inventory_locations').select('id,name,location_type,is_default').eq('business_id', businessId).order('name'),
           repos.manufacturing.listRoutings(businessId),

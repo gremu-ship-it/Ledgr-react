@@ -183,7 +183,8 @@ function WorkOrderDetailPageContent() {
       const { data: prodData } = await sb
         .from('products')
         .select('id,name,purchase_price,unit_of_measure')
-        .in('id', productIds);
+        .in('id', productIds)
+        .is('healthcare_item_type', null);
       const pmap: Record<string, ProductRow> = {};
       for (const p of (prodData as ProductRow[]) ?? []) pmap[p.id] = p;
       setProductsById(pmap);

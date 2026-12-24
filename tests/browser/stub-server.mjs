@@ -23,11 +23,11 @@ import { join, extname, resolve } from 'node:path';
 
 /**
  * SW-traffic plumbing (zero Playwright interception of service-worker
- * fetches): Chromium is pointed at a local PAC; only the harness host
- * (r094.invalid) is proxied via CONNECT to a local TLS terminator holding a
- * synthetic self-signed certificate. The SW's NetworkFirst workbox fetch is
- * a REAL network request end to end (DNS→PAC→CONNECT→TLS over kernel
- * sockets); the environmental seam is labelled on each record using it.
+ * fetches): Chromium is pointed at a loopback-only HTTP proxy. Only the
+ * harness host (r094.invalid) is admitted through CONNECT to a local TLS
+ * terminator holding a synthetic self-signed certificate; every other HTTP
+ * target is refused. The SW's NetworkFirst workbox fetch traverses Chromium's
+ * real network stack and kernel sockets, but never reaches a remote service.
  */
 const HARNESS_HOST = 'r094.invalid';
 
@@ -56,6 +56,7 @@ const MIME = {
 export async function createStubServer({ distDir, pagesDir, tlsCertDir = null }) {
   const scenarios = new Map(); // `${fn}|${clientKey}` → { mode, status, body, delayMs }
   const calls = [];            // rpc call log
+  const proxyAudit = [];       // host/port-only record of proxy decisions; never records paths or headers
   // Current dist dir is MUTABLE via control so Phase-A SW update evidence can
   // swap the served build on the same origin (A→B) mid-session.
   let currentDistDir = distDir;
@@ -87,6 +88,8 @@ export async function createStubServer({ distDir, pagesDir, tlsCertDir = null })
       if (body?.action === 'resetCalls') { calls.length = 0; json(res, 200, { ok: true }); return; }
       if (body?.action === 'setDistDir') { currentDistDir = body.dirAbs; json(res, 200, { ok: true }); return; }
       if (body?.action === 'resetAll') { scenarios.clear(); calls.length = 0; actor = null; shadows.invoices.clear(); json(res, 200, { ok: true }); return; }
+      if (body?.action === 'proxyAudit') { json(res, 200, { decisions: proxyAudit }); return; }
+      if (body?.action === 'resetProxyAudit') { proxyAudit.length = 0; json(res, 200, { ok: true }); return; }
       json(res, 400, { error: 'unknown action' }); return;
     }
 
@@ -161,7 +164,7 @@ export async function createStubServer({ distDir, pagesDir, tlsCertDir = null })
   const server = http.createServer(handler);
 
   // TLS terminator for the harness host (synthetic cert; real TLS/TCP).
-  let tlsServer = null, tlsPort = null, pacServer = null, pacUrl = null;
+  let tlsServer = null, tlsPort = null, proxyServer = null, proxyUrl = null;
   if (tlsCertDir) {
     const { key, cert } = await ensureSelfSignedCert(tlsCertDir);
     const [keyPem, certPem] = await Promise.all([readFile(key), readFile(cert)]);
@@ -173,24 +176,35 @@ export async function createStubServer({ distDir, pagesDir, tlsCertDir = null })
     }
     await new Promise((r) => tlsServer.listen(0, '127.0.0.1', r));
     tlsPort = tlsServer.address().port;
-    // PAC + CONNECT tunnel: Chromium resolves r094.invalid through this.
-    const dbg = process.env.R094_STUB_DEBUG === '1' ? (m) => process.stderr.write(`[stub-pac] ${m}\n`) : () => {};
-    pacServer = http.createServer((req, res) => {
-      const u = new URL(req.url, 'http://pac');
-      dbg(`request ${req.method} ${req.url}`);
-      if (u.pathname === '/proxy.pac') {
-        res.writeHead(200, { 'content-type': 'application/x-ns-proxy-autoconfig' });
-        res.end(`function FindProxyForURL(url, host) { if (host === '${HARNESS_HOST}') { return 'PROXY 127.0.0.1:${pacServer.address().port}'; } return 'DIRECT'; }`);
+    // Explicit local proxy: HTTP targets are denied and CONNECT is allowed
+    // only for r094.invalid:443, which terminates back into this same process.
+    const dbg = process.env.R094_STUB_DEBUG === '1' ? (m) => process.stderr.write(`[stub-proxy] ${m}\n`) : () => {};
+    proxyServer = http.createServer((req, res) => {
+      let target;
+      try { target = new URL(req.url ?? ''); } catch { target = null; }
+      proxyAudit.push({
+        kind: 'http',
+        host: target?.hostname ?? '',
+        port: Number(target?.port || (target?.protocol === 'https:' ? 443 : 80)),
+        allowed: false,
+      });
+      dbg(`refused HTTP ${target?.hostname ?? 'invalid-target'}:${target?.port || 'default'}`);
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('R13 local-only proxy refused this HTTP target.');
+    });
+    proxyServer.on('connect', (req, clientSocket, head) => {
+      let target;
+      try { target = new URL(`http://${req.url ?? ''}`); } catch { target = null; }
+      const host = target?.hostname.toLowerCase() ?? '';
+      const port = Number(target?.port || 443);
+      const allowed = host === HARNESS_HOST && port === 443;
+      proxyAudit.push({ kind: 'connect', host, port, allowed });
+      dbg(`${allowed ? 'allowed' : 'refused'} CONNECT ${host || 'invalid-target'}:${port}`);
+      if (!allowed) {
+        clientSocket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        clientSocket.destroy();
         return;
       }
-      res.writeHead(404); res.end();
-    });
-    pacServer.on('connect', (req, clientSocket, head) => {
-      dbg(`CONNECT ${req.url}`);
-      // Only the harness host is admitted to the tunnel.
-      const [host, portRaw] = (req.url ?? '').split(':');
-      const port = Number(portRaw || 443);
-      if (host !== HARNESS_HOST) { clientSocket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); clientSocket.destroy(); return; }
       const upstream = net.connect(tlsPort, '127.0.0.1', () => {
         clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (head?.length) upstream.write(head);
@@ -200,17 +214,17 @@ export async function createStubServer({ distDir, pagesDir, tlsCertDir = null })
       upstream.on('error', () => clientSocket.destroy());
       clientSocket.on('error', () => upstream.destroy());
     });
-    await new Promise((r) => pacServer.listen(0, '127.0.0.1', r));
-    pacUrl = `http://127.0.0.1:${pacServer.address().port}/proxy.pac`;
+    await new Promise((r) => proxyServer.listen(0, '127.0.0.1', r));
+    proxyUrl = `http://127.0.0.1:${proxyServer.address().port}`;
   }
 
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const origin = `http://127.0.0.1:${server.address().port}`;
   return {
     origin,
-    pacUrl,
+    proxyUrl,
     tlsOrigin: tlsPort ? `https://${HARNESS_HOST}` : null,
-    close: () => new Promise((r) => server.close(() => { tlsServer?.close?.(); pacServer?.close?.(); r(); })),
+    close: () => new Promise((r) => server.close(() => { tlsServer?.close?.(); proxyServer?.close?.(); r(); })),
     pageUrl: (name) => `${origin}/pages/${name}`,
     // Node http module, NOT global fetch: the R13 harness intentionally
     // disables global fetch; this is the explicit local adapter.

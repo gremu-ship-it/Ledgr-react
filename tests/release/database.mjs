@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { assertLocalOnly, removeOwnedDirectory } from './safety.mjs';
+import { embeddedPostgresLibraryPath, prepareEmbeddedPostgresRuntime } from './postgres-runtime.mjs';
 
 // The shared production-shape definition (CommonJS, so the four command suites
 // can require it too — see tests/support/production-shape.cjs).
@@ -17,6 +18,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export async function createDatabaseFixture({ beforeMigration } = {}) {
   assertLocalOnly();
   if (process.getuid?.() === 0) throw new Error('R13 database requires non-root user; no host user is created.');
+  await prepareEmbeddedPostgresRuntime(root);
   const parent = tmpdir();
   const directory = await mkdtemp(join(parent, 'ledgr-r13-'));
   await chmod(directory, 0o700);
@@ -31,6 +33,8 @@ export async function createDatabaseFixture({ beforeMigration } = {}) {
     });
   });
   const password = randomBytes(32).toString('hex');
+  const previousLibraryPath = process.env.LD_LIBRARY_PATH;
+  process.env.LD_LIBRARY_PATH = embeddedPostgresLibraryPath(root, previousLibraryPath);
   const pg = new EmbeddedPostgres({ databaseDir: join(directory, 'data'), port,
     user: 'postgres', password, authMethod: 'scram-sha-256', persistent: true,
     postgresFlags: ['-h', '127.0.0.1', '-k', directory, '-c', 'statement_timeout=15000', '-c', 'log_statement=none'],
@@ -40,10 +44,15 @@ export async function createDatabaseFixture({ beforeMigration } = {}) {
   const extraClients = new Set();
   let started = false;
   const cleanup = async () => {
-    for (const c of extraClients) { try { await c.end(); } catch {} }
-    if (client) await client.end();
-    if (started) await pg.stop();
-    await removeOwnedDirectory(directory, parent, nonce);
+    try {
+      for (const c of extraClients) { try { await c.end(); } catch {} }
+      if (client) await client.end();
+      if (started) await pg.stop();
+      await removeOwnedDirectory(directory, parent, nonce);
+    } finally {
+      if (previousLibraryPath === undefined) delete process.env.LD_LIBRARY_PATH;
+      else process.env.LD_LIBRARY_PATH = previousLibraryPath;
+    }
   };
   try {
     await pg.initialise();

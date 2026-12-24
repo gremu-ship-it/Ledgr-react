@@ -19,6 +19,7 @@ const lab = vi.hoisted(() => ({
   rpcData: 'SMP-2026-0001' as unknown,
   rpcQueue: [] as string[],
   rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
+  rpcResults: new Map<string, { data: unknown; error: unknown }>(),
 }));
 
 vi.mock('@/lib/supabase', () => {
@@ -82,8 +83,12 @@ vi.mock('@/lib/supabase', () => {
       auth: { getUser: async () => ({ data: { user: lab.user } }) },
       rpc: (name: string, args: Record<string, unknown>) => {
         lab.rpcCalls.push({ name, args });
+        const preset = lab.rpcResults.get(name);
+        if (preset) return Promise.resolve(preset);
         if (name === 'collect_lab_specimen') return Promise.resolve({ data: { id: 'specimen-1', specimen_barcode: 'SMP-2026-0001', status: 'collected', collected_by: lab.user?.id }, error: null });
         if (name === 'verify_lab_order') return Promise.resolve({ data: { id: 'order-1', status: 'completed' }, error: null });
+        if (name === 'record_lab_result') return Promise.resolve({ data: { id: 'item-1', result_status: 'critical' }, error: null });
+        if (name === 'update_lab_specimen_status') return Promise.resolve({ data: { id: 'specimen-1', status: args.p_status }, error: null });
         return Promise.resolve({ data: lab.rpcQueue.length ? lab.rpcQueue.shift() : lab.rpcData, error: null });
       },
     },
@@ -139,6 +144,7 @@ beforeEach(() => {
   lab.rpcData = 'SMP-2026-0001';
   lab.rpcQueue = [];
   lab.rpcCalls.length = 0;
+  lab.rpcResults.clear();
 });
 
 describe('evaluateResultStatus', () => {
@@ -295,22 +301,21 @@ describe('recordLabResult', () => {
       technicianNotes: '  Repeat requested  ',
     });
 
-    const update = lab.calls.find(
-      (call) => call.table === 'lab_order_items' && call.operation === 'update',
-    );
-    expect(update?.values).toMatchObject({
-      result_value: '1.9',
-      reference_range: '3.9 - 7.8 mmol/L',
-      result_status: 'critical',
-      unit_of_measure: 'mmol/L',
-      min_normal: 3.9,
-      max_normal: 7.8,
-      critical_low: 2.5,
-      critical_high: 25,
-      technician_notes: 'Repeat requested',
-      technician_id: 'tech-1',
+    const resultRpc = lab.rpcCalls.find((call) => call.name === 'record_lab_result');
+    expect(resultRpc?.args).toMatchObject({
+      p_business_id: BUSINESS_ID,
+      p_lab_item_id: 'item-1',
+      p_result_value: '1.9',
+      p_reference_range: '3.9 - 7.8 mmol/L',
+      p_unit_of_measure: 'mmol/L',
+      p_min_normal: 3.9,
+      p_max_normal: 7.8,
+      p_critical_low: 2.5,
+      p_critical_high: 25,
+      p_technician_notes: 'Repeat requested',
+      p_technician_id: 'tech-1',
     });
-    expect(update?.filters).toContainEqual(['eq', ['business_id', BUSINESS_ID]]);
+    expect(lab.calls.some((call) => call.table === 'lab_order_items' && call.operation === 'update')).toBe(false);
   });
 
   it('falls back to the bounds already stored on the item', async () => {
@@ -335,10 +340,16 @@ describe('recordLabResult', () => {
       resultValue: '1.9',
     });
 
-    const update = lab.calls.find(
-      (call) => call.table === 'lab_order_items' && call.operation === 'update',
-    );
-    expect(update?.values).toMatchObject({ result_status: 'critical', unit_of_measure: 'mmol/L' });
+    const resultRpc = lab.rpcCalls.find((call) => call.name === 'record_lab_result');
+    expect(resultRpc?.args).toMatchObject({
+      p_reference_range: '3.9 - 7.8 mmol/L',
+      p_unit_of_measure: 'mmol/L',
+      p_min_normal: 3.9,
+      p_max_normal: 7.8,
+      p_critical_low: 2.5,
+      p_critical_high: 25,
+    });
+    expect(lab.calls.some((call) => call.table === 'lab_order_items' && call.operation === 'update')).toBe(false);
   });
 
   it('marks an empty result pending and clears the completion stamp', async () => {
@@ -349,14 +360,9 @@ describe('recordLabResult', () => {
       resultValue: '   ',
       referenceRange: {},
     });
-    const update = lab.calls.find(
-      (call) => call.table === 'lab_order_items' && call.operation === 'update',
-    );
-    expect(update?.values).toMatchObject({
-      result_value: null,
-      result_status: 'pending',
-      completed_at: null,
-    });
+    const resultRpc = lab.rpcCalls.find((call) => call.name === 'record_lab_result');
+    expect(resultRpc?.args).toMatchObject({ p_result_value: '', p_reference_range: null });
+    expect(lab.calls.some((call) => call.table === 'lab_order_items' && call.operation === 'update')).toBe(false);
   });
 
   it('refuses overwriting an item whose verified_at stamp is set in storage', async () => {
@@ -382,15 +388,16 @@ describe('specimen rejection', () => {
   it('requires a reason and scopes the update to the tenant', async () => {
     lab.handlers.set('lab_specimens', () => ({ error: null }));
     await rejectSpecimen(BUSINESS_ID, 'specimen-1', 'Haemolysed sample');
-    const update = lab.calls.find(
-      (call) => call.table === 'lab_specimens' && call.operation === 'update',
-    );
-    expect(update?.values).toEqual({
-      status: 'rejected',
-      rejection_reason: 'Haemolysed sample',
+    expect(lab.rpcCalls.at(-1)).toEqual({
+      name: 'update_lab_specimen_status',
+      args: {
+        p_business_id: BUSINESS_ID,
+        p_specimen_id: 'specimen-1',
+        p_status: 'rejected',
+        p_rejection_reason: 'Haemolysed sample',
+      },
     });
-    expect(update?.filters).toContainEqual(['eq', ['id', 'specimen-1']]);
-    expect(update?.filters).toContainEqual(['eq', ['business_id', BUSINESS_ID]]);
+    expect(lab.calls).toHaveLength(0);
 
     await expect(rejectSpecimen(BUSINESS_ID, 'specimen-1', ' ')).rejects.toThrow(/reason/i);
   });

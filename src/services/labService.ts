@@ -306,11 +306,14 @@ export async function markSpecimenInAnalysis(
   businessId: string,
   specimenId: string,
 ): Promise<void> {
-  const { error } = await db
-    .from('lab_specimens')
-    .update({ status: 'in_analysis' })
-    .eq('id', specimenId)
-    .eq('business_id', businessId);
+  const { error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('update_lab_specimen_status', {
+    p_business_id: businessId,
+    p_specimen_id: specimenId,
+    p_status: 'in_analysis',
+    p_rejection_reason: null,
+  });
   if (error) throw error;
 }
 
@@ -321,11 +324,14 @@ export async function rejectSpecimen(
 ): Promise<void> {
   if (!reason?.trim()) throw new Error('A rejection reason is required.');
 
-  const { error } = await db
-    .from('lab_specimens')
-    .update({ status: 'rejected', rejection_reason: reason.trim() })
-    .eq('id', specimenId)
-    .eq('business_id', businessId);
+  const { error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('update_lab_specimen_status', {
+    p_business_id: businessId,
+    p_specimen_id: specimenId,
+    p_status: 'rejected',
+    p_rejection_reason: reason.trim(),
+  });
   if (error) throw error;
 }
 
@@ -356,8 +362,8 @@ export async function recordLabResult(
     unit: existing?.unit_of_measure ?? null,
   };
 
-  // Always verify lock state from stored row when `existing` wasn't verified-checked
-  // (or when bounds must be read from storage).
+  // Read stored bounds when they are needed, but leave verification, locking,
+  // result classification and the specimen transition to the database command.
   if (!existing || existing.verified_at === undefined || !input.referenceRange) {
     const { data: stored, error: storedError } = await db
       .from('lab_order_items')
@@ -387,52 +393,28 @@ export async function recordLabResult(
 
   const value = input.resultValue === null || input.resultValue === undefined
     ? ''
-    : String(input.resultValue);
-  const status = evaluateResultStatus(value, range);
+    : String(input.resultValue).trim();
   const technicianId = input.technicianId ?? (await getCurrentUserId());
-  const now = new Date().toISOString();
-
-  const { data, error } = await db
-    .from('lab_order_items')
-    .update({
-      result_value: value.trim() || null,
-      reference_range: buildReferenceRangeLabel(range) || null,
-      result_status: status,
-      unit_of_measure: range.unit?.trim() || null,
-      min_normal: range.minNormal ?? null,
-      max_normal: range.maxNormal ?? null,
-      critical_low: range.criticalLow ?? null,
-      critical_high: range.criticalHigh ?? null,
-      technician_notes: input.technicianNotes?.trim() || null,
-      technician_id: technicianId,
-      completed_at: status === 'pending' ? null : now,
-      updated_at: now,
-    })
-    .eq('id', input.itemId)
-    .eq('business_id', input.businessId)
-    .is('verified_at', null)
-    .select('*')
-    .maybeSingle();
-
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('record_lab_result', {
+    p_business_id: input.businessId,
+    p_lab_item_id: input.itemId,
+    p_result_value: value,
+    p_reference_range: buildReferenceRangeLabel(range) || null,
+    p_unit_of_measure: range.unit?.trim() || null,
+    p_min_normal: finiteNumber(range.minNormal ?? range.min),
+    p_max_normal: finiteNumber(range.maxNormal ?? range.max),
+    p_critical_low: finiteNumber(range.criticalLow ?? range.criticalMin),
+    p_critical_high: finiteNumber(range.criticalHigh ?? range.criticalMax),
+    p_technician_notes: input.technicianNotes?.trim() || null,
+    p_technician_id: technicianId,
+  });
   if (error) throw error;
-  if (!data) {
-    throw new Error(
-      'This laboratory result has already been verified and is locked; reopen the order before modifying it.',
-    );
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Laboratory result entry returned no item.');
   }
-  const saved = data as unknown as LabOrderItem;
-
-  // A collected specimen with at least one result is on the bench.
-  if (saved.specimen_id && status !== 'pending') {
-    await db
-      .from('lab_specimens')
-      .update({ status: 'in_analysis' })
-      .eq('id', saved.specimen_id)
-      .eq('business_id', input.businessId)
-      .eq('status', 'collected');
-  }
-
-  return saved;
+  return data as LabOrderItem;
 }
 
 /**

@@ -222,18 +222,18 @@ export async function createHealthcareCatalogueItem(
 ): Promise<HealthcareCatalogueItem> {
   if (!input.businessId) throw new Error('A business is required.');
 
-  const { data, error } = await db
-    .from('products')
-    .insert({
-      business_id: input.businessId,
-      currency: toProductCurrency(input.currency),
-      sales_tax_code: toProductTaxCode(input.salesTaxCode),
-      ...cataloguePayload(input),
-    })
-    .select('*')
-    .single();
-
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('save_healthcare_catalogue_item', {
+    p_business_id: input.businessId,
+    p_item_id: null,
+    p_item: cataloguePayload(input),
+    p_currency: toProductCurrency(input.currency),
+  });
   if (error) throw error;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Catalogue item creation returned no product.');
+  }
   return normaliseItem(data as Record<string, unknown>);
 }
 
@@ -244,18 +244,18 @@ export async function updateHealthcareCatalogueItem(
 ): Promise<HealthcareCatalogueItem> {
   if (!businessId || !itemId) throw new Error('A catalogue item is required.');
 
-  const { data, error } = await db
-    .from('products')
-    .update({
-      ...cataloguePayload(input),
-      updated_at: new Date().toISOString(),
-    })
-    .eq('business_id', businessId)
-    .eq('id', itemId)
-    .select('*')
-    .single();
-
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('save_healthcare_catalogue_item', {
+    p_business_id: businessId,
+    p_item_id: itemId,
+    p_item: cataloguePayload(input),
+    p_currency: toProductCurrency(input.currency),
+  });
   if (error) throw error;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Catalogue item update returned no product.');
+  }
   return normaliseItem(data as Record<string, unknown>);
 }
 
@@ -264,11 +264,12 @@ export async function deactivateHealthcareCatalogueItem(
   businessId: string,
   itemId: string,
 ): Promise<void> {
-  const { error } = await db
-    .from('products')
-    .update({ is_active: false, is_dispensable: false, updated_at: new Date().toISOString() })
-    .eq('business_id', businessId)
-    .eq('id', itemId);
+  const { error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('deactivate_healthcare_catalogue_item', {
+    p_business_id: businessId,
+    p_item_id: itemId,
+  });
   if (error) throw error;
 }
 

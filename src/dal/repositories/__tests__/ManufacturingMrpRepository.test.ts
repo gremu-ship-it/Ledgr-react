@@ -16,8 +16,9 @@ const recommendation = {
   created_at: '2026-11-01T10:00:00Z', dismissed_at: null, dismissed_by: null,
 };
 const product = { id: 'product-1', name: 'Assembly', sku: 'ASM-1', unit_of_measure: 'ea' };
+const productRow = { ...product, business_id: 'business-1', healthcare_item_type: null };
 
-function makeClient() {
+function makeClient(productRows: unknown[] = [productRow]) {
   const rpc = vi.fn(async (name: string) => ({
     data: name === 'run_mrp' || name === 'convert_mrp_recommendation' ? 'returned-id' : null,
     error: null,
@@ -25,18 +26,27 @@ function makeClient() {
   const tableData: Record<string, unknown[]> = {
     manufacturing_mrp_runs: [run],
     manufacturing_mrp_recommendations: [recommendation],
-    products: [product],
+    products: productRows,
   };
   const from = vi.fn((table: string) => {
+    const filters: Array<(row: Record<string, unknown>) => boolean> = [];
+    let selectedColumns: string | null = null;
     const builder: Record<string, unknown> = {};
-    builder.select = () => builder;
-    builder.eq = () => builder;
+    builder.select = (columns: string) => { selectedColumns = columns; return builder; };
+    builder.eq = (column: string, value: unknown) => { filters.push((row) => row[column] === value); return builder; };
+    builder.in = (column: string, values: unknown[]) => { filters.push((row) => values.includes(row[column])); return builder; };
+    builder.is = (column: string, value: unknown) => { filters.push((row) => row[column] === value); return builder; };
     builder.order = () => builder;
-    builder.in = () => builder;
     builder.update = () => builder;
     builder.maybeSingle = async () => ({ data: { id: recommendation.id }, error: null });
+    const rows = () => {
+      const matched = (tableData[table] ?? []).filter((row) => filters.every((filter) => filter(row as Record<string, unknown>)));
+      if (!selectedColumns || selectedColumns === '*') return matched;
+      const columns = selectedColumns.split(',').map((column) => column.trim());
+      return matched.map((row) => Object.fromEntries(columns.map((column) => [column, (row as Record<string, unknown>)[column]])));
+    };
     builder.then = (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
-      Promise.resolve({ data: tableData[table] ?? [], error: null }).then(resolve, reject);
+      Promise.resolve({ data: rows(), error: null }).then(resolve, reject);
     return builder;
   });
   const auth = { getUser: vi.fn(async () => ({ data: { user: { id: 'user-1' } }, error: null })) };
@@ -62,6 +72,15 @@ describe('ManufacturingRepository MRP methods', () => {
     await expect(repository.listMrpRuns('business-1')).resolves.toEqual([run]);
     await expect(repository.listMrpRecommendations('business-1', 'run-1')).resolves.toEqual([
       { ...recommendation, product },
+    ]);
+  });
+
+  it('does not attach a healthcare catalogue product to a generic MRP recommendation', async () => {
+    const healthcareProduct = { ...productRow, healthcare_item_type: 'drug' };
+    const { client } = makeClient([healthcareProduct]);
+    const repository = new ManufacturingRepository(client);
+    await expect(repository.listMrpRecommendations('business-1', 'run-1')).resolves.toEqual([
+      { ...recommendation, product: null },
     ]);
   });
 

@@ -145,8 +145,8 @@ const contracts: Contract[] = [
   {
     name: 'anon_execute_sweep.test.js',
     id: 'LEGACY.PORT.ANON-EXECUTE-SWEEP',
-    expected: 'With hosted function-default grants applied locally, anon executes only what the catalog-derived allowlist names and nothing else, the sweep grants anon no privilege it did not already hold, every allowlisted function anon already held still admits it, PUBLIC holds no EXECUTE on any ordinary function, every role in pg_roles keeps the effective access recorded immediately before the sweep (including a synthetic role whose only route was PUBLIC), the pre-sweep grants are persisted to ledgr_private.function_execute_rollback and remain unreadable to client roles, trigger functions hold no client grant yet seed_partner_feature_flags still fires, and a logged-out partner lookup by slug returns rows with no error.',
-    passMarker: 'ANON EXECUTE SWEEP TESTS COMPLETE: 42 passed, 0 failed',
+    expected: 'With hosted function-default grants applied locally, anon executes only what the catalog-derived allowlist names and nothing else, the sweep grants anon no privilege it did not already hold, every allowlisted function anon already held still admits it, PUBLIC holds no EXECUTE on any ordinary function, every role in pg_roles keeps the effective access recorded immediately before the sweep for function signatures that survive replay (including a synthetic role whose only route was PUBLIC), the six-argument pharmacy replacement has its expected authenticated/service_role access and remains closed to anon/non-client platform roles, the pre-sweep grants are persisted to ledgr_private.function_execute_rollback and remain unreadable to client roles, trigger functions hold no client grant yet seed_partner_feature_flags still fires, and a logged-out partner lookup by slug returns rows with no error.',
+    passMarker: 'ANON EXECUTE SWEEP TESTS COMPLETE: 54 passed, 0 failed',
   },
   {
     name: 'anon_rpc_incident.test.js',

@@ -1,13 +1,12 @@
 import { supabase } from '@/lib/supabase';
 import { getAssignedHealthcareBranchId } from '@/services/healthcareBranch';
 import {
-  generateNextVisitNumber,
-  getPendingVisitDiagnostics,
   type PatientVisit,
   type VisitStage,
 } from '@/services/healthcareService';
 import { buildTelemedicineRoomUrl } from '@/services/telemedicineService';
 import { parseQueueToken } from '@/lib/healthcare/queue';
+import { newSaveClientKey } from '@/services/quickSaveService';
 import type {
   AcuityLevel,
   ClinicalProcedureOrder,
@@ -173,47 +172,27 @@ export async function checkInPatient(
     (patient?.branch_id as string | null | undefined) ??
     (await getAssignedHealthcareBranchId(businessId));
   if (!branchId) throw new Error('A healthcare branch is required to check in a patient.');
-  let lastError: unknown = null;
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const [visitNumber, queueToken] = await Promise.all([
-      generateNextVisitNumber(businessId, now, branchId),
-      generateQueueToken(businessId, now, branchId),
-    ]);
-
-    const meetingUrl =
-      visitType === 'telemedicine'
-        ? buildTelemedicineRoomUrl(businessId, `${visitNumber}-${queueToken}`)
-        : null;
-
-    const { data, error } = await db
-      .from('patient_visits')
-      .insert({
-        business_id: businessId,
-        branch_id: branchId,
-        patient_id: input.patientId,
-        visit_number: visitNumber,
-        visit_date: todayIso(now),
-        visit_type: visitType,
-        stage: 'registered',
-        queue_token: queueToken,
-        acuity_level: input.acuityLevel ?? null,
-        attending_doctor_id: input.attendingDoctorId ?? null,
-        meeting_url: meetingUrl,
-        telemedicine_status: visitType === 'telemedicine' ? 'waiting' : 'waiting',
-      })
-      .select('*, patient:patients(*)')
-      .single();
-
-    if (!error) return data as unknown as ClinicalFlowVisit;
-    lastError = error;
-    // Visit-number or queue-token collision: re-read the maxima and retry.
-    if ((error as { code?: string }).code !== '23505') throw error;
+  const meetingUrl = visitType === 'telemedicine'
+    ? buildTelemedicineRoomUrl(businessId, newSaveClientKey())
+    : null;
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('create_healthcare_visit', {
+    p_business_id: businessId,
+    p_patient_id: input.patientId,
+    p_branch_id: branchId,
+    p_visit_type: visitType,
+    p_visit_date: todayIso(now),
+    p_acuity_level: input.acuityLevel ?? null,
+    p_attending_doctor_id: input.attendingDoctorId ?? null,
+    p_meeting_url: meetingUrl,
+  });
+  if (error) throw error;
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !('id' in data)) {
+    throw new Error('Patient check-in did not return a visit.');
   }
-
-  throw lastError instanceof Error
-    ? lastError
-    : new Error('Could not allocate a visit or queue number');
+  return data as ClinicalFlowVisit;
 }
 
 /** All visits still moving through the hospital, newest first. */
@@ -307,9 +286,7 @@ export async function submitNurseTriage(
 ): Promise<ClinicalFlowVisit> {
   const input = normalizeTriageInput(visitIdOrInput, maybeInput);
   if (!input.visitId) throw new Error('Visit is required');
-  if (!ACUITY_LEVELS.includes(input.acuity)) {
-    throw new Error('Select an acuity level');
-  }
+  if (!ACUITY_LEVELS.includes(input.acuity)) throw new Error('Select an acuity level');
 
   const vitals = input.vitals ?? {};
   const hasVital = Object.values(vitals).some(
@@ -317,21 +294,40 @@ export async function submitNurseTriage(
   );
   if (!hasVital) throw new Error('Record at least one vital sign');
 
-  const payload = {
-    ...vitals,
-    acuity_level: input.acuity,
-    triage_notes: input.notes ?? null,
-    triaged_at: new Date().toISOString(),
-    triaged_by: input.triagedBy ?? null,
-    stage: 'triaged' as VisitStage,
-  };
+  let businessId = input.businessId;
+  if (!businessId) {
+    const { data: visit, error: visitError } = await db.from('patient_visits')
+      .select('business_id').eq('id', input.visitId).single();
+    if (visitError) throw visitError;
+    businessId = String((visit as { business_id?: string } | null)?.business_id ?? '');
+  }
+  if (!businessId) throw new Error('Business is required');
 
-  let query = db.from('patient_visits').update(payload).eq('id', input.visitId);
-  if (input.businessId) query = query.eq('business_id', input.businessId);
-
-  const { data, error } = await query.select('*, patient:patients(*)').single();
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('record_healthcare_triage', {
+    p_business_id: businessId,
+    p_visit_id: input.visitId,
+    p_acuity: input.acuity,
+    p_vitals: {
+      systolic_bp: vitals.systolic_bp ?? null,
+      diastolic_bp: vitals.diastolic_bp ?? null,
+      heart_rate: vitals.heart_rate ?? null,
+      temperature: vitals.temperature ?? null,
+      respiratory_rate: vitals.respiratory_rate ?? null,
+      oxygen_saturation: vitals.oxygen_saturation ?? null,
+      weight_kg: vitals.weight_kg ?? null,
+      height_cm: vitals.height_cm ?? null,
+      blood_sugar_mg_dl: vitals.blood_sugar_mg_dl ?? null,
+    },
+    p_notes: input.notes?.trim() || null,
+    p_triaged_by: input.triagedBy ?? null,
+  });
   if (error) throw error;
-  return data as unknown as ClinicalFlowVisit;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Triage submission returned no visit.');
+  }
+  return data as ClinicalFlowVisit;
 }
 
 // ── Diagnostic loop-back ───────────────────────────────────────────────────
@@ -349,6 +345,7 @@ export async function checkAndTriggerResultsReview(
   businessId?: string,
   options: { labAlreadyComplete?: boolean } = {},
 ): Promise<boolean> {
+  void options;
   let tenantId = businessId;
   if (!tenantId) {
     const { data: visit, error } = await db
@@ -360,47 +357,14 @@ export async function checkAndTriggerResultsReview(
     tenantId = (visit as { business_id?: string } | null)?.business_id;
   }
   if (!tenantId) throw new Error('Patient visit not found');
-
-  const pending = await getPendingVisitDiagnostics(
-    tenantId,
-    visitId,
-    Boolean(options.labAlreadyComplete),
-  );
-  const pendingLab = pending.lab > 0;
-  const pendingRadiology = pending.radiology > 0;
-  const pendingProcedure = pending.procedure > 0;
-
-  if (pendingLab || pendingRadiology || pendingProcedure) {
-    const { error } = await db
-      .from('patient_visits')
-      .update({
-        has_pending_lab: pendingLab,
-        has_pending_radiology: pendingRadiology,
-        has_pending_procedure: pendingProcedure,
-        results_ready_for_review: false,
-      })
-      .eq('id', visitId)
-      .eq('business_id', tenantId);
-    if (error) throw error;
-    return false;
-  }
-
-  const nowIso = new Date().toISOString();
-  const { error } = await db
-    .from('patient_visits')
-    .update({
-      stage: 'results_review' as VisitStage,
-      has_pending_lab: false,
-      has_pending_radiology: false,
-      has_pending_procedure: false,
-      results_ready_for_review: true,
-      results_ready_at: nowIso,
-    })
-    .eq('id', visitId)
-    .eq('business_id', tenantId);
-
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('reconcile_healthcare_visit_diagnostics', {
+    p_business_id: tenantId,
+    p_visit_id: visitId,
+  });
   if (error) throw error;
-  return true;
+  return Boolean((data as { results_ready_for_review?: unknown } | null)?.results_ready_for_review);
 }
 
 /** Doctor acknowledges the loop-back and resumes the consultation. */
@@ -409,19 +373,18 @@ export async function markResultsReviewed(
   visitId: string,
   nextStage: VisitStage = 'with_doctor',
 ): Promise<ClinicalFlowVisit> {
-  const { data, error } = await db
-    .from('patient_visits')
-    .update({
-      stage: nextStage,
-      results_ready_for_review: false,
-    })
-    .eq('business_id', businessId)
-    .eq('id', visitId)
-    .select('*, patient:patients(*)')
-    .single();
-
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('review_healthcare_visit_results', {
+    p_business_id: businessId,
+    p_visit_id: visitId,
+    p_next_stage: nextStage,
+  });
   if (error) throw error;
-  return data as unknown as ClinicalFlowVisit;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Results review returned no visit.');
+  }
+  return data as ClinicalFlowVisit;
 }
 
 // ── Treatment-room procedures ──────────────────────────────────────────────

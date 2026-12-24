@@ -20,9 +20,8 @@ import { getAssignedHealthcareBranchId } from '@/services/healthcareBranch';
 import { buildTelemedicineRoomUrl } from '@/services/telemedicineService';
 import { repos } from '@/lib/repositories';
 import { deriveClientKey, isUuid } from '@/lib/clientKeys';
-import type { Database, InsertDto, UpdateDto } from '@/dal/types/database';
+import type { Database, UpdateDto } from '@/dal/types/database';
 import { Constants } from '@/dal/types/database.generated';
-import { createInvoiceReceivableEntry } from '@/services/journalService';
 import { newSaveClientKey } from '@/services/quickSaveService';
 import { normalizeClaim } from '@/services/insuranceService';
 import {
@@ -744,9 +743,15 @@ export function evaluateVitalRedFlags(vitals: {
 }
 
 export function nextVisitStage(stage: VisitStage): VisitStage | null {
-  const index = VISIT_STAGE_SEQUENCE.indexOf(stage);
-  if (index < 0 || index === VISIT_STAGE_SEQUENCE.length - 1) return null;
-  return VISIT_STAGE_SEQUENCE[index + 1];
+  // Results review is a clinician command and admission/completion are handled
+  // by their financial or inpatient workflows, not the queue's one-tap step.
+  const queueSequence: readonly VisitStage[] = [
+    'registered', 'triaged', 'with_doctor', 'in_lab', 'in_radiology',
+    'in_diagnostics', 'at_pharmacy', 'in_billing',
+  ];
+  const index = queueSequence.indexOf(stage);
+  if (index < 0 || index === queueSequence.length - 1) return null;
+  return queueSequence[index + 1];
 }
 
 export interface BillBuildInput {
@@ -905,25 +910,32 @@ export async function generateNextMrn(businessId: string, now = new Date()): Pro
 
 /** Create or update a patient. MRNs are generated once and never reissued. */
 export async function savePatient(patient: PatientRecord): Promise<PatientRecord> {
-  const assignedBranchId = patient.branch_id ?? await getAssignedHealthcareBranchId(patient.business_id);
-  const payload: InsertDto<'patients'> = {
+  if (!patient.business_id) throw new Error('Business is required.');
+  if (!patient.first_name?.trim() || !patient.last_name?.trim()) {
+    throw new Error('Patient first and last names are required.');
+  }
+  const branchId = patient.branch_id ?? await getAssignedHealthcareBranchId(patient.business_id);
+  if (!branchId) throw new Error('A healthcare branch is required to register a patient.');
+  const patientPayload = {
     ...patient,
-    branch_id: assignedBranchId,
-    mrn: patient.mrn?.trim() || (await generateNextMrn(patient.business_id)),
     first_name: patient.first_name.trim(),
     last_name: patient.last_name.trim(),
     billing_type: patient.billing_type || 'cash',
     status: patient.status || 'active',
   };
-
-  const { data, error } = await db
-    .from('patients')
-    .upsert(payload)
-    .select('*')
-    .single();
-
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('save_healthcare_patient', {
+    p_business_id: patient.business_id,
+    p_patient_id: patient.id ?? null,
+    p_branch_id: branchId,
+    p_patient: patientPayload,
+  });
   if (error) throw error;
-  return data as unknown as PatientRecord;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Patient save returned no patient.');
+  }
+  return data as PatientRecord;
 }
 
 /** Update an existing patient's demographics, allergies, or insurance details without altering MRN. */
@@ -936,10 +948,7 @@ export async function updatePatient(
     throw new Error('Business and patient identifiers are required.');
   }
 
-  const patch: UpdateDto<'patients'> = {
-    updated_at: new Date().toISOString(),
-  };
-
+  const patch: Record<string, unknown> = {};
   if (updates.first_name !== undefined) {
     const first = updates.first_name.trim();
     if (!first) throw new Error('First name is required.');
@@ -958,37 +967,28 @@ export async function updatePatient(
   if (updates.national_id !== undefined) patch.national_id = updates.national_id?.trim() || null;
   if (updates.blood_group !== undefined) patch.blood_group = updates.blood_group || 'Unknown';
   if (updates.allergies !== undefined) patch.allergies = updates.allergies;
-  if (updates.chronic_conditions !== undefined) {
-    patch.chronic_conditions = updates.chronic_conditions;
-  }
-  if (updates.emergency_contact_name !== undefined) {
-    patch.emergency_contact_name = updates.emergency_contact_name?.trim() || null;
-  }
-  if (updates.emergency_contact_phone !== undefined) {
-    patch.emergency_contact_phone = updates.emergency_contact_phone?.trim() || null;
-  }
+  if (updates.chronic_conditions !== undefined) patch.chronic_conditions = updates.chronic_conditions;
+  if (updates.emergency_contact_name !== undefined) patch.emergency_contact_name = updates.emergency_contact_name?.trim() || null;
+  if (updates.emergency_contact_phone !== undefined) patch.emergency_contact_phone = updates.emergency_contact_phone?.trim() || null;
   if (updates.billing_type !== undefined) patch.billing_type = updates.billing_type;
-  if (updates.insurance_provider !== undefined) {
-    patch.insurance_provider = updates.insurance_provider?.trim() || null;
-  }
-  if (updates.insurance_policy_number !== undefined) {
-    patch.insurance_policy_number = updates.insurance_policy_number?.trim() || null;
-  }
-  if (updates.insurance_member_id !== undefined) {
-    patch.insurance_member_id = updates.insurance_member_id?.trim() || null;
-  }
+  if (updates.insurance_provider !== undefined) patch.insurance_provider = updates.insurance_provider?.trim() || null;
+  if (updates.insurance_policy_number !== undefined) patch.insurance_policy_number = updates.insurance_policy_number?.trim() || null;
+  if (updates.insurance_member_id !== undefined) patch.insurance_member_id = updates.insurance_member_id?.trim() || null;
   if (updates.status !== undefined && updates.status !== null) patch.status = updates.status;
 
-  const { data, error } = await db
-    .from('patients')
-    .update(patch)
-    .eq('id', patientId)
-    .eq('business_id', businessId)
-    .select('*')
-    .single();
-
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('save_healthcare_patient', {
+    p_business_id: businessId,
+    p_patient_id: patientId,
+    p_branch_id: updates.branch_id ?? null,
+    p_patient: patch,
+  });
   if (error) throw error;
-  return data as unknown as PatientRecord;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Patient update returned no patient.');
+  }
+  return data as PatientRecord;
 }
 
 export async function listPatients(businessId: string, limit = 500): Promise<PatientRecord[]> {
@@ -1070,61 +1070,39 @@ export async function checkInPatientVisit(
   now = new Date(),
   branchId?: string | null,
 ): Promise<PatientVisit> {
-  const { data: patientBranch, error: patientBranchError } = await db
+  if (!businessId || !patientId) throw new Error('Business and patient are required to check in a visit.');
+  const { data: patient, error: patientError } = await db
     .from('patients')
     .select('branch_id')
     .eq('business_id', businessId)
     .eq('id', patientId)
     .single();
-  if (patientBranchError) throw patientBranchError;
-  const resolvedBranchId =
-    branchId ??
-    (patientBranch?.branch_id === null || patientBranch?.branch_id === undefined
-      ? await getAssignedHealthcareBranchId(businessId)
-      : (patientBranch.branch_id as string));
-  let lastError: unknown = null;
+  if (patientError) throw patientError;
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const visitDate = now.toISOString().slice(0, 10);
-    const branchForAllocation = resolvedBranchId;
-    if (!branchForAllocation) throw new Error('A healthcare branch is required to check in a visit.');
-    const [visitNumber, tokenResult] = await Promise.all([
-      generateNextVisitNumber(businessId, now, branchForAllocation),
-      (db as unknown as {
-        rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
-      }).rpc('next_healthcare_queue_token', {
-        p_business_id: businessId,
-        p_branch_id: branchForAllocation,
-        p_visit_date: visitDate,
-      }),
-    ]);
-    if (tokenResult.error) throw tokenResult.error;
-    if (typeof tokenResult.data !== 'string') throw new Error('Queue-token allocation returned no token.');
-
-    const { data, error } = await db
-      .from('patient_visits')
-      .insert({
-        business_id: businessId,
-        branch_id: resolvedBranchId,
-        patient_id: patientId,
-        visit_number: visitNumber,
-        visit_date: visitDate,
-        visit_type: visitType,
-        stage: 'registered',
-        queue_token: tokenResult.data,
-      })
-      .select('*, patient:patients(*)')
-      .single();
-
-    if (!error) return data as unknown as PatientVisit;
-
-    lastError = error;
-    // 23505 = unique_violation. Another receptionist took this number; retry
-    // with the refreshed maximum instead of surfacing a cryptic DB error.
-    if ((error as { code?: string }).code !== '23505') throw error;
+  const resolvedBranchId = branchId ??
+    (patient?.branch_id as string | null | undefined) ??
+    (await getAssignedHealthcareBranchId(businessId));
+  if (!resolvedBranchId) throw new Error('A healthcare branch is required to check in a visit.');
+  const meetingUrl = visitType === 'telemedicine'
+    ? buildTelemedicineRoomUrl(businessId, newSaveClientKey())
+    : null;
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('create_healthcare_visit', {
+    p_business_id: businessId,
+    p_patient_id: patientId,
+    p_branch_id: resolvedBranchId,
+    p_visit_type: visitType,
+    p_visit_date: now.toISOString().slice(0, 10),
+    p_acuity_level: null,
+    p_attending_doctor_id: null,
+    p_meeting_url: meetingUrl,
+  });
+  if (error) throw error;
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !('id' in data)) {
+    throw new Error('Patient check-in did not return a visit.');
   }
-
-  throw lastError instanceof Error ? lastError : new Error('Could not allocate a visit number');
+  return data as PatientVisit;
 }
 
 /** Active queue for today's board, newest first. */
@@ -1173,9 +1151,23 @@ export async function recordTriageVitals(
   vitals: Partial<PatientVisit>,
   triagedBy?: string | null,
 ): Promise<void> {
-  const { error } = await db
+  if (!visitId) throw new Error('Visit is required to record triage.');
+  const { data: visit, error: visitError } = await db
     .from('patient_visits')
-    .update({
+    .select('business_id')
+    .eq('id', visitId)
+    .single();
+  if (visitError) throw visitError;
+  const businessId = (visit as { business_id?: string } | null)?.business_id;
+  if (!businessId) throw new Error('Patient visit not found.');
+
+  const { error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('record_healthcare_triage', {
+    p_business_id: businessId,
+    p_visit_id: visitId,
+    p_acuity: vitals.acuity_level ?? 'routine',
+    p_vitals: {
       systolic_bp: vitals.systolic_bp ?? null,
       diastolic_bp: vitals.diastolic_bp ?? null,
       heart_rate: vitals.heart_rate ?? null,
@@ -1185,14 +1177,10 @@ export async function recordTriageVitals(
       weight_kg: vitals.weight_kg ?? null,
       height_cm: vitals.height_cm ?? null,
       blood_sugar_mg_dl: vitals.blood_sugar_mg_dl ?? null,
-      triage_notes: vitals.triage_notes ?? null,
-      stage: 'triaged',
-      triaged_at: new Date().toISOString(),
-      triaged_by: triagedBy ?? null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', visitId);
-
+    },
+    p_notes: vitals.triage_notes ?? null,
+    p_triaged_by: triagedBy ?? null,
+  });
   if (error) throw error;
 }
 
@@ -1211,47 +1199,20 @@ export async function getPendingVisitDiagnostics(
 }
 
 export async function advanceVisitStage(visitId: string, stage: VisitStage): Promise<void> {
+  if (!visitId) throw new Error('Visit is required to advance the healthcare lifecycle.');
   const { data: visit, error: visitError } = await db.from('patient_visits')
-    .select('business_id, stage, invoice_id, copay_invoice_id').eq('id', visitId).single();
+    .select('business_id').eq('id', visitId).single();
   if (visitError) throw visitError;
-  if (!visit) throw new Error('Patient visit not found.');
-  const businessId = String(visit.business_id);
-  const currentStage = String(visit.stage) as VisitStage;
-  if (currentStage === 'admitted' && stage !== 'admitted') {
-    throw new Error('This visit is admitted. Discharge the patient through Admissions before advancing the queue.');
-  }
-  const resultReviewIndex = VISIT_STAGE_SEQUENCE.indexOf('results_review');
-  if (VISIT_STAGE_SEQUENCE.indexOf(stage) > resultReviewIndex) {
-    const pending = await getPendingVisitDiagnostics(businessId, visitId);
-    if (pending.lab || pending.radiology || pending.procedure) {
-      throw new Error('Complete all open lab, radiology, and procedure orders, then review results before advancing this visit.');
-    }
-  }
-  if (stage === 'completed') {
-    const [{ data: admissions, error: admissionError }, { data: invoices, error: invoiceError }] = await Promise.all([
-      db.from('patient_admissions').select('id').eq('business_id', businessId).eq('visit_id', visitId).not('status', 'in', '(discharged,cancelled)'),
-      db.from('invoices').select('id,status,amount_due,deleted_at').eq('business_id', businessId).eq('visit_id', visitId),
-    ]);
-    if (admissionError) throw admissionError;
-    if (invoiceError) throw invoiceError;
-    if ((admissions ?? []).length) throw new Error('Discharge the patient through Admissions before completing this visit.');
-    const activeInvoices = (invoices ?? []).filter((invoice) => !invoice.deleted_at && !['void', 'credit_note'].includes(String(invoice.status)));
-    if (!activeInvoices.length) throw new Error('Complete billing for this visit before marking it completed.');
-    if (activeInvoices.some((invoice) => String(invoice.status) === 'draft' || Number(invoice.amount_due ?? 0) > 0.01)) {
-      throw new Error('Finalize and settle all linked invoices before marking this visit completed.');
-    }
-  }
-  const { error } = await db
-    .from('patient_visits')
-    .update({
-      stage,
-      ...(stage === 'completed' || stage === 'cancelled'
-        ? { completed_at: new Date().toISOString() }
-        : {}),
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', visitId);
+  const businessId = (visit as { business_id?: string } | null)?.business_id;
+  if (!businessId) throw new Error('Patient visit not found.');
 
+  const { error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('advance_healthcare_visit_stage', {
+    p_business_id: businessId,
+    p_visit_id: visitId,
+    p_stage: stage,
+  });
   if (error) throw error;
 }
 
@@ -1276,50 +1237,29 @@ export async function saveConsultation(
     }
   }
 
-  const nextStatus: 'draft' | 'signed' = consultation.status === 'signed' ? 'signed' : 'draft';
-  const nowIso = new Date().toISOString();
-  const payload = {
-    business_id: consultation.business_id,
-    visit_id: consultation.visit_id,
-    patient_id: consultation.patient_id,
-    doctor_id: consultation.doctor_id,
-    chief_complaint: consultation.chief_complaint.trim(),
-    history_of_present_illness: consultation.history_of_present_illness || null,
-    physical_examination: consultation.physical_examination || null,
-    diagnosis: consultation.diagnosis.trim(),
-    icd10_code: consultation.icd10_code?.trim() || null,
-    treatment_plan: consultation.treatment_plan || null,
-    doctor_notes: consultation.doctor_notes || null,
-    follow_up_date: consultation.follow_up_date || null,
-    status: nextStatus,
-    signed_at: (nextStatus === 'signed' ? (consultation.signed_at ?? nowIso) : null) as string | null,
-    signed_by: (nextStatus === 'signed' ? (consultation.signed_by ?? consultation.doctor_id) : null) as
-      | string
-      | null,
-    updated_at: nowIso,
-  };
-
-  const query = consultation.id
-    ? db.from('clinical_consultations').update(payload).eq('id', consultation.id)
-    : db.from('clinical_consultations').insert(payload);
-
-  const { data, error } = await query.select('*').single();
+  const status: 'draft' | 'signed' = consultation.status === 'signed' ? 'signed' : 'draft';
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('save_healthcare_consultation', {
+    p_business_id: consultation.business_id,
+    p_visit_id: consultation.visit_id,
+    p_patient_id: consultation.patient_id,
+    p_doctor_id: consultation.doctor_id,
+    p_consultation_id: consultation.id ?? null,
+    p_chief_complaint: consultation.chief_complaint.trim(),
+    p_history_of_present_illness: consultation.history_of_present_illness || null,
+    p_physical_examination: consultation.physical_examination || null,
+    p_diagnosis: consultation.diagnosis.trim(),
+    p_icd10_code: consultation.icd10_code?.trim() || null,
+    p_treatment_plan: consultation.treatment_plan || null,
+    p_doctor_notes: consultation.doctor_notes || null,
+    p_follow_up_date: consultation.follow_up_date || null,
+    p_status: status,
+  });
   if (error) throw error;
-
-  // Stamp the treating clinician on the visit. The billing station reads this
-  // field to accrue the doctor's commission when the invoice is posted, so a
-  // consultation without it would silently earn the doctor nothing.
-  const { error: visitError } = await db
-    .from('patient_visits')
-    .update({
-      attending_doctor_id: consultation.doctor_id,
-      updated_at: nowIso,
-    })
-    .eq('id', consultation.visit_id)
-    .eq('business_id', consultation.business_id);
-  if (visitError) throw visitError;
-
-  return data as unknown as ConsultationRecord;
+  const result = data as { consultation?: ConsultationRecord } | null;
+  if (!result?.consultation) throw new Error('Consultation save returned no clinical note.');
+  return result.consultation;
 }
 
 export async function signConsultation(
@@ -1327,41 +1267,38 @@ export async function signConsultation(
   consultationId: string,
   signedBy?: string | null,
 ): Promise<ConsultationRecord> {
-  const { data: existing, error: existingErr } = await db
+  if (!businessId || !consultationId) throw new Error('Business and consultation are required.');
+  if (signedBy) {
+    const { data: actor, error: actorError } = await supabase.auth.getUser();
+    if (actorError) throw actorError;
+    if (actor.user?.id && actor.user.id !== signedBy) {
+      throw new Error('A clinical consultation must be signed by the active user.');
+    }
+  }
+  const { data: existing, error: existingError } = await db
     .from('clinical_consultations')
-    .select('id, status, signed_at, doctor_id')
+    .select('id,business_id,status,signed_at')
     .eq('business_id', businessId)
     .eq('id', consultationId)
     .maybeSingle();
-  if (existingErr) throw existingErr;
-  if (!existing) {
-    throw new Error('Clinical consultation not found.');
-  }
-  const existingRow = existing as {
-    id: string;
-    status?: string | null;
-    signed_at?: string | null;
-    doctor_id?: string | null;
-  };
-  if (existingRow.status === 'signed' || Boolean(existingRow.signed_at)) {
+  if (existingError) throw existingError;
+  if (!existing) throw new Error('Clinical consultation not found.');
+  const existingRow = existing as { status?: string | null; signed_at?: string | null };
+  if (existingRow.status === 'signed' || existingRow.signed_at) {
     throw new Error('Clinical consultation note is already signed and locked.');
   }
-
-  const nowIso = new Date().toISOString();
-  const { data, error } = await db
-    .from('clinical_consultations')
-    .update({
-      status: 'signed',
-      signed_at: nowIso,
-      signed_by: signedBy ?? existingRow.doctor_id ?? null,
-      updated_at: nowIso,
-    })
-    .eq('business_id', businessId)
-    .eq('id', consultationId)
-    .select('*')
-    .single();
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('sign_clinical_consultation', { p_consultation_id: consultationId });
   if (error) throw error;
-  return data as unknown as ConsultationRecord;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Clinical consultation signing returned no note.');
+  }
+  const consultation = data as ConsultationRecord;
+  if (consultation.business_id !== businessId) {
+    throw new Error('The consultation belongs to a different business.');
+  }
+  return consultation;
 }
 
 export async function listConsultationAddenda(
@@ -2479,69 +2416,25 @@ export async function finalizeVisitInvoice(
       args: Record<string, unknown>,
     ) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
   };
-
-  if (typeof rpcClient.rpc === 'function') {
-    const { data: rpcData, error: rpcError } = await rpcClient.rpc('finalize_visit_invoice', {
-      p_business_id: businessId,
-      p_invoice_id: invoiceId,
-    });
-    if (rpcError && !isVisitInvoiceRpcMissingError(rpcError, 'finalize_visit_invoice')) {
-      throw rpcError;
-    }
-    if (
-      !rpcError &&
-      rpcData &&
-      typeof rpcData === 'object' &&
-      !Array.isArray(rpcData) &&
-      'invoice' in rpcData &&
-      (rpcData as { invoice?: unknown }).invoice &&
-      typeof (rpcData as { invoice?: unknown }).invoice === 'object'
-    ) {
-      return (rpcData as { invoice: Record<string, unknown> }).invoice;
-    }
+  if (typeof rpcClient.rpc !== 'function') {
+    throw new Error('The authorized healthcare invoice-finalization command is unavailable.');
   }
 
-  const { data: invoiceRow, error: fetchError } = await db
-    .from('invoices')
-    .select('*')
-    .eq('id', invoiceId)
-    .eq('business_id', businessId)
-    .single();
-  if (fetchError) throw fetchError;
-  if (!invoiceRow) throw new Error('Invoice not found.');
-
-  let activeInvoice = invoiceRow as Record<string, unknown>;
-  if (activeInvoice.status === 'draft') {
-    const { data: sentInvoice, error: sentError } = await db
-      .from('invoices')
-      .update({ status: 'sent', updated_at: new Date().toISOString() })
-      .eq('id', invoiceId)
-      .eq('business_id', businessId)
-      .select('*')
-      .single();
-    if (sentError) throw sentError;
-    activeInvoice = (sentInvoice as Record<string, unknown>) ?? activeInvoice;
-
-    try {
-      await createInvoiceReceivableEntry(
-        businessId,
-        activeInvoice as unknown as Parameters<typeof createInvoiceReceivableEntry>[1],
-        null,
-        (activeInvoice.department_id as string | null) ?? null,
-      );
-    } catch (glErr) {
-      // Fail closed: never leave a finalized invoice or proceed to payment when AR GL / period lock fails.
-      await db
-        .from('invoices')
-        .update({ status: 'draft', updated_at: new Date().toISOString() })
-        .eq('id', invoiceId)
-        .eq('business_id', businessId)
-        .eq('status', 'sent');
-      throw glErr;
+  const { data, error } = await rpcClient.rpc('finalize_visit_invoice', {
+    p_business_id: businessId,
+    p_invoice_id: invoiceId,
+  });
+  if (error) {
+    if (isVisitInvoiceRpcMissingError(error, 'finalize_visit_invoice')) {
+      throw new Error('The authorized invoice-finalization workflow is not installed; contact an administrator.');
     }
+    throw error;
   }
-
-  return activeInvoice;
+  const invoice = (data as { invoice?: unknown } | null)?.invoice;
+  if (!invoice || typeof invoice !== 'object' || Array.isArray(invoice)) {
+    throw new Error('Invoice finalization returned no invoice.');
+  }
+  return invoice as Record<string, unknown>;
 }
 
 /**
@@ -2638,7 +2531,10 @@ export async function finalizeAndPayVisitInvoice(
     }
   }
 
-  await finalizeVisitInvoice(input.businessId, input.invoiceId);
+  const finalizedInvoice = await finalizeVisitInvoice(input.businessId, input.invoiceId);
+  if (finalizedInvoice.business_id !== input.businessId || finalizedInvoice.visit_id !== input.visitId) {
+    throw new Error('Invoice does not belong to the requested healthcare visit.');
+  }
 
   const paymentResult = await repos.invoice.recordPayment(paymentPayload, clientKey);
 
@@ -2649,15 +2545,7 @@ export async function finalizeAndPayVisitInvoice(
     input.markVisitCompleted !== false && (updatedStatus === 'paid' || amountDue <= 0.01);
 
   if (shouldComplete) {
-    await db
-      .from('patient_visits')
-      .update({
-        stage: 'completed',
-        completed_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', input.visitId)
-      .eq('business_id', input.businessId);
+    await advanceVisitStage(input.visitId, 'completed');
   }
 
   return {

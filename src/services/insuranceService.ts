@@ -574,23 +574,20 @@ export async function updateClaimStatus(
   status: ClaimStatus,
   rejectionReason?: string | null,
 ): Promise<InsuranceClaim> {
-  const payload: UpdateDto<'insurance_claims'> = {
-    status,
-    rejection_reason: status === 'rejected' ? rejectionReason ?? null : null,
-    updated_at: new Date().toISOString(),
-  };
-  if (status === 'submitted') payload.submission_date = todayIsoDate();
-  if (status === 'settled') payload.settlement_date = todayIsoDate();
-
-  const { error } = await db
-    .from('insurance_claims')
-    .update(payload)
-    .eq('id', claimId)
-    .eq('business_id', businessId);
-
+  if (!businessId || !claimId) throw new Error('Business and claim are required.');
+  if (status === 'settled') {
+    throw new Error('Use the claim settlement workflow to settle an insurance claim.');
+  }
+  const { error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('transition_insurance_claim_status', {
+    p_business_id: businessId,
+    p_claim_id: claimId,
+    p_status: status,
+    p_rejection_reason: status === 'rejected' ? rejectionReason?.trim() || null : null,
+  });
   if (error) throw error;
-  // PostgREST cannot reliably embed relations on UPDATE…SELECT, so re-read the
-  // canonical claim shape through the select path.
+  // Re-read the canonical shape and relations via the read-only claim policy.
   return getInsuranceClaim(businessId, claimId);
 }
 
@@ -685,194 +682,35 @@ export function buildClaimSettlementLines(input: {
   return lines;
 }
 
-async function postClaimSettlementJournal(
-  businessId: string,
-  claimId: string,
-  claimNumber: string,
-  insurerClaimAmount: number,
-  settledAmount: number,
-  disallowanceAmount: number,
-  remittanceReference: string,
-  journal: ClaimSettlementJournal,
-): Promise<string> {
-  const lines = buildClaimSettlementLines({
-    insurerClaimAmount,
-    settledAmount,
-    disallowanceAmount,
-    claimNumber,
-    receivableAccountId: journal.receivableAccountId,
-    depositAccountId: journal.depositAccountId,
-    writeOffAccountId: journal.writeOffAccountId ?? null,
-  });
-
-  if (lines.length < 2) {
-    throw new Error('A settlement journal requires both a debit and a credit.');
-  }
-
-  const { data, error } = await db.rpc('post_financial_journal', {
-    p_business_id: businessId,
-    p_entry_date: todayIsoDate(),
-    p_description: `Insurance claim settlement ${claimNumber}`,
-    p_reference: remittanceReference,
-    p_source_type: 'insurance_claim',
-    p_source_id: claimId,
-    p_lines: lines.map((line) => ({
-      account_id: line.account_id,
-      debit: line.debit,
-      credit: line.credit,
-      description: line.description,
-    })),
-    p_posting_key: `insurance-claim-settlement:${claimId}`,
-  });
-
-  if (error) throw error;
-  if (!data) throw new Error('The settlement journal was not posted.');
-  return String(data);
-}
-
 /**
- * Reconcile a remittance.
- *
- * Invoice-linked claims use the atomic settlement RPC to post any journal and
- * synchronize the claim and invoice together. Claims without an `invoice_id`
- * retain the existing client-side journal and claim-update path; that separate
- * path is outside the invoice-linked B-17 fix.
+ * Reconcile an insurer remittance through the locked database command. The
+ * claim, linked invoice balance and settlement journal are committed together;
+ * identical retries are idempotent and changed-input retries are rejected.
  */
 export async function settleInsuranceClaim(
   businessId: string,
   claimId: string,
   payload: SettleInsuranceClaimInput,
 ): Promise<void> {
-  const { data: claim, error: fetchError } = await db
-    .from('insurance_claims')
-    .select('*, provider:insurance_providers(*)')
-    .eq('id', claimId)
-    .eq('business_id', businessId)
-    .single();
+  if (!businessId || !claimId) throw new Error('Business and claim are required.');
+  const settledAmount = toMoney(payload.settledAmount);
+  if (settledAmount < 0) throw new Error('A settlement cannot be negative.');
+  const remittanceReference = payload.remittanceReference?.trim();
+  if (!remittanceReference) throw new Error('A remittance reference is required.');
 
-  if (fetchError || !claim) throw new Error('Claim not found.');
-
-  const row = claim as Partial<InsuranceClaim>;
-  if (row.status === 'settled') {
-    throw new Error('This claim has already been settled.');
-  }
-
-  const insurerClaimMinor = toMinorUnits(row.insurer_claim_amount);
-  const settledMinor = toMinorUnits(payload.settledAmount);
-  if (settledMinor < 0) throw new Error('A settlement cannot be negative.');
-  if (settledMinor > insurerClaimMinor) {
-    throw new Error('The settled amount cannot exceed the insurer claim.');
-  }
-  if (!payload.remittanceReference?.trim()) {
-    throw new Error('A remittance reference is required.');
-  }
-
-  const insurerClaimAmount = fromMinorUnits(insurerClaimMinor);
-  const settledAmount = fromMinorUnits(settledMinor);
-  const disallowanceMinor = insurerClaimMinor - settledMinor;
-  const disallowance = fromMinorUnits(disallowanceMinor);
-
-  // Prefer explicit account choices from the remittance screen. When callers
-  // omit them (older integrations), fall back to the provider's configured
-  // defaults so the adjustment still goes through post_financial_journal.
-  const provider = row.provider;
-  const fallbackJournal: ClaimSettlementJournal | null =
-    provider?.receivable_account_id &&
-    provider?.settlement_account_id &&
-    (disallowance <= 0 || provider.write_off_account_id)
-      ? {
-          receivableAccountId: provider.receivable_account_id,
-          depositAccountId: provider.settlement_account_id,
-          writeOffAccountId: provider.write_off_account_id ?? null,
-        }
-      : null;
-  const journal = payload.journal ?? fallbackJournal;
-
-  if (row.invoice_id) {
-    const { error: rpcError } = await db.rpc('settle_insurance_claim', {
-      p_business_id: businessId,
-      p_claim_id: claimId,
-      p_settled_amount: settledAmount,
-      p_remittance_reference: payload.remittanceReference.trim(),
-      p_disallowance_reason:
-        disallowance > 0 ? payload.disallowanceReason ?? undefined : undefined,
-      p_receivable_account_id: journal?.receivableAccountId ?? undefined,
-      p_deposit_account_id: journal?.depositAccountId ?? undefined,
-      p_write_off_account_id: journal?.writeOffAccountId ?? undefined,
-    });
-    if (rpcError) throw rpcError;
-    return;
-  }
-
-  let journalId: string | null = null;
-  if (journal) {
-    journalId = await postClaimSettlementJournal(
-      businessId,
-      claimId,
-      String(row.claim_number ?? ''),
-      insurerClaimAmount,
-      settledAmount,
-      disallowance,
-      payload.remittanceReference.trim(),
-      journal,
-    );
-  }
-
-  const update: UpdateDto<'insurance_claims'> = {
-    settled_amount: settledAmount,
-    approved_amount: settledAmount,
-    disallowance_amount: Math.max(0, disallowance),
-    remittance_reference: payload.remittanceReference.trim(),
-    rejection_reason: disallowance > 0 ? payload.disallowanceReason ?? null : null,
-    status: 'settled',
-    settlement_date: todayIsoDate(),
-    updated_at: new Date().toISOString(),
-  };
-  if (journalId) update.settlement_journal_entry_id = journalId;
-
-  const { error } = await db
-    .from('insurance_claims')
-    .update(update)
-    .eq('id', claimId)
-    .eq('business_id', businessId);
-
+  const { error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('settle_insurance_claim', {
+    p_business_id: businessId,
+    p_claim_id: claimId,
+    p_settled_amount: settledAmount,
+    p_remittance_reference: remittanceReference,
+    p_disallowance_reason: payload.disallowanceReason?.trim() || null,
+    p_receivable_account_id: payload.journal?.receivableAccountId ?? null,
+    p_deposit_account_id: payload.journal?.depositAccountId ?? null,
+    p_write_off_account_id: payload.journal?.writeOffAccountId ?? null,
+  });
   if (error) throw error;
-
-  if (row.invoice_id) {
-    const { data: linkedInvoice, error: invFetchError } = await db
-      .from('invoices')
-      .select('id, total_amount, amount_paid, status')
-      .eq('id', row.invoice_id)
-      .eq('business_id', businessId)
-      .single();
-    if (!invFetchError && linkedInvoice) {
-      const totalMinor = toMinorUnits(linkedInvoice.total_amount);
-      const existingPaidMinor = toMinorUnits(linkedInvoice.amount_paid);
-      const nextPaidMinor = Math.min(
-        totalMinor,
-        sumMinorUnits([existingPaidMinor, settledMinor, Math.max(0, disallowanceMinor)]),
-      );
-      const nextDueMinor = Math.max(0, totalMinor - nextPaidMinor);
-      const nextPaid = fromMinorUnits(nextPaidMinor);
-      const nextStatus =
-        nextDueMinor <= 0 && totalMinor > 0
-          ? 'paid'
-          : nextPaidMinor > 0
-            ? 'partially_paid'
-            : linkedInvoice.status;
-
-      const { error: invUpdateError } = await db
-        .from('invoices')
-        .update({
-          amount_paid: nextPaid,
-          status: nextStatus,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', row.invoice_id)
-        .eq('business_id', businessId);
-      if (invUpdateError) throw invUpdateError;
-    }
-  }
 }
 
 /** CSV headers exactly as remittance clerks and HMO portals expect them. */

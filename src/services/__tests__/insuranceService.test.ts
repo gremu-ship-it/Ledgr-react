@@ -522,10 +522,8 @@ describe('claims lifecycle', () => {
     expect(ins.calls).toHaveLength(0);
   });
 
-  it('settles a shortfall and records the disallowance', async () => {
-    ins.handlers.set('insurance_claims', (operation) =>
-      operation === 'select' ? { data: claim(), error: null } : { data: null, error: null },
-    );
+  it('settles a shortfall through the locked command with a disallowance reason', async () => {
+    ins.rpc = { data: { claim_id: CLAIM_ID, status: 'settled' }, error: null };
 
     await settleInsuranceClaim(BUSINESS_ID, CLAIM_ID, {
       settledAmount: 8_000,
@@ -533,26 +531,25 @@ describe('claims lifecycle', () => {
       disallowanceReason: 'Tariff adjustment',
     });
 
-    const update = ins.calls.find(
-      (call) => call.table === 'insurance_claims' && call.operation === 'update',
-    );
-    expect(update?.values).toMatchObject({
-      settled_amount: 8_000,
-      approved_amount: 8_000,
-      disallowance_amount: 1_000,
-      remittance_reference: 'EFT-7788',
-      rejection_reason: 'Tariff adjustment',
-      status: 'settled',
+    expect(ins.rpcCalls).toHaveLength(1);
+    expect(ins.rpcCalls[0]).toEqual({
+      name: 'settle_insurance_claim',
+      args: {
+        p_business_id: BUSINESS_ID,
+        p_claim_id: CLAIM_ID,
+        p_settled_amount: 8_000,
+        p_remittance_reference: 'EFT-7788',
+        p_disallowance_reason: 'Tariff adjustment',
+        p_receivable_account_id: null,
+        p_deposit_account_id: null,
+        p_write_off_account_id: null,
+      },
     });
-    expect(update?.values).toHaveProperty('settlement_date');
-    expect(ins.rpcCalls).toHaveLength(0);
+    expect(ins.calls).toHaveLength(0);
   });
 
-  it('posts a balanced settlement journal when accounts are supplied', async () => {
-    ins.handlers.set('insurance_claims', (operation) =>
-      operation === 'select' ? { data: claim(), error: null } : { data: null, error: null },
-    );
-    ins.rpc = { data: 'journal-1', error: null };
+  it('passes settlement journal accounts to the atomic settlement command', async () => {
+    ins.rpc = { data: { claim_id: CLAIM_ID, status: 'settled', journal_entry_id: 'journal-1' }, error: null };
 
     await settleInsuranceClaim(BUSINESS_ID, CLAIM_ID, {
       settledAmount: 8_500,
@@ -566,24 +563,20 @@ describe('claims lifecycle', () => {
     });
 
     expect(ins.rpcCalls).toHaveLength(1);
-    expect(ins.rpcCalls[0].name).toBe('post_financial_journal');
-    const lines = ins.rpcCalls[0].args.p_lines as Array<{
-      debit: number;
-      credit: number;
-    }>;
-    expect(lines).toHaveLength(3);
-    expect(lines.reduce((sum, line) => sum + line.debit, 0)).toBe(9_000);
-    expect(lines.reduce((sum, line) => sum + line.credit, 0)).toBe(9_000);
-    expect(ins.rpcCalls[0].args.p_posting_key).toBe(
-      `insurance-claim-settlement:${CLAIM_ID}`,
-    );
-    const update = ins.calls.find(
-      (call) => call.table === 'insurance_claims' && call.operation === 'update',
-    );
-    expect(update?.values).toMatchObject({
-      settlement_journal_entry_id: 'journal-1',
-      disallowance_amount: 500,
+    expect(ins.rpcCalls[0]).toMatchObject({
+      name: 'settle_insurance_claim',
+      args: {
+        p_business_id: BUSINESS_ID,
+        p_claim_id: CLAIM_ID,
+        p_settled_amount: 8_500,
+        p_remittance_reference: 'EFT-9911',
+        p_disallowance_reason: 'Contractual discount',
+        p_receivable_account_id: 'account-ar',
+        p_deposit_account_id: 'account-bank',
+        p_write_off_account_id: 'account-writeoff',
+      },
     });
+    expect(ins.calls).toHaveLength(0);
   });
 
   it('routes claim settlement through settle_insurance_claim RPC when invoice_id is linked', async () => {
@@ -650,15 +643,20 @@ describe('claims lifecycle', () => {
     expect(ins.calls.filter((call) => call.operation === 'update')).toHaveLength(0);
   });
 
-  it('refuses an overpayment before posting anything', async () => {
-    ins.handlers.set('insurance_claims', () => ({ data: claim(), error: null }));
+  it('surfaces the server-side overpayment guard without attempting a direct write', async () => {
+    ins.rpc = { data: null, error: new Error('Settlement cannot exceed the outstanding claim amount.') };
     await expect(
       settleInsuranceClaim(BUSINESS_ID, CLAIM_ID, {
         settledAmount: 9_500,
         remittanceReference: 'EFT-1',
       }),
     ).rejects.toThrow('cannot exceed');
-    expect(ins.rpcCalls).toHaveLength(0);
+    expect(ins.rpcCalls).toHaveLength(1);
+    expect(ins.rpcCalls[0]).toMatchObject({
+      name: 'settle_insurance_claim',
+      args: { p_business_id: BUSINESS_ID, p_claim_id: CLAIM_ID, p_settled_amount: 9_500 },
+    });
+    expect(ins.calls).toHaveLength(0);
   });
 
   it('rejects a settlement without a remittance reference', async () => {

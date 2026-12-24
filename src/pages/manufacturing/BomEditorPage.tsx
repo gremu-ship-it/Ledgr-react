@@ -94,6 +94,7 @@ function BomEditorPageContent() {
             .select('id,name,product_type,unit_of_measure,purchase_price,cost_price')
             .eq('business_id', businessId)
             .neq('product_type', 'service')
+            .is('healthcare_item_type', null)
             .order('name'),
           sb.from('manufacturing_boms')
             .select('id,business_id,product_id,version,status,bom_locked_at,notes')

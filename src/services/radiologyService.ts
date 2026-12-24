@@ -1,5 +1,4 @@
 import { supabase } from '@/lib/supabase';
-import { checkAndTriggerResultsReview } from '@/services/clinicalFlowService';
 import type {
   RadiologyModality,
   RadiologyOrder,
@@ -27,6 +26,16 @@ export const RADIOLOGY_URGENCIES: readonly RadiologyUrgency[] = [
   'urgent',
   'stat',
 ];
+
+export const OPEN_RADIOLOGY_ORDER_STATUSES: readonly RadiologyOrderStatus[] = [
+  'ordered',
+  'scheduled',
+  'in_progress',
+];
+
+export function isOpenRadiologyOrderStatus(status: RadiologyOrderStatus): boolean {
+  return OPEN_RADIOLOGY_ORDER_STATUSES.includes(status);
+}
 
 // ── Pure helpers ────────────────────────────────────────────────────────────
 
@@ -105,73 +114,32 @@ export async function createRadiologyOrder(
 ): Promise<RadiologyOrder> {
   if (!input.businessId) throw new Error('Business is required');
   if (!input.visitId) throw new Error('Visit is required');
+  if (!input.patientId || !input.doctorId) throw new Error('Patient and ordering doctor are required');
   const items = (input.items ?? []).filter((item) => item.procedureName?.trim());
   if (items.length === 0) throw new Error('Add at least one scan');
+  void input.now;
 
-  const now = input.now ?? new Date();
-  let lastError: unknown = null;
-
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const orderNumber = await generateRadiologyOrderNumber(input.businessId, now);
-    const { data: order, error: orderError } = await db
-      .from('radiology_orders')
-      .insert({
-        business_id: input.businessId,
-        visit_id: input.visitId,
-        patient_id: input.patientId,
-        doctor_id: input.doctorId,
-        order_number: orderNumber,
-        status: 'ordered',
-        urgency: input.urgency ?? 'routine',
-        clinical_indication: input.clinicalIndication ?? null,
-        ordered_at: now.toISOString(),
-      })
-      .select('*')
-      .single();
-
-    if (orderError) {
-      lastError = orderError;
-      if ((orderError as { code?: string }).code !== '23505') throw orderError;
-      continue;
-    }
-
-    const orderRow = order as unknown as RadiologyOrder;
-    const { data: insertedItems, error: itemsError } = await db
-      .from('radiology_order_items')
-      .insert(
-        items.map((item) => ({
-          radiology_order_id: orderRow.id,
-          business_id: input.businessId,
-          modality: item.modality,
-          procedure_name: item.procedureName.trim(),
-          body_site: item.bodySite ?? null,
-          unit_price: Number(item.unitPrice ?? 0) || 0,
-          status: 'pending',
-        })),
-      )
-      .select('*');
-
-    if (itemsError) throw itemsError;
-
-    await db
-      .from('patient_visits')
-      .update({
-        has_pending_radiology: true,
-        results_ready_for_review: false,
-        stage: 'in_radiology',
-      })
-      .eq('business_id', input.businessId)
-      .eq('id', input.visitId);
-
-    return {
-      ...orderRow,
-      items: (insertedItems ?? []) as unknown as RadiologyOrderItem[],
-    };
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('create_radiology_order', {
+    p_business_id: input.businessId,
+    p_visit_id: input.visitId,
+    p_patient_id: input.patientId,
+    p_doctor_id: input.doctorId,
+    p_items: items.map((item) => ({
+      modality: item.modality,
+      procedureName: item.procedureName.trim(),
+      bodySite: item.bodySite ?? null,
+      unitPrice: Number(item.unitPrice ?? 0) || 0,
+    })),
+    p_clinical_indication: input.clinicalIndication?.trim() || null,
+    p_urgency: input.urgency ?? 'routine',
+  });
+  if (error) throw error;
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !('id' in data)) {
+    throw new Error('Radiology order creation returned no order.');
   }
-
-  throw lastError instanceof Error
-    ? lastError
-    : new Error('Could not allocate a radiology order number');
+  return data as RadiologyOrder;
 }
 
 /** Worklist for the imaging station, optionally narrowed to one status. */
@@ -189,7 +157,7 @@ export async function listRadiologyOrders(
   if (options.status && options.status !== 'open') {
     query = query.eq('status', options.status);
   } else if (options.status === 'open') {
-    query = query.in('status', ['ordered', 'scheduled', 'in_progress']);
+    query = query.in('status', OPEN_RADIOLOGY_ORDER_STATUSES);
   }
 
   const { data, error } = await query
@@ -236,49 +204,35 @@ export interface RecordScanFindingsInput {
 export async function recordScanFindings(
   input: RecordScanFindingsInput,
 ): Promise<{ item: RadiologyOrderItem; orderCompleted: boolean; orderId: string | null }> {
+  if (!input.businessId) throw new Error('Business is required');
+  if (!input.itemId) throw new Error('Radiology item is required');
   if (!input.findings?.trim()) throw new Error('Findings are required');
   if (!input.impression?.trim()) throw new Error('Impression is required');
 
-  const nowIso = new Date().toISOString();
-  const { data: item, error } = await db
-    .from('radiology_order_items')
-    .update({
-      findings: input.findings.trim(),
-      impression: input.impression.trim(),
-      recommendations: input.recommendations ?? null,
-      image_urls: (input.imageUrls ?? []).filter(Boolean),
-      radiologist_id: input.radiologistId ?? null,
-      technician_id: input.technicianId ?? null,
-      status: 'completed',
-      performed_at: nowIso,
-      reported_at: nowIso,
-    })
-    .eq('business_id', input.businessId)
-    .eq('id', input.itemId)
-    .select('*')
-    .single();
-
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('record_radiology_findings', {
+    p_business_id: input.businessId,
+    p_item_id: input.itemId,
+    p_findings: input.findings.trim(),
+    p_impression: input.impression.trim(),
+    p_recommendations: input.recommendations?.trim() || null,
+    p_image_urls: (input.imageUrls ?? []).filter(Boolean),
+    p_radiologist_id: input.radiologistId ?? null,
+    p_technician_id: input.technicianId ?? null,
+  });
   if (error) throw error;
-  const typedItem = item as unknown as RadiologyOrderItem;
-  const orderId = input.orderId ?? typedItem.radiology_order_id ?? null;
-  if (!orderId) return { item: typedItem, orderCompleted: false, orderId: null };
-
-  const { data: openItems, error: openError } = await db
-    .from('radiology_order_items')
-    .select('id, status')
-    .eq('business_id', input.businessId)
-    .eq('radiology_order_id', orderId)
-    .neq('status', 'completed')
-    .neq('status', 'cancelled');
-
-  if (openError) throw openError;
-
-  if ((openItems ?? []).length > 0) {
-    return { item: typedItem, orderCompleted: false, orderId };
-  }
-
-  await completeRadiologyOrder(input.businessId, orderId);
-  return { item: typedItem, orderCompleted: true, orderId };
+  const result = data as {
+    item?: RadiologyOrderItem;
+    order_completed?: boolean;
+    order_id?: string | null;
+  } | null;
+  if (!result?.item) throw new Error('Radiology report returned no updated item.');
+  return {
+    item: result.item,
+    orderCompleted: Boolean(result.order_completed),
+    orderId: result.order_id ?? input.orderId ?? result.item.radiology_order_id ?? null,
+  };
 }
 
 /**
@@ -288,34 +242,21 @@ export async function recordScanFindings(
 export async function completeRadiologyOrder(
   businessId: string,
   orderId: string,
-  visitId?: string,
+  _visitId?: string,
 ): Promise<RadiologyOrder> {
-  const { data: order, error } = await db
-    .from('radiology_orders')
-    .update({
-      status: 'completed',
-      completed_at: new Date().toISOString(),
-    })
-    .eq('business_id', businessId)
-    .eq('id', orderId)
-    .select('*')
-    .single();
-
+  // Kept for source compatibility with older callers; the RPC derives the visit from its order.
+  void _visitId;
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('complete_radiology_order', {
+    p_business_id: businessId,
+    p_order_id: orderId,
+  });
   if (error) throw error;
-  const typedOrder = order as unknown as RadiologyOrder;
-  const resolvedVisitId = visitId ?? typedOrder.visit_id;
-
-  if (resolvedVisitId) {
-    await db
-      .from('patient_visits')
-      .update({ stage: 'in_diagnostics' })
-      .eq('business_id', businessId)
-      .eq('id', resolvedVisitId)
-      .eq('stage', 'in_radiology');
-    await checkAndTriggerResultsReview(resolvedVisitId, businessId);
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !('id' in data)) {
+    throw new Error('Radiology order completion returned no order.');
   }
-
-  return typedOrder;
+  return data as RadiologyOrder;
 }
 
 export async function updateRadiologyOrderStatus(
@@ -323,16 +264,18 @@ export async function updateRadiologyOrderStatus(
   orderId: string,
   status: RadiologyOrderStatus,
 ): Promise<RadiologyOrder> {
-  const { data, error } = await db
-    .from('radiology_orders')
-    .update({ status })
-    .eq('business_id', businessId)
-    .eq('id', orderId)
-    .select('*')
-    .single();
-
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('update_radiology_order_status', {
+    p_business_id: businessId,
+    p_order_id: orderId,
+    p_status: status,
+  });
   if (error) throw error;
-  return data as unknown as RadiologyOrder;
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !('id' in data)) {
+    throw new Error('Radiology status update returned no order.');
+  }
+  return data as RadiologyOrder;
 }
 
 export function isRadiologyModality(value: string): value is RadiologyModality {

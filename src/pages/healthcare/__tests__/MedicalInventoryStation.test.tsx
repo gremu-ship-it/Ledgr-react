@@ -160,6 +160,7 @@ vi.mock('@/hooks/usePermissions', () => ({
     canWrite: true,
     isReadOnly: false,
   }),
+  useHealthcareStationPermission: () => true,
 }));
 
 vi.mock('@/hooks/useHealthcareRealtime', () => ({

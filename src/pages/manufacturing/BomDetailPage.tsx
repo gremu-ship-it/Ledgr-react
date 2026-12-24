@@ -105,7 +105,8 @@ function BomDetailPageContent() {
         const { data: prodData, error: productError } = await sb
           .from('products')
           .select('id,name,product_type,purchase_price,cost_price,unit_of_measure')
-          .in('id', uniqueIds);
+          .in('id', uniqueIds)
+          .is('healthcare_item_type', null);
         if (productError) throw productError;
         const map: Record<string, ProductRow> = {};
         for (const p of (prodData as ProductRow[]) ?? []) map[p.id] = p;

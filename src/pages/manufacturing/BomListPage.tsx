@@ -76,7 +76,8 @@ function BomListPageContent() {
       const { data: prodData } = await sb
         .from('products')
         .select('id,name,product_type')
-        .in('id', productIds);
+        .in('id', productIds)
+        .is('healthcare_item_type', null);
 
       const map: Record<string, ProductRow> = {};
       for (const p of (prodData as ProductRow[]) ?? []) {

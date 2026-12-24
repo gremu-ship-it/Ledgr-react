@@ -351,8 +351,27 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     const comp = (await q(`insert into public.products (business_id,name,sku,product_type,track_inventory,is_active,
                purchase_price,sale_price,purchase_tax_code,sales_tax_code,currency)
              values ($1,'Bolt','BLT-1','product',true,true,5,8,'none','none','MWK') returning id`, [BIZ_A])).rows[0].id;
-    const bom = (await q(`insert into public.manufacturing_boms (business_id, product_id, status, created_by)
-                          values ($1,$2,'active',$3) returning id`, [BIZ_A, fin, U.ownerA])).rows[0].id;
+    // This is a valid synthetic BOM used by the membership-policy probes, so
+    // provision Enterprise locally and create/activate it through the same
+    // owner RPCs as the application. Deliberate direct BOM writes remain only
+    // in tests that assert those writes are refused or seed historical invalid
+    // rows before a migration.
+    await q("select set_config('request.jwt.claim.role','service_role',false),set_config('request.jwt.claim.sub','',false)");
+    await q("update public.businesses set plan_tier='enterprise',plan_expires_at='2099-01-01' where id=$1", [BIZ_A]);
+    await q("select set_config('request.jwt.claim.role','',false),set_config('request.jwt.claim.sub','',false)");
+    const savedBom = await ownerA(
+      'select public.save_bom_version($1::uuid,null::uuid,$2::uuid,null::text,$3::jsonb) as id',
+      [BIZ_A, fin, JSON.stringify([{
+        component_product_id: comp,
+        component_bom_id: null,
+        quantity: 1,
+        unit_of_measure: 'unit',
+        scrap_pct: 0,
+        notes: null,
+      }])],
+    );
+    const bom = savedBom.rows[0].id;
+    await ownerA('select public.manufacturing_bom_activate($1::uuid)', [bom]);
 
     const woOwner = await attempt(() => ownerA(`with w as (
         insert into public.manufacturing_work_orders (business_id, work_order_number, product_id, bom_id, planned_quantity, created_by)

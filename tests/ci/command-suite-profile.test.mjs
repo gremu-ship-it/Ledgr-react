@@ -266,7 +266,7 @@ test('the repository shape is used only where it is declared, and never by accid
   //
   // Anything else pinning it is the default being undermined one step at a time.
   const blocks = ci.split(/\n(?=      - name: )/);
-  const pinned = blocks.filter((b) => /^\s+run:[\s\S]*?^\s{0,12}LEDGR_R13_REPO_SHAPE=1/m.test(b));
+  const pinned = blocks.filter((b) => /^\s+run:[\s\S]*?(?:^\s{0,12}LEDGR_R13_REPO_SHAPE=1\b|^\s{0,12}scripts\/ci\/run-r13-isolated\.sh env LEDGR_R13_REPO_SHAPE=1\b)/m.test(b));
   assert.ok(pinned.length > 0, 'nothing runs in the repository shape — check the default did not flip twice');
   for (const block of pinned) {
     const name = block.match(/- name: (.+)/)?.[1] ?? '(unnamed)';

@@ -30,25 +30,30 @@ pipeline for Ledgr, and the manual one-time setup required in each provider.
 
 | Workflow            | Trigger                                   | What it does |
 |---------------------|-------------------------------------------|--------------|
-| `ci.yml`            | PR to `main`, push to `main`              | TypeScript typecheck, ESLint, unit tests (`vitest`), production build |
-| `deploy.yml`        | push to `main`                            | **Deploy to STAGING** (Vercel + Supabase staging project) |
-| `deploy.yml`        | push of a `v*` tag (`refs/tags/v*`)       | **Deploy to PRODUCTION** behind a manual approval gate |
-| `deploy.yml`        | `workflow_dispatch` (choose env)          | Manual re-deploy of staging or production |
+| `ci.yml`            | PR to `main`, push to `main`              | TypeScript typecheck, ESLint, unit tests (`vitest`), production build; never deploys |
+| `deploy.yml`        | `workflow_dispatch` (choose staging)      | **Deploy to STAGING** (Vercel + Supabase staging project); may apply pending migrations |
+| `deploy.yml`        | `workflow_dispatch` (choose production)  | **Deploy to PRODUCTION**; pauses only if the GitHub `Production` environment has required reviewers configured |
 | `backup-verify.yml` | weekly cron (Mon 03:17 UTC) + dispatch    | Restore the latest backup to a throwaway Postgres and compare row counts |
 
-### Manual approval gate (production)
-`deploy.yml`'s `deploy-production` job uses a GitHub **Environment** named
-`production`. Add a protection rule to that environment
-(*Settings → Environments → production → Required reviewers*) so the job pauses
-for human approval before deploying. (Required reviewers on environments need
-GitHub Team/Enterprise; on free plans, the environment wait timer or a
-`workflow_dispatch` confirmation achieves the same gate.)
+Merging or pushing to `main` does not trigger `deploy.yml` and cannot apply
+migrations. Staging migration/deployment is a separate explicit operator action
+that must follow the applicable preflight and rollout approvals.
 
-### Tag-based production releases
-```bash
-git tag v1.2.3
-git push origin v1.2.3      # triggers deploy-production (awaits approval)
-```
+### Manual approval gates (staging and production)
+The deploy jobs target GitHub Environments (`staging` and `Production`), but
+workflow YAML does not create their protection rules. A manual dispatch is an
+explicit operator action, not a second-person review. Before any target deploy,
+configure and verify **Required reviewers** for the selected environment
+(*Settings → Environments → [environment] → Required reviewers*). Also complete
+the separate preflight and rollout/reconciliation approvals. On plans without
+required reviewers, do not describe a dispatch confirmation as an equivalent
+review; use an approved operational control instead.
+
+### Manual production releases
+Production deploys are started only with **Actions → Deploy → Run workflow**
+and `environment: production`; the `deploy-production` job then waits on the
+GitHub Environment approval rule. Creating or pushing a version tag does not
+start a deployment.
 
 ## 3. Environments & separation
 
@@ -59,7 +64,8 @@ Two independent environments, **never sharing data or credentials**:
 
 All environment-specific values are injected at deploy time (see §4). The
 staging and production Supabase projects must each run the **same** migrations
-from `supabase/migrations/`; `deploy.yml` runs `supabase db push` against each.
+from `supabase/migrations/`; an explicitly dispatched `deploy.yml` run can
+execute `supabase db push` against its selected environment.
 
 ## 4. GitHub repository configuration
 
@@ -154,7 +160,7 @@ so a missing `PRODUCTION_URL` no longer blocks the deploy — the fallback Verce
 * `PRODUCTION_URL = https://ledgr-react.vercel.app` (or your custom `https://app.ledgr.app`)
 * `STAGING_URL = https://ledgr-react-prod.vercel.app` (or your custom `https://staging.ledgr.app`)
 
-If you use a custom domain, also set `APP_URL_PROD` / `APP_URL_STAGING` to the same origin (they are consumed as Edge Function secrets and for CORS). Re-run the failed workflow via **Actions → Deploy → Run workflow** choosing `production` (or push a `v*` tag). The pre-flight now prints `Frontend live URL for production: …` so you can confirm which URL was resolved without opening the deploy log's environment URL field.
+If you use a custom domain, also set `APP_URL_PROD` / `APP_URL_STAGING` to the same origin (they are consumed as Edge Function secrets and for CORS). After separately approving the operation, re-run the workflow via **Actions → Deploy → Run workflow** choosing `production`. The pre-flight now prints `Frontend live URL for production: …` so you can confirm which URL was resolved without opening the deploy log's environment URL field.
 
 #### `Unexpected error retrieving remote project status: {"message":"Unauthorized"}`
 
@@ -419,9 +425,10 @@ For **each** environment:
 1. Create a new Supabase project (distinct Org/region is fine).
 2. Note the Project Ref → `SUPABASE_PROJECT_REF_*` and the DB password →
    `SUPABASE_DB_PASSWORD_*`.
-3. Run migrations: `deploy.yml` does `supabase db push` on every deploy. To seed
-   locally first: `supabase link --project-ref <ref> --password <pw>` then
-   `supabase db push`.
+3. Run migrations only through a separately approved, explicit
+   `workflow_dispatch` of `deploy.yml`; a push or merge never runs `supabase db
+   push`. To seed a disposable/local target first: `supabase link --project-ref
+   <ref> --password <pw>` then `supabase db push`.
 4. Set Edge Function secrets (done automatically by `deploy.yml`):
    ```bash
    supabase secrets set SENTRY_DSN=... SENDGRID_API_KEY=... PAYCHANGU_SECRET_KEY=... \
@@ -574,7 +581,7 @@ npm run dev                   # http://localhost:3000/api/health
 ## 12. Files added/changed by this setup
 
 - `.github/workflows/ci.yml` — typecheck/lint/test/build on PR + main
-- `.github/workflows/deploy.yml` — staging (main), prod (tag, manual gate)
+- `.github/workflows/deploy.yml` — staging and production by manual dispatch; production approval-gated
 - `.github/workflows/backup-verify.yml` — weekly backup restore & verify
 - `scripts/verify-backup.sh` — restore + row-count comparison
 - `vercel.json` — SPA security headers (excludes `/api`)

@@ -61,7 +61,7 @@ type C = { query: (sql: string, values?: unknown[]) => Promise<{ rows: Record<st
 // refund) and nothing else correction-shaped; raw approval "permissions"
 // remain client-free". The owner-decided invoice approval adds an EXACTLY
 // enumerated set; any other approval/correction-shaped function still fails.
-test(meta('R07.APPROVAL.SERVER-COMMAND-SURFACE', 'The correction surface is server-bound: exactly the canonical R07 commands exist (request/authorize/consume/preflight/void/refund) plus the exactly-enumerated owner-decided invoice approval set (approve_invoice, set_invoice_approval_policy and their private guards; 20261014000000) and nothing else correction/approval-shaped; raw approval "permissions" remain client-free', 'supabase/migrations/20260928000002_r07_correction_commands.sql + supabase/migrations/20261014000000_period_lock_and_invoice_approval.sql'), async () => {
+test(meta('R07.APPROVAL.SERVER-COMMAND-SURFACE', 'The correction surface is server-bound: canonical R07 commands exist (request/authorize/consume/preflight/void/refund), with only enumerated invoice, Enterprise workflow, construction-receipt, phase-6, document-correction, payment-reversal and healthcare classification-mapping approval functions in the broader public schema; raw approval permissions remain client-free', 'supabase/migrations/20260928000002_r07_correction_commands.sql + 20261014000000_period_lock_and_invoice_approval.sql + 20270329000000_healthcare_service_classification_review.sql'), async () => {
   ready();
   // Supersedes the pre-remediation absence record (R07.APPROVAL.NO-SERVER-COMMAND):
   // implementing the mandated contract makes the old "nothing exists" truth false.
@@ -120,6 +120,11 @@ test(meta('R07.APPROVAL.SERVER-COMMAND-SURFACE', 'The correction surface is serv
   // enumerated here because '..._approval_...' matches this test's pattern, and
   // the guarantee is that no UNDOCUMENTED correction-shaped entrypoint exists.
   const approvalTtlPolicy = ['_ledgr_approval_ttl_minutes'];
+  // Healthcare catalogue classification (20270329000000) has a separate
+  // two-person mapping-approval command. It cannot approve an invoice or POS
+  // correction and is enumerated only because its public name matches this
+  // broad approval-surface scan.
+  const healthcareClassificationReview = ['approve_healthcare_service_classification_review'];
   // Void after reversal (20270215000000) adds NO entrypoint at all: it re-issues
   // the two functions and the resolver above, which are already enumerated, and
   // touches nothing on the reversal side. There is therefore nothing to add
@@ -134,7 +139,7 @@ test(meta('R07.APPROVAL.SERVER-COMMAND-SURFACE', 'The correction surface is serv
     '_ledgr_consume_pos_approval','_ledgr_correction_preflight','authorize_pos_approval',
     'refund_pos_sale_command','request_pos_approval','void_pos_sale_command',
     ...invoiceApproval, ...constructionPolicy, ...p4cWorkflows, ...phase6Allowlist,
-    ...documentCorrection, ...approvalTtlPolicy,
+    ...documentCorrection, ...approvalTtlPolicy, ...healthcareClassificationReview,
 
   ].sort());
 });

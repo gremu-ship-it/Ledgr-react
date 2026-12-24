@@ -55,7 +55,15 @@ async function main() {
     -- changed back into a fixed list.
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='synthetic_public_only_role')
       THEN CREATE ROLE synthetic_public_only_role NOLOGIN; END IF;
-  END $$; GRANT anon, authenticated, service_role TO authenticator;`);
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='synthetic_inherited_exec_parent')
+      THEN CREATE ROLE synthetic_inherited_exec_parent NOLOGIN; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='synthetic_inherited_exec_child')
+      THEN CREATE ROLE synthetic_inherited_exec_child NOLOGIN; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='synthetic_no_exec_role')
+      THEN CREATE ROLE synthetic_no_exec_role NOLOGIN; END IF;
+  END $$;
+  GRANT anon, authenticated, service_role TO authenticator;
+  GRANT synthetic_inherited_exec_parent TO synthetic_inherited_exec_child;`);
   await c.query(`CREATE SCHEMA IF NOT EXISTS auth;
     CREATE TABLE IF NOT EXISTS auth.users (id uuid primary key, email text, raw_user_meta_data jsonb, email_confirmed_at timestamptz, banned_until timestamptz, created_at timestamptz default now());
     CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
@@ -137,6 +145,13 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     -- grant rather than by the revoke.
     ALTER DEFAULT PRIVILEGES IN SCHEMA public
       GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;`);
+  // Dedicated probe for inherited effective EXECUTE: the child has no direct
+  // grant and no PUBLIC path, but inherits from a parent role. A no-access
+  // control makes the later no-gain assertion observable too.
+  await c.query(`CREATE OR REPLACE FUNCTION public.r13_inherited_exec_probe()
+    RETURNS integer LANGUAGE sql IMMUTABLE AS $$ SELECT 1 $$;
+    REVOKE EXECUTE ON FUNCTION public.r13_inherited_exec_probe() FROM PUBLIC, anon, authenticated, service_role;
+    GRANT EXECUTE ON FUNCTION public.r13_inherited_exec_probe() TO synthetic_inherited_exec_parent;`);
   // Supabase runs migration sessions with `extensions` in the search_path.
   await c.query('set search_path = "$user", public, extensions');
 
@@ -146,7 +161,9 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
   const UNDER_TEST = ['20270206000000_revoke_anon_execute_all_functions.sql'];
   const BASELINE = { captured: false };
   const BASELINE_ROLES = ['service_role','authenticated','supabase_auth_admin',
-                          'supabase_storage_admin','authenticator','dashboard_user','anon'];
+                          'supabase_storage_admin','authenticator','dashboard_user','anon',
+                          'synthetic_inherited_exec_parent','synthetic_inherited_exec_child',
+                          'synthetic_no_exec_role'];
   for (const r of BASELINE_ROLES) BASELINE[r] = {};
   // Signature-keyed copy of anon's pre-migration EXECUTE set, for the
   // "the sweep never grants anon anything new" assertion.
@@ -155,6 +172,7 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
   // obviously not a real production role; its pre-sweep reach is captured in
   // the BASELINE block below.
   const PUBLIC_ONLY_ROLE = { name: 'synthetic_public_only_role', preSig: [], preDirect: null, preAnonHeld: null };
+  const INHERITED_PROBE = { sig: 'public.r13_inherited_exec_probe()', before: null };
 
   // ── replay every migration in version order ───────────────────────────────
   const files = fs.readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort();
@@ -166,26 +184,45 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     if (UNDER_TEST.includes(f) && !BASELINE.captured) {
       const roles = BASELINE_ROLES;
       const sel = roles.map((r) => `has_function_privilege('${r}', p.oid, 'EXECUTE') "${r}"`).join(', ');
-      const rows = (await c.query(`select p.proname, ${sel}
-        from pg_proc p where p.pronamespace='public'::regnamespace and p.prokind='f'`)).rows;
-      for (const r of rows) for (const role of roles) BASELINE[role][r.proname] = r[role];
+      const rows = (await c.query(`select format('%I.%s', n.nspname, p.oid::regprocedure::text) function_sig, ${sel}
+        from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+       where n.nspname='public' and p.prokind='f'`)).rows;
+      // EXECUTE belongs to a function signature, not its name. A later
+      // migration can intentionally replace an overload; comparing by proname
+      // would misreport the removed function's grants as losses on its
+      // replacement.
+      for (const r of rows) for (const role of roles) BASELINE[role][r.function_sig] = r[role];
       // Pre-sweep reach of the role that exists only to prove the PUBLIC-only
       // restore path. Captured HERE, before the sweep runs, because afterwards
       // the question "did it have a direct grant" is unanswerable.
       PUBLIC_ONLY_ROLE.preSig = (await c.query(
-        `select p.oid::regprocedure::text s from pg_proc p
-          where p.pronamespace='public'::regnamespace and p.prokind='f'
-            and has_function_privilege($1, p.oid, 'EXECUTE')`, [PUBLIC_ONLY_ROLE.name])).rows.map((r) => r.s);
+        `select format('%I.%s', n.nspname, p.oid::regprocedure::text) s from pg_proc p
+          join pg_namespace n on n.oid=p.pronamespace
+         where n.nspname='public' and p.prokind='f'
+           and has_function_privilege($1, p.oid, 'EXECUTE')`, [PUBLIC_ONLY_ROLE.name])).rows.map((r) => r.s);
       PUBLIC_ONLY_ROLE.preDirect = (await c.query(
         `select count(*)::int n from pg_proc p
           where p.pronamespace='public'::regnamespace and p.prokind='f'
             and exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f',p.proowner))) a
                          where a.grantee = $1::regrole and a.privilege_type='EXECUTE')`,
         [PUBLIC_ONLY_ROLE.name])).rows[0].n;
+      for (const sig of (await c.query(`select format('%I.%s', n.nspname, p.oid::regprocedure::text) s from pg_proc p
+        join pg_namespace n on n.oid=p.pronamespace
+       where n.nspname='public' and p.prokind='f'
+         and has_function_privilege('anon', p.oid, 'EXECUTE')`)).rows) BASELINE_ANON.add(sig.s);
       PUBLIC_ONLY_ROLE.preAnonHeld = new Set(BASELINE_ANON);
-      for (const sig of (await c.query(`select p.oid::regprocedure::text s from pg_proc p
-        where p.pronamespace='public'::regnamespace and p.prokind='f'
-          and has_function_privilege('anon', p.oid, 'EXECUTE')`)).rows) BASELINE_ANON.add(sig.s);
+      INHERITED_PROBE.before = (await c.query(
+        `select has_function_privilege('synthetic_inherited_exec_parent', p.oid, 'EXECUTE') parent_effective,
+                has_function_privilege('synthetic_inherited_exec_child', p.oid, 'EXECUTE') child_effective,
+                has_function_privilege('synthetic_no_exec_role', p.oid, 'EXECUTE') no_access_effective,
+                pg_has_role('synthetic_inherited_exec_child','synthetic_inherited_exec_parent','USAGE') inherits_parent,
+                exists (select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                         where a.grantee='synthetic_inherited_exec_parent'::regrole and a.privilege_type='EXECUTE') parent_direct,
+                exists (select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                         where a.grantee='synthetic_inherited_exec_child'::regrole and a.privilege_type='EXECUTE') child_direct,
+                exists (select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                         where a.grantee=0 and a.privilege_type='EXECUTE') public_direct
+           from pg_proc p where p.oid=to_regprocedure($1)`, [INHERITED_PROBE.sig])).rows[0];
       BASELINE.captured = true;
       console.log('baseline grants captured for', rows.length, 'functions before', f);
     }
@@ -283,10 +320,11 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
       (await q(`select has_function_privilege($1, $2::oid, 'EXECUTE') x`, [role, oid])).rows[0].x;
 
     const all = (await q(`select p.oid, p.proname,
+                                 format('%I.%s', n.nspname, p.oid::regprocedure::text) function_sig,
                                  pg_get_function_identity_arguments(p.oid) args,
                                  p.prorettype = 'trigger'::regtype is_trigger
-                            from pg_proc p
-                           where p.pronamespace='public'::regnamespace and p.prokind='f'
+                            from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+                           where n.nspname='public' and p.prokind='f'
                              -- extension-owned functions are not swept
                              and not exists (select 1 from pg_depend d
                                               where d.classid='pg_proc'::regclass and d.objid=p.oid
@@ -294,26 +332,30 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     check('corpus exposes a non-trivial function surface to sweep', all.length > 50, all.length);
 
     // anon may execute ONLY the policy allowlist, and must execute all of it.
-    const allow = new Set((await q(`select unnest(public._anon_sweep_allowlist()) x`)).rows.map((r) => r.x));
-    // The allowlist is DERIVED from the catalog, not transcribed. On this
-    // corpus the derived rule finds 7. It found 8 on production, and the loop
-    // keeps only those anon already held, so the sweep is a strict reduction.
-    // Assert the properties rather than a magic number: every entry is a real
-    // public function, none is a trigger, and each is referenced by a policy
-    // that applies to anon. A count assertion alone would fail on any corpus
-    // that legitimately differs, which is how the transcribed list survived.
+    const allowRaw = (await q(`select raw.signature, n.nspname schema_name,
+                                      case when p.oid is null then null
+                                           else format('%I.%s',n.nspname,p.oid::regprocedure::text) end canonical
+                                 from unnest(public._anon_sweep_allowlist()) as raw(signature)
+                                 left join pg_proc p on p.oid=to_regprocedure(raw.signature)
+                                 left join pg_namespace n on n.oid=p.pronamespace`)).rows;
+    const allow = new Set(allowRaw.map((r) => r.canonical).filter(Boolean));
+    // The allowlist is DERIVED from the catalog, not transcribed. Compare its
+    // entries to full public-qualified regprocedure signatures so overloads or
+    // argument defaults cannot collapse into one name-keyed result.
     check('the allowlist is non-trivial', allow.size >= 5 && allow.size <= 12, allow.size);
-    const allowNotReal = [...allow].filter((sig) => !/^[a-z_]+[(]/.test(sig));
-    check('every allowlisted entry is a real signature', allowNotReal.length === 0,
-      allowNotReal.join(', '));
+    const invalidAllow = allowRaw.filter((r) => r.schema_name !== 'public'
+      || typeof r.canonical !== 'string' || !r.canonical.startsWith('public.'));
+    check('every allowlisted entry resolves to a schema-qualified public signature',
+      invalidAllow.length === 0 && allowRaw.length === allow.size,
+      JSON.stringify(invalidAllow.map((r) => r.signature)));
     const allowIsTrigger = (await q(
-      `select count(*)::int n from pg_proc p join pg_trigger tg on tg.tgfoid = p.oid
-        where p.oid::regprocedure::text = any($1::text[])`, [[...allow]])).rows[0].n;
+      `select count(*)::int n from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+         join pg_trigger tg on tg.tgfoid = p.oid
+        where format('%I.%s',n.nspname,p.oid::regprocedure::text) = any($1::text[])`, [[...allow]])).rows[0].n;
     check('no trigger function is allowlisted', allowIsTrigger === 0, allowIsTrigger);
     const anonOpen = [];
     for (const f of all) {
-      const sig = (await q(`select $1::oid::regprocedure::text s`, [f.oid])).rows[0].s;
-      if (await fnPriv('anon', f.oid)) anonOpen.push(sig);
+      if (await fnPriv('anon', f.oid)) anonOpen.push(f.function_sig);
     }
     const outside = anonOpen.filter((sig) => !allow.has(sig));
     check('anon cannot execute anything outside the policy allowlist', outside.length === 0,
@@ -341,7 +383,7 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
       const direct = (await q(`select exists (select 1 from aclexplode(
           coalesce((select proacl from pg_proc where oid=$1::oid), acldefault('f',(select proowner from pg_proc where oid=$1::oid))))
           a where a.grantee=0 and a.privilege_type='EXECUTE') x`, [f.oid])).rows[0].x;
-      if (direct) publicOpen.push(f.proname);
+      if (direct) publicOpen.push(f.function_sig);
     }
     check('PUBLIC holds no EXECUTE on any ordinary function', publicOpen.length === 0,
       publicOpen.slice(0, 8).join(', '));
@@ -361,19 +403,22 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
         // 20270305000000_restore_seed_defaults_and_revoke_auth.sql:
         // seed_new_business(jsonb) and legacy seed_new_business(uuid) must not
         // be directly callable by authenticated clients.
-        'seed_new_business',
+        'public.seed_new_business(jsonb)',
+        'public.seed_new_business(uuid)',
       ]),
     };
     const ROLES = ['service_role', 'authenticated', 'supabase_auth_admin',
-                   'supabase_storage_admin', 'authenticator', 'dashboard_user'];
+                   'supabase_storage_admin', 'authenticator', 'dashboard_user',
+                   'synthetic_inherited_exec_parent', 'synthetic_inherited_exec_child',
+                   'synthetic_no_exec_role'];
     for (const role of ROLES) {
       const allowedLoss = INTENTIONALLY_REVOKED_AFTER_SWEEP[role] ?? new Set();
       const lost = [];
       for (const f of all) {
         if (f.is_trigger) continue;
-        const hadIt = BASELINE[role][f.proname];
-        if (hadIt && !allowedLoss.has(f.proname) && !(await fnPriv(role, f.oid))) {
-          lost.push(f.proname);
+        const hadIt = BASELINE[role][f.function_sig];
+        if (hadIt && !allowedLoss.has(f.function_sig) && !(await fnPriv(role, f.oid))) {
+          lost.push(f.function_sig);
         }
       }
       check(`${role} lost EXECUTE on nothing it previously held`, lost.length === 0,
@@ -381,6 +426,35 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     }
     check('the baseline covered the function corpus', Object.keys(BASELINE.service_role).length > 50,
       Object.keys(BASELINE.service_role).length);
+
+    const inheritedBefore = INHERITED_PROBE.before;
+    check('baseline probe proves inherited effective EXECUTE with no child or PUBLIC direct grant',
+      inheritedBefore?.parent_effective === true && inheritedBefore?.child_effective === true
+        && inheritedBefore?.no_access_effective === false && inheritedBefore?.inherits_parent === true
+        && inheritedBefore?.parent_direct === true && inheritedBefore?.child_direct === false
+        && inheritedBefore?.public_direct === false,
+      JSON.stringify(inheritedBefore));
+    const inheritedProbeOid = (await q('select to_regprocedure($1)::oid oid', [INHERITED_PROBE.sig])).rows[0].oid;
+    const inheritedAfter = (await q(
+      `select has_function_privilege('synthetic_inherited_exec_parent',$1::oid,'EXECUTE') parent_effective,
+              has_function_privilege('synthetic_inherited_exec_child',$1::oid,'EXECUTE') child_effective,
+              has_function_privilege('synthetic_no_exec_role',$1::oid,'EXECUTE') no_access_effective,
+              exists (select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                       where a.grantee='synthetic_inherited_exec_child'::regrole and a.privilege_type='EXECUTE') child_direct,
+              exists (select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                       where a.grantee=0 and a.privilege_type='EXECUTE') public_direct
+         from pg_proc p where p.oid=$1::oid`, [inheritedProbeOid])).rows[0];
+    check('post-sweep effective inherited EXECUTE is preserved and a role with no baseline access gains none',
+      inheritedAfter.parent_effective === true && inheritedAfter.child_effective === true
+        && inheritedAfter.no_access_effective === false && inheritedAfter.public_direct === false,
+      JSON.stringify(inheritedAfter));
+    const inheritedRollback = (await q(
+      `select direct_grant,via_public from ledgr_private.function_execute_rollback
+        where sweep='20270206000000' and function_oid=$1::oid and role_name='synthetic_inherited_exec_child'`,
+      [inheritedProbeOid])).rows[0];
+    check('rollback snapshot records the inherited child’s effective privilege without mislabeling its route',
+      inheritedRollback?.direct_grant === false && inheritedRollback?.via_public === false,
+      JSON.stringify(inheritedRollback));
 
     // ── 2b. The PUBLIC-only restore, asserted directly ─────────────────────
     // This is the regression test for the ordering defect. The earlier version
@@ -396,14 +470,63 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
       PUBLIC_ONLY_ROLE.preSig.length > 0, PUBLIC_ONLY_ROLE.preSig.length);
     check(`${PUBLIC_ONLY_ROLE.name} held NO direct grant before the sweep — every route was PUBLIC`,
       PUBLIC_ONLY_ROLE.preDirect === 0, PUBLIC_ONLY_ROLE.preDirect);
-    const roleLost = [];
-    for (const sig of PUBLIC_ONLY_ROLE.preSig) {
-      const ok = (await q(`select has_function_privilege($1, $2, 'EXECUTE') x`,
-        [PUBLIC_ONLY_ROLE.name, sig])).rows[0].x;
-      if (!ok) roleLost.push(sig);
-    }
-    check(`${PUBLIC_ONLY_ROLE.name} still holds EXECUTE on everything it held before the sweep — a PUBLIC-only role is restored, not stripped`,
+    const roleState = (await q(
+      `select x.function_sig, p.oid is not null still_present,
+              case when p.oid is null then null
+                   else has_function_privilege($1, p.oid, 'EXECUTE') end has_execute
+         from unnest($2::text[]) x(function_sig)
+         left join pg_proc p on p.oid = to_regprocedure(x.function_sig)`,
+      [PUBLIC_ONLY_ROLE.name, PUBLIC_ONLY_ROLE.preSig])).rows;
+    const roleLost = roleState.filter((r) => r.still_present && !r.has_execute).map((r) => r.function_sig);
+    const roleReplaced = roleState.filter((r) => !r.still_present).map((r) => r.function_sig);
+    check(`${PUBLIC_ONLY_ROLE.name} still holds EXECUTE on every pre-sweep function signature that survives the migration replay (skipped ${roleReplaced.length} removed/replaced signatures)`,
       roleLost.length === 0, `${roleLost.length} lost, e.g. ${roleLost.slice(0, 4).join(', ')}`);
+
+    // 20270328000000 intentionally retires the public five-argument RPC and
+    // creates a six-argument idempotent replacement. The old PUBLIC-only role
+    // snapshot cannot be queried against a signature that no longer exists;
+    // assert the migration's replacement contract directly instead.
+    const oldDispenseSig = 'public.dispense_prescription_item(uuid, uuid, uuid, numeric, text)';
+    const newDispenseSig = 'public.dispense_prescription_item(uuid, uuid, uuid, numeric, uuid, text)';
+    const oldDispenseExists = (await q(`select to_regprocedure($1) is not null x`, [oldDispenseSig])).rows[0].x;
+    const newDispense = (await q(`select to_regprocedure($1)::oid oid`, [newDispenseSig])).rows[0].oid;
+    check('pharmacy hardening removes the obsolete five-argument dispense RPC', oldDispenseExists === false);
+    check('pharmacy hardening installs the six-argument idempotent dispense RPC', newDispense !== null);
+    if (newDispense !== null) {
+      check('the replacement dispense RPC remains callable by authenticated and service_role',
+        (await fnPriv('authenticated', newDispense)) && (await fnPriv('service_role', newDispense)));
+      const replacementAnon = await fnPriv('anon', newDispense);
+      const replacementPlatformRoles = await q(
+        `select role_name, has_function_privilege(role_name, $1::oid, 'EXECUTE') can_execute
+           from unnest($2::text[]) as roles(role_name)`,
+        [newDispense, ['supabase_auth_admin', 'supabase_storage_admin', 'dashboard_user']]);
+      const unexpectedPlatformAccess = replacementPlatformRoles.rows
+        .filter((r) => r.can_execute).map((r) => r.role_name);
+      check('the replacement dispense RPC is closed to anon and non-client platform roles',
+        replacementAnon === false && unexpectedPlatformAccess.length === 0,
+        JSON.stringify({ anon: replacementAnon, unexpectedPlatformAccess }));
+
+      const replacementShape = (await q(
+        'select pronargs::int pronargs, pronargdefaults::int defaults from pg_proc where oid=$1::oid',
+        [newDispense])).rows[0];
+      check('the replacement has six identity arguments and one trailing default argument',
+        replacementShape.pronargs === 6 && replacementShape.defaults === 1,
+        JSON.stringify(replacementShape));
+
+      // This is deliberately a five-position invocation of the six-argument
+      // signature. With p_notes omitted, the default is applied and control
+      // reaches the function's own required-field guard (22023), not 42883.
+      await q("select set_config('request.jwt.claim.sub',$1,false)", [U.ownerA]);
+      await q("select set_config('request.jwt.claim.role','authenticated',false)");
+      await q('set role authenticated');
+      const defaultArgumentCall = await attempt(() => q(
+        'select public.dispense_prescription_item(NULL::uuid,NULL::uuid,NULL::uuid,NULL::numeric,NULL::uuid)',
+      ));
+      await q('reset role');
+      check('five-argument positional call resolves through p_notes DEFAULT NULL and reaches the body guard',
+        defaultArgumentCall.refused === true && defaultArgumentCall.code === '22023',
+        JSON.stringify(defaultArgumentCall));
+    }
     check('PUBLIC itself no longer holds EXECUTE on any non-extension ordinary function',
       (await q(`select count(*)::int n from pg_proc p
                  where p.pronamespace='public'::regnamespace and p.prokind='f'
@@ -429,9 +552,13 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
     // function anon could not execute has nothing to roll back.
     const allowHeld = [...allow].filter((sig) => PUBLIC_ONLY_ROLE.preAnonHeld.has(sig));
     const rollbackAnon = (await q(
-      `select count(*)::int n from ledgr_private.function_execute_rollback
-        where sweep='20270206000000' and role_name='anon'
-          and function_sig = any($1::text[])`, [allowHeld])).rows[0].n;
+      `select count(distinct r.function_oid)::int n
+         from ledgr_private.function_execute_rollback r
+         join pg_proc p on p.oid=r.function_oid
+         join pg_namespace n on n.oid=p.pronamespace
+        where r.sweep='20270206000000' and r.role_name='anon'
+          and format('%I.%s',n.nspname,p.oid::regprocedure::text) = any($1::text[])`,
+      [allowHeld])).rows[0].n;
     check('the rollback record contains every allowlisted function anon held', rollbackAnon === allowHeld.length,
       `${rollbackAnon} of ${allowHeld.length}`);
     const privOnRollback = (await q(

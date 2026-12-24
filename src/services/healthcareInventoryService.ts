@@ -93,6 +93,7 @@ export interface AdjustMedicationBatchInput {
   deltaQuantity: number;
   reason: string;
   movementDate?: string;
+  clientKey?: string;
 }
 
 function toNum(value: unknown, fallback = 0): number {
@@ -106,6 +107,13 @@ function roundQty(value: number): number {
 
 function todayKey(now = new Date()): string {
   return now.toISOString().slice(0, 10);
+}
+
+/** Drugs are lot-tracked and must move through medication-batch commands. */
+export function isHealthcareSupplyMovementItem(
+  item: Pick<HealthcareCatalogueItem, 'kind' | 'is_active' | 'track_inventory'>,
+): boolean {
+  return item.is_active && item.track_inventory && item.kind !== 'service' && item.kind !== 'drug';
 }
 
 /**
@@ -398,50 +406,22 @@ export async function adjustMedicationBatchStock(
 
   const delta = roundQty(input.deltaQuantity);
   if (delta === 0) throw new Error('Adjustment quantity cannot be zero.');
-
-  const { data: existing, error: readErr } = await db
-    .from('medication_batches')
-    .select('*')
-    .eq('business_id', input.businessId)
-    .eq('id', input.batchId)
-    .single();
-  if (readErr) throw readErr;
-
-  const batch = existing as unknown as MedicationBatch;
-  const currentQty = toNum(batch.quantity_on_hand);
-  const nextQty = roundQty(currentQty + delta);
-  if (nextQty < 0) {
-    throw new Error(`Cannot reduce batch below zero (${currentQty} currently on hand).`);
+  const { data, error } = await (db as unknown as {
+    rpc: (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc('adjust_medication_batch_stock', {
+    p_business_id: input.businessId,
+    p_batch_id: input.batchId,
+    p_delta_quantity: delta,
+    p_reason: input.reason.trim(),
+    p_movement_date: input.movementDate || todayKey(),
+    p_client_key: input.clientKey || newSaveClientKey(),
+  });
+  if (error) throw error;
+  const result = data as { batch?: MedicationBatch } | null;
+  if (!result?.batch || typeof result.batch !== 'object') {
+    throw new Error('Medication batch adjustment returned no batch.');
   }
-
-  const { data: updated, error: updateErr } = await db
-    .from('medication_batches')
-    .update({
-      quantity_on_hand: nextQty,
-      notes: batch.notes
-        ? `${batch.notes} | Adj (${delta > 0 ? `+${delta}` : delta}): ${input.reason.trim()}`
-        : `Adj (${delta > 0 ? `+${delta}` : delta}): ${input.reason.trim()}`,
-    })
-    .eq('business_id', input.businessId)
-    .eq('id', input.batchId)
-    .select('*')
-    .single();
-  if (updateErr) throw updateErr;
-
-  if (batch.product_id) {
-    await recordHealthcareSupplyMovement({
-      businessId: input.businessId,
-      productId: batch.product_id,
-      movementType: delta > 0 ? 'adjustment_in' : 'adjustment_out',
-      quantity: Math.abs(delta),
-      unitCost: toNum(batch.unit_cost),
-      movementDate: input.movementDate || todayKey(),
-      reference: `BATCH-${batch.batch_number}`,
-      notes: input.reason.trim(),
-    }).catch(() => undefined);
-  }
-
-  return updated as unknown as MedicationBatch;
+  return result.batch;
 }
 
 export const STOCK_STATUS_ORDER: Record<HealthcareStockStatus, number> = {

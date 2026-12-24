@@ -20,6 +20,7 @@ import { useHealthcareRealtime } from '@/hooks/useHealthcareRealtime';
 import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { useAppStore } from '@/store/useAppStore';
 import {
+  isOpenRadiologyOrderStatus,
   listRadiologyOrders,
   RADIOLOGY_MODALITIES,
   recordScanFindings,
@@ -104,7 +105,7 @@ export function RadiologyStation() {
     const urgencyRank: Record<string, number> = { stat: 0, urgent: 1, routine: 2 };
     return orders
       .filter((order) => {
-        if (statusFilter === 'open' && order.status === 'completed') return false;
+        if (statusFilter === 'open' && !isOpenRadiologyOrderStatus(order.status)) return false;
         if (statusFilter === 'completed' && order.status !== 'completed') return false;
         if (modality === 'all') return true;
         return (order.items ?? []).some((item) => item.modality === modality);
@@ -126,7 +127,7 @@ export function RadiologyStation() {
     (selectedOrder?.items ?? []).find(itemIsOpen) ??
     null;
 
-  const openCount = orders.filter((order) => order.status !== 'completed').length;
+  const openCount = orders.filter((order) => isOpenRadiologyOrderStatus(order.status)).length;
   const completedCount = orders.filter((order) => order.status === 'completed').length;
 
   const selectItem = (order: RadiologyOrder, item: RadiologyOrderItem) => {

@@ -51,7 +51,7 @@ function evidence(name, outcomes) {
 function run({ rc, findPath }) {
   const body = stepBody()
     .join('\n')
-    .replace('npm run test:release', 'true')
+    .replace('scripts/ci/run-r13-isolated.sh node tests/release/run.mjs', 'true')
     .replace(/^rc=\$\?$/m, `rc=${rc}`)
     // Point the evidence lookup at the probe directory instead of the newest
     // real run, so the test does not depend on a prior test:release.

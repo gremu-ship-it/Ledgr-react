@@ -55,6 +55,7 @@ export const suites = {
   'construction-provisioning.test.ts': 'construction-provisioning.json',
   'tax-configurations.test.ts': 'tax-configurations.json',
   'manufacturing-provisioning.test.ts': 'manufacturing-provisioning.json',
+  'manufacturing-expense-tenant-boundaries.test.ts': 'manufacturing-expense-tenant-boundaries.json',
   'manufacturing-work-orders.test.ts': 'manufacturing-work-orders.json',
   'manufacturing-dashboard.test.ts': 'manufacturing-dashboard.json',
   'payroll-employee-branch-attribution.test.ts': 'payroll-employee-branch-attribution.json',

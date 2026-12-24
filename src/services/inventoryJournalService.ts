@@ -932,7 +932,7 @@ export async function postStockMovementAdjustment(
  */
 async function findInventoryAccounts(businessId: string): Promise<Row<'accounts'>[]> {
   const all = await repos.account.findByBusiness(businessId);
-  const products = await repos.inventory.findAllProducts(businessId);
+  const products = await repos.inventory.findAllProducts(businessId, true);
 
   const linkedIds = new Set(
     products

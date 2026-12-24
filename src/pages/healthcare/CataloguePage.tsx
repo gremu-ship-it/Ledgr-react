@@ -19,7 +19,7 @@ import { ErrorNotice, Field, LoadingNotice } from '@/components/healthcare/healt
 import { HealthcareModal } from '@/components/healthcare/HealthcareModal';
 import { ReceiveMedicationBatchModal } from '@/components/healthcare/ReceiveMedicationBatchModal';
 import { SupplyStockMovementModal } from '@/components/healthcare/HealthcareStockModals';
-import { usePermissions } from '@/hooks/usePermissions';
+import { useHealthcareStationPermission, usePermissions } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
 import { repos } from '@/lib/repositories';
 import { formatCurrency } from '@/lib/formatters';
@@ -68,7 +68,10 @@ export function CataloguePage() {
   const business = useAppStore((state) => state.currentBusiness?.business ?? null);
   const businessId = business?.id ?? null;
   const currency = business?.base_currency ?? 'MWK';
-  const { canWrite } = usePermissions();
+  const { canDelete } = usePermissions();
+  const canWriteCatalogue = useHealthcareStationPermission('pharmacy_write');
+  const isPlatformAdmin = useAppStore((state) => state.currentUser?.profile?.is_platform_admin === true);
+  const canDeleteCatalogue = canDelete || isPlatformAdmin;
 
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [search, setSearch] = useState('');
@@ -239,7 +242,7 @@ export function CataloguePage() {
               setEditTarget(null);
               setFormOpen(true);
             }}
-            disabled={!canWrite}
+            disabled={!canWriteCatalogue}
           >
             <Plus className="h-4 w-4" aria-hidden />
             {t('healthcare.catalogue.addItem')}
@@ -343,7 +346,7 @@ export function CataloguePage() {
           <p className="mx-auto mt-1 max-w-md text-xs text-gray-500">
             {t('healthcare.catalogue.emptyHint')}
           </p>
-          {canWrite ? (
+          {canWriteCatalogue ? (
             <Button
               className="mt-4"
               onClick={() => {
@@ -471,7 +474,7 @@ export function CataloguePage() {
                                 ? setReceiveTarget({ name: item.name, productId: item.id })
                                 : setSupplyReceiveProductId(item.id)
                             }
-                            disabled={!canWrite}
+                            disabled={!canWriteCatalogue}
                             className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
                           >
                             <PackagePlus className="h-3 w-3" aria-hidden />
@@ -484,17 +487,17 @@ export function CataloguePage() {
                             setEditTarget(item);
                             setFormOpen(true);
                           }}
-                          disabled={!canWrite}
+                          disabled={!canWriteCatalogue}
                           className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50"
                         >
                           <Pencil className="h-3 w-3" aria-hidden />
                           {t('healthcare.catalogue.edit')}
                         </button>
-                        {item.is_active ? (
+                        {item.is_active && canDeleteCatalogue ? (
                           <button
                             type="button"
                             onClick={() => void deactivate(item)}
-                            disabled={!canWrite}
+                            disabled={!canDeleteCatalogue}
                             className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
                           >
                             <Power className="h-3 w-3" aria-hidden />
@@ -516,7 +519,8 @@ export function CataloguePage() {
         item={editTarget}
         businessId={businessId}
         currency={currency}
-        canWrite={canWrite}
+        canWrite={canWriteCatalogue}
+        canDelete={canDeleteCatalogue}
         onClose={() => {
           setFormOpen(false);
           setEditTarget(null);
@@ -531,7 +535,7 @@ export function CataloguePage() {
       <ReceiveMedicationBatchModal
         open={Boolean(receiveTarget)}
         businessId={businessId}
-        canWrite={canWrite}
+        canWrite={canWriteCatalogue}
         defaultMedicationName={receiveTarget?.name ?? ''}
         defaultProductId={receiveTarget?.productId ?? null}
         onClose={() => setReceiveTarget(null)}
@@ -545,7 +549,7 @@ export function CataloguePage() {
         open={Boolean(supplyReceiveProductId)}
         onClose={() => setSupplyReceiveProductId(null)}
         businessId={businessId}
-        canWrite={canWrite}
+        canWrite={canWriteCatalogue}
         items={items}
         locations={locations}
         defaultProductId={supplyReceiveProductId}
@@ -565,6 +569,7 @@ export function CatalogueItemModal({
   businessId,
   currency,
   canWrite,
+  canDelete,
   onClose,
   onSaved,
 }: {
@@ -573,6 +578,7 @@ export function CatalogueItemModal({
   businessId: string;
   currency: string;
   canWrite: boolean;
+  canDelete: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -584,6 +590,7 @@ export function CatalogueItemModal({
       businessId={businessId}
       currency={currency}
       canWrite={canWrite}
+      canDelete={canDelete}
       onClose={onClose}
       onSaved={onSaved}
     />
@@ -595,6 +602,7 @@ function CatalogueItemForm({
   businessId,
   currency,
   canWrite,
+  canDelete,
   onClose,
   onSaved,
 }: {
@@ -602,6 +610,7 @@ function CatalogueItemForm({
   businessId: string;
   currency: string;
   canWrite: boolean;
+  canDelete: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -859,7 +868,8 @@ function CatalogueItemForm({
               type="checkbox"
               checked={isActive}
               onChange={(event) => setIsActive(event.target.checked)}
-              className="h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500"
+              disabled={!canDelete && isActive}
+              className="h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500 disabled:opacity-50"
             />
             {t('healthcare.catalogue.form.active')}
           </label>
