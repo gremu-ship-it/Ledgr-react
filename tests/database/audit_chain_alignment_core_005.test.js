@@ -17,11 +17,22 @@
 //      counts (canonical_verified, legacy_verified, invalid, unclassifiable)
 //      without rewriting or suppressing historical rows, plus strict
 //      post-cutover rejection of Scheme 2 and payload tampering.
-const EP = require('embedded-postgres').default;
-const { Client } = require('pg');
-const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
+import EPkg from 'embedded-postgres';
+import { Client } from 'pg';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const EP = EPkg.default ?? EPkg;
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const getEmbeddedPostgresPaths = require(
+  process.env.LEDGR_EMBEDDED_POSTGRES_PATHS ||
+  path.resolve(process.cwd(), 'tests/release/embedded-postgres-paths.cjs'),
+);
+
 
 const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54391);
 const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.resolve(process.cwd(), 'supabase/migrations');
@@ -105,7 +116,7 @@ async function main() {
     GRANT ALL ON storage.objects TO anon, authenticated, service_role;
     GRANT ALL ON storage.buckets TO anon, authenticated, service_role;`);
 
-  const EXT = path.resolve(process.cwd(), 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension');
+  const EXT = getEmbeddedPostgresPaths().extensionDirectory;
   fs.writeFileSync(path.join(EXT, 'pg_cron.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
   fs.writeFileSync(path.join(EXT, 'pg_cron--1.0.sql'), `create schema if not exists cron;
 create sequence if not exists cron.jobid_seq;
@@ -228,6 +239,7 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
 
   // Check cutover concurrency assertions after verify_audit_chain is installed
   const cutoverVerified = (await owner(`select * from public.verify_audit_chain($1)`, [cutoverBiz])).rows;
+
   const c1Verified = cutoverVerified.find((r) => Number(r.id) === cutoverWatermarkEvidence.conn1AuditId);
   const c3Verified = cutoverVerified.find((r) => Number(r.id) === cutoverWatermarkEvidence.conn3AuditId);
   check('cutover lock wait order: migration (Conn 2) blocked behind in-flight legacy write (Conn 1) and new write (Conn 3) queued behind Conn 2',

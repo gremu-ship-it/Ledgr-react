@@ -1,3 +1,4 @@
+import getEmbeddedPostgresPaths from '../release/embedded-postgres-paths.cjs';
 // R13 legacy-port: configurable local fixture settings are supplied by tests/release/legacy-database-runner.mjs.
 // Pre-deploy verification for the pg_cron privilege contract.
 //
@@ -43,26 +44,7 @@ const EP = EPkg.default ?? EPkg;
 const requireFromHere = createRequire(import.meta.url);
 
 function extensionDir() {
-  const roots = [];
-  try {
-    const entry = requireFromHere.resolve('embedded-postgres');
-    const marker = `${path.sep}embedded-postgres${path.sep}`;
-    const at = entry.lastIndexOf(marker);
-    const pkgRoot = at === -1 ? path.dirname(entry) : entry.slice(0, at + marker.length - 1);
-    roots.push(
-      path.join(pkgRoot, 'node_modules/@embedded-postgres/linux-x64/native'),
-      path.join(pkgRoot, '../@embedded-postgres/linux-x64/native'),
-    );
-  } catch {
-    /* fall through to the well-known locations */
-  }
-  roots.push(
-    '/home/user/Ledgr-react/node_modules/@embedded-postgres/linux-x64/native',
-    '/tmp/node_modules/@embedded-postgres/linux-x64/native',
-  );
-  const native = roots.find((dir) => fs.existsSync(path.join(dir, 'bin/postgres')));
-  assert(native, `could not find the bundled Postgres (looked in ${roots.join(', ')})`);
-  return path.join(native, 'share/postgresql/extension');
+  return getEmbeddedPostgresPaths().extensionDirectory;
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

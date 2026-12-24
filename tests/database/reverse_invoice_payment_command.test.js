@@ -1,7 +1,17 @@
-const EP = require('embedded-postgres').default;
-const { Client } = require('pg');
-const fs = require('fs');
-const path = require('path');
+import EPkg from 'embedded-postgres';
+import { Client } from 'pg';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+const EP = EPkg.default ?? EPkg;
+const requireFromHere = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const getEmbeddedPostgresPaths = requireFromHere(
+  process.env.LEDGR_EMBEDDED_POSTGRES_PATHS ||
+  path.resolve(process.cwd(), 'tests/release/embedded-postgres-paths.cjs'),
+);
 
 const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54329);
 
@@ -49,7 +59,7 @@ async function main() {
     GRANT ALL ON storage.objects TO anon, authenticated, service_role;
     GRANT ALL ON storage.buckets TO anon, authenticated, service_role;`);
 
-  const EXT = path.resolve(process.cwd(), 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension');
+  const EXT = getEmbeddedPostgresPaths().extensionDirectory;
   fs.writeFileSync(path.join(EXT, 'pg_cron.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
   fs.writeFileSync(path.join(EXT, 'pg_cron--1.0.sql'), `create schema if not exists cron;
 create sequence if not exists cron.jobid_seq;
@@ -96,7 +106,7 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
   // tests/support/production-shape.cjs, shared with the release profile: a
   // per-suite copy drifts, and a suite that drifts is testing a shape
   // production does not have.
-  const shape = require(LIVE_SHAPE_MODULE);
+  const shape = requireFromHere(LIVE_SHAPE_MODULE);
   // Production shape BY DEFAULT, from the one shared definition; the
   // exception is LEDGR_R13_REPO_SHAPE=1. See tests/support/production-shape.cjs.
   const liveShape = shape.useProductionShape();

@@ -1,3 +1,4 @@
+import getEmbeddedPostgresPaths from '../release/embedded-postgres-paths.cjs';
 // R13 legacy-port: configurable local data directory, extension root, and port for tests/release/legacy-database-runner.mjs.
 // Current-contract regression: quick-save RPCs across TEXT and UUID source_id
 // shapes. A historical reproduction held back
@@ -74,7 +75,7 @@ async function main() {
     GRANT ALL ON storage.objects TO anon, authenticated, service_role;
     GRANT ALL ON storage.buckets TO anon, authenticated, service_role;`);
   // pg_cron / pg_net stubs (platform extensions unavailable under embedded PG)
-  const EXT = path.resolve(process.cwd(), 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension');
+  const EXT = getEmbeddedPostgresPaths().extensionDirectory;
   fs.writeFileSync(path.join(EXT, 'pg_cron.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
   fs.writeFileSync(path.join(EXT, 'pg_cron--1.0.sql'), "create schema if not exists cron;\ncreate sequence if not exists cron.jobid_seq;\ncreate table if not exists cron.job (\n  jobid bigint primary key default nextval('cron.jobid_seq'),\n  schedule text not null,\n  command text not null,\n  nodename text default 'localhost',\n  nodeport integer default 5432,\n  database text default current_database(),\n  username text default current_user,\n  active boolean default true,\n  jobname text\n);\ncreate unique index if not exists cron_job_name_user_uniq on cron.job (jobname, username) where jobname is not null;\ncreate or replace function cron.schedule(name text, schedule text, command text) returns bigint language plpgsql as $$\ndeclare v bigint;\nbegin\n  select jobid into v from cron.job where jobname=$1 and username=current_user;\n  if v is null then\n    insert into cron.job (jobname,schedule,command,username,active) values ($1,$2,$3,current_user,true) returning jobid into v;\n  else\n    update cron.job set schedule=$2, command=$3 where jobid=v;\n  end if;\n  return v;\nend $$;\ncreate or replace function cron.alter_job(job_id bigint, schedule text default null, command text default null, database text default null, username text default null, active boolean default null) returns void language sql as $$\n  update cron.job set schedule=coalesce($2,schedule), command=coalesce($3,command), database=coalesce($4,database), username=coalesce($5,username), active=coalesce($6,active) where jobid=$1\n$$;\ncreate or replace function cron.unschedule(job_name text) returns boolean language plpgsql as $$ begin delete from cron.job where jobname=$1 and username=current_user; return found; end $$;\ncreate or replace function cron.unschedule(job_id bigint) returns boolean language plpgsql as $$ begin delete from cron.job where jobid=$1; return found; end $$;\n");
   fs.writeFileSync(path.join(EXT, 'pg_net.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
@@ -190,6 +191,38 @@ async function main() {
     catch (e) { fail('A (text columns): current save_quick_sale succeeds', e); }
 
     // ── Phase B: UUID shape after a fresh backend replan ────────────────────
+    // The reconciliation view depends on stock_movements.source_id. Temporarily
+    // remove it for the legacy type round-trip, then restore its exact current
+    // definition, grants, and comment from the migration.
+    const reconciliationMigrationPath = path.join(
+      MIG_DIR,
+      '20270322000000_correct_inventory_backfill_reconciliation.sql',
+    );
+    const reconciliationMigration = fs.readFileSync(
+      reconciliationMigrationPath,
+      'utf8',
+    );
+    const viewStart = reconciliationMigration.indexOf(
+      'create or replace view public.v_inventory_backfill_reconciliation',
+    );
+    const viewComment = reconciliationMigration.indexOf(
+      'comment on view public.v_inventory_backfill_reconciliation',
+      viewStart,
+    );
+    const viewEnd = viewComment < 0
+      ? -1
+      : reconciliationMigration.indexOf(';', viewComment);
+
+    if (viewStart < 0 || viewComment < 0 || viewEnd < 0) {
+      throw new Error('Could not extract the reconciliation view definition from its migration');
+    }
+
+    const reconciliationViewSql = reconciliationMigration.slice(
+      viewStart,
+      viewEnd + 1,
+    );
+
+    await q('drop view public.v_inventory_backfill_reconciliation');
     await q(`alter table public.journal_entries alter column source_id type uuid using nullif(source_id, '')::uuid`);
     await q(`alter table public.stock_movements alter column source_id type uuid using nullif(source_id, '')::uuid`);
     await reconnectForCurrentShape();
@@ -207,6 +240,10 @@ async function main() {
     await q(`alter table public.stock_movements alter column source_id type text using source_id::text`);
     await q(`alter table public.journal_entries alter column source_id type text using source_id::text`);
     await reconnectForCurrentShape();
+
+    // Restore the current view definition and its migration-managed privileges.
+    await q(reconciliationViewSql);
+
     try { r = (await callExpense()).rows[0].r; await verifySaved('C quick expense', r, 'expense'); ok('C (text columns): current save_quick_expense remains correct after round trip'); }
     catch (e) { fail('C (text columns): current save_quick_expense remains correct after round trip', e); }
     try { r = (await callSale()).rows[0].r; await verifySaved('C quick sale', r, 'sale'); ok('C (text columns): current save_quick_sale remains correct after round trip'); }
