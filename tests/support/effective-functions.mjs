@@ -253,6 +253,11 @@ export function producesText(expression, onProduction = 'uuid') {
  * would need its own reasoning, and reporting is better than guessing.
  */
 export function shapeBranchAt(body, offset) {
+  // writeSites() reports offsets after stripping line comments. Use the same
+  // source representation here or a comment before a shape branch shifts the
+  // offset and makes a valid UUID/TEXT split look unguarded.
+  body = stripLineComments(body);
+
   // The idiom itself: `coalesce(<any shape variable>, 'text') = 'uuid'`.
   const IDIOM = /coalesce\(\s*[\w.]+\s*,\s*'text'\s*\)\s*=\s*'uuid'/gi;
   let idiom;
