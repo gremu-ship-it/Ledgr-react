@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 
 const EP = EPkg.default ?? EPkg;
 const requireFromHere = createRequire(import.meta.url);
+const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const getEmbeddedPostgresPaths = requireFromHere(
   process.env.LEDGR_EMBEDDED_POSTGRES_PATHS ||
@@ -106,7 +107,7 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
   // tests/support/production-shape.cjs, shared with the release profile: a
   // per-suite copy drifts, and a suite that drifts is testing a shape
   // production does not have.
-  const shape = requireFromHere(LIVE_SHAPE_MODULE);
+  const shape = require(LIVE_SHAPE_MODULE);
   // Production shape BY DEFAULT, from the one shared definition; the
   // exception is LEDGR_R13_REPO_SHAPE=1. See tests/support/production-shape.cjs.
   const liveShape = shape.useProductionShape();
