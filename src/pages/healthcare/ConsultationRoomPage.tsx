@@ -272,7 +272,7 @@ export function ConsultationRoomPage() {
 
   if (!businessId) {
     return (
-      <div className="mx-auto max-w-[1200px] px-4 py-6">
+      <div className="ledgr-specialised-workspace healthcare-workspace mx-auto max-w-[1200px] px-4 py-6">
         <ErrorNotice message={t('healthcare.workspace.noBusiness')} />
       </div>
     );
@@ -282,7 +282,7 @@ export function ConsultationRoomPage() {
   if (!visitId && patientId) {
     const patient = patientQuery.data ?? null;
     return (
-      <div className="mx-auto max-w-[720px] px-4 py-10">
+      <div className="ledgr-specialised-workspace healthcare-workspace mx-auto max-w-[720px] px-4 py-10">
         <Link to="/healthcare/patients" className="mb-4 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800">
           <ArrowLeft className="h-4 w-4" aria-hidden />
           {t('healthcare.consultation.backToPatients')}
@@ -314,7 +314,7 @@ export function ConsultationRoomPage() {
 
   if (!visitId) {
     return (
-      <div className="mx-auto max-w-[900px] px-4 py-6">
+      <div className="ledgr-specialised-workspace healthcare-workspace mx-auto max-w-[900px] px-4 py-6">
         <header className="mb-4 flex items-start gap-3">
           <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
             <Stethoscope className="h-5 w-5" aria-hidden />
@@ -437,11 +437,11 @@ export function ConsultationRoomPage() {
   }
 
   if (visitQuery.isLoading) {
-    return <div className="mx-auto max-w-[1200px] px-4 py-6"><LoadingNotice label={t('healthcare.consultation.loading')} /></div>;
+    return <div className="ledgr-specialised-workspace healthcare-workspace mx-auto max-w-[1200px] px-4 py-6"><LoadingNotice label={t('healthcare.consultation.loading')} /></div>;
   }
   if (visitQuery.isError || !visit) {
     return (
-      <div className="mx-auto max-w-[1200px] px-4 py-6">
+      <div className="ledgr-specialised-workspace healthcare-workspace mx-auto max-w-[1200px] px-4 py-6">
         <ErrorNotice
           message={
             visitQuery.error instanceof Error
@@ -457,7 +457,7 @@ export function ConsultationRoomPage() {
     consultationQuery.isSuccess && prescriptionsQuery.isSuccess && labOrdersQuery.isSuccess;
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-6">
+    <div className="ledgr-specialised-workspace healthcare-workspace mx-auto max-w-[1200px] px-4 py-6">
       <Link to="/healthcare" className="mb-3 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800">
         <ArrowLeft className="h-4 w-4" aria-hidden />
         {t('healthcare.consultation.backToHub')}

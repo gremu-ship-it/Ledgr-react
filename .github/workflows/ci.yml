@@ -396,7 +396,8 @@ jobs:
         # The wrapper proves a loopback-only netns, runs the full subprocess tree
         # as a non-root identity, and fails closed if loopback, IPv4/IPv6
         # egress, or configured-DNS denial controls do not behave as expected.
-        # Gate: FAIL (1) → CI fail; BLOCKED (2) → retain evidence and consult the reviewed allowlist.
+        # Gate: FAIL (1) and BLOCKED (2) both fail CI. The allowlist validates
+        # known blocker inventory; it is not an exception or a passing signal.
         run: |
           set +e
           scripts/ci/run-r13-isolated.sh node tests/release/run.mjs
@@ -408,8 +409,9 @@ jobs:
           # `elif` below exited 0 -- green CI, zero ports executed. That is how
           # #410's manifest conflict hid nine broken ports for a day.
           #
-          # So: any BLOCKED outcome that is NOT on the reviewed allowlist fails,
-          # and an exit-2 run with no evidence file fails, on every trigger.
+          # The allowlist is inventory/drift validation only, not permission to
+          # pass unresolved BLOCKED outcomes. Any exit-2 run stays failed after
+          # validating its evidence, on every trigger.
           if [ $rc -eq 1 ]; then
             evidence="$(find .cache/r13 -path '*/evidence.json' -type f -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
             if [ -n "$evidence" ]; then
@@ -450,8 +452,8 @@ jobs:
             if (harness.length) process.exit(1);
           NODE
             node scripts/ci/verify-release-blocked-allowlist.mjs "$evidence"
-            echo "BLOCKED remaining (exit 2) — every BLOCKED id is on the reviewed allowlist; evidence retained"
-            exit 0
+            echo "::error::BLOCKED outcomes remain (exit 2). The allowlist is not a release exception; evidence retained and CI remains failed."
+            exit 1
           else
             exit $rc
           fi
@@ -716,10 +718,9 @@ jobs:
               tests/release/healthcare-races-appointments-invoices.test.ts \
               tests/release/healthcare-inpatient-adt.test.ts \
               tests/release/healthcare-insurance-claims.test.ts
-      # The scheduled run accepts only the reviewed committed exception list.
-      # It fails if evidence gains a BLOCKED row, or if a listed row resolves
-      # but has not been removed from the allowlist. Manual dispatch remains
-      # diagnostic-only and does not enforce this recurring-drift contract.
+      # This allowlist check detects evidence drift but does not waive a blocker.
+      # Any exit-2 result remains a failed job after validation, on both schedule
+      # and manual dispatch; only a clean exit-0 run can pass this release gate.
       - name: Verify scheduled release-evidence blocked allowlist
         if: github.event_name == 'schedule'
         run: |
@@ -741,6 +742,10 @@ jobs:
             exit 1
           fi
           node scripts/ci/verify-release-blocked-allowlist.mjs "$evidence"
+          if [ "$rc" -eq 2 ]; then
+            echo "::error::BLOCKED outcomes remain (exit 2). The allowlist is not a release exception; CI remains failed."
+            exit 1
+          fi
       - name: Publish release counts to the job summary
         if: always()
         run: |

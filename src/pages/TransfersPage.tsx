@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -16,6 +17,7 @@ import { generateDeliveryNoteDocument } from '@/lib/documents/documentGenerator'
 import { businessRowToBranding, type BusinessBranding } from '@/lib/documents/types';
 import { DocumentDownloadButton } from '@/components/documents/DocumentDownloadButton';
 import { getErrorMessage } from '@/lib/errorHandler';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 // ── Status config ─────────────────────────────────────────────────────────────
 
@@ -107,6 +109,7 @@ function CreateTransferModal({
 }) {
   const currentBusiness = useAppStore((s) => s.currentBusiness);
   const businessId = currentBusiness?.business?.id;
+  const dialogRef = useDialogFocus<HTMLDivElement>(open, onClose);
 
   const [fromId, setFromId] = useState('');
   const [toId, setToId]     = useState('');
@@ -157,8 +160,8 @@ function CreateTransferModal({
   const valid = fromId && toId && fromId !== toId && lines.every((l) => l.productId && l.quantityRequested > 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
-      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-5 sm:p-6 shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="New stock transfer" tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-2xl overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold text-gray-900">New Stock Transfer</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
@@ -269,6 +272,7 @@ function TransferDrawer({
   errorMessage?: string | null;
 }) {
   const { transfer, lines } = data;
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const { t } = useTranslation();
   const [dispatchQtys, setDispatchQtys] = useState<Record<string, number>>(
     Object.fromEntries(lines.map((l: Row<'stock_transfer_lines'>) => [l.id, Number(l.quantity_requested)])),
@@ -286,8 +290,8 @@ function TransferDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div className="absolute inset-0 bg-black/20" onClick={onClose} />
-      <div className="relative w-full max-w-lg overflow-y-auto bg-white shadow-2xl">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-white px-6 py-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={"Transfer " + transfer.transfer_number} tabIndex={-1} className="relative max-h-dvh w-full max-w-lg overflow-y-auto bg-white shadow-2xl dark:bg-slate-900 sm:max-h-[calc(100dvh-2rem)] sm:rounded-l-xl">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-gray-100 bg-white px-4 py-4 dark:border-slate-700 dark:bg-slate-900 sm:px-6">
           <div>
             <p className="text-xs text-gray-600">Transfer</p>
             <p className="font-semibold text-gray-900">{transfer.transfer_number}</p>
@@ -318,7 +322,7 @@ function TransferDrawer({
           </div>
         </div>
 
-        <div className="space-y-5 p-6">
+        <div className="space-y-5 p-4 sm:p-6">
           {errorMessage && (
             <div className="flex items-center gap-2 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -606,16 +610,17 @@ export function TransfersPage() {
 
   return (
     <div className={isMobile ? 'pb-4' : undefined}>
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className={isMobile ? 'text-lg font-semibold text-gray-900' : 'text-2xl font-semibold text-gray-900'}>{pageLabels.title}</h1>
-          {!isMobile && <p className="mt-1 text-sm text-gray-500">{pageLabels.subtitle}</p>}
-        </div>
-        <button onClick={() => setCreateOpen(true)}
-          className="flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600">
-          <Plus size={16} /> {isMobile ? 'New' : 'New Transfer'}
-        </button>
-      </div>
+      <PageHeader
+        className="mb-6"
+        title={pageLabels.title}
+        description={pageLabels.subtitle}
+        actions={
+          <button onClick={() => setCreateOpen(true)}
+            className="flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600">
+            <Plus size={16} /> {isMobile ? 'New' : 'New Transfer'}
+          </button>
+        }
+      />
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="relative min-w-48 flex-1">
@@ -663,8 +668,8 @@ export function TransfersPage() {
         )
       ) : (
         // ── Desktop: table ─────────────────────────────────────────────────
-        <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-soft">
-          <table className="w-full text-sm">
+        <div className="max-w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-soft">
+          <table className="min-w-[760px] w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">
                 {['Transfer #', 'From', 'To', 'Date', 'Status', ''].map((h) => (
@@ -697,7 +702,13 @@ export function TransfersPage() {
                   return (
                     <tr key={t.id} onClick={() => setSelectedTransferId(t.id)}
                       className="cursor-pointer transition-colors hover:bg-gray-50/50">
-                      <td className="px-5 py-3.5 font-semibold text-gray-800">{t.transfer_number}</td>
+                      <td className="px-5 py-3.5 font-semibold text-gray-800">
+                        <button type="button" onClick={(event) => { event.stopPropagation(); setSelectedTransferId(t.id); }}
+                          aria-label={"Open transfer " + t.transfer_number}
+                          className="rounded-sm text-left underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                          {t.transfer_number}
+                        </button>
+                      </td>
                       <td className="px-5 py-3.5 text-gray-600">{locMap.get(t.from_location_id) ?? '—'}</td>
                       <td className="px-5 py-3.5 text-gray-600">{locMap.get(t.to_location_id) ?? '—'}</td>
                       <td className="px-5 py-3.5 text-gray-500">{new Date(t.created_at).toLocaleDateString('en-GB')}</td>

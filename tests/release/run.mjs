@@ -97,7 +97,8 @@ if (timedOut) outcomes.push({
   executionStatus: 'timed_out', environment: 'local', source: 'tests/release/run.mjs', remediation: 'R13',
   customerDataTouched: false, productionVerificationRequired: false,
 });
-else if (child.status !== 0 && !outcomes.some(r => r.status === 'FAIL')) outcomes.push({
+else if ((child.error || child.signal || (child.status !== 0 && child.status !== 2))
+    && !outcomes.some(r => r.status === 'FAIL')) outcomes.push({
   id: 'HARNESS.EXECUTION', status: 'BLOCKED', expected: 'All release suites execute',
   actual: 'Vitest did not complete successfully; no raw output retained. Check local tooling/configuration.',
   executionStatus: 'incomplete', environment: 'local', source: 'tests/release/vitest.config.ts', remediation: 'R13',

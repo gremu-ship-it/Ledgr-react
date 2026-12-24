@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, CalendarDays, Check, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { PayRunJournalEntryModal } from './PayRunJournalEntryModal';
 import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
@@ -42,6 +44,7 @@ export function PayRunNewPage() {
   const [run, setRun] = useState<Row | null>(null);
   const [formError, setFormError] = useState('');
   const [confirmRecalculate, setConfirmRecalculate] = useState<Row | null>(null);
+  const dialogRef = useDialogFocus<HTMLDivElement>(Boolean(confirmRecalculate), () => setConfirmRecalculate(null));
   const [checkingPeriod, setCheckingPeriod] = useState(false);
   const [journalEntryId, setJournalEntryId] = useState<string | null>(null);
   const [selectedJournalEntryId, setSelectedJournalEntryId] = useState<string | null>(null);
@@ -170,18 +173,17 @@ export function PayRunNewPage() {
   const runPeriod = `${formatDate(run?.period_start, i18n.language)} – ${formatDate(run?.period_end, i18n.language)}`;
 
   return (
-    <main className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <Button variant="secondary" size="icon" aria-label={t('payroll.backToPayRuns')} onClick={() => navigate('/payroll/pay-runs')}>
+    <main className="ledgr-specialised-workspace payroll-workspace mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+      <PageHeader
+        title={t('payroll.newPayRun')}
+        description={t('payroll.newPayRunDescription')}
+        actions={
+          <Button variant="secondary" onClick={() => navigate('/payroll/pay-runs')}>
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            {t('payroll.backToPayRuns')}
           </Button>
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">{t('payroll.newPayRun')}</h1>
-            <p className="mt-1 text-sm text-gray-600">{t('payroll.newPayRunDescription')}</p>
-          </div>
-        </div>
-      </header>
+        }
+      />
 
       <nav aria-label={t('payroll.payRunSteps')}>
         <ol className="grid gap-2 sm:grid-cols-3">
@@ -190,11 +192,11 @@ export function PayRunNewPage() {
             const active = step === number;
             const complete = step > number;
             return (
-              <li key={label} className={`flex items-center gap-3 rounded-xl border p-3 ${active ? 'border-brand-300 bg-brand-50' : complete ? 'border-emerald-200 bg-emerald-50' : 'border-gray-200 bg-white'}`}>
-                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${active ? 'bg-brand-600 text-white' : complete ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-500'}`}>
+              <li key={label} className={`flex items-center gap-3 rounded-lg border p-3 ${active ? 'border-brand-300 bg-brand-50' : complete ? 'border-emerald-200 bg-emerald-50' : 'border-[#E1E8ED] bg-white dark:border-slate-700 dark:bg-slate-900'}`}>
+                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${active ? 'bg-brand-600 text-white' : complete ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-[#778795] dark:text-slate-400'}`}>
                   {complete ? <Check className="h-4 w-4" aria-hidden="true" /> : number}
                 </span>
-                <span className={`text-sm font-medium ${active ? 'text-brand-800' : complete ? 'text-emerald-800' : 'text-gray-500'}`}>{label}</span>
+                <span className={`text-sm font-medium ${active ? 'text-brand-800' : complete ? 'text-emerald-800' : 'text-[#778795] dark:text-slate-400'}`}>{label}</span>
               </li>
             );
           })}
@@ -217,26 +219,26 @@ export function PayRunNewPage() {
       )}
 
       {step === 1 && (
-        <section className="max-w-3xl rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7">
+        <section className="max-w-3xl rounded-lg border border-[#E1E8ED] bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm sm:p-7">
           <div className="mb-5 flex items-center gap-3">
             <span className="rounded-lg bg-brand-50 p-2 text-brand-700"><CalendarDays className="h-5 w-5" aria-hidden="true" /></span>
             <div>
-              <h2 className="text-lg font-semibold text-gray-900">{t('payroll.selectPayPeriod')}</h2>
-              <p className="text-sm text-gray-500">{t('payroll.selectPayPeriodDescription')}</p>
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-slate-100">{t('payroll.selectPayPeriod')}</h2>
+              <p className="text-sm text-[#778795] dark:text-slate-400">{t('payroll.selectPayPeriodDescription')}</p>
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
-            <label className="space-y-1.5 text-sm font-medium text-gray-700">
+            <label className="space-y-1.5 text-sm font-medium text-gray-700 dark:text-slate-200">
               <span>{t('payroll.periodStart')}</span>
-              <input type="date" required value={periodStart} onChange={(event) => setPeriodStart(event.target.value)} className="h-10 w-full rounded-lg border border-gray-300 px-3 text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
+              <input type="date" required value={periodStart} onChange={(event) => setPeriodStart(event.target.value)} className="h-10 w-full rounded-lg border border-gray-300 px-3 text-gray-900 dark:text-slate-100 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
             </label>
-            <label className="space-y-1.5 text-sm font-medium text-gray-700">
+            <label className="space-y-1.5 text-sm font-medium text-gray-700 dark:text-slate-200">
               <span>{t('payroll.periodEnd')}</span>
-              <input type="date" required min={periodStart} value={periodEnd} onChange={(event) => setPeriodEnd(event.target.value)} className="h-10 w-full rounded-lg border border-gray-300 px-3 text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
+              <input type="date" required min={periodStart} value={periodEnd} onChange={(event) => setPeriodEnd(event.target.value)} className="h-10 w-full rounded-lg border border-gray-300 px-3 text-gray-900 dark:text-slate-100 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
             </label>
-            <label className="space-y-1.5 text-sm font-medium text-gray-700">
+            <label className="space-y-1.5 text-sm font-medium text-gray-700 dark:text-slate-200">
               <span>{t('payroll.payDate')}</span>
-              <input type="date" required min={periodStart} value={payDate} onChange={(event) => setPayDate(event.target.value)} className="h-10 w-full rounded-lg border border-gray-300 px-3 text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
+              <input type="date" required min={periodStart} value={payDate} onChange={(event) => setPayDate(event.target.value)} className="h-10 w-full rounded-lg border border-gray-300 px-3 text-gray-900 dark:text-slate-100 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
             </label>
           </div>
           <p className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{t('payroll.functionalCurrencyOnly')}</p>
@@ -253,8 +255,8 @@ export function PayRunNewPage() {
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-gray-900">{t('payroll.reviewPayRun')}</h2>
-              <p className="mt-1 text-sm text-gray-500">{runPeriod} · {t('payroll.payDate')}: {formatDate(run.pay_date, i18n.language)}</p>
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-slate-100">{t('payroll.reviewPayRun')}</h2>
+              <p className="mt-1 text-sm text-[#778795] dark:text-slate-400">{runPeriod} · {t('payroll.payDate')}: {formatDate(run.pay_date, i18n.language)}</p>
             </div>
             <Button variant="secondary" onClick={() => setStep(1)}>{t('payroll.changePeriod')}</Button>
           </div>
@@ -273,16 +275,16 @@ export function PayRunNewPage() {
 
       {step === 3 && run && (
         <div className="space-y-5">
-          <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7">
-            <h2 className="text-lg font-semibold text-gray-900">{t('payroll.confirmPosting')}</h2>
-            <p className="mt-1 text-sm text-gray-600">{t('payroll.confirmPostingDescription')}</p>
+          <section className="rounded-lg border border-[#E1E8ED] bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm sm:p-7">
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-slate-100">{t('payroll.confirmPosting')}</h2>
+            <p className="mt-1 text-sm text-gray-600 dark:text-slate-300">{t('payroll.confirmPostingDescription')}</p>
             <div className="mt-5 rounded-xl bg-gray-50 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="text-sm font-medium text-gray-900">{runPeriod}</p>
-                  <p className="mt-1 text-xs text-gray-500">{t('payroll.employeeCount', { count: lines.length })}</p>
+                  <p className="text-sm font-medium text-gray-900 dark:text-slate-100">{runPeriod}</p>
+                  <p className="mt-1 text-xs text-[#778795] dark:text-slate-400">{t('payroll.employeeCount', { count: lines.length })}</p>
                 </div>
-                <p className="text-xl font-semibold tabular-nums text-gray-900">{formatPayRunMoney(run.total_net, currency, i18n.language)}</p>
+                <p className="text-xl font-semibold tabular-nums text-gray-900 dark:text-slate-100">{formatPayRunMoney(run.total_net, currency, i18n.language)}</p>
               </div>
             </div>
             <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{t('payroll.postingIsFinal')}</p>
@@ -311,9 +313,9 @@ export function PayRunNewPage() {
 
       {confirmRecalculate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4" role="presentation">
-          <section role="alertdialog" aria-modal="true" aria-labelledby="recalculate-title" className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
-            <h2 id="recalculate-title" className="text-lg font-semibold text-gray-900">{t('payroll.existingRunWarningTitle')}</h2>
-            <p className="mt-2 text-sm leading-6 text-gray-600">{t('payroll.existingRunWarning', { status: t(`payroll.${text(confirmRecalculate.status)}`, { defaultValue: text(confirmRecalculate.status) }) })}</p>
+          <section ref={dialogRef} role="alertdialog" aria-modal="true" aria-labelledby="recalculate-title" tabIndex={-1} className="w-full max-w-lg rounded-xl border border-gray-200 bg-white p-6 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+            <h2 id="recalculate-title" className="text-lg font-semibold text-gray-900 dark:text-slate-100">{t('payroll.existingRunWarningTitle')}</h2>
+            <p className="mt-2 text-sm leading-6 text-gray-600 dark:text-slate-300">{t('payroll.existingRunWarning', { status: t(`payroll.${text(confirmRecalculate.status)}`, { defaultValue: text(confirmRecalculate.status) }) })}</p>
             <div className="mt-6 flex justify-end gap-3">
               <Button variant="secondary" onClick={() => setConfirmRecalculate(null)}>{t('payroll.cancel')}</Button>
               <Button onClick={() => calculateMutation.mutate()} isLoading={calculateMutation.isPending}>{t('payroll.recalculatePayRun')}</Button>

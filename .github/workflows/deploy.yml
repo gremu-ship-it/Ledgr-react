@@ -3,21 +3,23 @@ name: Deploy
 # ---------------------------------------------------------------------------
 # Deployment pipeline
 #
-#   * workflow_dispatch -> explicit manual deployment of staging or production
+#   * workflow_dispatch -> reports a failed rollout-hold check; both application
+#     deployment jobs remain hard-disabled while the hold is active.
 #
-# A push, merge, completed CI run, tag, PR, or fork does not start deployment.
-# Both staging and production require an explicit workflow_dispatch. Production
-# also retains its environment approval controls. Staging dispatches can apply
-# migrations, so they remain a separate operator action after preflight and
-# rollout approval; merge-to-main alone never migrates a database.
+# FAIL-CLOSED ROLLOUT HOLD: `deploy-staging` and `deploy-production` both use
+# `if: ${{ false }}`. This skips checkout, credential exposure, migration push,
+# Edge Function/secret changes, Vercel/Railway deployment, and verification.
+# Do not re-enable either job until a separately approved and tested staged
+# rollout exists, including owner sign-off for the 20270327000000/28000000
+# boundary and disposition of the release blockers. A dispatch is not approval.
 #
-# GitHub Environment reviewers are configured outside this workflow file. Before
-# any dispatch, verify the selected environment has the required reviewer and
-# branch protections; a workflow_dispatch alone is not a second-person approval.
-# See DEPLOYMENT.md. The YAML itself does not create these environment rules.
+# A push, merge, CI completion, tag, PR, or fork does not start this workflow.
+# GitHub Environment reviewers are configured outside this file; the YAML does
+# not create those rules. See DEPLOYMENT.md.
 #
-# What gets deployed on each environment:
-#   1. Frontend  -> Vercel (staging = production deploy of staging project, production = --prod)
+# When a separately approved change re-enables these held jobs, the pipeline
+# is designed to deploy:
+#   1. Frontend  -> Vercel (staging = deploy of staging project, production = --prod)
 #   2. Backend   -> Supabase Edge Functions + DB migrations + function secrets
 #                   (separate staging and production Supabase projects)
 #   3. Optional  -> Containerised Express gateway to Railway, if RAILWAY_TOKEN
@@ -52,12 +54,27 @@ env:
   DEPLOY_SHA: ${{ github.sha }}
 
 jobs:
+  deployment-hold:
+    name: Deployment blocked by healthcare rollout hold
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: none
+      deployments: none
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail visibly without accessing deployment credentials or targets
+        shell: bash
+        run: |
+          echo "::error::Deployment is held. Staging and production jobs are disabled until a separately approved and tested staged rollout is authorized."
+          exit 1
+
   # =========================================================================
-  # STAGING — explicit manual dispatch only (can apply database migrations)
+  # STAGING — currently held; a dispatch does not run this job
   # =========================================================================
   deploy-staging:
-    name: Deploy to staging
-    if: github.event_name == 'workflow_dispatch' && inputs.environment == 'staging'
+    name: Deploy to staging (held)
+    # Hard-disabled until an independently approved and tested staged rollout.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     environment:
       name: staging
@@ -492,11 +509,12 @@ jobs:
           if-no-files-found: warn
 
   # =========================================================================
-  # PRODUCTION — explicit manual dispatch only, behind its environment gate
+  # PRODUCTION — currently held; a dispatch does not run this job
   # =========================================================================
   deploy-production:
-    name: Deploy to production
-    if: github.event_name == 'workflow_dispatch' && inputs.environment == 'production'
+    name: Deploy to production (held)
+    # Hard-disabled until an independently approved and tested staged rollout.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     environment:
       name: Production

@@ -7,6 +7,7 @@ import { ImportEmployeesModal } from '@/components/payroll/ImportEmployeesModal'
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { TableSkeleton } from '@/components/ui/Skeleton';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { repos } from '@/lib/repositories';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useAppStore } from '@/store/useAppStore';
@@ -87,23 +88,23 @@ export function EmployeeListPage() {
   const openEmployee = (id: unknown) => navigate(`/payroll/employees/${encodeURIComponent(String(id))}`);
 
   return (
-    <main className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">{t('payroll.employees')}</h1>
-          <p className="mt-1 text-sm text-gray-600">{t('payroll.employeeDirectoryDescription')}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" onClick={() => setShowImportModal(true)}>
-            <Upload className="h-4 w-4" aria-hidden="true" />
-            {t('payroll.importCsv')}
-          </Button>
-          <Button onClick={() => navigate('/payroll/employees/new')}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            {t('payroll.addEmployee')}
-          </Button>
-        </div>
-      </header>
+    <main className="ledgr-specialised-workspace payroll-workspace mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+      <PageHeader
+        title={t('payroll.employees')}
+        description={t('payroll.employeeDirectoryDescription')}
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setShowImportModal(true)}>
+              <Upload className="h-4 w-4" aria-hidden="true" />
+              {t('payroll.importCsv')}
+            </Button>
+            <Button onClick={() => navigate('/payroll/employees/new')}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {t('payroll.addEmployee')}
+            </Button>
+          </>
+        }
+      />
 
       <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm" aria-label={t('payroll.employeeDirectoryFilters')}>
         <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
@@ -204,7 +205,7 @@ export function EmployeeListPage() {
                   <th scope="col" className="px-4 py-3">{t('payroll.department')}</th>
                   <th scope="col" className="px-4 py-3">{t('payroll.jobTitle')}</th>
                   <th scope="col" className="px-4 py-3">{t('payroll.hireDate')}</th>
-                  <th scope="col" className="px-4 py-3">{t('payroll.grossSalary')}</th>
+                  <th scope="col" className="px-4 py-3 text-right">{t('payroll.grossSalary')}</th>
                   <th scope="col" className="px-4 py-3">{t('payroll.status')}</th>
                 </tr>
               </thead>
@@ -247,7 +248,7 @@ export function EmployeeListPage() {
                       <td className="whitespace-nowrap px-4 py-3.5 text-gray-700">{text((employee.department_rel as { name?: unknown } | undefined)?.name ?? employee.department, '—')}</td>
                       <td className="whitespace-nowrap px-4 py-3.5 text-gray-700">{text(employee.job_title, '—')}</td>
                       <td className="whitespace-nowrap px-4 py-3.5 text-gray-700">{formatDate(employee.hire_date ?? employee.start_date, i18n.language)}</td>
-                      <td className="whitespace-nowrap px-4 py-3.5 font-medium text-gray-900">{formatMoney(employee.gross_salary, currency, i18n.language)}</td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-right font-medium tabular-nums text-gray-900">{formatMoney(employee.gross_salary, currency, i18n.language)}</td>
                       <td className="whitespace-nowrap px-4 py-3.5">
                         <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${statusStyle}`}>
                           {t(`payroll.status${employeeStatus === 'on_leave' ? 'OnLeave' : employeeStatus.charAt(0).toUpperCase() + employeeStatus.slice(1)}`)}

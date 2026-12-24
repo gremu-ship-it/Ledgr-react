@@ -489,7 +489,7 @@ export function SchedulePage() {
     : '—';
   const summary = summaryQuery.data ?? { total_tasks: 0, completed: 0, in_progress: 0, not_started: 0, on_hold: 0 };
   return (
-    <main className="mx-auto max-w-[1600px] space-y-6 px-4 py-6 sm:px-6">
+    <main className="ledgr-specialised-workspace construction-workspace mx-auto max-w-[1600px] space-y-6 px-4 py-6 sm:px-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-brand-700"><CalendarDays className="h-5 w-5" aria-hidden="true" /><span className="text-xs font-semibold uppercase tracking-wide">{t(`${K}.eyebrow`)}</span></div>

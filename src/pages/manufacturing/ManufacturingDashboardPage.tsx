@@ -127,8 +127,8 @@ function LoadingSkeleton({ label }: { label: string }) {
 
 function Section({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   return (
-    <section id={id} className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-      <h2 className="mb-4 text-base font-semibold text-gray-900">{title}</h2>
+    <section id={id} className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+      <h2 className="mb-4 text-base font-semibold text-gray-900 dark:text-slate-100">{title}</h2>
       {children}
     </section>
   );
@@ -208,25 +208,25 @@ function ManufacturingDashboardPageContent() {
     : `${trend > 0 ? '+' : ''}${trend.toFixed(1)}% ${t(`${tPrefix}.vsPreviousPeriod`)}`;
 
   return (
-    <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-6">
+    <main className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-6">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
             <Factory className="h-5 w-5" aria-hidden="true" />
           </span>
           <div>
-            <h1 className="text-xl font-semibold text-gray-900">{t(`${tPrefix}.title`)}</h1>
+            <h1 className="text-xl font-semibold text-gray-900 dark:text-slate-100">{t(`${tPrefix}.title`)}</h1>
             {businessName ? <p className="text-sm text-gray-500">{businessName}</p> : null}
           </div>
         </div>
         <div className="flex flex-wrap items-end gap-3">
-          <label className="grid gap-1 text-xs font-medium text-gray-600">
+          <label className="grid gap-1 text-xs font-medium text-gray-600 dark:text-slate-300">
             <span>{t(`${tPrefix}.period.label`)}</span>
             <select
               aria-label={t(`${tPrefix}.period.label`)}
               value={period}
               onChange={(event) => setPeriod(event.target.value as Period)}
-              className="min-h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900"
+              className="min-h-10 rounded-lg border border-gray-300 bg-white dark:border-slate-600 dark:bg-slate-800 px-3 text-sm text-gray-900 dark:text-slate-100"
             >
               <option value="thisWeek">{t(`${tPrefix}.period.thisWeek`)}</option>
               <option value="thisMonth">{t(`${tPrefix}.period.thisMonth`)}</option>
@@ -237,13 +237,13 @@ function ManufacturingDashboardPageContent() {
           </label>
           {period === 'custom' ? (
             <>
-              <label className="grid gap-1 text-xs font-medium text-gray-600">
+              <label className="grid gap-1 text-xs font-medium text-gray-600 dark:text-slate-300">
                 <span>{t(`${tPrefix}.period.from`)}</span>
-                <input type="date" aria-label={t(`${tPrefix}.period.from`)} value={customStart} max={customEnd} onChange={(event) => setCustomStart(event.target.value)} className="min-h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900" />
+                <input type="date" aria-label={t(`${tPrefix}.period.from`)} value={customStart} max={customEnd} onChange={(event) => setCustomStart(event.target.value)} className="min-h-10 rounded-lg border border-gray-300 bg-white dark:border-slate-600 dark:bg-slate-800 px-3 text-sm text-gray-900 dark:text-slate-100" />
               </label>
-              <label className="grid gap-1 text-xs font-medium text-gray-600">
+              <label className="grid gap-1 text-xs font-medium text-gray-600 dark:text-slate-300">
                 <span>{t(`${tPrefix}.period.to`)}</span>
-                <input type="date" aria-label={t(`${tPrefix}.period.to`)} value={customEnd} min={customStart} max={today} onChange={(event) => setCustomEnd(event.target.value)} className="min-h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900" />
+                <input type="date" aria-label={t(`${tPrefix}.period.to`)} value={customEnd} min={customStart} max={today} onChange={(event) => setCustomEnd(event.target.value)} className="min-h-10 rounded-lg border border-gray-300 bg-white dark:border-slate-600 dark:bg-slate-800 px-3 text-sm text-gray-900 dark:text-slate-100" />
               </label>
             </>
           ) : null}
@@ -323,7 +323,7 @@ function ManufacturingDashboardPageContent() {
             </div>
           ) : <EmptyState>{t(`${tPrefix}.emptyYield`)}</EmptyState>}
           {yields.length ? (
-            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-gray-600">
+            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-gray-600 dark:text-slate-300">
               {(['good', 'warning', 'poor'] as const).map((level) => (
                 <span key={level} className="inline-flex items-center gap-2">
                   <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: level === 'good' ? '#16a34a' : level === 'warning' ? '#d97706' : '#dc2626' }} aria-hidden />
@@ -407,14 +407,14 @@ function MetricCard({
   const content = (
     <>
       <p className="text-sm font-medium text-gray-500">{title}</p>
-      <p className="mt-2 text-2xl font-semibold text-gray-900" style={accent ? { color: accent } : undefined}>{value}</p>
-      {detail ? <p className="mt-2 flex items-center gap-1 text-xs text-gray-500">
+      <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,1.6vw,1.5rem)] font-semibold leading-tight tabular-nums text-gray-900 dark:text-slate-100" style={accent ? { color: accent } : undefined}>{value}</p>
+      {detail ? <p className="mt-2 flex min-w-0 flex-wrap items-center gap-1 text-xs text-gray-500">
         {trend == null ? null : trend > 0 ? <ArrowUpRight className="h-4 w-4 text-green-700" aria-hidden /> : trend < 0 ? <ArrowDownRight className="h-4 w-4 text-red-700" aria-hidden /> : <ArrowRight className="h-4 w-4" aria-hidden />}
         {detail}
       </p> : null}
     </>
   );
-  const className = 'block min-h-32 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm';
+  const className = 'block min-h-32 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900';
   return href ? <Link to={href} className={`${className} transition hover:border-brand-300 hover:shadow`}>{content}</Link> : <article className={className}>{content}</article>;
 }
 

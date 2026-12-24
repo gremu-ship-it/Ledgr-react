@@ -127,7 +127,7 @@ export function Header() {
   const isPaid = planTier !== 'free';
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-gray-100 bg-white/80 px-4 backdrop-blur-md sm:px-6 lg:bg-white">
+    <header className="ledgr-header sticky top-0 z-20 flex h-16 items-center justify-between border-b border-gray-200 bg-white px-4 sm:px-6">
       <div className="flex items-center gap-3">
         <button
           onClick={toggleSidebar}

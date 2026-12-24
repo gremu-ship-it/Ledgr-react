@@ -6,6 +6,7 @@ import {
   X, Percent, Calculator, AlertTriangle, CalendarClock,
 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { repos } from '@/lib/repositories';
 import type { Row, InsertDto, TaxCode } from '@/dal/types/database';
 import {
@@ -1041,12 +1042,11 @@ export function TaxPage() {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Tax</h1>
-          <p className="mt-1 text-sm text-gray-500">Manage tax configurations and PAYE bands for {currentBusiness.business.name}</p>
-        </div>
-      </div>
+      <PageHeader
+        className="mb-6"
+        title="Tax"
+        description={`Manage tax configurations and PAYE bands for ${currentBusiness.business.name}`}
+      />
 
       <div className="mb-6 flex w-fit gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1">
         <button onClick={() => setTab('configs')}

@@ -61,7 +61,7 @@ export function TaxRemittancePanel({ businessId }: TaxRemittancePanelProps) {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {/* VAT Summary */}
-        <div className="rounded-xl border border-white/60 bg-white p-4 shadow-sm">
+        <div className="min-w-0 rounded-xl border border-[#DCE5EB] bg-white p-4 shadow-sm">
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
             {t('dashboard.vatPositionLastMonth')}
           </p>
@@ -80,13 +80,13 @@ export function TaxRemittancePanel({ businessId }: TaxRemittancePanelProps) {
             </div>
           ) : (
             <div className="space-y-1.5 text-sm">
-              <div className="flex justify-between text-gray-600">
+              <div className="flex min-w-0 items-start justify-between gap-3 text-gray-600">
                 <span>{t('dashboard.outputVatSales')}</span>
-                <span className="font-medium">{formatCurrency(vat.data?.outputVat ?? 0, currencyCode, i18n.language)}</span>
+                <span className="min-w-0 break-words text-right font-medium tabular-nums">{formatCurrency(vat.data?.outputVat ?? 0, currencyCode, i18n.language)}</span>
               </div>
               <div className="flex justify-between text-gray-600">
                 <span>{t('dashboard.inputVatExpenses')}</span>
-                <span className="font-medium text-brand-600">
+                <span className="min-w-0 break-words text-right font-medium tabular-nums text-brand-600">
                   − {formatCurrency(vat.data?.inputVat ?? 0, currencyCode, i18n.language)}
                 </span>
               </div>
@@ -94,7 +94,7 @@ export function TaxRemittancePanel({ businessId }: TaxRemittancePanelProps) {
                 (vat.data?.vatPayable ?? 0) > 0 ? 'text-red-600' : 'text-brand-600'
               }`}>
                 <span>{t('dashboard.vatPayableToMra')}</span>
-                <span>{formatCurrency(vat.data?.vatPayable ?? 0, currencyCode, i18n.language)}</span>
+                <span className="min-w-0 break-words text-right tabular-nums">{formatCurrency(vat.data?.vatPayable ?? 0, currencyCode, i18n.language)}</span>
               </div>
               <p className="text-xs text-gray-600">{t('dashboard.period', { period: vat.data?.period ?? '—' })}</p>
             </div>
@@ -117,9 +117,9 @@ export function TaxRemittancePanel({ businessId }: TaxRemittancePanelProps) {
             <div className="h-4 animate-pulse rounded bg-gray-100" />
           ) : (
             <div className="space-y-1.5 text-sm">
-              <div className="flex justify-between font-semibold text-red-600">
+              <div className="flex min-w-0 items-start justify-between gap-3 font-semibold text-red-600">
                 <span>{t('dashboard.totalPayeToRemit')}</span>
-                <span>{formatCurrency(paye.data?.totalPaye ?? 0, currencyCode, i18n.language)}</span>
+                <span className="min-w-0 break-words text-right tabular-nums">{formatCurrency(paye.data?.totalPaye ?? 0, currencyCode, i18n.language)}</span>
               </div>
               <p className="text-xs text-gray-600">{t('dashboard.period', { period: paye.data?.period ?? '—' })}</p>
               <p className="text-xs text-gray-600">

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { Row } from '@/dal/types/database';
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/store/useAppStore';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 type CashForecastScenario = Row<'cash_forecast_scenarios'>;
 type ForecastAssumptions = Pick<
@@ -238,14 +239,20 @@ function CashForecastContent() {
 
   return (
     <main className="mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
-      <header className="flex items-start gap-3">
-        <div className="rounded-xl bg-brand-50 p-3 text-brand-700"><TrendingUp className="h-6 w-6" aria-hidden="true" /></div>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900">{t('reports.cashForecast.title')}</h1>
-          <p className="mt-1 max-w-3xl text-sm text-gray-600">{t('reports.cashForecast.description')}</p>
-          {forecast && <p className="mt-2 text-xs text-gray-500">{t('reports.cashForecast.asOf', { date: formatDate(forecast.as_of_date, i18n.language), currency })}</p>}
-        </div>
-      </header>
+      <PageHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            <TrendingUp className="h-6 w-6 text-brand-700" aria-hidden="true" />
+            {t('reports.cashForecast.title')}
+          </span>
+        }
+        description={
+          <>
+            <p>{t('reports.cashForecast.description')}</p>
+            {forecast && <p className="mt-2 text-xs text-gray-500">{t('reports.cashForecast.asOf', { date: formatDate(forecast.as_of_date, i18n.language), currency })}</p>}
+          </>
+        }
+      />
 
       <section aria-label={t('reports.cashForecast.scenarios')} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="grid gap-4 lg:grid-cols-[minmax(12rem,0.8fr)_minmax(16rem,1fr)_auto] lg:items-end">

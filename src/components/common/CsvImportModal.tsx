@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useTranslation } from 'react-i18next';
 import { Upload, Download, AlertCircle, CheckCircle2, FileSpreadsheet, X } from 'lucide-react';
 import {
@@ -55,6 +56,7 @@ export function CsvImportModal({
 }: CsvImportModalProps) {
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useDialogFocus<HTMLDivElement>(isOpen, onClose);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [result, setResult] = useState<CsvParseResult<Record<string, unknown>> | null>(null);
@@ -166,12 +168,12 @@ export function CsvImportModal({
     .slice(0, 10);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-gray-100 px-5 py-3">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-xs sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="flex max-h-[min(92dvh,60rem)] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-slate-700 sm:px-5">
           <div className="flex items-center gap-2">
             <FileSpreadsheet className="h-5 w-5 text-brand-600" />
-            <h2 className="text-base font-black text-gray-900">{title}</h2>
+            <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">{title}</h2>
           </div>
           <button
             type="button"

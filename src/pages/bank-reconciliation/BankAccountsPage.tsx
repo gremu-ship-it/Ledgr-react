@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Landmark, Pencil, Plus, Power } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -6,6 +7,7 @@ import { BankReconciliationRepository, type BankAccount, type CashBankCoaAccount
 import { supabase } from '@/lib/supabase';
 import { useAppStore } from '@/store/useAppStore';
 import { usePermissions } from '@/hooks/usePermissions';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 interface AccountFormModalProps {
   businessId: string;
@@ -18,6 +20,7 @@ interface AccountFormModalProps {
 
 function AccountFormModal({ businessId, accounts, coaAccounts, editing, onClose, onSave }: AccountFormModalProps) {
   const { t } = useTranslation();
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const [bankName, setBankName] = useState(editing?.bank_name ?? '');
   const [accountNumber, setAccountNumber] = useState(editing?.account_number ?? '');
   const [branchName, setBranchName] = useState(editing?.branch_name ?? '');
@@ -61,7 +64,7 @@ function AccountFormModal({ businessId, accounts, coaAccounts, editing, onClose,
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="bank-account-modal-title" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+      <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="bank-account-modal-title" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
         <h2 id="bank-account-modal-title" className="text-lg font-semibold text-gray-900">
           {t(editing ? 'bankReconciliation.accounts.editAccount' : 'bankReconciliation.accounts.addAccount')}
         </h2>
@@ -151,17 +154,15 @@ export function BankAccountsPage() {
 
   return (
     <main className="mx-auto w-full max-w-7xl space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900">{t('bankReconciliation.accounts.title')}</h1>
-          <p className="mt-1 text-sm text-gray-600">{t('bankReconciliation.accounts.description')}</p>
-        </div>
-        {canWrite && (
+      <PageHeader
+        title={t('bankReconciliation.accounts.title')}
+        description={t('bankReconciliation.accounts.description')}
+        actions={canWrite ? (
           <button type="button" onClick={() => { setEditing(null); setShowForm(true); }} className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white">
             <Plus className="h-4 w-4" aria-hidden="true" />{t('bankReconciliation.accounts.addAccount')}
           </button>
-        )}
-      </header>
+        ) : undefined}
+      />
 
       {(saveFailed || accountsQuery.isError || coaQuery.isError) && (
         <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{t('bankReconciliation.shared.loadOrSaveFailed')}</p>

@@ -47,7 +47,7 @@ export function CashFlowIndicator({ income, expenses, isLoading, isError, curren
   }
 
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+    <div className="min-w-0 rounded-xl border border-[#DCE5EB] bg-white p-4 shadow-sm sm:p-5">
       <div className="mb-4 flex items-center justify-between">
         <h3 className="text-sm font-bold text-gray-900">{t('dashboard.cashFlow')}</h3>
         <div className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 ${config.bg}`}>
@@ -58,7 +58,7 @@ export function CashFlowIndicator({ income, expenses, isLoading, isError, curren
 
       <div className="mb-5">
         <p className="mb-0.5 text-xs text-gray-600">{t('dashboard.netThisMonth')}</p>
-        <p className={`text-2xl font-extrabold ${config.color}`}>{formatCurrency(Math.abs(net), currencyCode, locale)}</p>
+        <p className={`min-w-0 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,1.8vw,1.4rem)] font-extrabold leading-snug tracking-tight tabular-nums ${config.color}`}>{formatCurrency(Math.abs(net), currencyCode, locale)}</p>
         {metadata && <p className="mt-1 text-[10px] font-medium text-gray-500">{metadata}</p>}
         {(income ?? 0) > 0 && (
           <p className="mt-0.5 text-xs text-gray-600">
@@ -69,9 +69,9 @@ export function CashFlowIndicator({ income, expenses, isLoading, isError, curren
 
       <div className="space-y-3">
         <div>
-          <div className="mb-1 flex justify-between">
+          <div className="mb-1 flex min-w-0 items-start justify-between gap-3">
             <span className="text-xs text-gray-500">{t('dashboard.income')}</span>
-            <span className="text-xs font-semibold text-gray-700">{formatCurrency(income ?? 0, currencyCode, locale)}</span>
+            <span className="min-w-0 max-w-[68%] break-words text-right text-xs font-semibold tabular-nums text-gray-700">{formatCurrency(income ?? 0, currencyCode, locale)}</span>
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-gray-100">
             <div className="h-2 rounded-full transition-all duration-700" style={{ width: `${incomeW}%`, background: 'linear-gradient(90deg, #065c42, #14b886)' }} />
@@ -80,7 +80,7 @@ export function CashFlowIndicator({ income, expenses, isLoading, isError, curren
         <div>
           <div className="mb-1 flex justify-between">
             <span className="text-xs text-gray-500">{t('dashboard.expenses')}</span>
-            <span className="text-xs font-semibold text-gray-700">{formatCurrency(expenses ?? 0, currencyCode, locale)}</span>
+            <span className="max-w-[65%] break-words text-right text-xs font-semibold tabular-nums text-gray-700">{formatCurrency(expenses ?? 0, currencyCode, locale)}</span>
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-gray-100">
             <div className="h-2 rounded-full bg-red-400 transition-all duration-700" style={{ width: `${expensesW}%` }} />

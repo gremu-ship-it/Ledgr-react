@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, Save } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { BranchDepartmentFields } from '@/components/payroll/BranchDepartmentFields';
 import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
@@ -58,7 +59,7 @@ interface FieldProps {
 function TextField({ label, value, onChange, required, type = 'text', min, step, autoComplete, placeholder, hint }: FieldProps) {
   return (
     <label className="block space-y-1.5">
-      <span className="text-sm font-medium text-gray-700">{label}{required && <span className="ml-1 text-red-600" aria-hidden="true">*</span>}</span>
+      <span className="text-sm font-medium text-[#526B80] dark:text-slate-300">{label}{required && <span className="ml-1 text-red-600" aria-hidden="true">*</span>}</span>
       <input
         type={type}
         value={value}
@@ -68,9 +69,9 @@ function TextField({ label, value, onChange, required, type = 'text', min, step,
         autoComplete={autoComplete}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
-        className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+        className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
       />
-      {hint && <span className="block text-xs text-gray-500">{hint}</span>}
+      {hint && <span className="block text-xs text-[#778795] dark:text-slate-400">{hint}</span>}
     </label>
   );
 }
@@ -85,7 +86,7 @@ interface SelectFieldProps {
 function SelectField({ label, value, onChange, children }: SelectFieldProps) {
   return (
     <label className="block space-y-1.5">
-      <span className="text-sm font-medium text-gray-700">{label}</span>
+      <span className="text-sm font-medium text-[#526B80] dark:text-slate-300">{label}</span>
       <select value={value} onChange={(event) => onChange(event.target.value)} className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100">
         {children}
       </select>
@@ -168,16 +169,17 @@ export function EmployeeNewPage() {
   };
 
   return (
-    <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
-      <header className="flex items-start gap-3">
-        <Button variant="secondary" size="icon" onClick={() => navigate('/payroll/employees')} aria-label={t('payroll.backToEmployees')}>
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        </Button>
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">{t('payroll.addEmployee')}</h1>
-          <p className="mt-1 text-sm text-gray-600">{t('payroll.newEmployeeDescription')}</p>
-        </div>
-      </header>
+    <main className="ledgr-specialised-workspace payroll-workspace mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
+      <PageHeader
+        title={t('payroll.addEmployee')}
+        description={t('payroll.newEmployeeDescription')}
+        actions={
+          <Button variant="secondary" onClick={() => navigate('/payroll/employees')}>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            {t('payroll.backToEmployees')}
+          </Button>
+        }
+      />
 
       {(validationError || createMutation.isError) && (
         <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
@@ -188,8 +190,8 @@ export function EmployeeNewPage() {
       )}
 
       <form onSubmit={submit} className="space-y-5">
-        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="mb-5 border-b border-gray-100 pb-3">
+        <section className="rounded-lg border border-[#E1E8ED] bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+          <div className="mb-5 border-b border-[#E1E8ED] pb-3 dark:border-slate-700">
             <h2 className="font-semibold text-gray-900">{t('payroll.personalDetails')}</h2>
             <p className="mt-1 text-sm text-gray-500">{t('payroll.personalDetailsDescription')}</p>
           </div>
@@ -203,8 +205,8 @@ export function EmployeeNewPage() {
           </div>
         </section>
 
-        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="mb-5 border-b border-gray-100 pb-3">
+        <section className="rounded-lg border border-[#E1E8ED] bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+          <div className="mb-5 border-b border-[#E1E8ED] pb-3 dark:border-slate-700">
             <h2 className="font-semibold text-gray-900">{t('payroll.employmentDetails')}</h2>
             <p className="mt-1 text-sm text-gray-500">{t('payroll.employmentDetailsDescription')}</p>
           </div>
@@ -239,23 +241,23 @@ export function EmployeeNewPage() {
           </div>
         </section>
 
-        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="mb-5 border-b border-gray-100 pb-3">
+        <section className="rounded-lg border border-[#E1E8ED] bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+          <div className="mb-5 border-b border-[#E1E8ED] pb-3 dark:border-slate-700">
             <h2 className="font-semibold text-gray-900">{t('payroll.compensationDetails')}</h2>
             <p className="mt-1 text-sm text-gray-500">{t('payroll.compensationDetailsDescription')}</p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <TextField label={t('payroll.grossSalary')} value={form.gross_salary} required type="number" min="0" step="0.01" onChange={(value) => update('gross_salary', value)} />
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium text-gray-700">{t('payroll.currency')}</span>
-              <input value={currency} readOnly aria-readonly="true" className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm text-gray-700" />
-              <span className="block text-xs text-gray-500">{t('payroll.functionalCurrencyOnly')}</span>
+              <span className="text-sm font-medium text-[#526B80] dark:text-slate-300">{t('payroll.currency')}</span>
+              <input value={currency} readOnly aria-readonly="true" className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm text-gray-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300" />
+              <span className="block text-xs text-[#778795] dark:text-slate-400">{t('payroll.functionalCurrencyOnly')}</span>
             </label>
           </div>
         </section>
 
-        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="mb-5 border-b border-gray-100 pb-3">
+        <section className="rounded-lg border border-[#E1E8ED] bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+          <div className="mb-5 border-b border-[#E1E8ED] pb-3 dark:border-slate-700">
             <h2 className="font-semibold text-gray-900">{t('payroll.costCentreDetails')}</h2>
             <p className="mt-1 text-sm text-gray-500">{t('payroll.costCentreDetailsDescription')}</p>
           </div>
@@ -267,8 +269,8 @@ export function EmployeeNewPage() {
           />
         </section>
 
-        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="mb-5 border-b border-gray-100 pb-3">
+        <section className="rounded-lg border border-[#E1E8ED] bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+          <div className="mb-5 border-b border-[#E1E8ED] pb-3 dark:border-slate-700">
             <h2 className="font-semibold text-gray-900">{t('payroll.bankDetails')}</h2>
             <p className="mt-1 text-sm text-gray-500">{t('payroll.bankDetailsDescription')}</p>
           </div>

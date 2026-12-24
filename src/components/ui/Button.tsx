@@ -3,7 +3,7 @@ import { clsx } from 'clsx';
 import { Lock } from 'lucide-react';
 
 export type ButtonVariant =
-  | 'primary'      // Solid emerald – main page actions
+  | 'primary'      // Solid Ledgr blue – main page actions
   | 'secondary'    // White / outlined – secondary actions
   | 'destructive'  // Red outlined or solid
   | 'ghost'        // Text link style
@@ -25,19 +25,19 @@ const baseStyles =
   'inline-flex items-center justify-center font-medium transition-all active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed touch-manipulation';
 
 const variantStyles: Record<ButtonVariant, string> = {
-  primary: 'bg-brand-500 text-white shadow-sm hover:bg-brand-600 active:bg-brand-700',
-  secondary: 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 hover:text-gray-900 shadow-sm',
+  primary: 'bg-brand-500 text-white hover:bg-brand-600 active:bg-brand-700',
+  secondary: 'border border-[#D5DFE6] bg-white text-[#526B80] hover:bg-[#F3F6F8] hover:text-[#283746] shadow-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white',
   destructive: 'border border-red-200 bg-white text-red-600 hover:bg-red-50 hover:text-red-700',
-  ghost: 'text-gray-600 hover:text-brand-700 hover:bg-gray-50 px-2',
-  icon: 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50 shadow-sm',
+  ghost: 'text-[#526B80] hover:text-brand-700 hover:bg-[#F3F6F8] px-2',
+  icon: 'bg-white border border-[#D5DFE6] text-[#526B80] hover:bg-[#F3F6F8] shadow-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700',
   muted: 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed',
 };
 
 const sizeStyles: Record<ButtonSize, string> = {
   sm: 'h-8 px-3 text-xs rounded-lg gap-1.5',
-  md: 'h-10 px-4 text-sm rounded-xl gap-2',
-  lg: 'h-12 px-6 text-base rounded-xl gap-2.5',
-  icon: 'h-10 w-10 p-0 rounded-xl',
+  md: 'h-10 px-4 text-sm rounded-lg gap-2',
+  lg: 'h-12 px-6 text-base rounded-lg gap-2.5',
+  icon: 'h-10 w-10 p-0 rounded-lg',
 };
 
 export function Button({
@@ -64,6 +64,7 @@ export function Button({
       )}
       disabled={isDisabled}
       aria-disabled={isDisabled}
+      aria-busy={isLoading || undefined}
       {...props}
     >
       {locked && <Lock className="h-3.5 w-3.5" />}

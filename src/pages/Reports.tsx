@@ -53,12 +53,12 @@ export function ReportsPage() {
   const ActiveReport = REPORT_COMPONENTS[activeTab];
 
   return (
-    <div className="min-h-full bg-gray-50">
+    <div className="ledgr-specialised-workspace reports-workspace min-h-full bg-gray-50">
       <div className="mx-auto w-full max-w-7xl px-4 pt-4 sm:px-6 sm:pt-6 lg:px-8">
         <div
           role="tablist"
           aria-label={t('nav.clinicReports')}
-          className="scrollbar-thin flex gap-1 overflow-x-auto rounded-2xl border border-gray-200 bg-white p-1.5 shadow-sm"
+          className="scrollbar-thin flex gap-1 overflow-x-auto rounded-lg border border-gray-200 bg-white p-1.5 shadow-sm"
         >
           {REPORT_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -72,7 +72,7 @@ export function ReportsPage() {
                 aria-selected={selected}
                 aria-controls={`reports-panel-${tab.id}`}
                 onClick={() => handleTabChange(tab.id)}
-                className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition-colors touch-manipulation ${
+                className={`inline-flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors touch-manipulation ${
                   selected
                     ? 'bg-brand-600 text-white shadow-sm'
                     : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'

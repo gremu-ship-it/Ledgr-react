@@ -180,7 +180,7 @@ function BomDetailPageContent() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-[1200px] px-4 py-6">
+      <div className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1200px] px-4 py-6">
         <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500">
           {t('common.loading')}
         </div>
@@ -190,7 +190,7 @@ function BomDetailPageContent() {
 
   if (error || !bom) {
     return (
-      <div className="mx-auto max-w-[1200px] px-4 py-6">
+      <div className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1200px] px-4 py-6">
         <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
           {error ?? t('manufacturing.bom.errors.notFound')}
         </div>
@@ -210,7 +210,7 @@ function BomDetailPageContent() {
   };
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-6">
+    <div className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1200px] px-4 py-6">
       <header className="mb-5">
         <Link to="/manufacturing/bom" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700">
           <ArrowLeft className="h-4 w-4" />

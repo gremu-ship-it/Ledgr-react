@@ -6,6 +6,7 @@ import { ArrowUpRight, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { TableSkeleton } from '@/components/ui/Skeleton';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { repos } from '@/lib/repositories';
 import { useAppStore } from '@/store/useAppStore';
 import type { PayrollFullCycleStatus } from '@/lib/repositories/payroll.repository';
@@ -53,17 +54,17 @@ export function PayRunListPage() {
   const openPayRun = (id: unknown) => navigate(`/payroll/pay-runs/${encodeURIComponent(String(id))}`);
 
   return (
-    <main className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">{t('payroll.payRuns')}</h1>
-          <p className="mt-1 text-sm text-gray-600">{t('payroll.payRunsDescription')}</p>
-        </div>
-        <Button onClick={() => navigate('/payroll/pay-runs/new')}>
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          {t('payroll.newPayRun')}
-        </Button>
-      </header>
+    <main className="ledgr-specialised-workspace payroll-workspace mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+      <PageHeader
+        title={t('payroll.payRuns')}
+        description={t('payroll.payRunsDescription')}
+        actions={
+          <Button onClick={() => navigate('/payroll/pay-runs/new')}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            {t('payroll.newPayRun')}
+          </Button>
+        }
+      />
 
       <section className="grid gap-3 sm:grid-cols-3" aria-label={t('payroll.payRunSummaries')}>
         <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
@@ -119,9 +120,9 @@ export function PayRunListPage() {
                   <th scope="col" className="px-4 py-3">{t('payroll.period')}</th>
                   <th scope="col" className="px-4 py-3">{t('payroll.periodStart')}</th>
                   <th scope="col" className="px-4 py-3">{t('payroll.payDate')}</th>
-                  <th scope="col" className="px-4 py-3">{t('payroll.totalEmployees')}</th>
-                  <th scope="col" className="px-4 py-3">{t('payroll.totalGross')}</th>
-                  <th scope="col" className="px-4 py-3">{t('payroll.totalNetPay')}</th>
+                  <th scope="col" className="px-4 py-3 text-right">{t('payroll.totalEmployees')}</th>
+                  <th scope="col" className="px-4 py-3 text-right">{t('payroll.totalGross')}</th>
+                  <th scope="col" className="px-4 py-3 text-right">{t('payroll.totalNetPay')}</th>
                   <th scope="col" className="px-4 py-3">{t('payroll.status')}</th>
                   <th scope="col" className="px-4 py-3"><span className="sr-only">{t('payroll.openPayRun')}</span></th>
                 </tr>
@@ -146,9 +147,9 @@ export function PayRunListPage() {
                       <td className="whitespace-nowrap px-4 py-3.5 font-medium text-gray-900">{formatPayPeriod(run.period_start, i18n.language)}</td>
                       <td className="whitespace-nowrap px-4 py-3.5 text-gray-700">{formatDate(run.period_start, i18n.language)} – {formatDate(run.period_end, i18n.language)}</td>
                       <td className="whitespace-nowrap px-4 py-3.5 text-gray-700">{formatDate(run.pay_date, i18n.language)}</td>
-                      <td className="whitespace-nowrap px-4 py-3.5 tabular-nums text-gray-700">{numeric(run.employee_count)}</td>
-                      <td className="whitespace-nowrap px-4 py-3.5 tabular-nums text-gray-700">{formatPayRunMoney(run.total_gross, currency, i18n.language)}</td>
-                      <td className="whitespace-nowrap px-4 py-3.5 font-medium tabular-nums text-gray-900">{formatPayRunMoney(run.total_net, currency, i18n.language)}</td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-right tabular-nums text-gray-700">{numeric(run.employee_count)}</td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-right tabular-nums text-gray-700">{formatPayRunMoney(run.total_gross, currency, i18n.language)}</td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-right font-medium tabular-nums text-gray-900">{formatPayRunMoney(run.total_net, currency, i18n.language)}</td>
                       <td className="whitespace-nowrap px-4 py-3.5"><PayRunStatusBadge status={text(run.status, 'draft')} /></td>
                       <td className="px-4 py-3.5 text-right text-gray-400"><ArrowUpRight className="ml-auto h-4 w-4" aria-hidden="true" /></td>
                     </tr>

@@ -5,6 +5,7 @@ import { ReportExportButtons } from '@/components/reports/ReportExportButtons';
 import { downloadFile, generateCSV, reportFilename } from '@/lib/reports/export';
 import { printElementRef } from '@/services/reportPrintService';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { BranchFilter } from '@/components/reports/BranchFilter';
 import { PeriodPicker } from '@/components/reports/PeriodPicker';
 import { useAccessibleReportBranches } from '@/hooks/useAccessibleReportBranches';
@@ -80,7 +81,7 @@ function AccountLine({
       <th scope="row" className="px-4 py-2 text-left font-normal">
         <div className="flex min-w-0 items-baseline gap-2" style={{ paddingLeft: `${Math.max(0, account.level)}rem` }}>
           <span className="shrink-0 font-mono text-[11px] text-gray-500">{account.accountCode}</span>
-          <span className="truncate">{account.accountName}</span>
+          <span className="min-w-0 whitespace-normal break-words">{account.accountName}</span>
         </div>
       </th>
       <MetricCells current={account.amount} prior={priorAmount} comparePrior={comparePrior} locale={locale} />
@@ -295,19 +296,21 @@ export function ProfitLossPage() {
 
   return (
     <main className="report-container mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
-      <header className="report-header mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-gray-900">{t('reports.profitLoss.title')}</h1>
-        <p className="mt-1 text-sm text-gray-600">{t('reports.profitLoss.description')}</p>
-        <p className="subtitle mt-2 text-sm text-gray-500">
-          {t('reports.profitLoss.subtitle', {
+      <PageHeader
+        title={t('reports.profitLoss.title')}
+        description={ <>
+          {t('reports.profitLoss.description')}
+          <p className="mt-2 text-sm text-gray-500">
+            {t('reports.profitLoss.subtitle', {
             from: formatDate(period.from, i18n.language),
             to: formatDate(period.to, i18n.language),
             branch: branchLabel,
           })}
-        </p>
-      </header>
+          </p>
+        </>}
+      />
 
-      <section aria-label={t('reports.shared.filters')} className="report-filters mb-6 flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+      <section aria-label={t('reports.shared.filters')} className="report-filters mb-6 flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
         <PeriodPicker value={period} onChange={updatePeriod} onPresetChange={setPeriodPreset} />
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <BranchFilter businessId={businessId} value={branchId} onChange={setBranchId} />

@@ -13,7 +13,7 @@ export function Skeleton({ className, variant = 'rect', width, height }: Skeleto
       className={clsx(
         'animate-pulse bg-gray-100',
         variant === 'text' && 'h-4 rounded',
-        variant === 'rect' && 'rounded-xl',
+        variant === 'rect' && 'rounded-lg',
         variant === 'circle' && 'rounded-full',
         className
       )}
@@ -30,7 +30,7 @@ export function TableSkeleton({ rows = 5 }: { rows?: number }) {
         <Skeleton className="h-8 w-24" />
         <Skeleton className="h-8 w-32" />
       </div>
-      <div className="overflow-hidden rounded-2xl border border-gray-200">
+      <div className="overflow-hidden rounded-xl border border-gray-200">
         <div className="space-y-0">
           <div className="h-10 bg-gray-50" />
           {Array.from({ length: rows }).map((_, i) => (

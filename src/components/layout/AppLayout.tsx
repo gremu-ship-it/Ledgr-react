@@ -42,7 +42,10 @@ export function AppLayout() {
   const { session: partnerClientSession, isRestoring: isRestoringPartnerContext, exitContext } = usePartnerClientContext();
 
   useBrandTheme();
-  usePartnerTheme();
+  // Keep partner title/favicon identity, but let the authenticated Ledgr shell
+  // own its institutional colour scale. Auth/onboarding surfaces still apply
+  // the partner palette through their own usePartnerTheme() call.
+  usePartnerTheme(true, false);
   const { showWarning, secondsRemaining, extendSession } = useInactivityTimeout();
   useRenewalReminder();
   useOrientationLock();
@@ -52,7 +55,7 @@ export function AppLayout() {
 
   return (
     <OfflineSyncProvider>
-      <div className="min-h-screen bg-gray-50">
+      <div className="ledgr-app-shell min-h-screen bg-[#F3F6F8]">
         <a href="#main-content" className="skip-link">
           {t('common.skipToMain')}
         </a>
@@ -86,7 +89,7 @@ export function AppLayout() {
             tabIndex={-1}
             aria-label="Main content"
             className={clsx(
-              'flex-1 p-4 sm:p-6 outline-none',
+              'ledgr-workspace flex-1 p-4 sm:p-6 outline-none',
               isMobile ? 'pb-[calc(7rem+env(safe-area-inset-bottom))]' : 'pb-6',
               isMobile && isDashboard && 'pt-6'
             )}

@@ -10,6 +10,8 @@
  */
 
 import { useState, useMemo } from 'react';
+import { useDensity } from '@/hooks/useDensity';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -17,6 +19,7 @@ import {
   CheckCircle, AlertCircle, RefreshCw, Settings2, X, Upload,
 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { repos } from '@/lib/repositories';
 import { handleError, getErrorMessage } from '@/lib/errorHandler';
 import { supabase } from '@/lib/supabase';
@@ -138,6 +141,7 @@ interface AccountFormProps {
 function AccountFormModal({ initial, accounts, businessId, onSave, onClose }: AccountFormProps) {
   const { t } = useTranslation();
   const isEdit = Boolean(initial?.id);
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
 
   const [form, setForm] = useState({
     code:            initial?.code            ?? '',
@@ -249,10 +253,10 @@ function AccountFormModal({ initial, accounts, businessId, onSave, onClose }: Ac
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-          <h2 className="text-base font-semibold text-gray-900">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 backdrop-blur-sm sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit account" : "New account"} tabIndex={-1} className="max-h-[min(90dvh,56rem)] w-full max-w-lg overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-4 dark:border-slate-700 sm:px-6">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">
             {isEdit ? 'Edit Account' : 'New Account'}
           </h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
@@ -260,14 +264,14 @@ function AccountFormModal({ initial, accounts, businessId, onSave, onClose }: Ac
           </button>
         </div>
 
-        <div className="space-y-4 px-6 py-5">
+        <div className="space-y-4 px-4 py-4 sm:px-6 sm:py-5">
           {error && (
             <div className="flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
               <AlertCircle size={14} className="shrink-0" />{error}
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-gray-500">
                 Code <span className="text-red-400">*</span>
@@ -293,7 +297,7 @@ function AccountFormModal({ initial, accounts, businessId, onSave, onClose }: Ac
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-gray-500">Account Type *</label>
               <select
@@ -323,7 +327,7 @@ function AccountFormModal({ initial, accounts, businessId, onSave, onClose }: Ac
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-gray-500">Normal Balance</label>
               <select
@@ -445,6 +449,7 @@ export function AccountsPage() {
   const businessId  = useAppStore(s => s.currentBusiness?.business.id);
   const queryClient = useQueryClient();
   const { t } = useTranslation();
+  const { thClass, tdClass, rowClass } = useDensity();
 
   const [search,   setSearch]   = useState('');
   const [isCsvImportOpen, setIsCsvImportOpen] = useState(false);
@@ -624,15 +629,11 @@ export function AccountsPage() {
 
   return (
     <div>
-      {/* Header */}
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Chart of Accounts</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            {stats.total} accounts · {stats.active} active · {stats.groups} groups
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <PageHeader
+        className="mb-6"
+        title="Chart of Accounts"
+        description={<>{stats.total} accounts · {stats.active} active · {stats.groups} groups</>}
+        actions={<>
           <ImportTemplateMenu entityTypes={['chart_of_accounts', 'opening_balances', 'trial_balance']} />
           <button
             type="button"
@@ -647,8 +648,8 @@ export function AccountsPage() {
           >
             <Plus size={15} /> Add Account
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Seed / repair / switch panel */}
       <div className="mb-5 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
@@ -750,7 +751,7 @@ export function AccountsPage() {
       </div>
 
       {/* Table */}
-      <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+      <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-sm">
         {isLoading ? (
           <div className="space-y-0">
             {Array.from({ length: 8 }).map((_, i) => (
@@ -771,12 +772,12 @@ export function AccountsPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">
-                <th scope="col" className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-700">Code</th>
-                <th scope="col" className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-700">Name</th>
-                <th scope="col" className="hidden sm:table-cell px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-700">Type</th>
-                <th scope="col" className="hidden md:table-cell px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-700">Balance</th>
-                <th scope="col" className="hidden md:table-cell px-5 py-3 text-center text-xs font-semibold uppercase tracking-wide text-gray-700">Postable</th>
-                <th scope="col" className="hidden sm:table-cell px-5 py-3 text-center text-xs font-semibold uppercase tracking-wide text-gray-700">Status</th>
+                <th scope="col" className={`${thClass} text-left text-xs font-semibold uppercase tracking-wide text-gray-700`}>Code</th>
+                <th scope="col" className={`${thClass} text-left text-xs font-semibold uppercase tracking-wide text-gray-700`}>Name</th>
+                <th scope="col" className={`hidden sm:table-cell ${thClass} text-left text-xs font-semibold uppercase tracking-wide text-gray-700`}>Type</th>
+                <th scope="col" className={`hidden md:table-cell ${thClass} text-left text-xs font-semibold uppercase tracking-wide text-gray-700`}>Balance</th>
+                <th scope="col" className={`hidden md:table-cell ${thClass} text-center text-xs font-semibold uppercase tracking-wide text-gray-700`}>Postable</th>
+                <th scope="col" className={`hidden sm:table-cell ${thClass} text-center text-xs font-semibold uppercase tracking-wide text-gray-700`}>Status</th>
                 <th scope="col" className="px-4 py-3" />
               </tr>
             </thead>
@@ -788,10 +789,10 @@ export function AccountsPage() {
                 return (
                   <tr
                     key={a.id}
-                    className={`transition-colors hover:bg-gray-50/50 ${!a.is_active ? 'opacity-50' : ''}`}
+                    className={`transition-colors hover:bg-gray-50/50 ${rowClass} ${!a.is_active ? 'opacity-50' : ''}`}
                   >
                     {/* Code */}
-                    <td className="px-5 py-3 font-mono text-xs text-gray-500">
+                    <td className={`${tdClass} font-mono text-xs text-gray-500`}>
                       <div style={{ paddingLeft: `${depth * 20}px` }} className="flex items-center gap-1">
                         {hasChildren && !search && typeFilter === 'all' ? (
                           <button
@@ -810,7 +811,7 @@ export function AccountsPage() {
                     </td>
 
                     {/* Name */}
-                    <td className="px-5 py-3">
+                    <td className={tdClass}>
                       <span className={`font-medium ${a.is_group ? 'text-gray-900' : 'text-gray-700'}`}>
                         {a.is_group ? <strong>{a.name}</strong> : a.name}
                       </span>
@@ -825,19 +826,19 @@ export function AccountsPage() {
                     </td>
 
                     {/* Type */}
-                    <td className="hidden sm:table-cell px-5 py-3">
+                    <td className={`hidden sm:table-cell ${tdClass}`}>
                       <span className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-semibold capitalize ${TYPE_COLOURS[a.account_type as AccountType] ?? ''}`}>
                         {a.account_type.replace('_', ' ')}
                       </span>
                     </td>
 
                     {/* Normal balance */}
-                    <td className="hidden md:table-cell px-5 py-3 text-xs capitalize text-gray-500">
+                    <td className={`hidden md:table-cell ${tdClass} text-xs capitalize text-gray-500`}>
                       {a.normal_balance}
                     </td>
 
                     {/* Postable indicator */}
-                    <td className="hidden md:table-cell px-5 py-3 text-center">
+                    <td className={`hidden md:table-cell ${tdClass} text-center`}>
                       {a.is_group ? (
                         <span className="text-xs text-gray-500" aria-label="Group account (not postable)">—</span>
                       ) : (
@@ -846,7 +847,7 @@ export function AccountsPage() {
                     </td>
 
                     {/* Status */}
-                    <td className="hidden sm:table-cell px-5 py-3 text-center">
+                    <td className={`hidden sm:table-cell ${tdClass} text-center`}>
                       <span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
                         a.is_active
                           ? 'bg-emerald-50 text-emerald-700'

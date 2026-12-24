@@ -273,7 +273,7 @@ function BomEditorPageContent() {
   }
 
   if (loading && businessId) {
-    return <div className="mx-auto max-w-[1200px] px-4 py-6"><div className="rounded-2xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500">{t('common.loading')}</div></div>;
+    return <div className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1200px] px-4 py-6"><div className="rounded-2xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500">{t('common.loading')}</div></div>;
   }
 
   const selectedBomIds = new Set(lines.map((line) => line.component_bom_id).filter(Boolean));
@@ -283,7 +283,7 @@ function BomEditorPageContent() {
   );
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-6">
+    <div className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[1200px] px-4 py-6">
       <header className="mb-5">
         <div className="flex items-center gap-2">
           <Link to="/manufacturing/bom" className="text-sm text-gray-500 hover:text-gray-700">{t('manufacturing.bom.title')}</Link>

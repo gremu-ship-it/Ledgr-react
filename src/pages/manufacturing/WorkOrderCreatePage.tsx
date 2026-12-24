@@ -145,7 +145,7 @@ function WorkOrderCreatePageContent() {
   const canSubmit = !!productId && !qtyInvalid && !saving;
 
   return (
-    <div className="mx-auto max-w-[760px] px-4 py-6">
+    <div className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-[760px] px-4 py-6">
       <header className="mb-5">
         <Link
           to="/manufacturing/production"

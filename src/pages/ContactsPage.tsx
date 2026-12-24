@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -7,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { ContactModal } from '@/components/contacts/ContactModal';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { formatMwkDetailed } from '@/lib/formatters';
 import { useAppStore } from '@/store/useAppStore';
 import { repos } from '@/lib/repositories';
@@ -22,10 +24,11 @@ type Tab = 'customer' | 'supplier';
 function DeleteConfirm({ contact, onConfirm, onCancel, isPending }: {
   contact: Row<'contacts'>; onConfirm: () => void; onCancel: () => void; isPending: boolean;
 }) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onCancel);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-        <h3 className="text-base font-semibold text-gray-900">Delete contact?</h3>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div ref={dialogRef} role="alertdialog" aria-modal="true" aria-label="Delete contact" className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+        <h3 className="text-base font-semibold text-gray-900 dark:text-slate-100">Delete contact?</h3>
         <p className="mt-2 text-sm text-gray-500">
           <span className="font-medium text-gray-700">{contact.name}</span> will be removed. This cannot be undone.
         </p>
@@ -49,24 +52,24 @@ function ContactCard({ contact, totalLabel, total, onEdit, onDelete }: {
   onEdit: () => void; onDelete: () => void;
 }) {
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm hover:shadow-md transition-shadow">
+    <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md dark:border-slate-700 dark:bg-slate-900">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-700 font-semibold text-sm">
             {contact.name.charAt(0).toUpperCase()}
           </div>
           <div className="min-w-0">
-            <p className="truncate font-medium text-gray-900">{contact.name}</p>
-            {contact.trading_name && <p className="text-xs text-gray-600 truncate">{contact.trading_name}</p>}
+            <p className="whitespace-normal break-words font-medium text-gray-900 dark:text-slate-100">{contact.name}</p>
+            {contact.trading_name && <p className="whitespace-normal break-words text-xs text-gray-600 dark:text-slate-400">{contact.trading_name}</p>}
           </div>
         </div>
         <div className="flex gap-1 shrink-0">
-          <button onClick={onEdit}
-            className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors">
+          <button type="button" onClick={onEdit} aria-label={"Edit " + contact.name}
+            className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
             <Pencil className="h-4 w-4" />
           </button>
-          <button onClick={onDelete}
-            className="rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors">
+          <button type="button" onClick={onDelete} aria-label={"Delete " + contact.name}
+            className="rounded-lg p-2 text-gray-500 hover:bg-red-50 hover:text-red-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500">
             <Trash2 className="h-4 w-4" />
           </button>
         </div>
@@ -75,7 +78,7 @@ function ContactCard({ contact, totalLabel, total, onEdit, onDelete }: {
       <div className="mt-3 space-y-1.5">
         {contact.email && (
           <div className="flex items-center gap-2 text-xs text-gray-500">
-            <Mail className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{contact.email}</span>
+            <Mail className="h-3.5 w-3.5 shrink-0" /><span className="min-w-0 whitespace-normal break-all">{contact.email}</span>
           </div>
         )}
         {contact.phone && (
@@ -86,15 +89,15 @@ function ContactCard({ contact, totalLabel, total, onEdit, onDelete }: {
         {(contact.city || contact.address_line1) && (
           <div className="flex items-center gap-2 text-xs text-gray-500">
             <MapPin className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{[contact.address_line1, contact.city].filter(Boolean).join(', ')}</span>
+            <span className="min-w-0 whitespace-normal break-words">{[contact.address_line1, contact.city].filter(Boolean).join(', ')}</span>
           </div>
         )}
         {contact.tpin && <div className="text-xs text-gray-600">TPIN: {contact.tpin}</div>}
       </div>
 
-      <div className="mt-3 rounded-lg bg-gray-50 px-3 py-2 flex justify-between items-center">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2 dark:bg-slate-800">
         <span className="text-xs text-gray-500">{totalLabel}</span>
-        <span className="text-sm font-semibold text-gray-900">{formatMwkDetailed(total)}</span>
+        <span className="break-words text-right text-sm font-semibold tabular-nums text-gray-900 [overflow-wrap:anywhere] dark:text-slate-100">{formatMwkDetailed(total)}</span>
       </div>
     </div>
   );
@@ -176,12 +179,11 @@ export function ContactsPage() {
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Contacts</h1>
-          <p className="mt-1 text-sm text-gray-500">Customers and suppliers for {currentBusiness.business.name}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <PageHeader
+        className="mb-6"
+        title="Contacts"
+        description={<>Customers and suppliers for {currentBusiness.business.name}</>}
+        actions={<>
           <ImportTemplateMenu entityTypes={['contacts']} />
           <button
             type="button"
@@ -197,8 +199,8 @@ export function ContactsPage() {
             <Plus className="h-4 w-4" />
             Add {tab === 'customer' ? 'Customer' : 'Supplier'}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex w-fit gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1">

@@ -39,7 +39,7 @@ export function ReportHeader({
   const displayBusinessName = businessName || brandBusinessName;
 
   return (
-    <div className="mb-6 rounded-2xl border border-gray-200 bg-gradient-to-br from-white to-gray-50/60 p-5">
+    <div className="ledgr-report-header mb-6 rounded-xl border border-gray-200 bg-white p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         {/* Left: Branding + Title */}
         <div className="flex gap-3">
@@ -48,10 +48,10 @@ export function ReportHeader({
             <img
               src={logoUrl}
               alt={displayBusinessName}
-              className="h-12 w-12 rounded-xl border border-gray-200 object-contain bg-white p-1 shadow-sm shrink-0"
+              className="h-12 w-12 rounded-lg border border-gray-200 object-contain bg-white p-1 shadow-sm shrink-0"
             />
           ) : (
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gray-900 text-sm font-bold text-white shadow-sm">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-brand-800 text-sm font-bold text-white shadow-sm">
               {(displayBusinessName || 'L').charAt(0).toUpperCase()}
             </div>
           )}

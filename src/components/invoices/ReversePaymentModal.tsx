@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { AlertTriangle, Loader2, RotateCcw, X } from 'lucide-react';
 import {
   getPaymentReversalEligibility,
@@ -77,6 +78,7 @@ export function ReversePaymentModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState<ReverseInvoicePaymentResult | null>(null);
+  const dialogRef = useDialogFocus(open, onClose);
 
   // One key per intent, minted on the first submit and kept in a ref, so a
   // timed-out call that the user retries returns the first result instead of
@@ -140,12 +142,14 @@ export function ReversePaymentModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="reverse-payment-title"
-        className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-xl"
+        tabIndex={-1}
+        className="max-h-[min(92dvh,60rem)] w-full max-w-lg overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900"
       >
-        <div className="flex items-start justify-between border-b border-gray-200 px-5 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:px-5">
           <div className="flex items-center gap-2">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
               <RotateCcw className="h-4.5 w-4.5" />
@@ -170,7 +174,7 @@ export function ReversePaymentModal({
           </button>
         </div>
 
-        <div className="space-y-4 px-5 py-4">
+        <div className="space-y-4 px-4 py-4 sm:px-5">
           {loading && (
             <p className="flex items-center gap-2 text-xs text-gray-500">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
