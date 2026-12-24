@@ -82,7 +82,7 @@ test('every command suite models the production column shape', () => {
       `${name} still gates the production shape on an explicit opt-in`);
     // The shared definition, not a private copy: a suite that carries its own
     // table drifts, and a drifted suite tests a shape production does not have.
-    assert.match(source, /require\(LIVE_SHAPE_MODULE\)/, `${name} does not load the shared shape definition`);
+    assert.match(source, /(?:require|requireFromHere)\(LIVE_SHAPE_MODULE\)/, `${name} does not load the shared shape definition`);
     assert.match(source, /shape\.apply\(c\)/, `${name} does not apply the shared shape definition`);
     assert.match(source, /shape\.shouldApplyBefore\(f\)/, `${name} does not use the shared migration boundary`);
     assert.doesNotMatch(source, /const LIVE_SHAPE_TYPE = \[/, `${name} still carries a private type table`);
