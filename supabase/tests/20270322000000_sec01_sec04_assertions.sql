@@ -10,7 +10,12 @@ DECLARE
     'clinical_procedure_orders','insurance_claim_items'
   ];
 BEGIN
-  IF has_function_privilege('authenticated','public.run_ai_anomaly_scan(uuid)','EXECUTE') THEN
+  IF to_regprocedure('public.run_ai_anomaly_scan(uuid)') IS NOT NULL
+     AND has_function_privilege(
+       'authenticated',
+       to_regprocedure('public.run_ai_anomaly_scan(uuid)'),
+       'EXECUTE'
+     ) THEN
     RAISE EXCEPTION 'SEC-01 FAIL: authenticated can execute legacy overload';
   END IF;
 
