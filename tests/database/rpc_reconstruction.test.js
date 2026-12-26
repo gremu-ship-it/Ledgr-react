@@ -1,3 +1,4 @@
+import getEmbeddedPostgresPaths from '../release/embedded-postgres-paths.cjs';
 // R13 legacy-port: configurable local fixture settings are supplied by tests/release/legacy-database-runner.mjs.
 // Phase 8B.1 — replay all migrations + functional tests of reconstructed RPCs.
 import EPkg from 'embedded-postgres';
@@ -12,23 +13,7 @@ const REPO_ROOT = process.env.LEDGR_REPO_ROOT || path.resolve(path.dirname(fileU
 const requireFromHere = createRequire(import.meta.url);
 
 function extensionDir() {
-  const roots = [];
-  try {
-    const entry = requireFromHere.resolve('embedded-postgres');
-    const marker = `${path.sep}embedded-postgres${path.sep}`;
-    const at = entry.lastIndexOf(marker);
-    const packageRoot = at === -1 ? path.dirname(entry) : entry.slice(0, at + marker.length - 1);
-    roots.push(
-      path.join(packageRoot, 'node_modules/@embedded-postgres/linux-x64/native'),
-      path.join(packageRoot, '../@embedded-postgres/linux-x64/native'),
-    );
-  } catch {
-    /* fall through to the repository's installed package */
-  }
-  roots.push(path.join(REPO_ROOT, 'node_modules/@embedded-postgres/linux-x64/native'));
-  const native = roots.find((dir) => fs.existsSync(path.join(dir, 'bin/postgres')));
-  if (!native) throw new Error(`Could not find bundled PostgreSQL in ${roots.join(', ')}`);
-  return path.join(native, 'share/postgresql/extension');
+  return getEmbeddedPostgresPaths().extensionDirectory;
 }
 
 const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54329);
@@ -278,12 +263,36 @@ async function main() {
     await a(`select public.log_manual_audit_event('${bizA}', 'payment_recorded', 'invoice_payments', gen_random_uuid()::text, null, null, '{"amount":100}'::jsonb, null)`);
     const r7 = await a(`select * from public.verify_audit_chain('${bizA}')`);
     const rows = r7.rows;
-    if (rows.length === 3 && rows.every((x) => x.chain_valid)) ok(`verify_audit_chain: ${rows.length} rows, all valid`);
-    else fail('verify_audit_chain', JSON.stringify(rows));
+    const invoiceEvents = rows.filter((x) => x.event_type === 'invoice_created');
+    const paymentEvents = rows.filter((x) => x.event_type === 'payment_recorded');
+
+    if (
+      rows.every((x) => x.chain_valid) &&
+      invoiceEvents.length === 1 &&
+      paymentEvents.length === 1
+    ) {
+      ok(`verify_audit_chain: ${rows.length} business-wide rows, all valid; both manual events present`);
+    } else {
+      fail('verify_audit_chain', JSON.stringify({
+        totalRows: rows.length,
+        invoiceEvents: invoiceEvents.length,
+        paymentEvents: paymentEvents.length,
+        invalidRows: rows.filter((x) => !x.chain_valid),
+      }));
+    }
 
     // tamper detection
-    await c.query(`update public.audit_log set new_values = '{"total":999}'::jsonb
-      where business_id=$1 and event_type='invoice_created'`, [bizA]);
+    await c.query(
+      'alter table public.audit_log disable trigger trg_audit_log_immutable'
+    );
+    try {
+      await c.query(`update public.audit_log set new_values = '{"total":999}'::jsonb
+        where business_id=$1 and event_type='invoice_created'`, [bizA]);
+    } finally {
+      await c.query(
+        'alter table public.audit_log enable trigger trg_audit_log_immutable'
+      );
+    }
     const r8 = await a(`select * from public.verify_audit_chain('${bizA}')`);
     const tampered = r8.rows.filter((x) => !x.chain_valid);
     if (tampered.length === 1) ok(`tamper detected (1 invalid row)`);

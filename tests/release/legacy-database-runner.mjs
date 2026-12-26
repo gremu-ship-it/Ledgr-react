@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { randomUUID } from 'node:crypto';
+import getEmbeddedPostgresPaths from './embedded-postgres-paths.cjs';
 import { assertLocalOnly } from './safety.mjs';
 import { isExpectedFailureLegacyDatabaseSource } from './expected-failure-contracts.mjs';
 
@@ -66,7 +67,7 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
 };
 
 export function hydrateLocalPlatformExtensionStubs(
-  extensionDirectory = join(root, 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension'),
+  extensionDirectory = getEmbeddedPostgresPaths().extensionDirectory,
 ) {
   mkdirSync(extensionDirectory, { recursive: true });
   for (const [name, contents] of Object.entries(localPlatformExtensionStubs)) {
@@ -98,6 +99,14 @@ function safeName(name) {
  * @param {string} name basename in tests/database
  * @param {{ timeout?: number }} options
  */
+export function isCommonJsSource(source) {
+  // ESM suites may use createRequire() for a dependency while still relying on
+  // static imports and import.meta.url. A require() token alone is not enough
+  // to classify them as CommonJS: copying one to .cjs makes Node reject import.
+  const hasStaticEsmSyntax = /^\s*(?:import\s+(?!\()|export\s+)/m.test(source);
+  return !hasStaticEsmSyntax && /\brequire\s*\(/.test(source);
+}
+
 export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) {
   assertLocalOnly();
   const source = safeName(name);
@@ -109,7 +118,7 @@ export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) 
   // checkout's dependencies. ESM sources run in place so `import.meta.url`
   // continues to resolve their sibling assets correctly.
   const runnerDirectory = join(root, '.cache', 'r13', 'legacy-cjs');
-  const isCommonJs = /\brequire\(/.test(readFileSync(source, 'utf8'));
+  const isCommonJs = isCommonJsSource(readFileSync(source, 'utf8'));
   let runner = source;
   if (isCommonJs) {
     mkdirSync(runnerDirectory, { recursive: true, mode: 0o700 });
@@ -121,7 +130,7 @@ export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) 
   const ports = new Set();
   while (ports.size < 3) ports.add(await port());
   const [selectedPort, secondaryPort, tertiaryPort] = [...ports];
-  const extensionDirectory = join(root, 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension');
+  const extensionDirectory = getEmbeddedPostgresPaths().extensionDirectory;
   const extensionNames = ['pg_cron.control', 'pg_cron--1.0.sql', 'pg_net.control', 'pg_net--1.0.sql'];
   const extensionSnapshot = extensionNames.map((name) => {
     const path = join(extensionDirectory, name);
@@ -133,6 +142,8 @@ export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) 
     HOME: process.env.HOME,
     TMPDIR: process.env.TMPDIR,
     LEDGR_TEST_ENV: 'local',
+    LEDGR_REPO_ROOT: root,
+    LEDGR_EMBEDDED_POSTGRES_PATHS: join(root, 'tests/release/embedded-postgres-paths.cjs'),
     LEDGR_LEGACY_PORT: String(selectedPort),
     LEDGR_LEGACY_PORT_SECOND: String(secondaryPort),
     LEDGR_LEGACY_PORT_THIRD: String(tertiaryPort),
@@ -181,7 +192,7 @@ export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) 
   } finally {
     // A historical script may leave a child postgres process behind on error.
     // Its data directory is unique/owned; ask pg_ctl to stop it before cleanup.
-    const pgCtl = join(root, 'node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl');
+    const pgCtl = getEmbeddedPostgresPaths().pgCtl;
     if (existsSync(join(dataDirectory, 'postmaster.pid')) && existsSync(pgCtl)) {
       spawnSync(pgCtl, ['-D', dataDirectory, '-m', 'immediate', 'stop'], { cwd: root, stdio: 'ignore', timeout: 15_000 });
     }

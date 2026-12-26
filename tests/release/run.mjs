@@ -18,10 +18,22 @@ const env = { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.en
 const child = spawnSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--config', 'tests/release/vitest.config.ts', '--exclude', 'tests/release/healthcare-*.test.ts'],
   { env, encoding: 'utf8', timeout: 900000 /* R09.4 browser runtime: binary extract + PWA build inside the suite */, maxBuffer: 8 * 1024 * 1024 });
 // Raw framework/application output is intentionally not retained or uploaded.
+
+function safeProcessResult(result) {
+  if (result.error) {
+    const code = result.error.code;
+    return `spawn failed${code && /^[A-Z0-9_]+$/.test(code) ? ` (${code})` : ''}`;
+  }
+  if (result.signal) return `terminated by signal ${result.signal}`;
+  if (Number.isInteger(result.status)) return `exited with code ${result.status}`;
+  return 'ended without an exit code';
+}
+const processResult = safeProcessResult(child);
+const producedFiles = new Set(readdirSync(directory));
 const outcomes = readdirSync(directory).filter(f => f.endsWith('.json')).flatMap(f => JSON.parse(readFileSync(join(directory, f), 'utf8')));
 for (const [source, artifact] of Object.entries(suites)) {
-  if (!readdirSync(directory).includes(artifact)) outcomes.push({
-    id: `HARNESS.MISSING.${source}`, status: 'BLOCKED', expected: 'Suite produces its full evidence artifact', actual: 'Suite missing or failed during import/setup.',
+  if (!producedFiles.has(artifact)) outcomes.push({
+    id: `HARNESS.MISSING.${source}`, status: 'BLOCKED', expected: 'Suite produces its full evidence artifact', actual: `No evidence artifact was produced; Vitest process ${processResult}.`,
     environment: 'local', source: `tests/release/${source}`, remediation: 'R13', customerDataTouched: false, productionVerificationRequired: false,
   });
 }
@@ -44,7 +56,7 @@ for (const source of readdirSync('tests/database').filter(n=>n.endsWith('.test.j
 }
 if ((child.error || child.signal || (child.status !== 0 && child.status !== 2)) && !outcomes.some(r => r.status === 'FAIL')) outcomes.push({
   id: 'HARNESS.EXECUTION', status: 'BLOCKED', expected: 'All release suites execute',
-  actual: 'Vitest did not complete successfully; no raw output retained. Check local tooling/configuration.',
+  actual: `Vitest did not complete successfully; process ${processResult}. Raw output was not retained.`,
   environment: 'local', source: 'tests/release/vitest.config.ts', remediation: 'R13',
   customerDataTouched: false, productionVerificationRequired: false,
 });

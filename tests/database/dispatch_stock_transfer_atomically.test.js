@@ -27,10 +27,17 @@
 //     current stock in both shapes.
 //   * A second dispatch of the same transfer does not duplicate movements.
 //   * The text arm is unreachable wherever stock_movements.source_id is uuid.
-const EP = require('embedded-postgres').default;
-const { Client } = require('pg');
-const fs = require('fs');
-const path = require('path');
+import EPkg from 'embedded-postgres';
+import { Client } from 'pg';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import getEmbeddedPostgresPaths from '../release/embedded-postgres-paths.cjs';
+
+const EP = EPkg.default ?? EPkg;
+const requireFromHere = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54331);
 
@@ -76,7 +83,7 @@ async function main() {
     GRANT ALL ON storage.objects TO anon, authenticated, service_role;
     GRANT ALL ON storage.buckets TO anon, authenticated, service_role;`);
 
-  const EXT = path.resolve(process.cwd(), 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension');
+  const EXT = getEmbeddedPostgresPaths().extensionDirectory;
   fs.writeFileSync(path.join(EXT, 'pg_cron.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
   fs.writeFileSync(path.join(EXT, 'pg_cron--1.0.sql'), `create schema if not exists cron;
 create sequence if not exists cron.jobid_seq;
@@ -118,7 +125,7 @@ create or replace function net.http_post(url text, headers jsonb default '{}', b
   const bad = (l, d) => { failN++; console.log('  FAIL', l, '::', d === undefined ? '' : d); };
   const check = (l, cond, d) => cond ? ok(l) : bad(l, d);
 
-  const shape = require(LIVE_SHAPE_MODULE);
+  const shape = requireFromHere(LIVE_SHAPE_MODULE);
   const liveShape = shape.useProductionShape();
   let liveShapeApplied = false;
   const files = fs.readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort();

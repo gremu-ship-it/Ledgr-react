@@ -1,29 +1,28 @@
+import getEmbeddedPostgresPaths from '../release/embedded-postgres-paths.cjs';
 // R13 legacy-port: configurable local fixture settings are supplied by tests/release/legacy-database-runner.mjs.
-// Pre-deploy verification for 20260926000001_fix_backfill_and_recalculate_inventory.sql.
+// Pre-deploy verification for
+// 20270322000000_correct_inventory_backfill_reconciliation.sql.
 //
 // The Warehouse "Reconcile stock levels" tool calls
-// backfill_and_recalculate_inventory(). The 20260730000005 version ended by
-// REWRITING every inventory_balances row as sum(stock_movements.quantity); on
-// production (2026-09-24) that proposed on_hand = -3 for a live product and
-// died on chk_inventory_balances_on_hand_nonneg (SQLSTATE 23514), rolling the
-// whole run back. This harness replays every migration onto an embedded
-// Postgres in the PRODUCTION shape (quantity_available STORED GENERATED, the
-// canonical delta trigger of 20260925000001 installed) and proves the fixed
-// RPC:
+// backfill_and_recalculate_inventory(). The corrected RPC must preserve the
+// canonical inventory ledger and must not manufacture opening stock or
+// overwrite recorded balances to force historical reconciliation.
 //
-//   1. backfills missing purchase and sale movements with the right costing
-//      (sales at weighted-average inbound cost, never the selling price),
-//   2. records implied opening stock for sales whose units were never
-//      received on the ledger, instead of driving a balance negative,
-//   3. NEVER rewrites a balance from the ledger — a product with pre-ledger
-//      opening stock keeps its balance minus the backfilled sale (the exact
-//      row that produced the -3 incident),
-//   4. is idempotent, keeps quantity_available in sync on the generated
-//      shape, enforces its authorization, and still answers the NULL
+// This harness replays the migrations onto embedded Postgres in the
+// production database shape and verifies that the RPC:
+//
+//   1. backfills eligible missing purchase movements;
+//   2. backfills sales only where recorded on-hand quantity and positive,
+//      same-location historical inbound cost evidence support the sale;
+//   3. leaves unsupported sales unposted and visible in reconciliation;
+//   4. never fabricates opening stock or rewrites inventory balances;
+//   5. is idempotent and preserves canonical weighted-average costing;
+//   6. enforces service-role-only execution and supports the NULL
 //      all-businesses form for service_role.
 //
 // Run: node tests/database/backfill_reconcile_inventory.test.js
 // (requires `embedded-postgres` + `pg`, e.g. npm i -D embedded-postgres pg)
+
 import EPkg from 'embedded-postgres';
 import { Client } from 'pg';
 import fs from 'node:fs';
@@ -40,18 +39,12 @@ const requireFromHere = createRequire(import.meta.url);
 
 /** Extension dir of the Postgres build this process will actually run. */
 function extensionDir() {
-  // Resolve the optional platform package itself, rather than guessing a
-  // workspace path. The latter only worked in a checkout that happened to be
-  // located at /home/user/Ledgr-react and failed on GitHub-hosted runners.
-  const entry = requireFromHere.resolve('@embedded-postgres/linux-x64');
-  const native = path.resolve(path.dirname(entry), '..', 'native');
-  assert(fs.existsSync(path.join(native, 'bin/postgres')), 'could not find the bundled Postgres native directory');
-  return path.join(native, 'share/postgresql/extension');
+  return getEmbeddedPostgresPaths().extensionDirectory;
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR ?? path.resolve(__dirname, '../../supabase/migrations');
-const TARGET = '20260926000001_fix_backfill_and_recalculate_inventory.sql';
+const TARGET = '20270322000000_correct_inventory_backfill_reconciliation.sql';
 const ALL_MIGRATIONS = fs.readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort();
 const BEFORE_TARGET = ALL_MIGRATIONS.filter((f) => f < TARGET);
 const AFTER_TARGET = ALL_MIGRATIONS.filter((f) => f > TARGET);
@@ -185,9 +178,33 @@ async function bootScenario({ name, port, dataDir }) {
   const biz = (
     await asUser(`select public.create_business_with_owner('Backfill Co','Owner',null,null,null,true,'MWK','07-01','Africa/Blantyre',null,'Blantyre','Malawi',null,null,null,'INV','EXP','PAY') as id`)
   ).rows[0].id;
-  const loc = (
-    await asUser(`insert into public.inventory_locations (business_id, name, is_default, is_active) values ($1,'Main Warehouse',true,true) returning id`, [biz])
-  ).rows[0].id;
+  // Reuse the business's existing active default location when the
+  // business-creation helper has already created one. Avoid introducing
+  // competing default locations into this test fixture.
+  let loc = (
+    await asUser(
+      `select id
+         from public.inventory_locations
+        where business_id = $1
+          and is_active
+          and is_default
+        order by created_at, id
+        limit 1`,
+      [biz],
+    )
+  ).rows[0]?.id;
+
+  if (!loc) {
+    loc = (
+      await asUser(
+        `insert into public.inventory_locations
+           (business_id, name, is_default, is_active)
+         values ($1, 'Main Warehouse', true, true)
+         returning id`,
+        [biz],
+      )
+    ).rows[0].id;
+  }
 
   const product = async (name, sku, purchasePrice, salePrice) =>
     (
@@ -241,13 +258,13 @@ async function bootScenario({ name, port, dataDir }) {
     )
   ).rows[0].id;
 
-  const expense = async (number, date, productId, qty, unitPrice) => {
+  const expense = async (number, date, productId, qty, unitPrice, branchId = null) => {
     const e = (
       await s.asUser(
-        `insert into public.expenses (business_id, expense_number, expense_type, expense_date, status, currency, exchange_rate, rate_is_stale,
+        `insert into public.expenses (business_id, branch_id, expense_number, expense_type, expense_date, status, currency, exchange_rate, rate_is_stale,
            subtotal, discount_percent, total_amount, vat_amount, wht_amount, amount_paid)
-         values ($1,$2,'stock',$3,'paid','MWK',1,false,$4,0,$4,0,0,$4) returning id`,
-        [s.biz, number, date, qty * unitPrice],
+         values ($1,$2,$3,'stock',$4,'paid','MWK',1,false,$5,0,$5,0,0,$5) returning id`,
+        [s.biz, branchId, number, date, qty * unitPrice],
       )
     ).rows[0].id;
     await s.asUser(
@@ -257,21 +274,28 @@ async function bootScenario({ name, port, dataDir }) {
     );
     return e;
   };
-  const invoice = async (number, date, productId, qty, unitPrice) => {
-    const i = (
+  const invoice = async (number, date, productId, qty, unitPrice, branchId = null) => {
+    await s.c.query('begin');
+    try {
+      const i = (
+        await s.asUser(
+          `insert into public.invoices (business_id, branch_id, invoice_number, invoice_type, issue_date, status, contact_id, currency, exchange_rate, rate_is_stale,
+             subtotal, discount_percent, discount_amount, taxable_amount, total_amount, vat_amount, wht_amount, amount_paid)
+           values ($1,$2,$3,'standard',$4,'paid',$5,'MWK',1,false,$6,0,0,$6,$6,0,0,0) returning id`,
+          [s.biz, branchId, number, date, contact, qty * unitPrice],
+        )
+      ).rows[0].id;
       await s.asUser(
-        `insert into public.invoices (business_id, invoice_number, invoice_type, issue_date, status, contact_id, currency, exchange_rate, rate_is_stale,
-           subtotal, discount_percent, discount_amount, taxable_amount, total_amount, vat_amount, wht_amount, amount_paid)
-         values ($1,$2,'standard',$3,'paid',$4,'MWK',1,false,$5,0,0,$5,$5,0,0,0) returning id`,
-        [s.biz, number, date, contact, qty * unitPrice],
-      )
-    ).rows[0].id;
-    await s.asUser(
-      `insert into public.invoice_lines (business_id, invoice_id, line_number, description, product_id, quantity, unit_price, line_total, tax_code, tax_rate, tax_amount, discount_percent)
-       values ($1,$2,1,'goods sold',$3,$4,$5,$6,'none',0,0,0)`,
-      [s.biz, i, productId, qty, unitPrice, qty * unitPrice],
-    );
-    return i;
+        `insert into public.invoice_lines (business_id, invoice_id, line_number, description, product_id, quantity, unit_price, line_total, tax_code, tax_rate, tax_amount, discount_percent)
+         values ($1,$2,1,'goods sold',$3,$4,$5,$6,'none',0,0,0)`,
+        [s.biz, i, productId, qty, unitPrice, qty * unitPrice],
+      );
+      await s.c.query('commit');
+      return i;
+    } catch (error) {
+      await s.c.query('rollback');
+      throw error;
+    }
   };
 
   const exp1 = await expense('EXP-1', '2026-07-01', widget, 5, 600); // missing purchase
@@ -345,21 +369,22 @@ async function bootScenario({ name, port, dataDir }) {
 
   // ── The reconcile run ─────────────────────────────────────────────────────
   let result = null;
-  await check('the RPC completes as the tenant owner (previously: 23514 abort)', async () => {
-    const { rows } = await s.asUser(`select * from public.backfill_and_recalculate_inventory($1)`, [s.biz]);
+  await check('the RPC completes through the service-role-only entry point', async () => {
+    const { rows } = await s.asService(
+      `select * from public.backfill_and_recalculate_inventory($1)`,
+      [s.biz],
+    );
     assert(rows.length === 1, `expected 1 row, got ${rows.length}`);
     result = rows[0];
   });
-
   if (result) {
-    await check('counts: 3 sales + 1 purchase backfilled, 1 implied opening-stock movement, 3 balances updated', async () => {
-      assert(Number(result.sales_backfilled) === 3, `sales=${result.sales_backfilled}`);
+    await check('counts: 1 supported sale + 1 purchase; no adjustments; 1 distinct balance touched', async () => {
+      assert(Number(result.sales_backfilled) === 1, `sales=${result.sales_backfilled}`);
       assert(Number(result.purchases_backfilled) === 1, `purchases=${result.purchases_backfilled}`);
-      assert(Number(result.adjustments_inserted) === 1, `adjustments=${result.adjustments_inserted}`);
-      assert(Number(result.balances_updated) === 3, `balances=${result.balances_updated}`);
+      assert(Number(result.adjustments_inserted) === 0, `adjustments=${result.adjustments_inserted}`);
+      assert(Number(result.balances_updated) === 1, `balances=${result.balances_updated}`);
     });
   }
-
   await check('the missing purchase landed as a movement with the expense as its source', async () => {
     const { rows } = await s.asUser(
       `select movement_type, quantity, unit_cost, source_type from public.stock_movements where source_id = $1::text`,
@@ -382,38 +407,57 @@ async function bootScenario({ name, port, dataDir }) {
     assert(Number(b.average_cost) === 600, `widget avg=${b.average_cost}`);
   });
 
-  await check('the ghost product got an opening_balance movement for the units it never received, then absorbed its sale at 0 on hand', async () => {
+  await check('the ghost sale remains unposted; no opening stock is fabricated', async () => {
     const { rows } = await s.asUser(
-      `select movement_type, quantity, unit_cost, source_type, movement_date from public.stock_movements where product_id=$1 order by quantity desc`,
+      `select count(*)::int as n from public.stock_movements where product_id=$1`,
       [ghost],
     );
-    assert(rows.length === 2, `ghost movements: ${rows.length}`);
-    const opening = rows.find((r) => Number(r.quantity) > 0);
-    const sale = rows.find((r) => Number(r.quantity) < 0);
-    assert(opening.movement_type === 'opening_balance' && Number(opening.quantity) === 3 && Number(opening.unit_cost) === 1200, `opening: ${JSON.stringify(opening)}`);
-    // movement_date is the earliest missing sale's issue date (pg may hand
-    // back a Date or a string depending on version).
-    assert(
-      opening.source_type === 'inventory_backfill' && new Date(opening.movement_date).toISOString().startsWith('2026-07-15'),
-      `opening meta: ${JSON.stringify(opening)}`,
+    assert(rows[0].n === 0, `ghost movements: ${rows[0].n}`);
+
+    const balances = await s.asUser(
+      `select count(*)::int as n from public.inventory_balances where business_id=$1 and product_id=$2`,
+      [s.biz, ghost],
     );
-    assert(sale.movement_type === 'sale' && Number(sale.quantity) === -3 && Number(sale.unit_cost) === 1200, `sale: ${JSON.stringify(sale)}`);
-    const b = await s.balanceOf(ghost);
-    assert(Number(b.quantity_on_hand) === 0, `ghost on_hand=${b.quantity_on_hand}`);
-    assert(Number(b.quantity_available) === 0, `ghost available=${b.quantity_available}`);
+    assert(balances.rows[0].n === 0, `ghost balance rows: ${balances.rows[0].n}`);
   });
 
-  await check('the legacy product kept its pre-ledger stock: 10 − 4 = 6, never rewritten toward the -14 ledger sum', async () => {
+  await check('the legacy balance remains 10 and its unsupported sale is not posted', async () => {
     const b = await s.balanceOf(legacy);
-    assert(Number(b.quantity_on_hand) === 6, `legacy on_hand=${b.quantity_on_hand}`);
-    assert(Number(b.quantity_available) === 6, `legacy available=${b.quantity_available}`);
+    assert(Number(b.quantity_on_hand) === 10, `legacy on_hand=${b.quantity_on_hand}`);
+    assert(Number(b.quantity_available) === 10, `legacy available=${b.quantity_available}`);
+
     const { rows } = await s.asUser(
       `select quantity, unit_cost from public.stock_movements where source_type='invoice' and product_id=$1`,
       [legacy],
     );
-    assert(rows.length === 1 && Number(rows[0].quantity) === -4, `legacy sale movement: ${JSON.stringify(rows)}`);
-    // No inbound history existed, so the sale costs at the purchase_price fallback.
-    assert(Number(rows[0].unit_cost) === 600, `legacy sale unit_cost=${rows[0].unit_cost}`);
+    assert(rows.length === 0, `unexpected legacy invoice movement: ${JSON.stringify(rows)}`);
+  });
+
+  await check('reconciliation view classifies Ghost as insufficient stock and Legacy as missing historical cost', async () => {
+    const { rows } = await s.asUser(
+      `select product_id, quantity_on_hand, quantity_shortfall,
+              historical_inbound_average_cost, reconciliation_status
+         from public.v_inventory_backfill_reconciliation
+        where business_id=$1`,
+      [s.biz],
+    );
+
+    const ghostRow = rows.find((r) => r.product_id === ghost);
+    const legacyRow = rows.find((r) => r.product_id === legacy);
+
+    assert(ghostRow, 'Ghost missing from reconciliation view');
+    assert(ghostRow.reconciliation_status === 'insufficient_recorded_stock',
+      `Ghost status=${ghostRow.reconciliation_status}`);
+    assert(Number(ghostRow.quantity_shortfall) === 3,
+      `Ghost shortfall=${ghostRow.quantity_shortfall}`);
+
+    assert(legacyRow, 'Legacy missing from reconciliation view');
+    assert(legacyRow.reconciliation_status === 'missing_historical_cost',
+      `Legacy status=${legacyRow.reconciliation_status}`);
+    assert(Number(legacyRow.quantity_on_hand) === 10,
+      `Legacy recorded on-hand=${legacyRow.quantity_on_hand}`);
+    assert(Number(legacyRow.quantity_shortfall) === 0,
+      `Legacy shortfall=${legacyRow.quantity_shortfall}`);
   });
 
   await check('the already-reconciled product was left completely untouched', async () => {
@@ -423,22 +467,31 @@ async function bootScenario({ name, port, dataDir }) {
     assert(Number(b.quantity_on_hand) === 1 && Number(b.average_cost) === 700, JSON.stringify(b));
   });
 
-  await check('the ledger is now complete for every invoice/expense line (the diagnostic headline reads zero)', async () => {
+  await check('the two unsupported invoice lines remain visible in the missing-line diagnostic', async () => {
     const { rows } = await s.asUser(
       `select count(*)::int as n
          from public.invoices i
          join public.invoice_lines il on il.invoice_id = i.id
          join public.products p on p.id = il.product_id
-        where i.business_id=$1 and i.deleted_at is null and p.track_inventory and il.quantity > 0
-          and not exists (select 1 from public.stock_movements sm
-                           where sm.business_id=i.business_id and sm.source_id::text=i.id::text and sm.source_type='invoice' and sm.product_id=il.product_id)`,
+        where i.business_id=$1
+          and i.deleted_at is null
+          and p.track_inventory
+          and il.quantity > 0
+          and not exists (
+            select 1
+              from public.stock_movements sm
+             where sm.business_id=i.business_id
+               and sm.source_id::text=i.id::text
+               and sm.source_type='invoice'
+               and sm.product_id=il.product_id
+          )`,
       [s.biz],
     );
-    assert(rows[0].n === 0, `still-missing sale lines: ${rows[0].n}`);
+    assert(rows[0].n === 2, `still-missing sale lines: ${rows[0].n}`);
   });
 
-  await check('the drift view lists only the legacy product (+20: pre-ledger opening stock plus pre-ledger POS history), nothing else', async () => {
-    // balance 6 − ledger (−10 POS-HIST − 4 backfilled sale) = 6 − (−14) = +20.
+  await check('the drift view lists only the legacy product (+20: recorded balance versus pre-ledger POS history), nothing else', async () => {
+    // balance 10 − ledger (−10 POS-HIST) = +20. The unsupported invoice sale remains unposted.
     // That is the "leave it alone" shape documented for
     // v_inventory_balance_ledger_drift: history the ledger cannot vouch for.
     const { rows } = await s.asUser(
@@ -449,9 +502,82 @@ async function bootScenario({ name, port, dataDir }) {
     assert(rows[0].product_id === legacy && Number(rows[0].difference) === 20, JSON.stringify(rows[0]));
   });
 
-  await check('a second run is a no-op (idempotent; no duplicate movements, no extra opening stock)', async () => {
+
+  // Test-only fault injection for the stock-movement insert exception path.
+  // The aaa_ prefix makes this trigger run before production trg_ triggers.
+  await s.c.query(`
+    CREATE OR REPLACE FUNCTION public._test_backfill_injected_stock_movement_failure()
+    RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    BEGIN
+      IF NEW.source_type = 'expense'
+         AND NEW.source_id::text = TG_ARGV[0] THEN
+        RAISE EXCEPTION '%', TG_ARGV[2]
+          USING ERRCODE = TG_ARGV[1];
+      END IF;
+
+      RETURN NEW;
+    END;
+    $$;
+  `);
+
+  const withInjectedStockMovementFailure = async (
+    expenseId,
+    sqlState,
+    message,
+    run,
+  ) => {
+    try {
+      const { rows } = await s.c.query(
+        `SELECT format(
+           'CREATE TRIGGER aaa_test_backfill_injected_failure
+            BEFORE INSERT ON public.stock_movements
+            FOR EACH ROW
+            EXECUTE FUNCTION public._test_backfill_injected_stock_movement_failure(%L, %L, %L)',
+           $1::text, $2::text, $3::text
+         ) AS ddl`,
+        [expenseId, sqlState, message],
+      );
+
+      await s.c.query(rows[0].ddl);
+      return await run();
+    } finally {
+      await s.c.query(
+        'DROP TRIGGER IF EXISTS aaa_test_backfill_injected_failure ON public.stock_movements',
+      );
+
+      // Remove the test fixture even when trigger creation or the RPC fails.
+      const { rows: fixtureRows } = await s.asUser(
+        `SELECT product_id
+           FROM public.expense_lines
+          WHERE expense_id = $1
+          LIMIT 1`,
+        [expenseId],
+      );
+
+      await s.asUser(
+        'DELETE FROM public.expense_lines WHERE expense_id = $1',
+        [expenseId],
+      );
+
+      await s.asUser(
+        'DELETE FROM public.expenses WHERE id = $1',
+        [expenseId],
+      );
+
+      if (fixtureRows[0]?.product_id) {
+        await s.asUser(
+          'DELETE FROM public.products WHERE id = $1',
+          [fixtureRows[0].product_id],
+        );
+      }
+    }
+  };
+
+  await check('a second service-role run is a no-op (idempotent; no duplicate movements)', async () => {
     const before = await s.asUser(`select count(*)::int as n from public.stock_movements where business_id=$1`, [s.biz]);
-    const { rows } = await s.asUser(`select * from public.backfill_and_recalculate_inventory($1)`, [s.biz]);
+    const { rows } = await s.asService(`select * from public.backfill_and_recalculate_inventory($1)`, [s.biz]);
     assert(Number(rows[0].sales_backfilled) === 0, `sales=${rows[0].sales_backfilled}`);
     assert(Number(rows[0].purchases_backfilled) === 0, `purchases=${rows[0].purchases_backfilled}`);
     assert(Number(rows[0].adjustments_inserted) === 0, `adjustments=${rows[0].adjustments_inserted}`);
@@ -460,17 +586,260 @@ async function bootScenario({ name, port, dataDir }) {
     assert(before.rows[0].n === after.rows[0].n, `movements ${before.rows[0].n} -> ${after.rows[0].n}`);
   });
 
-  await check('authorization: authenticated callers cannot pass NULL (22004)', async () => {
+
+  await check('period-closed 22023 during purchase insert is safely skipped without creating stock', async () => {
+    const productId = await s.product(
+      'Injected Period Close',
+      'INJ-PERIOD',
+      500,
+      900,
+    );
+
+    const expenseId = await expense(
+      'INJ-EXP-PERIOD',
+      '2026-07-21',
+      productId,
+      4,
+      500,
+    );
+
+    await withInjectedStockMovementFailure(
+      expenseId,
+      '22023',
+      'period-closed: simulated concurrent close',
+      async () => {
+        const { rows } = await s.asService(
+          'SELECT * FROM public.backfill_and_recalculate_inventory($1)',
+          [s.biz],
+        );
+
+        assert(rows.length === 1, `expected one result row, got ${rows.length}`);
+      },
+    );
+
+    const movements = await s.asUser(
+      `SELECT count(*)::int AS n
+         FROM public.stock_movements
+        WHERE source_type = 'expense'
+          AND source_id = $1::text`,
+      [expenseId],
+    );
+
+    assert(
+      movements.rows[0].n === 0,
+      `period-closed expense unexpectedly created ${movements.rows[0].n} movements`,
+    );
+
+    const balances = await s.asUser(
+      `SELECT count(*)::int AS n
+         FROM public.inventory_balances
+        WHERE business_id = $1 AND product_id = $2`,
+      [s.biz, productId],
+    );
+
+    assert(
+      balances.rows[0].n === 0,
+      `period-closed expense unexpectedly created ${balances.rows[0].n} balance rows`,
+    );
+  });
+
+  await check('unrelated 22023 during purchase insert propagates instead of being swallowed', async () => {
+    const productId = await s.product(
+      'Injected Unrelated Error',
+      'INJ-22023',
+      500,
+      900,
+    );
+
+    const expenseId = await expense(
+      'INJ-EXP-22023',
+      '2026-07-22',
+      productId,
+      4,
+      500,
+    );
+
+    await withInjectedStockMovementFailure(
+      expenseId,
+      '22023',
+      'unrelated injected invalid parameter',
+      async () => {
+        let caught = null;
+
+        try {
+          await s.asService(
+            'SELECT * FROM public.backfill_and_recalculate_inventory($1)',
+            [s.biz],
+          );
+        } catch (err) {
+          caught = err;
+        }
+
+        assert(caught, 'expected the RPC to propagate SQLSTATE 22023');
+        assert(caught.code === '22023', `expected 22023, got ${caught.code}`);
+        assert(
+          caught.message.includes('unrelated injected invalid parameter'),
+          `unexpected propagated message: ${caught.message}`,
+        );
+      },
+    );
+  });
+
+  await check('23514 check violations during purchase insert propagate instead of being swallowed', async () => {
+    const productId = await s.product(
+      'Injected Check Violation',
+      'INJ-23514',
+      500,
+      900,
+    );
+
+    const expenseId = await expense(
+      'INJ-EXP-23514',
+      '2026-07-23',
+      productId,
+      4,
+      500,
+    );
+
+    await withInjectedStockMovementFailure(
+      expenseId,
+      '23514',
+      'injected stock movement check violation',
+      async () => {
+        let caught = null;
+
+        try {
+          await s.asService(
+            'SELECT * FROM public.backfill_and_recalculate_inventory($1)',
+            [s.biz],
+          );
+        } catch (err) {
+          caught = err;
+        }
+
+        assert(caught, 'expected the RPC to propagate SQLSTATE 23514');
+        assert(caught.code === '23514', `expected 23514, got ${caught.code}`);
+        assert(
+          caught.message.includes('injected stock movement check violation'),
+          `unexpected propagated message: ${caught.message}`,
+        );
+      },
+    );
+  });
+
+  await s.c.query(
+    'DROP FUNCTION IF EXISTS public._test_backfill_injected_stock_movement_failure()',
+  );
+
+  await check('branch backfill and reconciliation consistently select the oldest active branch location', async () => {
+    const branch = (
+      await s.asService(
+        `insert into public.branches (business_id, name, code, is_active)
+         values ($1, 'Resolver Test Branch', 'RESOLVER-TEST', true)
+         returning id`,
+        [s.biz],
+      )
+    ).rows[0].id;
+
+    const locations = (
+      await s.asService(
+        `insert into public.inventory_locations
+           (business_id, branch_id, code, created_at, is_active, is_default, name)
+         values
+           ($1,$2,'BR-INACTIVE','2026-01-01T00:00:00Z',false,false,'Inactive Branch Location'),
+           ($1,$2,'BR-OLDEST','2026-01-02T00:00:00Z',true,false,'Oldest Active Branch Location'),
+           ($1,$2,'BR-NEWER','2026-01-03T00:00:00Z',true,false,'Newer Active Branch Location')
+         returning id, code`,
+        [s.biz, branch],
+      )
+    ).rows;
+
+    const oldestActive = locations.find((l) => l.code === 'BR-OLDEST')?.id;
+    assert(oldestActive, 'oldest active branch location was not created');
+
+    const branchWidget = await s.product('Branch Widget', 'BR-WIDGET', 600, 1000);
+    const branchGhost = await s.product('Branch Ghost', 'BR-GHOST', 1200, 5000);
+
+    const branchExpense = await expense(
+      'BR-EXP-1', '2026-06-01', branchWidget, 5, 600, branch,
+    );
+    const branchInvoice = await invoice(
+      'BR-INV-1', '2026-06-10', branchWidget, 3, 1000, branch,
+    );
+    const ghostInvoice = await invoice(
+      'BR-INV-2', '2026-06-15', branchGhost, 3, 5000, branch,
+    );
+
+    const { rows: runRows } = await s.asService(
+      `select * from public.backfill_and_recalculate_inventory($1)`,
+      [s.biz],
+    );
+    assert(runRows.length === 1, `expected one business result, got ${runRows.length}`);
+    assert(Number(runRows[0].purchases_backfilled) === 1, `purchases=${runRows[0].purchases_backfilled}`);
+    assert(Number(runRows[0].sales_backfilled) === 1, `sales=${runRows[0].sales_backfilled}`);
+
+    const { rows: movements } = await s.asUser(
+      `select movement_type, quantity, unit_cost, location_id, source_type, source_id
+         from public.stock_movements
+        where business_id=$1
+          and product_id=$2
+          and source_id in ($3::text, $4::text)
+        order by source_type`,
+      [s.biz, branchWidget, branchExpense, branchInvoice],
+    );
+
+    assert(movements.length === 2, `expected two branch movements, got ${JSON.stringify(movements)}`);
+    assert(
+      movements.every((m) => m.location_id === oldestActive),
+      `branch movements did not use the oldest active location: ${JSON.stringify(movements)}`,
+    );
+    assert(
+      movements.some((m) => Number(m.quantity) === 5 && Number(m.unit_cost) === 600),
+      `branch purchase movement is incorrect: ${JSON.stringify(movements)}`,
+    );
+    assert(
+      movements.some((m) => Number(m.quantity) === -3 && Number(m.unit_cost) === 600),
+      `branch sale movement is incorrect: ${JSON.stringify(movements)}`,
+    );
+
+    const { rows: ghostMovements } = await s.asUser(
+      `select id
+         from public.stock_movements
+        where business_id=$1
+          and source_type='invoice'
+          and source_id=$2::text
+          and product_id=$3`,
+      [s.biz, ghostInvoice, branchGhost],
+    );
+    assert(ghostMovements.length === 0, 'branch ghost sale must not create unsupported stock');
+
+    const { rows: reconciliation } = await s.asUser(
+      `select branch_id, location_id
+         from public.v_inventory_backfill_reconciliation
+        where business_id=$1
+          and invoice_id=$2
+          and product_id=$3`,
+      [s.biz, ghostInvoice, branchGhost],
+    );
+    assert(reconciliation.length === 1, `expected one ghost reconciliation row, got ${reconciliation.length}`);
+    assert(reconciliation[0].branch_id === branch, 'reconciliation row has the wrong branch');
+    assert(
+      reconciliation[0].location_id === oldestActive,
+      `reconciliation view selected ${reconciliation[0].location_id}, expected ${oldestActive}`,
+    );
+  });
+
+  await check('authorization: authenticated callers cannot execute the RPC with NULL (42501)', async () => {
     let code = null;
     try {
       await s.asUser(`select * from public.backfill_and_recalculate_inventory(null)`, []);
     } catch (err) {
       code = err.code;
     }
-    assert(code === '22004', `expected 22004, got ${code}`);
+    assert(code === '42501', `expected 42501, got ${code}`);
   });
 
-  await check('authorization: a business the caller cannot write is refused (42501)', async () => {
+  await check('authorization: authenticated callers cannot execute the RPC for a business (42501)', async () => {
     let code = null;
     try {
       await s.asUser(`select * from public.backfill_and_recalculate_inventory($1)`, ['00000000-0000-0000-0000-000000000000']);

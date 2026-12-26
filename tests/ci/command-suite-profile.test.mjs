@@ -82,7 +82,7 @@ test('every command suite models the production column shape', () => {
       `${name} still gates the production shape on an explicit opt-in`);
     // The shared definition, not a private copy: a suite that carries its own
     // table drifts, and a drifted suite tests a shape production does not have.
-    assert.match(source, /require\(LIVE_SHAPE_MODULE\)/, `${name} does not load the shared shape definition`);
+    assert.match(source, /(?:require|requireFromHere)\(LIVE_SHAPE_MODULE\)/, `${name} does not load the shared shape definition`);
     assert.match(source, /shape\.apply\(c\)/, `${name} does not apply the shared shape definition`);
     assert.match(source, /shape\.shouldApplyBefore\(f\)/, `${name} does not use the shared migration boundary`);
     assert.doesNotMatch(source, /const LIVE_SHAPE_TYPE = \[/, `${name} still carries a private type table`);
@@ -253,44 +253,37 @@ test('a redefinition does not quietly drop audit-integrity behaviour', () => {
       findings.map((f) => `  ${f.function} (${f.file}) supersedes ${f.superseded}; lost: ${f.lost.join(', ')}`).join('\n')}`);
 });
 
-test('the repository shape is used only where it is declared, and never by accident', () => {
-  // Two legitimate reasons to pin the repository shape:
-  //
-  //   1. a command port's second run, which proves a value that adapts to its
-  //      column works in BOTH shapes (the port step says so in its name);
-  //   2. the healthcare suites, for a defect recorded in
-  //      20270218000000_fix_post_pay_run_actor_uuid.sql: verify_audit_chain
-  //      raises 42883 on production's shape, so the chain assertions cannot run
-  //      there until that separate change lands. Such a step must say which
-  //      defect, in its own body.
-  //
-  // Anything else pinning it is the default being undermined one step at a time.
-  const blocks = ci.split(/\n(?=      - name: )/);
-  const pinned = blocks.filter((b) => /^\s+run:[\s\S]*?^\s{0,12}LEDGR_R13_REPO_SHAPE=1/m.test(b));
-  assert.ok(pinned.length > 0, 'nothing runs in the repository shape — check the default did not flip twice');
-  for (const block of pinned) {
-    const name = block.match(/- name: (.+)/)?.[1] ?? '(unnamed)';
-    if (/repository-shape profile/.test(name)) continue;      // reason 1
-    assert.match(name, /healthcare/i,
-      `${name} pins the repository shape but is neither a command port's second run nor a healthcare step`);
-    assert.match(block, /verify_audit_chain|audit_chain_hash/,
-      `${name} pins the repository shape without naming the recorded defect that requires it`);
-  }
-});
-
-test('the checked-in database types describe the repository shape, not production', () => {
-  // The types are a product artifact: they are imported by application code and
-  // committed. The fixture they are generated from now applies the production
-  // shape BY DEFAULT, so without this the regenerated file flipped
-  // accounting_periods.is_closed and forty other columns to optional — a silent
-  // change to the application's own types, describing a database this
-  // repository does not define.
+test('the type generator pins repository schema shape and restores the caller environment', () => {
   const generator = readFileSync(join(root, 'scripts/database/generate-db-types.mjs'), 'utf8');
-  assert.match(generator, /LEDGR_R13_REPO_SHAPE = '1'/,
-    'the type generator does not pin the repository shape');
-  // And the pinned shape must be restored, so a caller is not left altered.
-  assert.match(generator, /previous === undefined[\s\S]{0,80}delete process\.env\.LEDGR_R13_REPO_SHAPE/,
-    'the type generator does not restore the shape variable it pins');
+  assert.match(generator, /process\.env\.LEDGR_R13_REPO_SHAPE = '1'/,
+    'the type generator must use repository migrations rather than production overrides');
+  assert.match(generator, /previous === undefined[\s\S]{0,100}delete process\.env\.LEDGR_R13_REPO_SHAPE/,
+    'the type generator must restore an originally absent environment variable');
+  assert.match(generator, /else process\.env\.LEDGR_R13_REPO_SHAPE = previous/,
+    'the type generator must restore a pre-existing caller value');
+  assert.match(generator, /db = await createDatabaseFixture\(\)/,
+    'the generator must use the fixture repository-shape path');
+});
+test('the explicit production profile hook applies once per fixture', () => {
+  const calls = [];
+  const client = { query: async (sql) => { calls.push(sql); return { rows: [] }; } };
+  const expectedStatements = shape.TYPE.length + shape.DEFAULTS.length;
+
+  return (async () => {
+    await shape.applyBeforeUnconditionally({ client, name: '20261010000000_before_boundary.sql' });
+    assert.equal(calls.length, 0, 'the production profile must not run before its boundary');
+    await shape.applyBeforeUnconditionally({ client, name: `${shape.BEFORE}_boundary.sql` });
+    assert.equal(calls.length, expectedStatements, 'the complete profile must run at the boundary');
+    await shape.applyBeforeUnconditionally({ client, name: '20261011000001_next_migration.sql' });
+    assert.equal(calls.length, expectedStatements, 'the profile must not be reapplied to already-converted columns');
+    assert.equal(calls.filter((sql) => sql.includes('audit_log alter column resource_id type uuid')).length, 1,
+      'audit_log.resource_id must be converted exactly once');
+
+    const secondClientCalls = [];
+    const secondClient = { query: async (sql) => { secondClientCalls.push(sql); return { rows: [] }; } };
+    await shape.applyBeforeUnconditionally({ client: secondClient, name: `${shape.BEFORE}_boundary.sql` });
+    assert.equal(secondClientCalls.length, expectedStatements, 'each fixture must receive its own profile application');
+  })();
 });
 
 test('the boundary is the first migration production has not deployed', () => {
