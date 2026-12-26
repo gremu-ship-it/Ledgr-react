@@ -125,23 +125,12 @@ async function loadTypeMap(client) {
 }
 
 async function generateDatabaseTypesSource() {
-  // Pin the repository shape explicitly. The fixture otherwise applies the
-  // production shape BY DEFAULT (see tests/support/production-shape.cjs), which
-  // is correct for a suite and wrong here: these types are checked in and must
-  // describe the columns this repository's migrations define. With the default
-  // shape in force, applying all 53 measured differences flipped
-  // accounting_periods.is_closed, audit_log.occurred_at and forty more to
-  // optional in one regenerated file — a product artifact silently describing
-  // production instead of the repository.
-  const previous = process.env.LEDGR_R13_REPO_SHAPE;
-  process.env.LEDGR_R13_REPO_SHAPE = '1';
-  let db;
-  try {
-    db = await createDatabaseFixture();
-  } finally {
-    if (previous === undefined) delete process.env.LEDGR_R13_REPO_SHAPE;
-    else process.env.LEDGR_R13_REPO_SHAPE = previous;
-  }
+  // Generated types describe the repository migrations, not production's
+  // measured column overrides. Use the fixture's explicit migration hook so
+  // this choice cannot be changed by ambient environment variables.
+  const db = await createDatabaseFixture({
+    beforeMigration: productionShape.applyBeforeUnconditionally,
+  });
   try {
     const { client } = db;
     const typeMap = await loadTypeMap(client);
