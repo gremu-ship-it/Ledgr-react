@@ -1,4 +1,5 @@
 import { Clock } from 'lucide-react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 
 interface InactivityWarningModalProps {
   secondsRemaining: number;
@@ -13,8 +14,9 @@ function formatCountdown(seconds: number): string {
 }
 
 export function InactivityWarningModal({ secondsRemaining, onExtend, onLogoutNow }: InactivityWarningModalProps) {
+  const dialogRef = useDialogFocus(true, onLogoutNow, { closeOnEscape: false });
   return (
-    <div role="alertdialog" aria-modal="true" aria-labelledby="inactivity-title"
+    <div ref={dialogRef} role="alertdialog" aria-modal="true" aria-labelledby="inactivity-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
       <div className="mx-4 w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
         <div className="flex flex-col items-center gap-4 text-center">

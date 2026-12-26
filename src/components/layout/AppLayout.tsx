@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { Link, Outlet } from 'react-router';
 import { clsx } from 'clsx';
 import { useTranslation } from 'react-i18next';
@@ -34,6 +35,7 @@ export function AppLayout() {
   const { planTier } = useUsage();
   const [isAiDrawerOpen, setIsAiDrawerOpen] = useState(false);
   const [showAiUpgrade, setShowAiUpgrade] = useState(false);
+  const upgradeDialogRef = useDialogFocus(showAiUpgrade, () => setShowAiUpgrade(false));
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const sidebarWidth = useAppStore((s) => s.sidebarWidth);
   const isMobile = useIsMobile();
@@ -122,7 +124,7 @@ export function AppLayout() {
 
         {showAiUpgrade && (
           <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/50 p-4">
-            <div role="dialog" aria-modal="true" aria-label={t('ai.chat.enterpriseRequiredTitle')} className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div ref={upgradeDialogRef} role="dialog" aria-modal="true" aria-label={t('ai.chat.enterpriseRequiredTitle')} className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
               <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
                 <Sparkles className="h-5 w-5" aria-hidden="true" />
               </span>

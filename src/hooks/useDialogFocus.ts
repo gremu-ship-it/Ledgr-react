@@ -8,9 +8,11 @@ import { useEffect, useRef } from 'react';
 export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(
   enabled: boolean,
   onClose: () => void,
+  options?: { closeOnEscape?: boolean },
 ) {
   const dialogRef = useRef<T>(null);
   const onCloseRef = useRef(onClose);
+  const closeOnEscape = options?.closeOnEscape ?? true;
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -24,6 +26,9 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(
     const previouslyFocused = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
+    const hadTabIndex = dialog.hasAttribute('tabindex');
+    if (!hadTabIndex) dialog.setAttribute('tabindex', '-1');
+
     const getFocusable = () => Array.from(
       dialog.querySelectorAll<HTMLElement>(
         'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [contenteditable="true"], [tabindex]:not([tabindex="-1"])',
@@ -35,11 +40,15 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(
       return style.visibility !== 'hidden' && style.display !== 'none';
     });
 
-    const initialTarget = getFocusable()[0] ?? dialog;
-    initialTarget.focus();
+    const focusInside = () => {
+      const target = getFocusable()[0] ?? dialog;
+      target.focus();
+    };
+
+    focusInside();
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && closeOnEscape) {
         event.preventDefault();
         event.stopPropagation();
         onCloseRef.current();
@@ -68,9 +77,10 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      previouslyFocused?.focus();
+      if (!hadTabIndex) dialog.removeAttribute('tabindex');
+      if (previouslyFocused?.isConnected) previouslyFocused.focus();
     };
-  }, [enabled]);
+  }, [enabled, closeOnEscape]);
 
   return dialogRef;
 }

@@ -93,6 +93,24 @@ for (const [fn, { file, body }] of effectiveFunctions(join(root, 'supabase/migra
   }
 }
 
+test('shape branches remain aligned when comments precede the branch', () => {
+  const body = `
+    -- A leading comment must not shift the write-site offsets.
+    IF coalesce(v_source_id_type, 'text') = 'uuid' THEN
+      INSERT INTO stock_movements (source_id) VALUES (v_line.expense_id);
+    ELSE
+      INSERT INTO stock_movements (source_id) VALUES (v_line.expense_id::text);
+    END IF;
+  `;
+  const { sites } = writeSites(body);
+  const uuidSite = sites.find((site) => site.expression.trim() === 'v_line.expense_id');
+  const textSite = sites.find((site) => site.expression.trim() === 'v_line.expense_id::text');
+  assert.ok(uuidSite, 'UUID branch write was not found');
+  assert.ok(textSite, 'TEXT branch write was not found');
+  assert.equal(shapeBranchAt(body, uuidSite.offset), 'uuid');
+  assert.equal(shapeBranchAt(body, textSite.offset), 'text');
+});
+
 test('no effective function writes text into a column that is uuid on production', () => {
   assert.deepEqual(hits, [],
     `these effective definitions write a text value into a typed column; on production the column is ${
@@ -238,11 +256,6 @@ const DEFERRED = [
   // Two arms, so two entries: the list is compared as a multiset.
   { function: 'dispatch_stock_transfer_atomically', column: 'stock_movements.created_by', name: 'v_actor' },
   { function: 'dispatch_stock_transfer_atomically', column: 'stock_movements.created_by', name: 'v_actor' },
-  // journal_entries.source_id is uuid; the text arm of the shape idiom is
-  // reached when v_source_id_type is not 'uuid', which cannot happen on
-  // production — so the arm is dead there and the guard's uuid-arm check is
-  // what matters.
-  { function: 'post_financial_journal', column: 'journal_entries.source_id', name: 'v_source_text' },
 ];
 
 test('the guard covers the typed set it claims to', () => {

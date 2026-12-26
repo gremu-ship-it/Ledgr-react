@@ -36,10 +36,14 @@
 //   rows. The products column is NOT NULL today, but the function is the only
 //   thing standing between a future nullable migration and phantom balances, so
 //   the null case is asserted explicitly.
-const EP = require('embedded-postgres').default;
-const { Client } = require('pg');
-const fs = require('fs');
-const path = require('path');
+import EPkg from 'embedded-postgres';
+import { Client } from 'pg';
+import fs from 'node:fs';
+import path from 'node:path';
+import getEmbeddedPostgresPaths from '../release/embedded-postgres-paths.cjs';
+
+const EP = EPkg.default ?? EPkg;
+
 
 const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54329);
 const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.resolve(process.cwd(), 'supabase/migrations');
@@ -85,7 +89,7 @@ async function main() {
     GRANT ALL ON storage.objects TO anon, authenticated, service_role;
     GRANT ALL ON storage.buckets TO anon, authenticated, service_role;`);
 
-  const EXT = path.resolve(process.cwd(), 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension');
+  const EXT = getEmbeddedPostgresPaths().extensionDirectory;
   fs.writeFileSync(path.join(EXT, 'pg_cron.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
   fs.writeFileSync(path.join(EXT, 'pg_cron--1.0.sql'), `create schema if not exists cron;
 create sequence if not exists cron.jobid_seq;

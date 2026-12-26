@@ -11,12 +11,98 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDatabaseFixture } from '../../tests/release/database.mjs';
-import productionShape from '../../tests/support/production-shape.cjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const TARGET_PATH = resolve(ROOT, 'src/dal/types/database.generated.ts');
 
 const checkOnly = process.argv.includes('--check');
+const showDiagnostics = process.argv.includes('--diagnostics');
+const replayDiagnostics = {
+  migrationViewDeclarations: new Map(),
+  relationTransitions: [],
+  targetHistory: [],
+  finalRelations: [],
+};
+
+const RELATION_CATALOG_SQL = `
+  SELECT c.relname AS name, c.relkind
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public'
+    AND c.relkind IN ('r', 'p', 'v', 'm')
+  ORDER BY c.relname
+`;
+
+function recordViewDeclarations(name, source) {
+  const pattern = /\bcreate\s+(?:or\s+replace\s+)?(?:(?:temporary|temp|materialized)\s+)?view\s+(?:if\s+not\s+exists\s+)?(?:(?:"?public"?\s*\.\s*)?)"?([a-zA-Z_][\w$]*)"?/gi;
+  for (const match of source.matchAll(pattern)) {
+    const viewName = match[1];
+    if (!replayDiagnostics.migrationViewDeclarations.has(viewName)) {
+      replayDiagnostics.migrationViewDeclarations.set(viewName, []);
+    }
+    replayDiagnostics.migrationViewDeclarations.get(viewName).push(name);
+  }
+}
+
+function recordRelationSnapshot(migration, rows) {
+  const current = new Map(rows.map((row) => [row.name, row.relkind]));
+  const previous = new Map(replayDiagnostics.finalRelations.map((row) => [row.name, row.relkind]));
+  if (replayDiagnostics.targetHistory.length === 0) {
+    replayDiagnostics.targetHistory.push({
+      afterMigration: 'bootstrap',
+      relkind: current.get('v_inventory_balance_ledger_drift') ?? null,
+    });
+  } else {
+    const prior = previous.get('v_inventory_balance_ledger_drift') ?? null;
+    const next = current.get('v_inventory_balance_ledger_drift') ?? null;
+    if (prior !== next) {
+      replayDiagnostics.targetHistory.push({ afterMigration: migration, from: prior, to: next });
+    }
+  }
+  const names = new Set([...previous.keys(), ...current.keys()]);
+  const changes = [];
+  for (const name of names) {
+    const from = previous.get(name) ?? null;
+    const to = current.get(name) ?? null;
+    if (from !== to) changes.push({ name, from, to });
+  }
+  if (changes.length) replayDiagnostics.relationTransitions.push({ afterMigration: migration, changes });
+  replayDiagnostics.finalRelations = rows.map((row) => ({ name: row.name, relkind: row.relkind }));
+}
+
+function formatReplayDiagnostics() {
+  const declared = [...replayDiagnostics.migrationViewDeclarations.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, migrations]) => ({ name, createdBy: migrations }));
+  const actualViews = replayDiagnostics.finalRelations
+    .filter((row) => row.relkind === 'v' || row.relkind === 'm');
+  const actualNames = new Set(actualViews.map((row) => row.name));
+  const declaredNames = new Set(declared.map((row) => row.name));
+  const declaredByName = new Map(declared.map((row) => [row.name, row.createdBy]));
+  const catalogViews = actualViews.map((row) => ({
+    ...row,
+    createdBy: declaredByName.get(row.name) ?? [],
+  }));
+  const viewTransitions = replayDiagnostics.relationTransitions.flatMap((event) => {
+    const changes = event.changes.filter((change) =>
+      ['v', 'm'].includes(change.from) || ['v', 'm'].includes(change.to));
+    return changes.length ? [{ afterMigration: event.afterMigration, changes }] : [];
+  });
+  const transitions = replayDiagnostics.relationTransitions
+    .filter((event) => event.changes.some((change) => change.name === 'v_inventory_balance_ledger_drift'));
+  return [
+    'Replay relation-catalog diagnostics:',
+    `  final public relations: ${replayDiagnostics.finalRelations.length}`,
+    `  final public views/materialized views: ${actualViews.length}`,
+    `  migration-declared public view names: ${declared.length}`,
+    `  declared views absent from catalog: ${JSON.stringify(declared.filter((row) => !actualNames.has(row.name))) }`,
+    `  catalog views without a migration declaration: ${JSON.stringify(catalogViews.filter((row) => !declaredNames.has(row.name))) }`,
+    `  final catalog views (name, relkind, creating migrations): ${JSON.stringify(catalogViews)}`,
+    `  view relation lifecycle by migration: ${JSON.stringify(viewTransitions)}`,
+    `  v_inventory_balance_ledger_drift lifecycle: ${JSON.stringify(replayDiagnostics.targetHistory)}`,
+    `  migrations changing that relation: ${JSON.stringify(transitions)}`,
+  ].join('\n');
+}
 
 function quoteKey(name) {
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : JSON.stringify(name);
@@ -125,19 +211,24 @@ async function loadTypeMap(client) {
 }
 
 async function generateDatabaseTypesSource() {
-  // Pin the repository shape explicitly. The fixture otherwise applies the
-  // production shape BY DEFAULT (see tests/support/production-shape.cjs), which
-  // is correct for a suite and wrong here: these types are checked in and must
-  // describe the columns this repository's migrations define. With the default
-  // shape in force, applying all 53 measured differences flipped
-  // accounting_periods.is_closed, audit_log.occurred_at and forty more to
-  // optional in one regenerated file — a product artifact silently describing
-  // production instead of the repository.
+  // Generated types describe the repository migrations, not production's
+  // measured column overrides. Pin the fixture to repository shape and restore
+  // the caller's environment immediately after fixture creation.
   const previous = process.env.LEDGR_R13_REPO_SHAPE;
   process.env.LEDGR_R13_REPO_SHAPE = '1';
   let db;
+  let previousMigration = 'bootstrap';
   try {
-    db = await createDatabaseFixture();
+    db = await createDatabaseFixture({
+      beforeMigration: async ({ client, name, source }) => {
+        recordViewDeclarations(name, source);
+        const catalog = await client.query(RELATION_CATALOG_SQL);
+        recordRelationSnapshot(previousMigration, catalog.rows);
+        previousMigration = name;
+      },
+    });
+    const finalCatalog = await db.client.query(RELATION_CATALOG_SQL);
+    recordRelationSnapshot(previousMigration, finalCatalog.rows);
   } finally {
     if (previous === undefined) delete process.env.LEDGR_R13_REPO_SHAPE;
     else process.env.LEDGR_R13_REPO_SHAPE = previous;
@@ -715,12 +806,36 @@ if (checkOnly) {
     process.exit(1);
   }
   if (existing !== generated) {
+    const trackedLines = existing.split('\n');
+    const generatedLines = generated.split('\n');
+    const limit = Math.min(trackedLines.length, generatedLines.length);
+    let firstDifference = 0;
+    while (firstDifference < limit && trackedLines[firstDifference] === generatedLines[firstDifference]) {
+      firstDifference += 1;
+    }
     console.error('generate-db-types: src/dal/types/database.generated.ts is out of date with supabase/migrations/*.sql.');
-    console.error('Run `node scripts/database/generate-db-types.mjs` and commit the updated file.');
+    console.error(`First difference at line ${firstDifference + 1} (tracked ${trackedLines.length} lines; generated ${generatedLines.length} lines).`);
+    console.error(`tracked:   ${JSON.stringify(trackedLines[firstDifference] ?? '<EOF>')}`);
+    console.error(`generated: ${JSON.stringify(generatedLines[firstDifference] ?? '<EOF>')}`);
+    const mismatches = [];
+    for (let i = 0; i < Math.max(trackedLines.length, generatedLines.length); i += 1) {
+      if (trackedLines[i] !== generatedLines[i]) mismatches.push(i + 1);
+    }
+    console.error(`Total differing line positions: ${mismatches.length}`);
+    console.error(`Differing line ranges: ${JSON.stringify(mismatches.reduce((ranges, line) => {
+      const last = ranges[ranges.length - 1];
+      if (last && line === last[1] + 1) last[1] = line;
+      else ranges.push([line, line]);
+      return ranges;
+    }, []))}`);
+    console.error(formatReplayDiagnostics());
+    console.error('Run `node scripts/database/generate-db-types.mjs` only after reconciling the migration replay and commit the updated file.');
     process.exit(1);
   }
   console.log('generate-db-types: PASS — src/dal/types/database.generated.ts matches supabase/migrations/*.sql.');
+  if (showDiagnostics) console.log(formatReplayDiagnostics());
 } else {
   await writeFile(TARGET_PATH, generated, 'utf8');
   console.log(`generate-db-types: wrote ${TARGET_PATH} (${Buffer.byteLength(generated, 'utf8')} bytes).`);
+  if (showDiagnostics) console.log(formatReplayDiagnostics());
 }

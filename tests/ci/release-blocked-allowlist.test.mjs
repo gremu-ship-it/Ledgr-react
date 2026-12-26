@@ -5,7 +5,7 @@ import { validateBlockedAllowlist } from '../../scripts/ci/verify-release-blocke
 
 const blockedOutcomes = () => nightlyBlockedAllowlist.map((id) => ({ id, status: 'BLOCKED' }));
 
-// 45: two LEGACY.PORT rows were removed because those ports now pass. A stale
+// 44: three LEGACY.PORT rows were removed because those ports now pass. A stale
 // allowlist entry is itself a failure — validateBlockedAllowlist reports
 // `<id>=PASS` — so trimming is not optional bookkeeping.
 //
@@ -22,16 +22,19 @@ const blockedOutcomes = () => nightlyBlockedAllowlist.map((id) => ({ id, status:
 //                                     guard's 42501; editing a sent invoice ->
 //                                     H-4's direct-write guard; one dependant
 //                                     view -> several).
-// Neither suite's product property changed. Both are asserted below, so the
-// claim is checked rather than described.
+//   LEGACY.PORT.RPC-RECONSTRUCTION  the isolated replay now satisfies its
+//                                     reconstructed RPC contract; it is no
+//                                     longer a reviewed BLOCKED exception.
+// These resolved rows are asserted below, so the claim is checked rather than described.
 const REMOVED_BECAUSE_THEY_PASS = [
   'LEGACY.PORT.VIEW-RECONSTRUCTION',
   'LEGACY.PORT.PHASE10-REMEDIATION',
+  'LEGACY.PORT.RPC-RECONSTRUCTION',
 ];
 
-test('the committed allowlist is the reviewed 45-row set and excludes CORE-005 expected failure', () => {
-  assert.equal(nightlyBlockedAllowlist.length, 45);
-  assert.equal(new Set(nightlyBlockedAllowlist).size, 45);
+test('the committed allowlist is the reviewed 44-row set and excludes CORE-005 expected failure', () => {
+  assert.equal(nightlyBlockedAllowlist.length, 44);
+  assert.equal(new Set(nightlyBlockedAllowlist).size, 44);
   for (const id of REMOVED_BECAUSE_THEY_PASS) {
     assert.equal(nightlyBlockedAllowlist.includes(id), false,
       `${id} passes, so an allowlist entry for it is stale`);
@@ -40,8 +43,8 @@ test('the committed allowlist is the reviewed 45-row set and excludes CORE-005 e
   assert.deepEqual(validateBlockedAllowlist(blockedOutcomes()), {
     ok: true,
     errors: [],
-    allowlistedBlockedCount: 45,
-    blockedCount: 45,
+    allowlistedBlockedCount: 44,
+    blockedCount: 44,
   });
 });
 
