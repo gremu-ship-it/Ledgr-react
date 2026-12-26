@@ -10,8 +10,14 @@ BEGIN;
 
 -- SEC-01: remove authenticated access to the legacy one-argument overload.
 -- Keep the protected (uuid,jsonb) overload used by current application code.
-REVOKE EXECUTE ON FUNCTION public.run_ai_anomaly_scan(uuid)
-  FROM PUBLIC, anon, authenticated;
+DO $
+BEGIN
+  -- This one-argument overload is production-only/out-of-band; clean
+  -- repository-shaped databases correctly do not contain it.
+  IF to_regprocedure('public.run_ai_anomaly_scan(uuid)') IS NOT NULL THEN
+    EXECUTE 'REVOKE EXECUTE ON FUNCTION public.run_ai_anomaly_scan(uuid) FROM PUBLIC, anon, authenticated';
+  END IF;
+END $;
 
 -- SEC-02: preserve each current station/branch predicate while splitting
 -- FOR ALL into INSERT and UPDATE. No DELETE policy is recreated. The table
