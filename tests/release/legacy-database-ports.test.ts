@@ -27,7 +27,7 @@ const contracts: Contract[] = [
     name: 'backfill_reconcile_inventory.test.js',
     id: 'LEGACY.PORT.BACKFILL-RECONCILE-INVENTORY',
     expected: 'The controlled local replay retains all 16 backfill/reconcile stock assertions.',
-    passMarker: '16 passed, 0 failed',
+    passMarker: '21 passed, 0 failed',
   },
   {
     name: 'construction_projects_convergence.test.js',
