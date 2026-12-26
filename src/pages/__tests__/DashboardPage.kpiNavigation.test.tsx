@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -64,6 +64,8 @@ import { GenericDashboard } from '@/pages/DashboardPage';
 import { formatCurrency } from '@/lib/formatters';
 
 const loaded = { isLoading: false, isError: false, isFetching: false };
+
+afterEach(() => cleanup());
 
 beforeEach(() => {
   dashboardMocks.cashFlowIndicator.mockClear();
