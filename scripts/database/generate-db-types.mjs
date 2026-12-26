@@ -709,8 +709,8 @@ if (checkOnly) {
     process.exit(1);
   }
   if (existing !== generated) {
-    const trackedLines = existing.split('\\n');
-    const generatedLines = generated.split('\\n');
+    const trackedLines = existing.split('\n');
+    const generatedLines = generated.split('\n');
     const limit = Math.min(trackedLines.length, generatedLines.length);
     let firstDifference = 0;
     while (firstDifference < limit && trackedLines[firstDifference] === generatedLines[firstDifference]) {
