@@ -33,7 +33,7 @@ const RELATION_CATALOG_SQL = `
 `;
 
 function recordViewDeclarations(name, source) {
-  const pattern = /\\bcreate\\s+(?:or\\s+replace\\s+)?(?:(?:temporary|temp|materialized)\\s+)?view\\s+(?:if\\s+not\\s+exists\\s+)?(?:(?:"?public"?\\s*\\.\\s*)?)"?([a-zA-Z_][\\w$]*)"?/gi;
+  const pattern = /\bcreate\s+(?:or\s+replace\s+)?(?:(?:temporary|temp|materialized)\s+)?view\s+(?:if\s+not\s+exists\s+)?(?:(?:"?public"?\s*\.\s*)?)"?([a-zA-Z_][\w$]*)"?/gi;
   for (const match of source.matchAll(pattern)) {
     const viewName = match[1];
     if (!replayDiagnostics.migrationViewDeclarations.has(viewName)) {
@@ -89,7 +89,7 @@ function formatReplayDiagnostics() {
     `  final catalog view relations (name, relkind): ${JSON.stringify(actualViews)}`,
     `  v_inventory_balance_ledger_drift lifecycle: ${JSON.stringify(replayDiagnostics.targetHistory)}`,
     `  migrations changing that relation: ${JSON.stringify(transitions)}`,
-  ].join('\\n');
+  ].join('\n');
 }
 
 function quoteKey(name) {
@@ -805,6 +805,17 @@ if (checkOnly) {
     console.error(`First difference at line ${firstDifference + 1} (tracked ${trackedLines.length} lines; generated ${generatedLines.length} lines).`);
     console.error(`tracked:   ${JSON.stringify(trackedLines[firstDifference] ?? '<EOF>')}`);
     console.error(`generated: ${JSON.stringify(generatedLines[firstDifference] ?? '<EOF>')}`);
+    const mismatches = [];
+    for (let i = 0; i < Math.max(trackedLines.length, generatedLines.length); i += 1) {
+      if (trackedLines[i] !== generatedLines[i]) mismatches.push(i + 1);
+    }
+    console.error(`Total differing line positions: ${mismatches.length}`);
+    console.error(`Differing line ranges: ${JSON.stringify(mismatches.reduce((ranges, line) => {
+      const last = ranges[ranges.length - 1];
+      if (last && line === last[1] + 1) last[1] = line;
+      else ranges.push([line, line]);
+      return ranges;
+    }, []))}`);
     console.error(formatReplayDiagnostics());
     console.error('Run `node scripts/database/generate-db-types.mjs` only after reconciling the migration replay and commit the updated file.');
     process.exit(1);
