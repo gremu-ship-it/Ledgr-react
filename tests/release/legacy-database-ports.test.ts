@@ -391,19 +391,35 @@ function safeHarnessDetail(output: string) {
 }
 
 function safeLegacyFailure(name: string, result: { exitCode: number | null; signal: string | null; timedOut: boolean }, output: string) {
-  if (result.timedOut) return `${name} exceeded its owned local replay timeout.`;
-  if (result.signal) return `${name} stopped with signal ${result.signal}.`;
+  if (result.timedOut) return \`${name} exceeded its owned local replay timeout.\`;
+  if (result.signal) return \`${name} stopped with signal \`${result.signal}\`.\`;
   if (/extension "(?:pg_cron|pg_net)" is not available/i.test(output)) {
-    return `${name} could not load the runner's local pg_cron/pg_net platform-extension stubs.`;
+    return \`${name} could not load the runner's local pg_cron/pg_net platform-extension stubs.\`;
+  }
+  // These legacy scripts print named, controlled assertions. Retain only the
+  // first few FAIL lines (not stack traces or raw framework output) so a
+  // failing port identifies its invariant instead of only its exit code.
+  const assertionFailures = output.split(/\r?\n/)
+    .filter((line) => /^\s*FAIL\s+/.test(line))
+    .slice(0, 3)
+    .map((line) => line.trim()
+      .replace(/https?:\/\/\S+/gi, '<url>')
+      .replace(/\/[A-Za-z0-9_./-]+/g, '<path>')
+      .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '<uuid>')
+      .replace(/\b[^\s@]+@[^\s@]+\b/g, '<email>')
+      .replace(/\s+/g, ' ')
+      .slice(0, 180));
+  if (assertionFailures.length) {
+    return \`${name} assertion failure(s): ${assertionFailures.join('; ')}\`.slice(0, 360);
   }
   const sqlState = /\bcode:\s*'([0-9A-Z]{5})'/.exec(output)?.[1];
-  if (sqlState) return `${name} failed during controlled local PostgreSQL harness setup (SQLSTATE ${sqlState}).`;
+  if (sqlState) return \`${name} failed during controlled local PostgreSQL harness setup (SQLSTATE ${sqlState}).\`;
   const systemCode = /\b(EACCES|EADDRINUSE|ECONNREFUSED|ENOENT|ETIMEDOUT)\b/.exec(output)?.[1];
-  if (systemCode) return `${name} failed during controlled local PostgreSQL harness setup (${systemCode}).`;
+  if (systemCode) return \`${name} failed during controlled local PostgreSQL harness setup (${systemCode}).\`;
   const detail = safeHarnessDetail(output);
-  if (detail) return `${name} failed during controlled local PostgreSQL harness setup (${detail}).`;
-  if (/HARNESS ERROR/i.test(output)) return `${name} failed during controlled local PostgreSQL harness setup.`;
-  return `${name} exited ${result.exitCode ?? 'without a status'} before its expected current-contract assertions.`;
+  if (detail) return \`${name} failed during controlled local PostgreSQL harness setup (${detail}).\`;
+  if (/HARNESS ERROR/i.test(output)) return \`${name} failed during controlled local PostgreSQL harness setup.\`;
+  return \`${name} exited ${result.exitCode ?? 'without a status'} before its expected current-contract assertions.\`;
 }
 
 for (const contract of contracts) {
