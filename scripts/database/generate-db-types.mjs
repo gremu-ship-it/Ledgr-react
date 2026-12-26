@@ -101,7 +101,7 @@ function formatReplayDiagnostics() {
     `  view relation lifecycle by migration: ${JSON.stringify(viewTransitions)}`,
     `  v_inventory_balance_ledger_drift lifecycle: ${JSON.stringify(replayDiagnostics.targetHistory)}`,
     `  migrations changing that relation: ${JSON.stringify(transitions)}`,
-  ].join('\\n');
+  ].join('\n');
 }
 
 function quoteKey(name) {
