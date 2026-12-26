@@ -709,7 +709,17 @@ if (checkOnly) {
     process.exit(1);
   }
   if (existing !== generated) {
+    const trackedLines = existing.split('\\n');
+    const generatedLines = generated.split('\\n');
+    const limit = Math.min(trackedLines.length, generatedLines.length);
+    let firstDifference = 0;
+    while (firstDifference < limit && trackedLines[firstDifference] === generatedLines[firstDifference]) {
+      firstDifference += 1;
+    }
     console.error('generate-db-types: src/dal/types/database.generated.ts is out of date with supabase/migrations/*.sql.');
+    console.error(`First difference at line ${firstDifference + 1} (tracked ${trackedLines.length} lines; generated ${generatedLines.length} lines).`);
+    console.error(`tracked:   ${JSON.stringify(trackedLines[firstDifference] ?? '<EOF>')}`);
+    console.error(`generated: ${JSON.stringify(generatedLines[firstDifference] ?? '<EOF>')}`);
     console.error('Run `node scripts/database/generate-db-types.mjs` and commit the updated file.');
     process.exit(1);
   }
