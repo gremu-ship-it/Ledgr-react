@@ -432,9 +432,12 @@ for (const contract of contracts) {
   test(meta(contract), async () => {
     const result = await runLegacyDatabaseScript(contract.name, { timeout: 240_000 });
     const output = `${result.stdout}\n${result.stderr}`;
-    expect(result.timedOut).toBe(false);
-    expect(result.signal).toBeNull();
-    expect(output).not.toContain('require is not defined in ES module scope');
+    if (result.timedOut || result.signal) {
+      throw new ObservedFailure(safeLegacyFailure(contract.name, result, output));
+    }
+    if (output.includes('require is not defined in ES module scope')) {
+      throw new ObservedFailure(`${contract.name} was launched in ESM mode despite using CommonJS require().`);
+    }
 
     if (result.exitCode === 0) {
       if (contract.passMarker) expect(output).toContain(contract.passMarker);
