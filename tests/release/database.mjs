@@ -74,7 +74,7 @@ export async function createDatabaseFixture({ beforeMigration } = {}) {
       // never asked for it used to model text columns and pass while the code
       // failed on production. LEDGR_R13_REPO_SHAPE=1 selects the repository's
       // own shape, which the two-profile run exercises deliberately.
-      if (productionShape.useProductionShape() && !liveShapeApplied && productionShape.shouldApplyBefore(name)) {
+      if (!beforeMigration && productionShape.useProductionShape() && !liveShapeApplied && productionShape.shouldApplyBefore(name)) {
         liveShapeApplied = true;
         await productionShape.apply(client);
       }

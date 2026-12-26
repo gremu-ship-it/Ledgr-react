@@ -116,7 +116,7 @@ jobs:
           npm rebuild @embedded-postgres/linux-x64
           node --input-type=module -e "import { hydrateLocalPlatformExtensionStubs } from './tests/release/legacy-database-runner.mjs'; hydrateLocalPlatformExtensionStubs();"
       - name: Verify generated Database types match migrations
-        run: node scripts/database/generate-db-types.mjs --check
+        run: node scripts/database/generate-db-types.mjs --check --diagnostics
       - name: Typecheck release harness
         run: npm run test:release:types
       # THE TWO PROFILES

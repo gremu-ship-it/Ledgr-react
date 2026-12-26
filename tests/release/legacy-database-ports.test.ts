@@ -26,8 +26,8 @@ const contracts: Contract[] = [
   {
     name: 'backfill_reconcile_inventory.test.js',
     id: 'LEGACY.PORT.BACKFILL-RECONCILE-INVENTORY',
-    expected: 'The controlled local replay retains all 16 backfill/reconcile stock assertions.',
-    passMarker: '16 passed, 0 failed',
+    expected: 'The controlled local replay retains all 21 backfill/reconcile stock assertions.',
+    passMarker: '21 passed, 0 failed',
   },
   {
     name: 'construction_projects_convergence.test.js',
@@ -396,26 +396,60 @@ function safeLegacyFailure(name: string, result: { exitCode: number | null; sign
   if (/extension "(?:pg_cron|pg_net)" is not available/i.test(output)) {
     return `${name} could not load the runner's local pg_cron/pg_net platform-extension stubs.`;
   }
-  const sqlState = /\bcode:\s*'([0-9A-Z]{5})'/.exec(output)?.[1];
+  // These legacy scripts print named, controlled assertions. Retain only the
+  // first few FAIL lines (not stack traces or raw framework output) so a
+  // failing port identifies its invariant instead of only its exit code.
+  const safeOutput = output.replace(/\u001b\[[0-9;]*m/g, '');
+  const assertionFailures = safeOutput.split(/\r?\n/)
+    .filter((line) => /\bFAIL\s+/.test(line))
+    .slice(0, 3)
+    .map((line) => line.trim()
+      .replace(/https?:\/\/\S+/gi, '<url>')
+      .replace(/\/[A-Za-z0-9_./-]+/g, '<path>')
+      .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '<uuid>')
+      .replace(/\b[^\s@]+@[^\s@]+\b/g, '<email>')
+      .replace(/\s+/g, ' ')
+      .slice(0, 180));
+  if (assertionFailures.length) {
+    return `${name} assertion failure(s): ${assertionFailures.join('; ')}`.slice(0, 360);
+  }
+  const diagnosticLines = safeOutput.split(/\r?\n/)
+    .filter((line) => /HARNESS ERROR|Error:|SQLSTATE|TypeError|ReferenceError/i.test(line))
+    .slice(0, 3)
+    .map((line) => line.trim().replace(/\s+/g, ' ').slice(0, 160));
+  if (diagnosticLines.length) return `${name} diagnostic: ${diagnosticLines.join('; ')}`.slice(0, 360);
+  const sqlState = /\bcode:\s*'([0-9A-Z]{5})'/.exec(safeOutput)?.[1];
   if (sqlState) return `${name} failed during controlled local PostgreSQL harness setup (SQLSTATE ${sqlState}).`;
-  const systemCode = /\b(EACCES|EADDRINUSE|ECONNREFUSED|ENOENT|ETIMEDOUT)\b/.exec(output)?.[1];
+  const systemCode = /\b(EACCES|EADDRINUSE|ECONNREFUSED|ENOENT|ETIMEDOUT)\b/.exec(safeOutput)?.[1];
   if (systemCode) return `${name} failed during controlled local PostgreSQL harness setup (${systemCode}).`;
-  const detail = safeHarnessDetail(output);
+  const detail = safeHarnessDetail(safeOutput);
   if (detail) return `${name} failed during controlled local PostgreSQL harness setup (${detail}).`;
-  if (/HARNESS ERROR/i.test(output)) return `${name} failed during controlled local PostgreSQL harness setup.`;
-  return `${name} exited ${result.exitCode ?? 'without a status'} before its expected current-contract assertions.`;
+  if (/HARNESS ERROR/i.test(safeOutput)) return `${name} failed during controlled local PostgreSQL harness setup.`;
+  return `${name} exited ${result.exitCode ?? 'without a status'} before its expected current-contract assertions (captured output: ${output.length} bytes).`;
 }
 
 for (const contract of contracts) {
   test(meta(contract), async () => {
     const result = await runLegacyDatabaseScript(contract.name, { timeout: 240_000 });
     const output = `${result.stdout}\n${result.stderr}`;
-    expect(result.timedOut).toBe(false);
-    expect(result.signal).toBeNull();
-    expect(output).not.toContain('require is not defined in ES module scope');
+    if (result.timedOut || result.signal) {
+      throw new ObservedFailure(safeLegacyFailure(contract.name, result, output));
+    }
+    if (output.includes('require is not defined in ES module scope')) {
+      throw new ObservedFailure(`${contract.name} was launched in ESM mode despite using CommonJS require().`);
+    }
 
     if (result.exitCode === 0) {
-      if (contract.passMarker) expect(output).toContain(contract.passMarker);
+      if (contract.passMarker && !output.includes(contract.passMarker)) {
+        const summaries = output.split(/\r?\n/)
+          .filter((line) => /\b\d+ passed, \d+ failed\b/.test(line))
+          .slice(-2)
+          .map((line) => line.trim().slice(0, 180));
+        throw new ObservedFailure(
+          contract.name + ' completed, but its expected pass marker was absent. Observed: ' +
+          (summaries.join('; ') || 'no pass summary')
+        );
+      }
       return;
     }
 

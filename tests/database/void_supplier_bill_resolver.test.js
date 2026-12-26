@@ -43,6 +43,11 @@ const EP = require('embedded-postgres').default;
 const { Client } = require('pg');
 const fs = require('fs');
 const path = require('path');
+const getEmbeddedPostgresPaths = require(
+  process.env.LEDGR_EMBEDDED_POSTGRES_PATHS ||
+  path.resolve(process.cwd(), 'tests/release/embedded-postgres-paths.cjs'),
+);
+
 
 const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54331);
 
@@ -104,7 +109,7 @@ async function main() {
     GRANT ALL ON storage.objects TO anon, authenticated, service_role;
     GRANT ALL ON storage.buckets TO anon, authenticated, service_role;`);
 
-  const EXT = path.resolve(process.cwd(), 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension');
+  const EXT = getEmbeddedPostgresPaths().extensionDirectory;
   fs.writeFileSync(path.join(EXT, 'pg_cron.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
   fs.writeFileSync(path.join(EXT, 'pg_cron--1.0.sql'), `create schema if not exists cron;
 create sequence if not exists cron.jobid_seq;

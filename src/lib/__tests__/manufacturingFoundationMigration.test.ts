@@ -269,6 +269,9 @@ describe('manufacturing foundation migration contract', () => {
       // TARGET 1C: narrow budget reads for payroll_manager without narrowing
       // the shared financial reader or changing write rules.
       '20270321000000',
+      // Inventory backfill reconciliation: forward-only, period-safe, and
+      // read-only reconciliation for unsupported historical invoice sales.
+      '20270322000000',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

@@ -1,3 +1,4 @@
+import getEmbeddedPostgresPaths from '../release/embedded-postgres-paths.cjs';
 // R13 legacy-port: configurable local fixture settings are supplied by tests/release/legacy-database-runner.mjs.
 // Pre-deploy verification for 20260925000001_stock_movement_balance_delta_trigger.sql.
 //
@@ -55,13 +56,7 @@ const requireFromHere = createRequire(import.meta.url);
  * `create extension` fails with "extension is not available".
  */
 function extensionDir() {
-  // Resolve the optional platform package itself, rather than guessing a
-  // workspace path. The latter only worked in a checkout that happened to be
-  // located at /home/user/Ledgr-react and failed on GitHub-hosted runners.
-  const entry = requireFromHere.resolve('@embedded-postgres/linux-x64');
-  const native = path.resolve(path.dirname(entry), '..', 'native');
-  assert(fs.existsSync(path.join(native, 'bin/postgres')), 'could not find the bundled Postgres native directory');
-  return path.join(native, 'share/postgresql/extension');
+  return getEmbeddedPostgresPaths().extensionDirectory;
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

@@ -34,11 +34,22 @@
 //   The failure mode is silent: duplicate or gapped document numbers are legal
 //   to the database unless something asserts otherwise, and a duplicate invoice
 //   number is a financial-integrity defect that only appears under load.
-const EP = require('embedded-postgres').default;
-const { Client } = require('pg');
-const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
+import EPkg from 'embedded-postgres';
+import { Client } from 'pg';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+const EP = EPkg.default ?? EPkg;
+const requireFromHere = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const getEmbeddedPostgresPaths = requireFromHere(
+  process.env.LEDGR_EMBEDDED_POSTGRES_PATHS ||
+  path.resolve(process.cwd(), 'tests/release/embedded-postgres-paths.cjs'),
+);
+
 
 const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54364);
 const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.resolve(process.cwd(), 'supabase/migrations');
@@ -97,7 +108,7 @@ async function main() {
     GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
     GRANT ALL ON storage.objects TO anon, authenticated, service_role;
     GRANT ALL ON storage.buckets TO anon, authenticated, service_role;`);
-  const EXT = path.resolve(process.cwd(), 'node_modules/@embedded-postgres/linux-x64/native/share/postgresql/extension');
+  const EXT = getEmbeddedPostgresPaths().extensionDirectory;
   fs.writeFileSync(path.join(EXT, 'pg_cron.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
   fs.writeFileSync(path.join(EXT, 'pg_cron--1.0.sql'), `create schema if not exists cron;create sequence if not exists cron.jobid_seq;create table if not exists cron.job (jobid bigint primary key default nextval('cron.jobid_seq'), schedule text not null, command text not null, nodename text, nodeport integer, database text, username text, active boolean default true, jobname text);create or replace function cron.schedule(n text, s text, cmd text) returns bigint language sql as $$ select 1::bigint $$;create or replace function cron.unschedule(n text) returns boolean language sql as $$ select true $$;`);
   fs.writeFileSync(path.join(EXT, 'pg_net.control'), "comment='stub'\ndefault_version='1.0'\nrelocatable=true\n");
@@ -106,7 +117,7 @@ async function main() {
     CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions; CREATE EXTENSION IF NOT EXISTS pg_trgm;`);
   await c.query('set search_path = "$user", public, extensions');
 
-  const shape = require(LIVE_SHAPE_MODULE);
+  const shape = requireFromHere(LIVE_SHAPE_MODULE);
   const liveShape = shape.useProductionShape();
   let applied = false;
   const files = fs.readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort();
