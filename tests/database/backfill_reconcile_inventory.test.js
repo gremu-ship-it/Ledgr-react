@@ -148,7 +148,7 @@ async function bootScenario({ name, port, dataDir }) {
     } catch (err) {
       fail(`replay ${f}`, err.message.split('\n')[0]);
       await teardown(c, PG);
-      process.exit(1);
+      throw err;
     }
   }
   console.log(`[${name}] replayed ${BEFORE_TARGET.length} migrations (target held back)`);
@@ -348,7 +348,8 @@ async function bootScenario({ name, port, dataDir }) {
   if (applied !== null) {
     await teardown(s.c, s.PG);
     console.log(`\n${pass} passed, ${failures} failed`);
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
   await check('the old rewrite would still violate chk_inventory_balances_on_hand_nonneg (why the RPC must not do it)', async () => {
@@ -868,8 +869,8 @@ async function bootScenario({ name, port, dataDir }) {
 
   await teardown(s.c, s.PG);
   console.log(`\n${pass} passed, ${failures} failed`);
-  process.exit(failures ? 1 : 0);
+  process.exitCode = failures ? 1 : 0;
 })().catch(async (err) => {
   console.error('HARNESS ERROR', err);
-  process.exit(2);
+  process.exitCode = 2;
 });
