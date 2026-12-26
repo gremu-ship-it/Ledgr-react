@@ -246,7 +246,17 @@ const shouldApplyBefore = (name, before = BEFORE) => String(name).split('_')[0] 
  */
 async function apply(client, { types = TYPE, defaults = DEFAULTS } = {}) {
   for (const [table, column, type, using] of types) {
-    await client.query(`alter table public.${table} alter column ${column} type ${type} using ${using}`);
+    const statement = `alter table public.${table} alter column ${column} type ${type} using ${using}`;
+    try {
+      await client.query(statement);
+    } catch (error) {
+      // Keep the PostgreSQL error intact while adding the exact profile entry.
+      // Without this context, a cast failure points only to this loop and hides
+      // which production-shape conversion failed during migration replay.
+      const detail = `production-shape type conversion failed for public.${table}.${column} -> ${type}; USING ${using}; SQLSTATE ${error.code ?? 'unknown'}: ${error.message}`;
+      error.message = `${detail}\nStatement: ${statement}`;
+      throw error;
+    }
   }
   for (const [table, column, def] of defaults) {
     await client.query(`alter table public.${table} alter column ${column} set default ${def}`);
