@@ -11,7 +11,6 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDatabaseFixture } from '../../tests/release/database.mjs';
-import productionShape from '../../tests/support/production-shape.cjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const TARGET_PATH = resolve(ROOT, 'src/dal/types/database.generated.ts');
@@ -126,11 +125,17 @@ async function loadTypeMap(client) {
 
 async function generateDatabaseTypesSource() {
   // Generated types describe the repository migrations, not production's
-  // measured column overrides. Use the fixture's explicit migration hook so
-  // this choice cannot be changed by ambient environment variables.
-  const db = await createDatabaseFixture({
-    beforeMigration: productionShape.applyBeforeUnconditionally,
-  });
+  // measured column overrides. Pin the fixture to repository shape and restore
+  // the caller's environment immediately after fixture creation.
+  const previous = process.env.LEDGR_R13_REPO_SHAPE;
+  process.env.LEDGR_R13_REPO_SHAPE = '1';
+  let db;
+  try {
+    db = await createDatabaseFixture();
+  } finally {
+    if (previous === undefined) delete process.env.LEDGR_R13_REPO_SHAPE;
+    else process.env.LEDGR_R13_REPO_SHAPE = previous;
+  }
   try {
     const { client } = db;
     const typeMap = await loadTypeMap(client);
