@@ -194,8 +194,11 @@ const BEFORE = '20261011000000';
  * `beforeMigration` also keeps the fixture's own default untouched, so the hook
  * cannot be defeated by an ambient variable.
  */
+const appliedClients = new WeakSet();
 const applyBeforeUnconditionally = async ({ client, name }) => {
-  if (shouldApplyBefore(name)) await apply(client);
+  if (!shouldApplyBefore(name) || appliedClients.has(client)) return;
+  await apply(client);
+  appliedClients.add(client);
 };
 
 /** Production shape, flattened into a single reviewable list. */
