@@ -112,6 +112,9 @@ describe('WP-14 (DEF-12) dataBackupService healthcare coverage & patient DSR exp
     dbMock.rowsByTable.set('patients', [{ id: patientId, business_id: businessId, mrn: 'PAT-1' }]);
     dbMock.rowsByTable.set('patient_visits', [{ id: 'v-1', business_id: businessId, patient_id: patientId }]);
     dbMock.rowsByTable.set('clinical_consultations', [{ id: 'c-1', business_id: businessId, patient_id: patientId }]);
+    dbMock.rowsByTable.set('inpatient_care_logs', [
+      { id: 'care-1', business_id: businessId, admission_id: 'adm-1', note: 'test note', patient_admissions: { patient_id: patientId } },
+    ]);
 
     const pkg = await buildPatientDsrPackage(businessId, patientId);
 
@@ -120,6 +123,16 @@ describe('WP-14 (DEF-12) dataBackupService healthcare coverage & patient DSR exp
     expect(pkg.patient).toEqual({ id: patientId, business_id: businessId, mrn: 'PAT-1' });
     expect(pkg.data.patient_visits).toHaveLength(1);
     expect(pkg.data.clinical_consultations).toHaveLength(1);
+    expect(pkg.data.inpatient_care_logs).toEqual([
+      { id: 'care-1', business_id: businessId, admission_id: 'adm-1', note: 'test note' },
+    ]);
+
+    const careLogCall = dbMock.calls.find((c) => c.table === 'inpatient_care_logs');
+    expect(careLogCall?.selectArg).toContain('patient_admissions!inner(patient_id)');
+    expect(careLogCall?.eqs).toEqual([
+      ['business_id', businessId],
+      ['patient_admissions.patient_id', patientId],
+    ]);
 
     const visitCall = dbMock.calls.find((c) => c.table === 'patient_visits');
     expect(visitCall?.eqs).toEqual([

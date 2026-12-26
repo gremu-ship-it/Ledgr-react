@@ -664,6 +664,7 @@ export async function buildPatientDsrPackage(
     radRes,
     procRes,
     admissionsRes,
+    careLogsRes,
     claimsRes,
     apptsRes,
   ] = await Promise.all([
@@ -705,6 +706,11 @@ export async function buildPatientDsrPackage(
       .eq('business_id', businessId)
       .eq('patient_id', patientId),
     db
+      .from('inpatient_care_logs')
+      .select('*, patient_admissions!inner(patient_id)')
+      .eq('business_id', businessId)
+      .eq('patient_admissions.patient_id', patientId),
+    db
       .from('insurance_claims')
       .select('*, items:insurance_claim_items(*)')
       .eq('business_id', businessId)
@@ -726,6 +732,7 @@ export async function buildPatientDsrPackage(
     radRes.error,
     procRes.error,
     admissionsRes.error,
+    careLogsRes.error,
     claimsRes.error,
     apptsRes.error,
   ].filter(Boolean);
@@ -748,6 +755,11 @@ export async function buildPatientDsrPackage(
       radiology_orders: (radRes.data ?? []) as unknown as Record<string, unknown>[],
       clinical_procedure_orders: (procRes.data ?? []) as unknown as Record<string, unknown>[],
       patient_admissions: (admissionsRes.data ?? []) as unknown as Record<string, unknown>[],
+      inpatient_care_logs: ((careLogsRes.data ?? []) as unknown as Array<Record<string, unknown>>).map((row) => {
+        const rest = { ...row };
+        delete rest.patient_admissions;
+        return rest;
+      }),
       insurance_claims: (claimsRes.data ?? []) as unknown as Record<string, unknown>[],
       healthcare_appointments: (apptsRes.data ?? []) as unknown as Record<string, unknown>[],
     },
