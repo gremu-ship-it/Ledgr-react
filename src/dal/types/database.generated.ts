@@ -14622,20 +14622,6 @@ export type Database = {
         }
         Relationships: []
       }
-      v_inventory_balance_ledger_drift: {
-        Row: {
-          balance_updated_at: string | null
-          business_id: string | null
-          difference: number | null
-          last_ledger_movement_at: string | null
-          ledger_quantity: number | null
-          location_id: string | null
-          movement_count: number | null
-          product_id: string | null
-          quantity_on_hand: number | null
-        }
-        Relationships: []
-      }
       v_inventory_backfill_reconciliation: {
         Row: {
           branch_id: string | null
@@ -14651,6 +14637,20 @@ export type Database = {
           quantity_on_hand: number | null
           quantity_shortfall: number | null
           reconciliation_status: string | null
+        }
+        Relationships: []
+      }
+      v_inventory_balance_ledger_drift: {
+        Row: {
+          balance_updated_at: string | null
+          business_id: string | null
+          difference: number | null
+          last_ledger_movement_at: string | null
+          ledger_quantity: number | null
+          location_id: string | null
+          movement_count: number | null
+          product_id: string | null
+          quantity_on_hand: number | null
         }
         Relationships: []
       }
