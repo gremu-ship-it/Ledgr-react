@@ -258,9 +258,9 @@ test('the type generator explicitly applies the production profile at the migrat
   // not production's measured column overrides. The generator therefore owns
   // the hook explicitly instead of mutating process.env around fixture setup.
   const generator = readFileSync(join(root, 'scripts/database/generate-db-types.mjs'), 'utf8');
-  assert.match(generator, /createDatabaseFixture\\(\\{[\\s\\S]{0,180}beforeMigration:\\s*productionShape\\.applyBeforeUnconditionally/,
+  assert.match(generator, /createDatabaseFixture\(\{[\s\S]{0,180}beforeMigration:\s*productionShape\.applyBeforeUnconditionally/,
     'the type generator must explicitly apply the production profile as a migration hook');
-  assert.doesNotMatch(generator, /process\\.env\\.LEDGR_R13_REPO_SHAPE\\s*=/,
+  assert.doesNotMatch(generator, /process\.env\.LEDGR_R13_REPO_SHAPE\s*=/,
     'the type generator must not change ambient process environment');
 });
 test('the checked-in database types describe the repository shape, not production', () => {
