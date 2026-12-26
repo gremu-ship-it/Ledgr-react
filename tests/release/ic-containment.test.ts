@@ -687,6 +687,33 @@ test(meta('HARD.BACKFILL.STATUS-AND-LOCATION', 'Backfill logic (service_role onl
   ready();
   await db.asRole('service_role', null, async (c: C) => {
     await su(c);
+
+    // The current backfill command deliberately requires BOTH recorded on-hand
+    // quantity and positive, same-location inbound purchase-cost evidence.
+    // The shared release fixture starts with a legacy balance but no purchase
+    // movement, so seed a real synthetic purchase first rather than asking the
+    // RPC to infer cost (or manufacture opening stock) from that balance.
+    const purchase = (await c.query(`insert into public.expenses(
+        business_id, expense_number, expense_type, status, expense_date,
+        currency, exchange_rate, subtotal, vat_amount, wht_amount,
+        total_amount, amount_paid, branch_id
+      ) values($1,'HB-PAID-EXP','bill','paid',$2,'MWK',1,90000,0,0,90000,90000,$3)
+      returning id`, [orgs.A.business, DAY, orgs.A.branch])).rows[0].id as string;
+    await c.query(`insert into public.expense_lines(
+        expense_id, business_id, line_number, description, quantity, unit_price,
+        tax_code, tax_rate, tax_amount, line_total, product_id
+      ) values($1,$2,1,'evidenced inbound stock',100,900,'none',0,0,90000,$3)`,
+    [purchase, orgs.A.business, orgs.A.product]);
+    await c.query(`update public.inventory_balances
+      set quantity_on_hand = 0, average_cost = 0
+      where business_id = $1 and product_id = $2 and location_id = $3`,
+    [orgs.A.business, orgs.A.product, orgs.A.location]);
+    await c.query(`insert into public.stock_movements(
+        business_id, product_id, location_id, movement_type, movement_date,
+        quantity, unit_cost, source_type, source_id, reference
+      ) values($1,$2,$3,'purchase',$4,100,900,'expense',$5,'HB-PAID-EXP')`,
+    [orgs.A.business, orgs.A.product, orgs.A.location, DAY, purchase]);
+
     const ids: Record<string, string> = {};
     for (const st of ['draft', 'void', 'credit_note', 'sent']) {
       ids[st] = (await c.query(`insert into public.invoices(business_id,contact_id,branch_id,invoice_number,invoice_type,status,issue_date,due_date,currency,exchange_rate,subtotal,taxable_amount,discount_amount,discount_percent,vat_amount,wht_amount,total_amount,amount_paid)
