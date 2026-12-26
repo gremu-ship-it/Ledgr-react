@@ -392,7 +392,7 @@ function safeHarnessDetail(output: string) {
 
 function safeLegacyFailure(name: string, result: { exitCode: number | null; signal: string | null; timedOut: boolean }, output: string) {
   if (result.timedOut) return `${name} exceeded its owned local replay timeout.`;
-  if (result.signal) return `${name} stopped with signal `${result.signal}`.`;
+  if (result.signal) return `${name} stopped with signal ${result.signal}.`;
   if (/extension "(?:pg_cron|pg_net)" is not available/i.test(output)) {
     return `${name} could not load the runner's local pg_cron/pg_net platform-extension stubs.`;
   }
