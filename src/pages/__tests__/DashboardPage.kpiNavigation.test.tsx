@@ -12,6 +12,7 @@ const dashboardMocks = vi.hoisted(() => ({
   useIncomeExpenseTrend: vi.fn(),
   useRecentJournalEntries: vi.fn(),
   useMonthlyProfitLossReport: vi.fn(),
+  cashFlowIndicator: vi.fn(),
 }));
 
 vi.mock('@/hooks/useDashboardData', async (importOriginal) => {
@@ -47,7 +48,12 @@ vi.mock('react-i18next', async (importOriginal) => {
 });
 vi.mock('@/components/dashboard/IncomeExpenseChart', () => ({ IncomeExpenseChart: () => null }));
 vi.mock('@/components/dashboard/RecentTransactions', () => ({ RecentTransactions: () => null }));
-vi.mock('@/components/dashboard/CashFlowIndicator', () => ({ CashFlowIndicator: () => null }));
+vi.mock('@/components/dashboard/CashFlowIndicator', () => ({
+  CashFlowIndicator: (props: { income?: number; expenses?: number }) => {
+    dashboardMocks.cashFlowIndicator(props);
+    return null;
+  },
+}));
 vi.mock('@/components/dashboard/TaxRemittancePanel', () => ({ TaxRemittancePanel: () => null }));
 vi.mock('@/components/dashboard/TaxReminderModal', () => ({ TaxReminderModal: () => null }));
 vi.mock('@/components/billing/UsageMeter', () => ({ UsageMeter: () => null }));
@@ -55,10 +61,12 @@ vi.mock('@/components/billing/UpgradeModal', () => ({ UpgradeModal: () => null }
 vi.mock('@/components/OnboardingChecklist', () => ({ OnboardingChecklist: () => null }));
 
 import { GenericDashboard } from '@/pages/DashboardPage';
+import { formatCurrency } from '@/lib/formatters';
 
 const loaded = { isLoading: false, isError: false, isFetching: false };
 
 beforeEach(() => {
+  dashboardMocks.cashFlowIndicator.mockClear();
   dashboardMocks.useMonthlyIncome.mockReturnValue({ ...loaded, data: { amountPaid: 100, totalAmount: 100, vatAmount: 5 } });
   dashboardMocks.useMonthlyExpenses.mockReturnValue({ ...loaded, data: 50 });
   dashboardMocks.useMonthlyExpenseVat.mockReturnValue({ ...loaded, data: 1 });
@@ -68,9 +76,9 @@ beforeEach(() => {
   dashboardMocks.useMonthlyProfitLossReport.mockReturnValue({
     ...loaded,
     data: {
-      netProfit: 10,
-      totalRevenue: 100,
-      totalOtherIncome: 0,
+      netProfit: 85,
+      totalRevenue: 120,
+      totalOtherIncome: 5,
       totalCostOfSales: 20,
       totalOperatingExpenses: 20,
       totalDepreciationAmortisation: 0,
@@ -104,5 +112,24 @@ describe('GenericDashboard KPI navigation', () => {
       expect(card, `missing KPI link to ${route}`).not.toBeNull();
       expect(card?.tagName).toBe('A');
     }
+  });
+
+  it('uses the reconciled P&L totals for both the expense KPI and cash-flow indicator', () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <GenericDashboard />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    // The raw hooks deliberately disagree with the P&L fixture (income 100 vs
+    // 125, expenses 50 vs 40). The displayed cards must not mix those sources.
+    const expenseCard = container.querySelector('a[href="/expenses"]');
+    expect(expenseCard?.textContent).toContain(formatCurrency(40, 'MWK', 'en'));
+    expect(dashboardMocks.cashFlowIndicator).toHaveBeenCalledWith(
+      expect.objectContaining({ income: 125, expenses: 40 }),
+    );
   });
 });

@@ -4,7 +4,6 @@ import { AlertCircle, Plus, DollarSign, Receipt, Users, FileText } from 'lucide-
 import { useAppStore } from '@/store/useAppStore';
 import {
   useMonthlyIncome,
-  useMonthlyExpenses,
   useMonthlyExpenseVat,
   useOutstandingInvoices,
   useIncomeExpenseTrend,
@@ -35,6 +34,7 @@ import { DashboardVerticalModules } from '@/components/dashboard/DashboardVertic
 import { DashboardFreshnessToolbar } from '@/components/dashboard/DashboardFreshnessToolbar';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Panel } from '@/components/ui/Panel';
+import { getDashboardIncomeExpenseTotals } from '@/lib/dashboardTotals';
 
 interface KpiCardProps {
   label: string;
@@ -216,23 +216,17 @@ export function GenericDashboard() {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
   const income = useMonthlyIncome(businessId);
-  const expenses = useMonthlyExpenses(businessId);
   const expenseVat = useMonthlyExpenseVat(businessId);
   const outstanding = useOutstandingInvoices(businessId);
   const trend = useIncomeExpenseTrend(businessId, 6);
   const recentEntries = useRecentJournalEntries(businessId, 10);
   const plReport = useMonthlyProfitLossReport(businessId);
 
-  // Reconciled P&L values
+  // Reconciled P&L values shared by the KPI cards and cash-flow indicator.
   const netProfit = plReport.data?.netProfit;
-  const totalIncomeValue = plReport.data ? (plReport.data.totalRevenue + plReport.data.totalOtherIncome) : undefined;
-  const totalExpensesValue = plReport.data ? (
-    plReport.data.totalCostOfSales +
-    plReport.data.totalOperatingExpenses +
-    plReport.data.totalDepreciationAmortisation +
-    plReport.data.totalFinanceCosts +
-    plReport.data.totalTaxExpense
-  ) : undefined;
+  const pnlTotals = plReport.data ? getDashboardIncomeExpenseTotals(plReport.data) : undefined;
+  const totalIncomeValue = pnlTotals?.income;
+  const totalExpensesValue = pnlTotals?.expenses;
 
   const netIsLoading = plReport.isLoading;
   const netIsError = plReport.isError;
@@ -342,7 +336,7 @@ export function GenericDashboard() {
 
         <SectionErrorBoundary sectionName={t('dashboard.cashFlow')}>
           <div className="flex flex-col gap-4">
-            <CashFlowIndicator income={income.data?.totalAmount} expenses={expenses.data} isLoading={income.isLoading || expenses.isLoading} isError={income.isError || expenses.isError} currencyCode={currencyCode} locale={i18n.language} metadata={periodMetadata} />
+            <CashFlowIndicator income={totalIncomeValue} expenses={totalExpensesValue} isLoading={plReport.isLoading} isError={plReport.isError} currencyCode={currencyCode} locale={i18n.language} metadata={periodMetadata} />
           </div>
         </SectionErrorBoundary>
       </div>

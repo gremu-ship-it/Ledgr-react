@@ -33,6 +33,7 @@ import {
   refreshDashboardQueries,
 } from '@/hooks/useDashboardData';
 import { formatCurrency, formatDateRange } from '@/lib/formatters';
+import { getDashboardIncomeExpenseTotals } from '@/lib/dashboardTotals';
 import { DashboardFreshnessToolbar } from '@/components/dashboard/DashboardFreshnessToolbar';
 import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { QuickExpenseMobile } from './QuickExpenseMobile';
@@ -209,14 +210,9 @@ export function MobileDashboard() {
 
   const plReport = useMonthlyProfitLossReport(businessId);
   const netProfit = plReport.data?.netProfit;
-  const totalIncomeValue = plReport.data ? (plReport.data.totalRevenue + plReport.data.totalOtherIncome) : undefined;
-  const totalExpensesValue = plReport.data ? (
-    plReport.data.totalCostOfSales +
-    plReport.data.totalOperatingExpenses +
-    plReport.data.totalDepreciationAmortisation +
-    plReport.data.totalFinanceCosts +
-    plReport.data.totalTaxExpense
-  ) : undefined;
+  const pnlTotals = plReport.data ? getDashboardIncomeExpenseTotals(plReport.data) : undefined;
+  const totalIncomeValue = pnlTotals?.income;
+  const totalExpensesValue = pnlTotals?.expenses;
 
   const expenseVat = useMonthlyExpenseVat(businessId);
   const outputVat = income.data?.vatAmount ?? 0;

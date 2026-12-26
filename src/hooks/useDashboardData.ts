@@ -2,6 +2,7 @@ import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { repos } from '@/lib/repositories';
 import { supabase } from '@/lib/supabase';
 import { FinancialStatementRepository } from '@/dal/repositories/FinancialStatementRepository';
+import { getDashboardIncomeExpenseTotals } from '@/lib/dashboardTotals';
 
 const financialStatementRepo = new FinancialStatementRepository(supabase);
 
@@ -128,7 +129,7 @@ export async function refreshDashboardQueries(
 }
 
 /**
- * Which expenses contribute to dashboard totals and trends.
+ * Which raw expense records contribute to monthly expense and VAT totals.
  *
  * Void expenses never count — the journal entry behind them has been reversed.
  * Draft expenses DO count: the bill builder used to write every supplier bill
@@ -238,18 +239,14 @@ export function useIncomeExpenseTrend(
     queryKey: dashboardQueryKeys.incomeExpenseTrend(businessId, months, period.from),
     queryFn: async () => {
       const buckets = getLastNMonths(months, anchorDate ?? period.from);
+      // Keep the chart on the same P&L basis as the KPI cards and cash-flow
+      // indicator; raw transaction totals can include different ledger items.
       const results = await Promise.all(
         buckets.map(async ({ from, to, label }) => {
-          const [incomeTotals, expenseRows] = await Promise.all([
-            repos.income.getTotals(businessId!, from, to),
-            repos.expense.findByDateRange(businessId!, from, to),
-          ]);
+          const report = await financialStatementRepo.getProfitOrLoss(businessId!, from, to);
+          const totals = getDashboardIncomeExpenseTotals(report);
 
-          const expenses = expenseRows
-            .filter((r) => isDashboardExpenseIncluded(r.status))
-            .reduce((sum, r) => sum + Number(r.functional_amount ?? r.total_amount), 0);
-
-          return { month: label, income: incomeTotals.totalAmount, expenses };
+          return { month: label, income: totals.income, expenses: totals.expenses };
         }),
       );
 
