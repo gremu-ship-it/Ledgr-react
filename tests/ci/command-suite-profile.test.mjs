@@ -263,19 +263,26 @@ test('the type generator explicitly applies the production profile at the migrat
   assert.doesNotMatch(generator, /process\.env\.LEDGR_R13_REPO_SHAPE\s*=/,
     'the type generator must not change ambient process environment');
 });
-test('the checked-in database types describe the repository shape, not production', () => {
-  // The types are a product artifact: they are imported by application code and
-  // committed. The fixture they are generated from now applies the production
-  // shape BY DEFAULT, so without this the regenerated file flipped
-  // accounting_periods.is_closed and forty other columns to optional — a silent
-  // change to the application's own types, describing a database this
-  // repository does not define.
-  const generator = readFileSync(join(root, 'scripts/database/generate-db-types.mjs'), 'utf8');
-  assert.match(generator, /LEDGR_R13_REPO_SHAPE = '1'/,
-    'the type generator does not pin the repository shape');
-  // And the pinned shape must be restored, so a caller is not left altered.
-  assert.match(generator, /previous === undefined[\s\S]{0,80}delete process\.env\.LEDGR_R13_REPO_SHAPE/,
-    'the type generator does not restore the shape variable it pins');
+test('the type generator applies the repository schema profile exactly once at the migration boundary', () => {
+  const calls = [];
+  const client = { query: async (sql) => { calls.push(sql); return { rows: [] }; } };
+  const expectedStatements = shape.TYPE.length + shape.DEFAULTS.length;
+
+  return (async () => {
+    await shape.applyBeforeUnconditionally({ client, name: '20261010000000_before_boundary.sql' });
+    assert.equal(calls.length, 0, 'the production profile must not run before its boundary');
+    await shape.applyBeforeUnconditionally({ client, name: `${shape.BEFORE}_boundary.sql` });
+    assert.equal(calls.length, expectedStatements, 'the complete profile must run at the boundary');
+    await shape.applyBeforeUnconditionally({ client, name: '20261011000001_next_migration.sql' });
+    assert.equal(calls.length, expectedStatements, 'the profile must not be reapplied to already-converted columns');
+    assert.equal(calls.filter((sql) => sql.includes('audit_log alter column resource_id type uuid')).length, 1,
+      'audit_log.resource_id must be converted exactly once');
+
+    const secondClientCalls = [];
+    const secondClient = { query: async (sql) => { secondClientCalls.push(sql); return { rows: [] }; } };
+    await shape.applyBeforeUnconditionally({ client: secondClient, name: `${shape.BEFORE}_boundary.sql` });
+    assert.equal(secondClientCalls.length, expectedStatements, 'each fixture must receive its own profile application');
+  })();
 });
 
 test('the boundary is the first migration production has not deployed', () => {
