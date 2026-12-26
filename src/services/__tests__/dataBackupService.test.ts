@@ -124,7 +124,7 @@ describe('WP-14 (DEF-12) dataBackupService healthcare coverage & patient DSR exp
     expect(pkg.data.patient_visits).toHaveLength(1);
     expect(pkg.data.clinical_consultations).toHaveLength(1);
     expect(pkg.data.inpatient_care_logs).toEqual([
-      { id: 'care-1', business_id: businessId, patient_id: patientId, note: 'test note' },
+      { id: 'care-1', business_id: businessId, admission_id: 'adm-1', note: 'test note' },
     ]);
 
     const careLogCall = dbMock.calls.find((c) => c.table === 'inpatient_care_logs');
