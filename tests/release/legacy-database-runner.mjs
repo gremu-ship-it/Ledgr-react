@@ -99,6 +99,14 @@ function safeName(name) {
  * @param {string} name basename in tests/database
  * @param {{ timeout?: number }} options
  */
+export function isCommonJsSource(source) {
+  // ESM suites may use createRequire() for a dependency while still relying on
+  // static imports and import.meta.url. A require() token alone is not enough
+  // to classify them as CommonJS: copying one to .cjs makes Node reject import.
+  const hasStaticEsmSyntax = /^\s*(?:import\s+(?!\()|export\s+)/m.test(source);
+  return !hasStaticEsmSyntax && /\brequire\s*\(/.test(source);
+}
+
 export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) {
   assertLocalOnly();
   const source = safeName(name);
@@ -110,7 +118,7 @@ export async function runLegacyDatabaseScript(name, { timeout = 600_000 } = {}) 
   // checkout's dependencies. ESM sources run in place so `import.meta.url`
   // continues to resolve their sibling assets correctly.
   const runnerDirectory = join(root, '.cache', 'r13', 'legacy-cjs');
-  const isCommonJs = /\brequire\(/.test(readFileSync(source, 'utf8'));
+  const isCommonJs = isCommonJsSource(readFileSync(source, 'utf8'));
   let runner = source;
   if (isCommonJs) {
     mkdirSync(runnerDirectory, { recursive: true, mode: 0o700 });
