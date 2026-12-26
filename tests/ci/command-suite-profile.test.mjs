@@ -261,8 +261,8 @@ test('the type generator pins repository schema shape and restores the caller en
     'the type generator must restore an originally absent environment variable');
   assert.match(generator, /else process\.env\.LEDGR_R13_REPO_SHAPE = previous/,
     'the type generator must restore a pre-existing caller value');
-  assert.match(generator, /db = await createDatabaseFixture\(\)/,
-    'the generator must use the fixture repository-shape path');
+  assert.match(generator, /db = await createDatabaseFixture\(\s*\{\s*beforeMigration:/,
+    'the generator must use the fixture repository-shape path and inspect the catalog during migration replay');
 });
 test('the explicit production profile hook applies once per fixture', () => {
   const calls = [];
