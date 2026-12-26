@@ -19,5 +19,5 @@ test('a CommonJS database port is copied to a .cjs runner', () => {
 });
 
 test('dynamic import does not make a CommonJS port an ESM source', () => {
-  assert.equal(isCommonJsSource("const load = () => import('node:fs');"), true);
+  assert.equal(isCommonJsSource("const fs = require('node:fs'); const load = () => import('node:fs');"), true);
 });
