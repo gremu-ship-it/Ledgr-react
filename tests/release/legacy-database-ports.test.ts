@@ -440,7 +440,16 @@ for (const contract of contracts) {
     }
 
     if (result.exitCode === 0) {
-      if (contract.passMarker) expect(output).toContain(contract.passMarker);
+      if (contract.passMarker && !output.includes(contract.passMarker)) {
+        const summaries = output.split(/\r?\n/)
+          .filter((line) => /\b\d+ passed, \d+ failed\b/.test(line))
+          .slice(-2)
+          .map((line) => line.trim().slice(0, 180));
+        throw new ObservedFailure(
+          contract.name + ' completed, but its expected pass marker was absent. Observed: ' +
+          (summaries.join('; ') || 'no pass summary')
+        );
+      }
       return;
     }
 
