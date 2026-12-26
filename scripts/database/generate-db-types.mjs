@@ -16,6 +16,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const TARGET_PATH = resolve(ROOT, 'src/dal/types/database.generated.ts');
 
 const checkOnly = process.argv.includes('--check');
+const showDiagnostics = process.argv.includes('--diagnostics');
 const replayDiagnostics = {
   migrationViewDeclarations: new Map(),
   relationTransitions: [],
@@ -77,6 +78,16 @@ function formatReplayDiagnostics() {
     .filter((row) => row.relkind === 'v' || row.relkind === 'm');
   const actualNames = new Set(actualViews.map((row) => row.name));
   const declaredNames = new Set(declared.map((row) => row.name));
+  const declaredByName = new Map(declared.map((row) => [row.name, row.createdBy]));
+  const catalogViews = actualViews.map((row) => ({
+    ...row,
+    createdBy: declaredByName.get(row.name) ?? [],
+  }));
+  const viewTransitions = replayDiagnostics.relationTransitions.flatMap((event) => {
+    const changes = event.changes.filter((change) =>
+      ['v', 'm'].includes(change.from) || ['v', 'm'].includes(change.to));
+    return changes.length ? [{ afterMigration: event.afterMigration, changes }] : [];
+  });
   const transitions = replayDiagnostics.relationTransitions
     .filter((event) => event.changes.some((change) => change.name === 'v_inventory_balance_ledger_drift'));
   return [
@@ -85,11 +96,12 @@ function formatReplayDiagnostics() {
     `  final public views/materialized views: ${actualViews.length}`,
     `  migration-declared public view names: ${declared.length}`,
     `  declared views absent from catalog: ${JSON.stringify(declared.filter((row) => !actualNames.has(row.name))) }`,
-    `  catalog views without a migration declaration: ${JSON.stringify(actualViews.filter((row) => !declaredNames.has(row.name))) }`,
-    `  final catalog view relations (name, relkind): ${JSON.stringify(actualViews)}`,
+    `  catalog views without a migration declaration: ${JSON.stringify(catalogViews.filter((row) => !declaredNames.has(row.name))) }`,
+    `  final catalog views (name, relkind, creating migrations): ${JSON.stringify(catalogViews)}`,
+    `  view relation lifecycle by migration: ${JSON.stringify(viewTransitions)}`,
     `  v_inventory_balance_ledger_drift lifecycle: ${JSON.stringify(replayDiagnostics.targetHistory)}`,
     `  migrations changing that relation: ${JSON.stringify(transitions)}`,
-  ].join('\n');
+  ].join('\\n');
 }
 
 function quoteKey(name) {
@@ -821,7 +833,9 @@ if (checkOnly) {
     process.exit(1);
   }
   console.log('generate-db-types: PASS — src/dal/types/database.generated.ts matches supabase/migrations/*.sql.');
+  if (showDiagnostics) console.log(formatReplayDiagnostics());
 } else {
   await writeFile(TARGET_PATH, generated, 'utf8');
   console.log(`generate-db-types: wrote ${TARGET_PATH} (${Buffer.byteLength(generated, 'utf8')} bytes).`);
+  if (showDiagnostics) console.log(formatReplayDiagnostics());
 }
