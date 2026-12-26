@@ -30,6 +30,7 @@ import { enterDemoMode, exitDemoMode } from '@/lib/demo/session';
 import { clearDemoData } from '@/lib/demo/store';
 import { DEMO_BUSINESS_ID } from '@/lib/demo/constants';
 import { repos } from '@/lib/repositories';
+import { getDashboardIncomeExpenseTotals } from '@/lib/dashboardTotals';
 
 /** Retry off, cache off: each hook should be observed resolving on its own. */
 function createWrapper() {
@@ -147,6 +148,13 @@ describe('dashboard data in demo mode', () => {
     // The chart reads left to right, so the buckets must not come back
     // reversed or unordered.
     expect(trend?.some((b) => b.income > 0), 'no month in the trend has income').toBe(true);
+
+    await waitFor(() => expect(result.current.useMonthlyProfitLossReport.isSuccess).toBe(true));
+    const currentTotals = getDashboardIncomeExpenseTotals(result.current.useMonthlyProfitLossReport.data!);
+    expect(trend?.at(-1)).toMatchObject({
+      income: currentTotals.income,
+      expenses: currentTotals.expenses,
+    });
   });
 
   it('returns the newest journals first, with the period-lock flag computed', async () => {

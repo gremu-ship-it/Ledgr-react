@@ -19,6 +19,7 @@ import { enterDemoMode, exitDemoMode } from '@/lib/demo/session';
 import { clearDemoData } from '@/lib/demo/store';
 import { DEMO_BUSINESS_ID, DEMO_USER_ID } from '@/lib/demo/constants';
 import { buildCostCentreReport } from '@/lib/payroll/costCentreReport';
+import { getDashboardIncomeExpenseTotals } from '@/lib/dashboardTotals';
 
 const businessRepo = new BusinessRepository(supabase);
 const statements = new FinancialStatementRepository(supabase);
@@ -88,9 +89,9 @@ describe('demo books through the real repositories', () => {
     expect(outstanding.every((i) => ['sent', 'partially_paid', 'overdue'].includes(String(i.status)))).toBe(true);
     expect(outstanding.every((i) => Number(i.amount_due) > 0)).toBe(true);
 
-    // useMonthlyExpenses / useMonthlyExpenseVat
+    // useMonthlyExpenses / useMonthlyExpenseVat both include drafts and exclude voids.
     const expenses = expenseRows
-      .filter((r) => r.status !== 'void' && r.status !== 'draft')
+      .filter((r) => r.status !== 'void')
       .reduce((sum, r) => sum + Number(r.functional_amount ?? r.total_amount), 0);
     expect(expenses).toBeGreaterThan(0);
 
@@ -132,14 +133,9 @@ describe('demo books through the real repositories', () => {
 
     const trend = await Promise.all(
       buckets.map(async ({ from, to }) => {
-        const [income, expenseRows] = await Promise.all([
-          repos.income.getTotals(DEMO_BUSINESS_ID, from, to),
-          repos.expense.findByDateRange(DEMO_BUSINESS_ID, from, to),
-        ]);
-        return {
-          income: income.totalAmount,
-          expenses: expenseRows.filter((r) => r.status !== 'void').reduce((s, r) => s + Number(r.functional_amount ?? r.total_amount), 0),
-        };
+        const report = await statements.getProfitOrLoss(DEMO_BUSINESS_ID, from, to);
+        const totals = getDashboardIncomeExpenseTotals(report);
+        return { income: totals.income, expenses: totals.expenses };
       }),
     );
 
