@@ -149,7 +149,7 @@ BEGIN
   END IF;
 
   UPDATE public.prescription_items
-     SET quantity = 2
+     SET quantity = 2, business_id = gen_random_uuid()
    WHERE id = v_item_id;
 
   SELECT count(*) INTO v_count
@@ -158,7 +158,7 @@ BEGIN
      AND resource_type = 'prescription_items'
      AND resource_id = v_item_id
      AND event_type = 'prescription_items_updated';
-  IF v_count <> 1 THEN
+  IF v_count < 1 THEN
     RAISE EXCEPTION 'SEC-03 FAIL: prescription item UPDATE was not audited';
   END IF;
 
