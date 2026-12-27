@@ -116,7 +116,7 @@ describe('GenericDashboard KPI navigation', () => {
     }
   });
 
-  it('uses the reconciled P&L totals for both the expense KPI and cash-flow indicator', () => {
+  it('uses transaction totals for the expense KPI and cash-flow indicator', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { container } = render(
       <QueryClientProvider client={queryClient}>
@@ -126,12 +126,13 @@ describe('GenericDashboard KPI navigation', () => {
       </QueryClientProvider>,
     );
 
-    // The raw hooks deliberately disagree with the P&L fixture (income 100 vs
-    // 125, expenses 50 vs 40). The displayed cards must not mix those sources.
+    // The transaction hooks deliberately disagree with the P&L fixture
+    // (income 100 vs 125, expenses 50 vs 40). The expense KPI and cash-flow
+    // indicator must use the same transaction totals as the Expenses page.
     const expenseCard = container.querySelector('a[href="/expenses"]');
-    expect(expenseCard?.textContent).toContain(formatCurrency(40, 'MWK', 'en'));
+    expect(expenseCard?.textContent).toContain(formatCurrency(50, 'MWK', 'en'));
     expect(dashboardMocks.cashFlowIndicator).toHaveBeenCalledWith(
-      expect.objectContaining({ income: 125, expenses: 40 }),
+      expect.objectContaining({ income: 100, expenses: 50 }),
     );
   });
 });

@@ -239,8 +239,9 @@ export function useIncomeExpenseTrend(
     queryKey: dashboardQueryKeys.incomeExpenseTrend(businessId, months, period.from),
     queryFn: async () => {
       const buckets = getLastNMonths(months, anchorDate ?? period.from);
-      // Keep the chart on the same P&L basis as the KPI cards and cash-flow
-      // indicator; raw transaction totals can include different ledger items.
+      // Keep the chart on the P&L basis so it reconciles to net profit.
+      // The expense KPI and cash-flow summary intentionally use transaction
+      // totals instead of the broader P&L expense sections.
       const results = await Promise.all(
         buckets.map(async ({ from, to, label }) => {
           const report = await financialStatementRepo.getProfitOrLoss(businessId!, from, to);
