@@ -97,6 +97,88 @@ BEGIN
   END LOOP;
 END $$;
 
+-- SEC-03 prerequisite: make prescription_items independently attributable.
+-- The child rows are deleted by ON DELETE CASCADE when a prescription is
+-- deleted. The parent may no longer be queryable from the child's DELETE
+-- trigger, so business_id must be persisted on each child row.
+ALTER TABLE public.prescription_items
+  ADD COLUMN IF NOT EXISTS business_id uuid;
+
+DO $
+BEGIN
+  IF EXISTS (
+    SELECT 1
+      FROM public.prescription_items i
+      LEFT JOIN public.prescriptions p ON p.id = i.prescription_id
+     WHERE p.id IS NULL OR p.business_id IS NULL
+  ) THEN
+    RAISE EXCEPTION 'Cannot backfill prescription_items.business_id: orphaned item or parent without business_id exists';
+  END IF;
+END $;
+
+UPDATE public.prescription_items i
+   SET business_id = p.business_id
+  FROM public.prescriptions p
+ WHERE p.id = i.prescription_id
+   AND i.business_id IS DISTINCT FROM p.business_id;
+
+ALTER TABLE public.prescription_items
+  ALTER COLUMN business_id SET NOT NULL;
+
+DO $
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.prescription_items'::regclass
+       AND conname = 'prescription_items_business_id_fkey'
+  ) THEN
+    ALTER TABLE public.prescription_items
+      ADD CONSTRAINT prescription_items_business_id_fkey
+      FOREIGN KEY (business_id) REFERENCES public.businesses(id) ON DELETE CASCADE;
+  END IF;
+END $;
+
+CREATE INDEX IF NOT EXISTS idx_prescription_items_business_id
+  ON public.prescription_items(business_id);
+
+-- Derive, never trust, the denormalised tenant key on INSERT or when the
+-- parent/business key is changed. FOR KEY SHARE serialises this lookup with
+-- concurrent parent deletion. DELETE intentionally does not query the parent:
+-- the persisted OLD.business_id survives ON DELETE CASCADE.
+CREATE OR REPLACE FUNCTION public.set_prescription_item_business_id()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+  v_business_id uuid;
+BEGIN
+  SELECT p.business_id
+    INTO v_business_id
+    FROM public.prescriptions p
+   WHERE p.id = NEW.prescription_id
+   FOR KEY SHARE;
+
+  IF v_business_id IS NULL THEN
+    RAISE EXCEPTION 'Prescription parent not found for prescription item.'
+      USING ERRCODE = '23503';
+  END IF;
+
+  NEW.business_id := v_business_id;
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.set_prescription_item_business_id() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS trg_00_prescription_items_business_id ON public.prescription_items;
+CREATE TRIGGER trg_00_prescription_items_business_id
+  BEFORE INSERT OR UPDATE OF prescription_id, business_id
+  ON public.prescription_items
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_prescription_item_business_id();
+
 -- SEC-03: attach the existing PHI-redacting, hash-chain audit trigger to
 -- healthcare tables that were missing coverage. The trigger function is
 -- already installed and revoked from direct client execution.
