@@ -95,12 +95,12 @@ CREATE POLICY insurance_claim_items_modify ON public.insurance_claim_items FOR A
  WITH CHECK (EXISTS (SELECT 1 FROM public.insurance_claims ic WHERE ic.id=insurance_claim_items.claim_id AND public.can_access_healthcare_station(ic.business_id,'billing_write') AND public.can_access_healthcare_branch(ic.business_id,ic.branch_id)));
 
 -- Re-enable the exact legacy overload only if rollback is deliberate.
-DO $
+DO $$
 BEGIN
   IF to_regprocedure('public.run_ai_anomaly_scan(uuid)') IS NOT NULL THEN
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.run_ai_anomaly_scan(uuid) TO authenticated';
   END IF;
-END $;
+END $$;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;
