@@ -14,14 +14,13 @@ import { repos } from '@/lib/repositories';
 import type { Row, AccountSubtype, LoanStatus, ShareTransactionType } from '@/dal/types/database';
 import { PageHeader } from '@/components/ui/PageHeader';
 import {
-  createLoan, recordLoanRepayment, recordShareTransaction,
+  createLoan, recordLoanRepayment, recordShareTransaction, findCapitalFundingAccounts,
   type CreateLoanInput, type RecordRepaymentInput, type RecordShareInput,
 } from '@/services/CapitalJournalService';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const LOAN_SUBTYPES = new Set<AccountSubtype>(['non_current_liability', 'current_liability']);
-const BANK_SUBTYPES = new Set<AccountSubtype>(['current_asset']);
 const SHARE_SUBTYPES = new Set<AccountSubtype>(['share_capital']);
 const INTEREST_SUBTYPES = new Set<AccountSubtype>(['finance_cost', 'operating_expense']);
 
@@ -685,15 +684,16 @@ function LoansTab({ businessId, userId }: { businessId: string; userId: string }
   const { data: liabilityAccounts = [] } = useQuery({
     queryKey: ['accounts_by_type', businessId, 'liability'], queryFn: () => repos.account.findByType(businessId, 'liability'),
   });
-  const { data: assetAccounts = [] } = useQuery({
-    queryKey: ['accounts_by_type', businessId, 'asset'], queryFn: () => repos.account.findByType(businessId, 'asset'),
+  const { data: fundingAccounts = [] } = useQuery({
+    queryKey: ['capital_funding_accounts', businessId],
+    queryFn: () => findCapitalFundingAccounts(businessId),
   });
   const { data: expenseAccounts = [] } = useQuery({
     queryKey: ['accounts_by_type', businessId, 'expense'], queryFn: () => repos.account.findByType(businessId, 'expense'),
   });
 
   const loanAccounts = liabilityAccounts.filter((a) => hasSubtype(a, LOAN_SUBTYPES));
-  const bankAccounts = assetAccounts.filter((a) => hasSubtype(a, BANK_SUBTYPES));
+  const bankAccounts = fundingAccounts;
   const interestAccounts = expenseAccounts.filter((a) => hasSubtype(a, INTEREST_SUBTYPES));
 
   const repaidByLoan = useMemo(() => {
@@ -825,11 +825,11 @@ function LoansTab({ businessId, userId }: { businessId: string; userId: string }
       {showLoan && (
         <LoanModal businessId={businessId} userId={userId} onClose={() => setShowLoan(false)}
           loanAccounts={loanAccounts.length ? loanAccounts : liabilityAccounts}
-          bankAccounts={bankAccounts.length ? bankAccounts : assetAccounts}
+          bankAccounts={bankAccounts}
           interestAccounts={interestAccounts.length ? interestAccounts : expenseAccounts} />
       )}
       {showRepay && (
-        <RepaymentModal businessId={businessId} userId={userId} loans={loans} bankAccounts={bankAccounts.length ? bankAccounts : assetAccounts}
+        <RepaymentModal businessId={businessId} userId={userId} loans={loans} bankAccounts={bankAccounts}
           onClose={() => setShowRepay(false)} preselectedLoanId={repayLoanId} />
       )}
     </div>
@@ -848,12 +848,13 @@ function ShareTab({ businessId, userId }: { businessId: string; userId: string }
   const { data: equityAccounts = [] } = useQuery({
     queryKey: ['accounts_by_type', businessId, 'equity'], queryFn: () => repos.account.findByType(businessId, 'equity'),
   });
-  const { data: assetAccounts = [] } = useQuery({
-    queryKey: ['accounts_by_type', businessId, 'asset'], queryFn: () => repos.account.findByType(businessId, 'asset'),
+  const { data: fundingAccounts = [] } = useQuery({
+    queryKey: ['capital_funding_accounts', businessId],
+    queryFn: () => findCapitalFundingAccounts(businessId),
   });
 
   const shareAccounts = equityAccounts.filter((a) => hasSubtype(a, SHARE_SUBTYPES));
-  const bankAccounts = assetAccounts.filter((a) => hasSubtype(a, BANK_SUBTYPES));
+  const bankAccounts = fundingAccounts;
 
   const issued = shares.filter((s) => s.transaction_type === 'issue').reduce((sum, s) => sum + Number(s.amount), 0);
   const boughtBack = shares.filter((s) => s.transaction_type === 'buyback').reduce((sum, s) => sum + Number(s.amount), 0);
@@ -923,7 +924,7 @@ function ShareTab({ businessId, userId }: { businessId: string; userId: string }
       {show && (
         <ShareModal businessId={businessId} userId={userId} onClose={() => setShow(false)}
           shareAccounts={shareAccounts.length ? shareAccounts : equityAccounts}
-          bankAccounts={bankAccounts.length ? bankAccounts : assetAccounts} />
+          bankAccounts={bankAccounts} />
       )}
     </div>
   );

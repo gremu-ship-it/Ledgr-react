@@ -803,6 +803,26 @@ export class InventoryRepository extends BaseRepository<'inventory_balances'> {
   }
 
   /**
+   * Every product-linked inventory account ID for this business, including
+   * links on inactive and soft-deleted products. Capital funding validation
+   * uses this read-only projection so a historical inventory account cannot
+   * become a bank/cash account merely because it has a custom code or a bank
+   * flag. This deliberately does not change the live-product query above.
+   */
+  async findInventoryAccountIds(businessId: string): Promise<string[]> {
+    const { data, error } = await this.client
+      .from('products')
+      .select('inventory_account_id')
+      .eq('business_id', businessId);
+    if (error) throw toRepositoryError('products', error);
+    return [...new Set(
+      (data ?? [])
+        .map((product) => product.inventory_account_id)
+        .filter((id): id is string => Boolean(id)),
+    )];
+  }
+
+  /**
    * Reconciles stock levels against sales & purchase records: backfills any
    * `stock_movements` row missing for a tracked-product invoice or expense
    * line. For businesses where inventory tracking was switched on after

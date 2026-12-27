@@ -11,7 +11,34 @@
 
 import { repos } from '@/lib/repositories';
 import { nextEntryNumber } from '@/services/FixedAssetsJournalService';
+import { isCapitalFundingAccount } from '@/lib/cashAccounts';
 import type { Row, ShareTransactionType } from '@/dal/types/database';
+
+const CAPITAL_FUNDING_ACCOUNT_ERROR =
+  'Select an active bank/cash account for this business. Inventory, receivable, fixed-asset, group and inactive accounts cannot be used as Capital funding.';
+
+/**
+ * The only accounts that may receive or pay Capital funding. Keep this query
+ * shared by the page and the write service: the page filters the picker, while
+ * the service repeats the check so a crafted request cannot bypass it.
+ */
+export async function findCapitalFundingAccounts(businessId: string): Promise<Row<'accounts'>[]> {
+  const [accounts, linkedIds] = await Promise.all([
+    repos.account.findByType(businessId, 'asset'),
+    repos.inventory.findInventoryAccountIds(businessId),
+  ]);
+  const inventoryAccountIds = new Set(linkedIds);
+  return accounts.filter((account) =>
+    account.business_id === businessId && isCapitalFundingAccount(account, inventoryAccountIds)
+  );
+}
+
+async function requireCapitalFundingAccount(businessId: string, accountId: string): Promise<void> {
+  const accounts = await findCapitalFundingAccounts(businessId);
+  if (!accounts.some((account) => account.id === accountId)) {
+    throw new Error(CAPITAL_FUNDING_ACCOUNT_ERROR);
+  }
+}
 
 type JournalLine = Parameters<typeof repos.journal.createBalancedEntry>[1][number];
 
@@ -55,6 +82,10 @@ export interface CreateLoanInput {
 }
 
 export async function createLoan(input: CreateLoanInput): Promise<Row<'loans'>> {
+  if (!input.bankAccountId) throw new Error('A bank/cash account is required for the loan drawdown.');
+  // Validate before creating the loan row or allocating a journal number.
+  await requireCapitalFundingAccount(input.businessId, input.bankAccountId);
+
   const loan = await repos.loan.create({
     business_id: input.businessId,
     lender_name: input.lenderName,
@@ -111,13 +142,15 @@ export interface RecordRepaymentInput {
 export async function recordLoanRepayment(
   input: RecordRepaymentInput,
 ): Promise<Row<'loan_repayments'>> {
+  if (!input.bankAccountId) throw new Error('A bank/cash account is required for the repayment.');
+  await requireCapitalFundingAccount(input.businessId, input.bankAccountId);
+
   const loan = await repos.loan.findById(input.loanId);
   if (!loan) throw new Error('Loan not found.');
 
   if (Math.abs(input.principalPortion + input.interestPortion - input.amount) > 0.005) {
     throw new Error('Principal portion + interest portion must equal the total repayment amount.');
   }
-  if (!input.bankAccountId) throw new Error('A bank/cash account is required for the repayment.');
 
   const description = `Loan repayment — ${loan.lender_name}`;
   const lines: JournalLine[] = [
@@ -191,6 +224,8 @@ export async function recordShareTransaction(
 ): Promise<Row<'share_transactions'>> {
   if (!input.bankAccountId) throw new Error('A bank/cash account is required.');
   if (input.amount <= 0) throw new Error('Enter a valid amount.');
+  // This check must precede both the journal and the share-transaction write.
+  await requireCapitalFundingAccount(input.businessId, input.bankAccountId);
 
   const isIssue = input.transactionType === 'issue';
   const description = `Share capital ${isIssue ? 'issued' : 'bought back'} — ${input.shareholderName}`;
