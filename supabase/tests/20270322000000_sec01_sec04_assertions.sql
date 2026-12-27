@@ -153,6 +153,13 @@ BEGIN
    WHERE id = v_item_id;
 
   SELECT count(*) INTO v_count
+    FROM public.prescription_items
+   WHERE id = v_item_id AND business_id = v_business_id;
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'SEC-03 FAIL: caller-supplied business_id was not overwritten from parent';
+  END IF;
+
+  SELECT count(*) INTO v_count
     FROM public.audit_log
    WHERE business_id = v_business_id
      AND resource_type = 'prescription_items'
