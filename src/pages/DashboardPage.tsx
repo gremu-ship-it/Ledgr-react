@@ -4,6 +4,7 @@ import { AlertCircle, Plus, DollarSign, Receipt, Users, FileText } from 'lucide-
 import { useAppStore } from '@/store/useAppStore';
 import {
   useMonthlyIncome,
+  useMonthlyExpenses,
   useMonthlyExpenseVat,
   useOutstandingInvoices,
   useIncomeExpenseTrend,
@@ -216,17 +217,20 @@ export function GenericDashboard() {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
   const income = useMonthlyIncome(businessId);
+  const expenses = useMonthlyExpenses(businessId);
   const expenseVat = useMonthlyExpenseVat(businessId);
   const outstanding = useOutstandingInvoices(businessId);
   const trend = useIncomeExpenseTrend(businessId, 6);
   const recentEntries = useRecentJournalEntries(businessId, 10);
   const plReport = useMonthlyProfitLossReport(businessId);
 
-  // Reconciled P&L values shared by the KPI cards and cash-flow indicator.
+  // Keep net profit and the income KPI on the P&L basis. The expense KPI and
+  // cash-flow summary use transaction totals so they agree with the Expenses
+  // page instead of including COGS and inventory adjustment journals.
   const netProfit = plReport.data?.netProfit;
   const pnlTotals = plReport.data ? getDashboardIncomeExpenseTotals(plReport.data) : undefined;
   const totalIncomeValue = pnlTotals?.income;
-  const totalExpensesValue = pnlTotals?.expenses;
+  const totalExpensesValue = expenses.data;
 
   const netIsLoading = plReport.isLoading;
   const netIsError = plReport.isError;
@@ -296,8 +300,8 @@ export function GenericDashboard() {
           sub={t('dashboard.forPeriod', { period: formattedPeriodLabel })}
           metadata={periodMetadata}
           trendUp={false}
-          isLoading={plReport.isLoading}
-          isError={plReport.isError}
+          isLoading={expenses.isLoading}
+          isError={expenses.isError}
         />
         <KpiCard
           label={t('dashboard.accountsReceivable')}
@@ -336,7 +340,7 @@ export function GenericDashboard() {
 
         <SectionErrorBoundary sectionName={t('dashboard.cashFlow')}>
           <div className="flex flex-col gap-4">
-            <CashFlowIndicator income={totalIncomeValue} expenses={totalExpensesValue} isLoading={plReport.isLoading} isError={plReport.isError} currencyCode={currencyCode} locale={i18n.language} metadata={periodMetadata} />
+            <CashFlowIndicator income={income.data?.totalAmount} expenses={expenses.data} isLoading={income.isLoading || expenses.isLoading} isError={income.isError || expenses.isError} currencyCode={currencyCode} locale={i18n.language} metadata={periodMetadata} />
           </div>
         </SectionErrorBoundary>
       </div>

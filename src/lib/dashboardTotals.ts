@@ -17,12 +17,12 @@ export interface DashboardIncomeExpenseTotals {
 }
 
 /**
- * Derive the dashboard's income and expense figures from one P&L report.
+ * Derive income and expense figures from one P&L report for P&L-based views.
  *
- * The KPI cards, cash-flow indicator, mobile summary, and monthly trend must
- * use the same accounting basis. In particular, total income includes other
- * income and total expenses includes every P&L expense section, so
- * `income - expenses` reconciles to the report's net profit.
+ * The monthly trend uses these totals so `income - expenses` reconciles to
+ * the report's net profit. The expense KPI and cash-flow summary intentionally
+ * use transaction totals instead; they represent the expense register rather
+ * than COGS and inventory adjustment journals.
  */
 export function getDashboardIncomeExpenseTotals(
   report: DashboardProfitLossAmounts,
