@@ -104,7 +104,7 @@ END $$;
 ALTER TABLE public.prescription_items
   ADD COLUMN IF NOT EXISTS business_id uuid;
 
-DO $
+DO $$
 BEGIN
   IF EXISTS (
     SELECT 1
@@ -114,7 +114,7 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Cannot backfill prescription_items.business_id: orphaned item or parent without business_id exists';
   END IF;
-END $;
+END $$;
 
 UPDATE public.prescription_items i
    SET business_id = p.business_id
@@ -125,7 +125,7 @@ UPDATE public.prescription_items i
 ALTER TABLE public.prescription_items
   ALTER COLUMN business_id SET NOT NULL;
 
-DO $
+DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
@@ -136,7 +136,7 @@ BEGIN
       ADD CONSTRAINT prescription_items_business_id_fkey
       FOREIGN KEY (business_id) REFERENCES public.businesses(id) ON DELETE CASCADE;
   END IF;
-END $;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_prescription_items_business_id
   ON public.prescription_items(business_id);
