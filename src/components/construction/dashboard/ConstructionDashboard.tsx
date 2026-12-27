@@ -43,7 +43,7 @@ function retentionAgeRowClass(daysHeld: number): string {
 function retentionAgeBadgeClass(daysHeld: number): string {
   if (daysHeld > 365) return 'bg-red-100 text-red-800 font-semibold';
   if (daysHeld > 180) return 'bg-yellow-100 text-yellow-800 font-semibold';
-  return 'bg-gray-100 text-gray-700 dark:text-slate-200';
+  return 'bg-gray-100 text-slate-700 dark:text-slate-200';
 }
 
 const dk = 'construction.dashboard';
@@ -316,16 +316,16 @@ export function ConstructionDashboard({
   return (
     <div className="space-y-6" data-testid="construction-dashboard">
       {/* Header & Date Range Filter */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
             <HardHat className="h-5 w-5" aria-hidden />
           </span>
           <div>
-            <h1 className="text-2xl font-extrabold text-gray-900 dark:text-slate-100">
+            <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">
               {t(`${dk}.title`)}
             </h1>
-            <p className="mt-0.5 text-sm text-gray-500">
+            <p className="mt-0.5 text-sm text-slate-500">
               {businessName
                 ? t(`${dk}.subtitle`, { business: businessName })
                 : t(`${dk}.subtitleDefault`)}
@@ -334,11 +334,11 @@ export function ConstructionDashboard({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-slate-200">
+          <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
             <span>{t(`${dk}.dateRange.label`)}</span>
             <select
               aria-label={t(`${dk}.dateRange.label`)}
-              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
               value={dateRange}
               onChange={(event) =>
                 setDateRange(event.target.value as DashboardDateRange)
@@ -358,10 +358,10 @@ export function ConstructionDashboard({
 
       {noProjects ? (
         <div
-          className="rounded-2xl border border-gray-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-8 text-center"
+          className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-8 text-center"
           data-testid="construction-dashboard-empty-projects"
         >
-          <p className="text-base font-medium text-gray-700 dark:text-slate-200">
+          <p className="text-base font-medium text-slate-700 dark:text-slate-200">
             {t(`${pk}.empty`)}
           </p>
           <div className="mt-4">
@@ -386,17 +386,17 @@ export function ConstructionDashboard({
             className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6"
             data-testid="construction-dashboard-metrics"
           >
-            <div className="rounded-2xl border border-gray-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm">
-              <p className="text-xs font-bold uppercase tracking-wider text-gray-400">
+            <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
                 {t(`${dk}.metrics.activeProjects`)}
               </p>
               <p
-                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,1.5vw,1.5rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100"
+                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(1rem,1.5vw,1.5rem)] font-extrabold leading-tight tabular-nums text-slate-900 dark:text-slate-100"
                 data-testid="metric-active-projects"
               >
                 {Number(metrics.active_projects)}
               </p>
-              <p className="mt-1 whitespace-normal break-words text-xs text-gray-500">
+              <p className="mt-1 whitespace-normal break-words text-xs text-slate-500">
                 {t(`${dk}.metrics.avgCompletion`, {
                   pct: Number(metrics.avg_completion_pct || 0).toLocaleString(
                     undefined,
@@ -406,24 +406,24 @@ export function ConstructionDashboard({
               </p>
             </div>
 
-            <div className="rounded-2xl border border-gray-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm">
-              <p className="text-xs font-bold uppercase tracking-wider text-gray-400">
+            <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
                 {t(`${dk}.metrics.totalContractValue`)}
               </p>
               <p
-                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(0.9rem,1.25vw,1.2rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100"
+                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(0.9rem,1.25vw,1.2rem)] font-extrabold leading-tight tabular-nums text-slate-900 dark:text-slate-100"
                 data-testid="metric-contract-value"
               >
                 {formatCurrency(Number(metrics.total_contract_value), currency)}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-gray-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm">
-              <p className="text-xs font-bold uppercase tracking-wider text-gray-400">
+            <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
                 {t(`${dk}.metrics.billedThisPeriod`)}
               </p>
               <p
-                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(0.9rem,1.25vw,1.2rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100"
+                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(0.9rem,1.25vw,1.2rem)] font-extrabold leading-tight tabular-nums text-slate-900 dark:text-slate-100"
                 data-testid="metric-billed-period"
               >
                 {formatCurrency(
@@ -431,7 +431,7 @@ export function ConstructionDashboard({
                   currency,
                 )}
               </p>
-              <p className="mt-1 text-xs text-gray-500">
+              <p className="mt-1 text-xs text-slate-500">
                 {t(`${dk}.metrics.paidThisPeriod`, {
                   amount: formatCurrency(
                     Number(metrics.total_paid_this_period),
@@ -441,12 +441,12 @@ export function ConstructionDashboard({
               </p>
             </div>
 
-            <div className="rounded-2xl border border-gray-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm">
-              <p className="text-xs font-bold uppercase tracking-wider text-gray-400">
+            <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
                 {t(`${dk}.metrics.outstandingReceivables`)}
               </p>
               <p
-                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(0.9rem,1.25vw,1.2rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100"
+                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(0.9rem,1.25vw,1.2rem)] font-extrabold leading-tight tabular-nums text-slate-900 dark:text-slate-100"
                 data-testid="metric-outstanding-receivables"
               >
                 {formatCurrency(
@@ -456,12 +456,12 @@ export function ConstructionDashboard({
               </p>
             </div>
 
-            <div className="rounded-2xl border border-gray-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm">
-              <p className="text-xs font-bold uppercase tracking-wider text-gray-400">
+            <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
                 {t(`${dk}.metrics.totalRetentionHeld`)}
               </p>
               <p
-                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(0.9rem,1.25vw,1.2rem)] font-extrabold leading-tight tabular-nums text-gray-900 dark:text-slate-100"
+                className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-[clamp(0.9rem,1.25vw,1.2rem)] font-extrabold leading-tight tabular-nums text-slate-900 dark:text-slate-100"
                 data-testid="metric-retention-held"
               >
                 {formatCurrency(Number(metrics.total_retention_held), currency)}
@@ -473,14 +473,14 @@ export function ConstructionDashboard({
               className={`rounded-2xl border p-5 shadow-sm ${
                 Number(metrics.projects_over_budget) > 0
                   ? 'border-red-300 bg-red-50 text-red-900'
-                  : 'border-gray-200 bg-white text-gray-900 dark:text-slate-100'
+                  : 'border-slate-200 bg-white text-slate-900 dark:text-slate-100'
               }`}
             >
               <p
                 className={`text-xs font-bold uppercase tracking-wider ${
                   Number(metrics.projects_over_budget) > 0
                     ? 'text-red-700'
-                    : 'text-gray-400'
+                    : 'text-slate-400'
                 }`}
               >
                 {t(`${dk}.metrics.projectsOverBudget`)}
@@ -489,7 +489,7 @@ export function ConstructionDashboard({
                 className={`mt-2 text-2xl font-extrabold ${
                   Number(metrics.projects_over_budget) > 0
                     ? 'text-red-700'
-                    : 'text-gray-900 dark:text-slate-100'
+                    : 'text-slate-900 dark:text-slate-100'
                 }`}
                 data-testid="metric-over-budget"
               >
@@ -507,19 +507,19 @@ export function ConstructionDashboard({
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {/* Left: Billing Progress (line chart) */}
             <div
-              className="rounded-2xl border border-gray-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm"
+              className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm"
               data-testid="chart-billing-progress"
             >
               <div className="mb-4">
-                <h2 className="text-base font-bold text-gray-900 dark:text-slate-100">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                   {t(`${dk}.charts.billingProgress.title`)}
                 </h2>
-                <p className="text-xs text-gray-500">
+                <p className="text-xs text-slate-500">
                   {t(`${dk}.charts.billingProgress.subtitle`)}
                 </p>
               </div>
               {billingProgress.length === 0 ? (
-                <p className="py-10 text-center text-sm text-gray-500">
+                <p className="py-10 text-center text-sm text-slate-500">
                   {t(`${dk}.charts.billingProgress.empty`)}
                 </p>
               ) : (
@@ -542,10 +542,10 @@ export function ConstructionDashboard({
                       </LineChart>
                     </ResponsiveContainer>
                   </div>
-                  <ul className="flex flex-wrap gap-3 text-xs text-gray-600 dark:text-slate-300">
+                  <ul className="flex flex-wrap gap-3 text-xs text-slate-600 dark:text-slate-300">
                     {billingProgress.map((point) => (
                       <li key={point.month}>
-                        <span className="font-medium text-gray-900 dark:text-slate-100">
+                        <span className="font-medium text-slate-900 dark:text-slate-100">
                           {point.month}:
                         </span>{' '}
                         {formatCurrency(point.cumulative_billed, currency)}
@@ -558,14 +558,14 @@ export function ConstructionDashboard({
 
             {/* Right: Project Status Breakdown (donut/pie chart) */}
             <div
-              className="rounded-2xl border border-gray-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm"
+              className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm"
               data-testid="chart-status-breakdown"
             >
               <div className="mb-4">
-                <h2 className="text-base font-bold text-gray-900 dark:text-slate-100">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                   {t(`${dk}.charts.statusBreakdown.title`)}
                 </h2>
-                <p className="text-xs text-gray-500">
+                <p className="text-xs text-slate-500">
                   {t(`${dk}.charts.statusBreakdown.subtitle`)}
                 </p>
               </div>
@@ -598,7 +598,7 @@ export function ConstructionDashboard({
                       data-testid={`status-breakdown-${entry.status}`}
                     >
                       <ProjectStatusBadge status={entry.status} />
-                      <span className="font-semibold text-gray-900 dark:text-slate-100">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">
                         {entry.count}
                       </span>
                     </li>
@@ -612,19 +612,19 @@ export function ConstructionDashboard({
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {/* Left: Cost vs Budget by Project */}
             <div
-              className="rounded-2xl border border-gray-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm"
+              className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm"
               data-testid="table-cost-vs-budget"
             >
               <div className="mb-4">
-                <h2 className="text-base font-bold text-gray-900 dark:text-slate-100">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                   {t(`${dk}.tables.costVsBudget.title`)}
                 </h2>
-                <p className="text-xs text-gray-500">
+                <p className="text-xs text-slate-500">
                   {t(`${dk}.tables.costVsBudget.subtitle`)}
                 </p>
               </div>
               {topCosts.length === 0 ? (
-                <p className="py-8 text-center text-sm text-gray-500">
+                <p className="py-8 text-center text-sm text-slate-500">
                   {t(`${dk}.tables.costVsBudget.empty`)}
                 </p>
               ) : (
@@ -660,7 +660,7 @@ export function ConstructionDashboard({
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[760px] text-left text-sm">
                       <thead>
-                        <tr className="border-b text-xs font-semibold uppercase text-gray-500">
+                        <tr className="border-b text-xs font-semibold uppercase text-slate-500">
                           <th className="p-2">
                             {t(`${dk}.tables.costVsBudget.columns.project`)}
                           </th>
@@ -686,13 +686,13 @@ export function ConstructionDashboard({
                               className={`border-t ${
                                 overBudget
                                   ? 'bg-red-50 text-red-900'
-                                  : 'text-gray-900 dark:text-slate-100'
+                                  : 'text-slate-900 dark:text-slate-100'
                               }`}
                             >
                               <td className="p-2 font-medium">
                                 <Link
                                   to={`/construction/projects/${row.project_id}`}
-                                  className="text-brand-700 underline"
+                                  className="text-blue-700 underline"
                                 >
                                   {row.project_name}
                                 </Link>
@@ -728,35 +728,35 @@ export function ConstructionDashboard({
 
             {/* Right: Retention Aging (table) */}
             <div
-              className="rounded-2xl border border-gray-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm"
+              className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm"
               data-testid="table-retention-aging"
             >
               <div className="mb-4 flex items-center justify-between">
                 <div>
-                  <h2 className="text-base font-bold text-gray-900 dark:text-slate-100">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                     {t(`${dk}.tables.retentionAging.title`)}
                   </h2>
-                  <p className="text-xs text-gray-500">
+                  <p className="text-xs text-slate-500">
                     {t(`${dk}.tables.retentionAging.subtitle`)}
                   </p>
                 </div>
                 <Link
                   to="/construction/retention"
-                  className="text-xs font-semibold text-brand-700 underline"
+                  className="text-xs font-semibold text-blue-700 underline"
                 >
                   {t(`${dk}.tables.retentionAging.viewAll`)}
                 </Link>
               </div>
 
               {retentionRows.length === 0 ? (
-                <p className="py-8 text-center text-sm text-gray-500">
+                <p className="py-8 text-center text-sm text-slate-500">
                   {t(`${dk}.tables.retentionAging.empty`)}
                 </p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[720px] text-left text-sm">
                     <thead>
-                      <tr className="border-b text-xs font-semibold uppercase text-gray-500">
+                      <tr className="border-b text-xs font-semibold uppercase text-slate-500">
                         <th className="p-2">
                           {t(`${dk}.tables.retentionAging.columns.project`)}
                         </th>
@@ -784,7 +784,7 @@ export function ConstructionDashboard({
                           <td className="p-2 font-medium">
                             <Link
                               to={`/construction/projects/${row.project_id}`}
-                              className="text-brand-700 underline"
+                              className="text-blue-700 underline"
                             >
                               {row.project_name}
                             </Link>
@@ -821,18 +821,18 @@ export function ConstructionDashboard({
               className="grid grid-cols-1 gap-4 lg:grid-cols-2"
               data-testid="construction-recent-activity"
             >
-              <div className="rounded-2xl border border-gray-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm">
-                <h2 className="mb-3 text-base font-bold text-gray-900 dark:text-slate-100">
+              <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm">
+                <h2 className="mb-3 text-base font-bold text-slate-900 dark:text-slate-100">
                   {t(`${dk}.recentActivity.valuationsTitle`)}
                 </h2>
                 {recentValuations.length === 0 ? (
-                  <p className="text-sm text-gray-500">
+                  <p className="text-sm text-slate-500">
                     {t(`${dk}.recentActivity.valuationsEmpty`)}
                   </p>
                 ) : (
                   <div className="overflow-x-auto"><table className="min-w-[640px] w-full text-left text-sm">
                     <thead>
-                      <tr className="border-b text-xs font-semibold uppercase text-gray-500">
+                      <tr className="border-b text-xs font-semibold uppercase text-slate-500">
                         <th className="p-2">
                           {t(`${dk}.recentActivity.columns.project`)}
                         </th>
@@ -866,18 +866,18 @@ export function ConstructionDashboard({
                 )}
               </div>
 
-              <div className="rounded-2xl border border-gray-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm">
-                <h2 className="mb-3 text-base font-bold text-gray-900 dark:text-slate-100">
+              <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 p-5 shadow-sm">
+                <h2 className="mb-3 text-base font-bold text-slate-900 dark:text-slate-100">
                   {t(`${dk}.recentActivity.invoicesTitle`)}
                 </h2>
                 {recentInvoices.length === 0 ? (
-                  <p className="text-sm text-gray-500">
+                  <p className="text-sm text-slate-500">
                     {t(`${dk}.recentActivity.invoicesEmpty`)}
                   </p>
                 ) : (
                   <div className="overflow-x-auto"><table className="min-w-[640px] w-full text-left text-sm">
                     <thead>
-                      <tr className="border-b text-xs font-semibold uppercase text-gray-500">
+                      <tr className="border-b text-xs font-semibold uppercase text-slate-500">
                         <th className="p-2">
                           {t(`${dk}.recentActivity.columns.project`)}
                         </th>

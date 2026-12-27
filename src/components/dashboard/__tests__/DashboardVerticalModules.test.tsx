@@ -120,7 +120,6 @@ describe('DashboardVerticalModules', () => {
 
     for (const slot of [
       'construction-executive-section',
-      'manufacturing-summary-section',
       'healthcare-summary-section',
       'pos-summary-section',
       'inventory-summary-section',
@@ -128,6 +127,9 @@ describe('DashboardVerticalModules', () => {
     ]) {
       expect(screen.getByTestId(slot)).toBeTruthy();
     }
+    // The full manufacturing dashboard is rendered directly by DashboardPage;
+    // the additive summary strip must not repeat its production KPIs.
+    expect(screen.queryByTestId('manufacturing-summary-section')).toBeNull();
   });
 
   it('does not render a POS snapshot without both POS capability and Retail operating model', () => {

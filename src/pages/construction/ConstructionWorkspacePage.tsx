@@ -96,28 +96,28 @@ function ConstructionWorkspacePageContent() {
   }
 
   return (
-    <div className="ledgr-specialised-workspace construction-workspace mx-auto max-w-[1200px] px-4 py-6">
-      <header className="mb-5">
+    <div className="ledgr-specialised-workspace construction-workspace mx-auto max-w-[1200px] space-y-5 px-4 py-6">
+      <header className="mb-5 rounded-2xl border border-slate-200 bg-slate-50 p-5 shadow-sm">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
             <HardHat className="h-5 w-5" aria-hidden />
           </span>
           <div>
-            <h1 className="text-xl font-semibold text-gray-900">{t('construction.procurement.workspace.title')}</h1>
-            <p className="text-sm text-gray-500">
+            <h1 className="text-xl font-semibold text-slate-900">{t('construction.procurement.workspace.title')}</h1>
+            <p className="text-sm text-slate-500">
               {businessName
                 ? t('construction.procurement.workspace.subtitleWithBusiness', { businessName })
                 : t('construction.procurement.workspace.subtitle')}
             </p>
           </div>
         </div>
-        <p className="mt-3 flex items-start gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" aria-hidden />
+        <p className="mt-3 flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
           {JOURNAL_BOUNDARY_NOTE}
         </p>
       </header>
 
-      <nav className="mb-5 flex flex-wrap gap-1 border-b border-gray-200" aria-label={t('construction.procurement.workspace.sectionsAriaLabel')}>
+      <nav className="mb-5 flex flex-wrap gap-1 border-b border-slate-200" aria-label={t('construction.procurement.workspace.sectionsAriaLabel')}>
         {SECTIONS.map((section) => {
           const active = section.path === activePath;
           return (
@@ -127,8 +127,8 @@ function ConstructionWorkspacePageContent() {
               aria-current={active ? 'page' : undefined}
               className={
                 active
-                  ? 'border-b-2 border-brand-600 px-3 py-2 text-sm font-semibold text-brand-700'
-                  : 'border-b-2 border-transparent px-3 py-2 text-sm text-gray-600 hover:border-gray-300 hover:text-gray-900'
+                  ? 'border-b-2 border-blue-600 px-3 py-2 text-sm font-semibold text-blue-700'
+                  : 'border-b-2 border-transparent px-3 py-2 text-sm text-slate-600 hover:border-blue-300 hover:text-slate-900'
               }
             >
               {section.label.startsWith('construction.') ? t(section.label) : section.label}
@@ -188,11 +188,11 @@ function CapabilitySummary({ held, all }: { held: string[]; all: string[] }) {
   const { t } = useTranslation();
   const missing = all.filter((code) => !held.includes(code));
   return (
-    <div className="rounded-xl border border-gray-200 bg-white px-4 py-3">
+    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">{t('construction.procurement.workspace.yourCapabilities')}</span>
+        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t('construction.procurement.workspace.yourCapabilities')}</span>
         {held.length === 0 ? (
-          <span className="text-xs text-gray-600">
+          <span className="text-xs text-slate-600">
             {t('construction.procurement.workspace.noneGranted')}
           </span>
         ) : (
@@ -204,7 +204,7 @@ function CapabilitySummary({ held, all }: { held: string[]; all: string[] }) {
         )}
       </div>
       {missing.length > 0 && held.length > 0 ? (
-        <p className="mt-2 text-xs text-gray-500">
+        <p className="mt-2 text-xs text-slate-500">
           {t('construction.procurement.workspace.notGranted', {
             list: missing.map((code) => CONSTRUCTION_CAPABILITY_LABELS[code] ?? code).join(', '),
           })}

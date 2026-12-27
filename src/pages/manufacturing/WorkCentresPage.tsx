@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Factory, Plus, Save, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { ManufacturingWorkspaceTabs } from './ManufacturingWorkspaceTabs';
 import { PlanGate } from '@/components/billing/PlanGate';
 import { CapabilityGate } from '@/components/billing/CapabilityGate';
 import { useCapability } from '@/hooks/useCapability';
@@ -66,6 +67,8 @@ function WorkCentresContent() {
   if (!canUseManufacturing) return <CapabilityGate capability="manufacturing"><div /></CapabilityGate>;
   return (
     <div className="ledgr-specialised-workspace manufacturing-workspace mx-auto max-w-6xl px-4 py-6" data-testid="work-centres-page">
+      <ManufacturingWorkspaceTabs />
+      <p className="mb-4 rounded-xl border border-blue-200 bg-blue-50/60 px-4 py-3 text-sm leading-6 text-blue-950">{t('manufacturing.machineWorkspace.scopeNote')}</p>
       <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div><p className="text-xs font-semibold uppercase tracking-wide text-brand-700">{t('navigation.sections.manufacturing')}</p><h1 className="mt-1 text-2xl font-bold text-gray-900">{t('manufacturing.workCentres.title')}</h1><p className="mt-1 text-sm text-gray-600">{t('manufacturing.workCentres.description')}</p></div>
         <button type="button" onClick={reset} className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"><Plus className="h-4 w-4" />{t('manufacturing.workCentres.add')}</button>
