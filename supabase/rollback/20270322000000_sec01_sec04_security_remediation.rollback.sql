@@ -14,6 +14,15 @@ DROP TRIGGER IF EXISTS trg_audit_prescription_items ON public.prescription_items
 DROP TRIGGER IF EXISTS trg_audit_radiology_order_items ON public.radiology_order_items;
 DROP TRIGGER IF EXISTS trg_audit_lab_specimens ON public.lab_specimens;
 
+-- Remove the prescription_items tenant-key helper after its audit trigger.
+DROP TRIGGER IF EXISTS trg_00_prescription_items_business_id ON public.prescription_items;
+DROP FUNCTION IF EXISTS public.set_prescription_item_business_id();
+ALTER TABLE public.prescription_items
+  DROP CONSTRAINT IF EXISTS prescription_items_business_id_fkey;
+DROP INDEX IF EXISTS public.idx_prescription_items_business_id;
+ALTER TABLE public.prescription_items
+  DROP COLUMN IF EXISTS business_id;
+
 -- Restore prior FOR ALL policies from the pre-migration definitions.
 -- These are exact policy predicates observed in the live schema at review time.
 DROP POLICY IF EXISTS patients_insert_only ON public.patients;
