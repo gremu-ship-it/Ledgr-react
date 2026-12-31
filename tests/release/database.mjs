@@ -107,7 +107,7 @@ export async function createDatabaseFixture({ beforeMigration } = {}) {
         END
         $r13$;`);
       }
-      const sql = source.replace(/create extension if not exists (pg_cron|pg_net)\\s*;/gi, '-- R13 platform stub: extension installation excluded');
+      const sql = source.replace(/create extension if not exists (pg_cron|pg_net)\s*;/gi, '-- R13 platform stub: extension installation excluded');
       try { await client.query(sql); }
       catch (e) { throw new Error(`Migration ${name} SQLSTATE ${e.code ?? 'unknown'} (payload suppressed)`); }
       if (name === '20261230115936_restrict_internal_inventory_posting_access.sql') {
