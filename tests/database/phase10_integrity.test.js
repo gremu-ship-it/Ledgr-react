@@ -159,16 +159,31 @@ async function main() {
     const prod = (await asUser(`insert into public.products (business_id, name, sku, product_type, track_inventory, is_active, purchase_price, sale_price, reorder_level, reorder_quantity, purchase_tax_code, sales_tax_code, currency)
       values ($1,'A-Product','A-SKU','product',true,true,100,150,5,10,'none','none','MWK') returning id`, [biz])).rows[0].id;
     const loc = (await asUser(`insert into public.inventory_locations (business_id, name, is_active, is_default) values ($1,'Main',true,true) returning id`, [biz])).rows[0].id;
-    await asUser(`insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, quantity_available, average_cost) values ($1,$2,$3,10,0,10,100)`, [biz, prod, loc]);
-    // simulate sale of 3
-    await asUser(`update public.inventory_balances set quantity_on_hand = quantity_on_hand - 3, quantity_available = quantity_available - 3 where business_id=$1 and product_id=$2 and location_id=$3`, [biz, prod, loc]);
+    // Since 20261230115936 (applied on production 2026-12-30) authenticated
+    // holds SELECT only on inventory_balances — the stock-movement ledger is
+    // the sole application write path and the balance trigger maintains the
+    // rows. Seed the opening balance as the owner connection (pre-ledger
+    // stock), assert the direct authenticated write is refused (42501; no
+    // extra PASS counted — the contract pins this suite at 11), then move
+    // the balance only through stock_movements, the way the app writes.
+    await q(`insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, quantity_available, average_cost) values ($1,$2,$3,10,0,10,100)`, [biz, prod, loc]);
+    try {
+      await asUser(`update public.inventory_balances set quantity_on_hand = quantity_on_hand - 1 where business_id=$1 and product_id=$2 and location_id=$3`, [biz, prod, loc]);
+      fail('inventory: direct authenticated balance write unexpectedly succeeded');
+    } catch (e) {
+      if (e.code !== '42501') fail('inventory: direct authenticated balance write denied by wrong control: ' + e.code);
+    }
+    // simulate sale of 3 through the canonical ledger path
+    await asUser(`insert into public.stock_movements (business_id, product_id, location_id, movement_date, movement_type, quantity, unit_cost, total_cost, reference)
+      values ($1,$2,$3,'2026-08-01','sale',-3,100,-300,'issue')`, [biz, prod, loc]);
     const qty = (await q(`select quantity_on_hand, quantity_available from public.inventory_balances where business_id=$1 and product_id=$2`, [biz, prod])).rows[0];
     if (Number(qty.quantity_on_hand) === 7 && Number(qty.quantity_available) === 7) ok(`inventory identity: 10 - 3 = ${qty.quantity_on_hand}`);
     else fail('inventory identity', JSON.stringify(qty));
 
     // insufficient stock (no DB guard on negative?)
     try {
-      await asUser(`update public.inventory_balances set quantity_on_hand = quantity_on_hand - 100, quantity_available = quantity_available - 100 where business_id=$1 and product_id=$2 and location_id=$3`, [biz, prod, loc]);
+      await asUser(`insert into public.stock_movements (business_id, product_id, location_id, movement_date, movement_type, quantity, unit_cost, total_cost, reference)
+        values ($1,$2,$3,'2026-08-01','sale',-100,100,-10000,'issue')`, [biz, prod, loc]);
       const neg = (await q(`select quantity_on_hand from public.inventory_balances where business_id=$1 and product_id=$2`, [biz, prod])).rows[0];
       if (Number(neg.quantity_on_hand) < 0) fail('inventory: NEGATIVE stock allowed (no DB CHECK) — app-level guard only?');
       else ok('inventory: no negative');

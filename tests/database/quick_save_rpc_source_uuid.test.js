@@ -113,8 +113,11 @@ async function main() {
     select $1,'Widget','WID','product',true,true,500,750,5,10,'none','none','MWK', (select id from public.accounts where business_id=$1 and code='5100'), (select id from public.accounts where business_id=$1 and code='1141'), (select id from public.accounts where business_id=$1 and code='4110') returning id`, [biz])).rows[0].id;
   const acc = async (code) => (await q(`select id from public.accounts where business_id=$1 and code=$2`, [biz, code])).rows[0].id;
   const acc1141 = await acc('1141'), acc1131 = await acc('1131'), acc4110 = await acc('4110');
-  // Opening stock so save_quick_sale can read an average cost.
-  await owner(`insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, quantity_available, average_cost)
+  // Opening stock so save_quick_sale can read an average cost. Seeded as
+  // the owner connection: since 20261230115936 authenticated is SELECT-only
+  // on inventory_balances, so seeding via `owner` (SET ROLE authenticated)
+  // is permission-denied.
+  await q(`insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, quantity_available, average_cost)
     values ($1,$2,$3,10,0,10,500)`, [biz, prod, loc]);
   console.log('seed OK');
 
