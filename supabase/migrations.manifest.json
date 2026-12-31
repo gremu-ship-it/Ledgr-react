@@ -13,7 +13,7 @@
     "tests/database/migration_immutability.test.ts."
   ],
   "productionHead": "20270322000000",
-  "generatedFrom": "arena/5c5c840f-ledgr-react @ fc9f9b8 (production head 20270322000000, recorded from supabase_migrations.schema_migrations)",
+  "generatedFrom": "arena/db7b7342-ledgr-react @ bff817a (production head 20270322000000, recorded from supabase_migrations.schema_migrations)",
   "migrations": [
     {
       "file": "20250101000000_base_schema.sql",
@@ -865,7 +865,7 @@
     },
     {
       "file": "20261230115936_restrict_internal_inventory_posting_access.sql",
-      "sha256": "fa7ddcb4ca36edf8a3f80d90110e532d9050ce0465f8883268a36254ae40e340"
+      "sha256": "4b869f20fd669269da5105c9162a3a22762ebdacc90adadd43b4a0619df32cb5"
     },
     {
       "file": "20261231000000_healthcare_insurance_and_commissions.sql",
