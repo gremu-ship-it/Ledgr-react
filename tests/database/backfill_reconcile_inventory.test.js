@@ -315,7 +315,12 @@ async function bootScenario({ name, port, dataDir }) {
     [s.biz, legacy, s.loc],
   );
   await s.c.query('alter table public.stock_movements enable trigger user');
-  await s.asUser(
+  // Owner-seeded (s.c): this pre-ledger balance row predates the ledger,
+  // and since 20261230115936 authenticated is SELECT-only on
+  // inventory_balances, so s.asUser here is permission-denied — and because
+  // the throw escaped check(), it left the embedded server running until
+  // the runner timeout instead of failing fast.
+  await s.c.query(
     `insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, average_cost, last_movement_at, updated_at)
      values ($1,$2,$3,10,0,600,'2026-08-01',now())`,
     [s.biz, legacy, s.loc],
@@ -872,5 +877,8 @@ async function bootScenario({ name, port, dataDir }) {
   process.exitCode = failures ? 1 : 0;
 })().catch(async (err) => {
   console.error('HARNESS ERROR', err);
-  process.exitCode = 2;
+  // Exit explicitly: with the embedded server/client still open, merely
+  // setting exitCode leaves the event loop alive until the runner timeout
+  // (the legacy runner stops the owned postgres itself in its finally).
+  process.exit(2);
 });

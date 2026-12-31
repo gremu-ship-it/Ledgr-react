@@ -289,7 +289,9 @@ async function bootScenario({ name, port, dataDir, productionShape }) {
     await s.movementOf(s.gadget, 'sale', -1829, 2.7139, 'POS-HIST', '2026-08-25');
     await s.c.query('alter table public.stock_movements enable trigger user');
     // What the shop actually has on the shelf (opening stock was never a movement).
-    await s.asUser(
+    // Owner-seeded: since 20261230115936 authenticated is SELECT-only on
+    // inventory_balances, so s.asUser here would be permission-denied.
+    await s.c.query(
       `insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, average_cost, last_movement_at, updated_at)
        values ($1,$2,$3,171,0,2.7139,'2026-08-25',now())`,
       [s.biz, s.gadget, s.loc],
@@ -331,7 +333,7 @@ async function bootScenario({ name, port, dataDir, productionShape }) {
 
   // The customer's product: an existing (empty) balance row, then ONE 10-unit
   // receipt under the two legacy additive triggers.
-  await prodScenario.asUser(
+  await prodScenario.c.query(
     `insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, average_cost, updated_at)
      values ($1,$2,$3,0,0,0,now())`,
     [prodScenario.biz, prodScenario.prod, prodScenario.loc],
@@ -497,7 +499,7 @@ async function bootScenario({ name, port, dataDir, productionShape }) {
     });
 
     await check('a missing balance row is created by the trigger (the INSERT path)', async () => {
-      await prodScenario.asUser(`delete from public.inventory_balances where product_id=$1`, [prodScenario.prod]);
+      await prodScenario.c.query(`delete from public.inventory_balances where product_id=$1`, [prodScenario.prod]);
       await prodScenario.movement(2, 900, 'RCPT-5', '2026-09-23');
       const b = await prodScenario.balance();
       assert(Number(b.quantity_on_hand) === 2, `on_hand=${b.quantity_on_hand}`);
@@ -609,7 +611,7 @@ async function bootScenario({ name, port, dataDir, productionShape }) {
     });
 
     await check('a missing balance row is created by the trigger (the INSERT path)', async () => {
-      await fresh.asUser(`delete from public.inventory_balances where product_id=$1`, [fresh.prod]);
+      await fresh.c.query(`delete from public.inventory_balances where product_id=$1`, [fresh.prod]);
       await fresh.movement(4, 800, 'RCPT-3', '2026-09-22');
       const b = await fresh.balance();
       assert(Number(b.quantity_on_hand) === 4, `on_hand=${b.quantity_on_hand}`);
