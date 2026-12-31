@@ -12,8 +12,8 @@
     "should have been a new migration instead. See",
     "tests/database/migration_immutability.test.ts."
   ],
-  "productionHead": "20270321000000",
-  "generatedFrom": "main @ 44d4cf9 (production head 20270321000000, recorded from supabase_migrations.schema_migrations)",
+  "productionHead": "20270322000000",
+  "generatedFrom": "arena/5c5c840f-ledgr-react @ fc9f9b8 (production head 20270322000000, recorded from supabase_migrations.schema_migrations)",
   "migrations": [
     {
       "file": "20250101000000_base_schema.sql",
@@ -864,6 +864,10 @@
       "sha256": "9a6a25794069f29e289c2fe9f20fbac8aa5e5c353eb126e1e958d45a2aba40a3"
     },
     {
+      "file": "20261230115936_restrict_internal_inventory_posting_access.sql",
+      "sha256": "fa7ddcb4ca36edf8a3f80d90110e532d9050ce0465f8883268a36254ae40e340"
+    },
+    {
       "file": "20261231000000_healthcare_insurance_and_commissions.sql",
       "sha256": "a47122c594a88197023d867555ed92459cb9364a83b7af7fd7572008d13f51c6"
     },
@@ -1202,6 +1206,10 @@
     {
       "file": "20270321000000_budget_reader_role_scope.sql",
       "sha256": "e045f53120c7a4a891f01e07ecc229166cc6ac6ff11c22be908f1e22d28cf4d8"
+    },
+    {
+      "file": "20270322000000_correct_inventory_backfill_reconciliation.sql",
+      "sha256": "fccd4736ab5abd193e5fefdc9c33f0d8a033a23d7a604be5220e5d3d8f1cc79a"
     }
   ]
 }
