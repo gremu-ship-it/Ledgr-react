@@ -85,7 +85,9 @@ export async function createDatabaseFixture({ beforeMigration } = {}) {
       // this disposable-only fail-closed stub supplies the signature, not the
       // posting implementation. The migration still runs unchanged and its
       // immutability hash is still checked by migration_immutability.test.ts.
-      if (name === '20261230115936_restrict_internal_inventory_posting_access.sql') {
+      const hasLegacyTenArgPostingRevoke = name === '20261230115936_restrict_internal_inventory_posting_access.sql'
+        && source.includes('uuid, text, date, text, text, text, numeric, uuid, uuid, jsonb');
+      if (hasLegacyTenArgPostingRevoke) {
         await client.query(`DO $r13$
         BEGIN
           IF to_regprocedure('public._ledgr_post_entry(uuid,text,date,text,text,text,numeric,uuid,uuid,jsonb)') IS NULL THEN
@@ -110,7 +112,7 @@ export async function createDatabaseFixture({ beforeMigration } = {}) {
       const sql = source.replace(/create extension if not exists (pg_cron|pg_net)\s*;/gi, '-- R13 platform stub: extension installation excluded');
       try { await client.query(sql); }
       catch (e) { throw new Error(`Migration ${name} SQLSTATE ${e.code ?? 'unknown'} (payload suppressed)`); }
-      if (name === '20261230115936_restrict_internal_inventory_posting_access.sql') {
+      if (hasLegacyTenArgPostingRevoke) {
         const { rows } = await client.query(`SELECT
           has_function_privilege('authenticated',
             'public._ledgr_post_entry(uuid,text,date,text,text,text,numeric,uuid,uuid,jsonb)', 'EXECUTE') AS authenticated_can_execute,
