@@ -19,6 +19,17 @@
 --     production's supabase_migrations.schema_migrations row for version
 --     20261230115936, between 20261230000000_healthcare_pharmacy_and_lab
 --     and 20261231000000_healthcare_insurance_and_commissions.
+--   * Correction (2026-12-31, post-merge): the first restoration dropped
+--     one `text` from the 11-arg _ledgr_post_entry signature, yielding a
+--     10-arg REVOKE that fails with SQLSTATE 42883 in any replay (and
+--     could never have been the applied statement — production applied
+--     it successfully). The signature below is restored to the correct
+--     11 arguments (uuid, text, date, text, text, text, text, numeric,
+--     uuid, uuid, jsonb), verified against production's
+--     pg_get_function_identity_arguments and the repository definitions
+--     (20260911000001 / 20261015000000). This changes only this file's
+--     hash in the manifest; production's recorded version is untouched
+--     and `db push` continues to skip it there.
 --   * Production holds 299 recorded migrations (head 20270322000000);
 --     this checkout held 298 files — this absent file was the only delta.
 --   * Live ACLs on production still show the effect: `authenticated` has
@@ -66,7 +77,7 @@ REVOKE EXECUTE ON FUNCTION public._ledgr_post_cogs(
 ) FROM PUBLIC, anon, authenticated;
 
 REVOKE EXECUTE ON FUNCTION public._ledgr_post_entry(
-  uuid, text, date, text, text, text, numeric, uuid, uuid, jsonb
+  uuid, text, date, text, text, text, text, numeric, uuid, uuid, jsonb
 ) FROM PUBLIC, anon, authenticated;
 
 REVOKE EXECUTE ON FUNCTION public._ledgr_post_entry(
