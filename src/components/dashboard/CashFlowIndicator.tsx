@@ -10,9 +10,17 @@ interface CashFlowIndicatorProps {
   currencyCode?: string;
   locale?: string;
   metadata?: string;
+  /** Small print under the bars, e.g. that the figures are on a P&L basis. */
+  note?: string;
 }
 
-export function CashFlowIndicator({ income, expenses, isLoading, isError, currencyCode = 'MWK', locale, metadata }: CashFlowIndicatorProps) {
+/**
+ * Net-result summary for the dashboard: income minus expenses on the same
+ * profit & loss basis as the Net Profit hero, Income/Expenses KPIs, and the
+ * Income vs Expenses chart. It is NOT a bank cash-flow statement — see the
+ * Cash Flow Statement report for actual cash movements.
+ */
+export function CashFlowIndicator({ income, expenses, isLoading, isError, currencyCode = 'MWK', locale, metadata, note }: CashFlowIndicatorProps) {
   const { t } = useTranslation();
   const net = (income ?? 0) - (expenses ?? 0);
   const margin = (income ?? 0) > 0 ? Math.round((net / (income ?? 1)) * 100) : 0;
@@ -49,7 +57,7 @@ export function CashFlowIndicator({ income, expenses, isLoading, isError, curren
   return (
     <div className="min-w-0 rounded-xl border border-[#DCE5EB] bg-white p-4 shadow-sm sm:p-5">
       <div className="mb-4 flex items-center justify-between">
-        <h3 className="text-sm font-bold text-gray-900">{t('dashboard.cashFlow')}</h3>
+        <h3 className="text-sm font-bold text-gray-900">{t('dashboard.netResult')}</h3>
         <div className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 ${config.bg}`}>
           <config.Icon className={`h-3.5 w-3.5 ${config.color}`} />
           <span className={`text-xs font-bold ${config.color}`}>{config.label}</span>
@@ -87,6 +95,8 @@ export function CashFlowIndicator({ income, expenses, isLoading, isError, curren
           </div>
         </div>
       </div>
+
+      {note && <p className="mt-4 text-[10px] leading-relaxed text-gray-500">{note}</p>}
     </div>
   );
 }

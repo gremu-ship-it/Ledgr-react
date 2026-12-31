@@ -26,7 +26,6 @@ import { DashboardVerticalModules } from '@/components/dashboard/DashboardVertic
 import { UsageMeter } from '@/components/billing/UsageMeter';
 import {
   useMonthlyIncome,
-  useMonthlyExpenses,
   useOutstandingInvoices,
   useMonthlyExpenseVat,
   useMonthlyProfitLossReport,
@@ -34,7 +33,7 @@ import {
   refreshDashboardQueries,
 } from '@/hooks/useDashboardData';
 import { formatCurrency, formatDateRange } from '@/lib/formatters';
-import { getDashboardIncomeExpenseTotals } from '@/lib/dashboardTotals';
+import { getDashboardExpenseBreakdown, getDashboardIncomeExpenseTotals } from '@/lib/dashboardTotals';
 import { DashboardFreshnessToolbar } from '@/components/dashboard/DashboardFreshnessToolbar';
 import { useBrandTheme } from '@/hooks/useBrandTheme';
 import { QuickExpenseMobile } from './QuickExpenseMobile';
@@ -207,16 +206,25 @@ export function MobileDashboard() {
   const { containerRef, pullDistance, isRefreshing, progress } = usePullToRefresh({ onRefresh, threshold: 70 });
 
   const income = useMonthlyIncome(businessId);
-  const expenses = useMonthlyExpenses(businessId);
   const outstanding = useOutstandingInvoices(businessId);
 
   const plReport = useMonthlyProfitLossReport(businessId);
   const netProfit = plReport.data?.netProfit;
   const pnlTotals = plReport.data ? getDashboardIncomeExpenseTotals(plReport.data) : undefined;
+  const expenseBreakdown = plReport.data ? getDashboardExpenseBreakdown(plReport.data) : undefined;
   const totalIncomeValue = pnlTotals?.income;
-  // The mobile Expenses card links to the expense register, so use its
-  // transaction total rather than the broader P&L expense sections.
-  const totalExpensesValue = expenses.data;
+  // Same P&L basis as the desktop dashboard, hero, and chart — includes cost
+  // of sales and other GL-only costs, so it can differ from the expense
+  // register total on the Expenses page.
+  const totalExpensesValue = pnlTotals?.expenses;
+  const expensesSubtext = expenseBreakdown
+    && Number.isFinite(expenseBreakdown.costOfSales)
+    && Number.isFinite(expenseBreakdown.operatingExpenses)
+    ? `${t('dashboard.forPeriod', { period: formattedPeriodLabel })} · ${t('dashboard.expensesBreakdown', {
+        costOfSales: formatCurrency(expenseBreakdown.costOfSales, currencyCode, i18n.language),
+        operatingExpenses: formatCurrency(expenseBreakdown.operatingExpenses, currencyCode, i18n.language),
+      })}`
+    : t('dashboard.forPeriod', { period: formattedPeriodLabel });
 
   const expenseVat = useMonthlyExpenseVat(businessId);
   const outputVat = income.data?.vatAmount ?? 0;
@@ -391,7 +399,7 @@ export function MobileDashboard() {
 
       <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
         <StatCard label="Income" value={totalIncomeValue !== undefined ? formatCurrency(totalIncomeValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} valueTitle={totalIncomeValue !== undefined ? formatCurrency(totalIncomeValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} subtext={income.data ? t('dashboard.collectedForPeriod', { amount: formatCurrency(income.data.amountPaid, currencyCode, i18n.language), period: formattedPeriodLabel }) : t('dashboard.forPeriod', { period: formattedPeriodLabel })} metadata={periodMetadata} tone="brand" icon={TrendingUp} isLoading={plReport.isLoading || income.isLoading} isRefreshing={plReport.isFetching || income.isFetching} onClick={() => navigate('/income')} />
-        <StatCard label="Expenses" value={totalExpensesValue !== undefined ? formatCurrency(totalExpensesValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} valueTitle={totalExpensesValue !== undefined ? formatCurrency(totalExpensesValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} subtext={t('dashboard.forPeriod', { period: formattedPeriodLabel })} metadata={periodMetadata} tone="negative" icon={Receipt} isLoading={expenses.isLoading} isRefreshing={expenses.isFetching} onClick={() => navigate('/expenses')} />
+        <StatCard label="Expenses" value={totalExpensesValue !== undefined ? formatCurrency(totalExpensesValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} valueTitle={totalExpensesValue !== undefined ? formatCurrency(totalExpensesValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} subtext={expensesSubtext} metadata={periodMetadata} tone="negative" icon={Receipt} isLoading={plReport.isLoading} isRefreshing={plReport.isFetching} onClick={() => navigate('/expenses')} />
         <StatCard label="Outstanding" value={outstanding.data ? formatCurrency(outstanding.data.total, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} valueTitle={outstanding.data ? formatCurrency(outstanding.data.total, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)} subtext={outstanding.data ? `${outstanding.data.count} invoices` : undefined} metadata={asOfMetadata} tone="info" icon={FileText} isLoading={outstanding.isLoading} isRefreshing={outstanding.isFetching} onClick={() => navigate('/invoices')} />
         <StatCard label="VAT" value={formatCurrency(Math.abs(netVat), currencyCode, i18n.language)} valueTitle={formatCurrency(Math.abs(netVat), currencyCode, i18n.language)} subtext={t(netVat >= 0 ? 'dashboard.payableToMraForPeriod' : 'dashboard.refundableVatForPeriod', { period: formattedPeriodLabel })} metadata={periodMetadata} tone="warning" icon={Percent} isLoading={expenseVat.isLoading || income.isLoading} isRefreshing={expenseVat.isFetching || income.isFetching} onClick={() => navigate('/tax')} />
       </div>

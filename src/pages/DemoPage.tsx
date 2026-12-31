@@ -160,7 +160,7 @@ export function DemoPage() {
           <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm lg:col-span-2">
             <div className="mb-4">
               <h2 className="text-base font-bold text-gray-900">Income vs expenses</h2>
-              <p className="text-xs text-gray-600">Monthly cash flow (sample)</p>
+              <p className="text-xs text-gray-600">Monthly profit &amp; loss (sample)</p>
             </div>
             <IncomeExpenseChart data={[...DEMO_TREND]} />
           </div>
