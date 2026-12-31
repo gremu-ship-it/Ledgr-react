@@ -11872,6 +11872,7 @@ export type Database = {
       }
       prescription_items: {
         Row: {
+          business_id: string
           created_at: string
           dispensed_at: string | null
           dosage: string
@@ -11888,6 +11889,7 @@ export type Database = {
           unit_price: number
         }
         Insert: {
+          business_id: string
           created_at?: string
           dispensed_at?: string | null
           dosage: string
@@ -11904,6 +11906,7 @@ export type Database = {
           unit_price?: number
         }
         Update: {
+          business_id?: string
           created_at?: string
           dispensed_at?: string | null
           dosage?: string
@@ -11920,6 +11923,13 @@ export type Database = {
           unit_price?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "prescription_items_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "prescription_items_prescription_id_fkey"
             columns: ["prescription_id"]
