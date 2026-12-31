@@ -66,7 +66,7 @@ REVOKE EXECUTE ON FUNCTION public._ledgr_post_cogs(
 ) FROM PUBLIC, anon, authenticated;
 
 REVOKE EXECUTE ON FUNCTION public._ledgr_post_entry(
-  uuid, text, date, text, text, text, numeric, uuid, uuid, jsonb
+  uuid, text, date, text, text, text, text, numeric, uuid, uuid, jsonb
 ) FROM PUBLIC, anon, authenticated;
 
 REVOKE EXECUTE ON FUNCTION public._ledgr_post_entry(
