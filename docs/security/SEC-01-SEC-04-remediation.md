@@ -41,9 +41,9 @@ Use `supabase/rollback/20270323000000_sec01_sec04_security_remediation.rollback.
 
 The TypeScript DSR change is reverted by reverting commit(s) on the remediation branch or restoring the prior file version; it has no database rollback.
 
-## Not yet sign-off ready
+## Remaining deployment and scope limitations
 
-- SEC-01–SEC-03 passed a dedicated disposable PostgreSQL 17.10 runtime test after replaying 298 historical migrations. SEC-04 passed a separate disposable PostgreSQL 17.10 runtime test after replaying 300 migrations, with all 12 assertion groups passing. These results do not constitute staging or production deployment validation.
+- SEC-01–SEC-03 passed a dedicated disposable PostgreSQL 17.10 runtime test after replaying 298 historical migrations. SEC-04 passed a separate disposable PostgreSQL 17.10 runtime test after replaying 300 migrations, with all 12 assertion groups passing. These results do not constitute staging or production deployment validation; staging verification remains required before deployment.
 - Migration ordering has been reconciled with current `main`: the existing `20270322000000_correct_inventory_backfill_reconciliation.sql` remains unchanged; SEC-01–SEC-03 uses `20270323000000`; SEC-04 uses `20270323000001`. The corresponding SEC-01–SEC-03 rollback and assertion files use the `20270323000000` prefix.
-- The generated TypeScript database type has been updated for the new column, but the repository's deterministic type-generation check must confirm it matches the generator output.
-- Consent/retention/erasure workflows remain an explicit release gate.
+- The generated TypeScript database type was updated for the new column. Both `npm run typecheck` and `npm run test:release:types` passed. No dedicated database-type generation script is exposed in `package.json`, so no live-database type regeneration was run.
+- Consent, retention, correction, restriction, and erasure/anonymisation workflows remain outside this security-remediation scope. This PR must not be interpreted as implementing the complete patient data-subject-rights lifecycle.
