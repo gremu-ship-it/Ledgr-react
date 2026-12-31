@@ -239,9 +239,9 @@ export function useIncomeExpenseTrend(
     queryKey: dashboardQueryKeys.incomeExpenseTrend(businessId, months, period.from),
     queryFn: async () => {
       const buckets = getLastNMonths(months, anchorDate ?? period.from);
-      // Keep the chart on the P&L basis so it reconciles to net profit.
-      // The expense KPI and cash-flow summary intentionally use transaction
-      // totals instead of the broader P&L expense sections.
+      // The chart shares the dashboard-wide P&L basis (see
+      // getDashboardIncomeExpenseTotals) so the latest bucket reconciles to
+      // the Net Profit hero and the Income/Expenses KPIs.
       const results = await Promise.all(
         buckets.map(async ({ from, to, label }) => {
           const report = await financialStatementRepo.getProfitOrLoss(businessId!, from, to);

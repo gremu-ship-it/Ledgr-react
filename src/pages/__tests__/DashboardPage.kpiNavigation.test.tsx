@@ -116,7 +116,7 @@ describe('GenericDashboard KPI navigation', () => {
     }
   });
 
-  it('uses transaction totals for the expense KPI and cash-flow indicator', () => {
+  it('uses one P&L basis for the expense KPI, net-result summary, and net profit', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { container } = render(
       <QueryClientProvider client={queryClient}>
@@ -127,12 +127,16 @@ describe('GenericDashboard KPI navigation', () => {
     );
 
     // The transaction hooks deliberately disagree with the P&L fixture
-    // (income 100 vs 125, expenses 50 vs 40). The expense KPI and cash-flow
-    // indicator must use the same transaction totals as the Expenses page.
+    // (income 100 vs 125, expenses 50 vs 40). Every dashboard figure must
+    // follow the P&L report instead, so income - expenses = net profit (85)
+    // and the expense KPI matches the chart's P&L expense basis.
     const expenseCard = container.querySelector('a[href="/expenses"]');
-    expect(expenseCard?.textContent).toContain(formatCurrency(50, 'MWK', 'en'));
+    expect(expenseCard?.textContent).toContain(formatCurrency(40, 'MWK', 'en'));
     expect(dashboardMocks.cashFlowIndicator).toHaveBeenCalledWith(
-      expect.objectContaining({ income: 100, expenses: 50 }),
+      expect.objectContaining({ income: 125, expenses: 40 }),
     );
+    // And the three figures reconcile: 125 - 40 = 85 = Net Profit hero.
+    const netProfitCard = container.querySelector('a[href="/reports/profit-loss"]');
+    expect(netProfitCard?.textContent).toContain(formatCurrency(85, 'MWK', 'en'));
   });
 });

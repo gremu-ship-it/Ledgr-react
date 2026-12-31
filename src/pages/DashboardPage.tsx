@@ -4,7 +4,6 @@ import { AlertCircle, Plus, DollarSign, Receipt, Users, FileText } from 'lucide-
 import { useAppStore } from '@/store/useAppStore';
 import {
   useMonthlyIncome,
-  useMonthlyExpenses,
   useMonthlyExpenseVat,
   useOutstandingInvoices,
   useIncomeExpenseTrend,
@@ -35,7 +34,7 @@ import { DashboardVerticalModules } from '@/components/dashboard/DashboardVertic
 import { DashboardFreshnessToolbar } from '@/components/dashboard/DashboardFreshnessToolbar';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Panel } from '@/components/ui/Panel';
-import { getDashboardIncomeExpenseTotals } from '@/lib/dashboardTotals';
+import { getDashboardExpenseBreakdown, getDashboardIncomeExpenseTotals } from '@/lib/dashboardTotals';
 
 interface KpiCardProps {
   label: string;
@@ -217,20 +216,31 @@ export function GenericDashboard() {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
   const income = useMonthlyIncome(businessId);
-  const expenses = useMonthlyExpenses(businessId);
   const expenseVat = useMonthlyExpenseVat(businessId);
   const outstanding = useOutstandingInvoices(businessId);
   const trend = useIncomeExpenseTrend(businessId, 6);
   const recentEntries = useRecentJournalEntries(businessId, 10);
   const plReport = useMonthlyProfitLossReport(businessId);
 
-  // Keep net profit and the income KPI on the P&L basis. The expense KPI and
-  // cash-flow summary use transaction totals so they agree with the Expenses
-  // page instead of including COGS and inventory adjustment journals.
+  // One basis for the whole dashboard: every figure (Net Profit hero, Income
+  // and Expenses KPIs, chart, Net Result summary) comes from the same P&L
+  // report, so income - expenses = net profit everywhere. The Expenses KPI
+  // therefore includes cost of sales and other GL-only costs (depreciation,
+  // finance, tax) and is typically higher than the expense-register total on
+  // the Expenses page — the breakdown subtext below says so explicitly.
   const netProfit = plReport.data?.netProfit;
   const pnlTotals = plReport.data ? getDashboardIncomeExpenseTotals(plReport.data) : undefined;
+  const expenseBreakdown = plReport.data ? getDashboardExpenseBreakdown(plReport.data) : undefined;
   const totalIncomeValue = pnlTotals?.income;
-  const totalExpensesValue = expenses.data;
+  const totalExpensesValue = pnlTotals?.expenses;
+  const expensesSub = expenseBreakdown
+    && Number.isFinite(expenseBreakdown.costOfSales)
+    && Number.isFinite(expenseBreakdown.operatingExpenses)
+    ? `${t('dashboard.forPeriod', { period: formattedPeriodLabel })} · ${t('dashboard.expensesBreakdown', {
+        costOfSales: formatCurrency(expenseBreakdown.costOfSales, currencyCode, i18n.language),
+        operatingExpenses: formatCurrency(expenseBreakdown.operatingExpenses, currencyCode, i18n.language),
+      })}`
+    : t('dashboard.forPeriod', { period: formattedPeriodLabel });
 
   const netIsLoading = plReport.isLoading;
   const netIsError = plReport.isError;
@@ -297,11 +307,11 @@ export function GenericDashboard() {
           to="/expenses"
           value={totalExpensesValue !== undefined ? formatCurrency(totalExpensesValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
           valueTitle={totalExpensesValue !== undefined ? formatCurrency(totalExpensesValue, currencyCode, i18n.language) : formatCurrency(0, currencyCode, i18n.language)}
-          sub={t('dashboard.forPeriod', { period: formattedPeriodLabel })}
+          sub={expensesSub}
           metadata={periodMetadata}
           trendUp={false}
-          isLoading={expenses.isLoading}
-          isError={expenses.isError}
+          isLoading={plReport.isLoading}
+          isError={plReport.isError}
         />
         <KpiCard
           label={t('dashboard.accountsReceivable')}
@@ -332,15 +342,15 @@ export function GenericDashboard() {
           <Panel
             className="lg:col-span-2"
             title={t('dashboard.incomeVsExpenses')}
-            description={<>{t('dashboard.monthlyCashFlow')} · {trendMetadata}</>}
+            description={<>{t('dashboard.monthlyProfitLoss', { currency: currencyCode })} · {trendMetadata}</>}
           >
             <IncomeExpenseChart data={trend.data} isLoading={trend.isLoading} isError={trend.isError} currencyCode={currencyCode} />
           </Panel>
         </SectionErrorBoundary>
 
-        <SectionErrorBoundary sectionName={t('dashboard.cashFlow')}>
+        <SectionErrorBoundary sectionName={t('dashboard.netResult')}>
           <div className="flex flex-col gap-4">
-            <CashFlowIndicator income={income.data?.totalAmount} expenses={expenses.data} isLoading={income.isLoading || expenses.isLoading} isError={income.isError || expenses.isError} currencyCode={currencyCode} locale={i18n.language} metadata={periodMetadata} />
+            <CashFlowIndicator income={totalIncomeValue} expenses={totalExpensesValue} isLoading={plReport.isLoading} isError={plReport.isError} currencyCode={currencyCode} locale={i18n.language} metadata={periodMetadata} note={t('dashboard.pnlBasisNote')} />
           </div>
         </SectionErrorBoundary>
       </div>
