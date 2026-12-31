@@ -315,7 +315,10 @@ async function bootScenario({ name, port, dataDir }) {
     [s.biz, legacy, s.loc],
   );
   await s.c.query('alter table public.stock_movements enable trigger user');
-  await s.asUser(
+  // Fixture-only historical balance is seeded by the database owner. The
+  // authenticated role is intentionally SELECT-only on inventory_balances;
+  // application stock changes must go through stock_movements.
+  await s.c.query(
     `insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, average_cost, last_movement_at, updated_at)
      values ($1,$2,$3,10,0,600,'2026-08-01',now())`,
     [s.biz, legacy, s.loc],
