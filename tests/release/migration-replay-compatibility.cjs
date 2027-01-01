@@ -11,7 +11,7 @@ const DROP_SQL = `DROP FUNCTION public._ledgr_post_entry(${SIGNATURE_SQL});`;
 
 async function replayMigration(client, name, source, execute = (sql) => client.query(sql)) {
   const isTarget = name === TARGET_MIGRATION;
-  if (isTarget && !source.includes(SIGNATURE_SQL)) {
+  if (isTarget && !source.replace(/\\s+/g, ' ').includes(SIGNATURE_SQL)) {
     throw new Error('Restored inventory ACL migration no longer contains its expected legacy overload signature.');
   }
 
