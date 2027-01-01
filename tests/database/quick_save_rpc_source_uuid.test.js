@@ -20,6 +20,8 @@ import { Client } from 'pg';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+const { replayMigration } = createRequire(import.meta.url)(process.env.LEDGR_MIGRATION_REPLAY_HOOK);
 
 // embedded-postgres ships CJS (`exports.default`) — normalize for both
 // interop shapes so the import works under ESM and require alike.
@@ -89,7 +91,8 @@ async function main() {
   // ── Replay the current migration set (including the UUID-shape fix) ───────
   const files = fs.readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort();
   for (const f of files) {
-    try { await c.query(fs.readFileSync(path.join(MIG_DIR, f), 'utf8')); }
+    const source = fs.readFileSync(path.join(MIG_DIR, f), 'utf8');
+    try { await replayMigration(c, f, source); }
     catch (e) { fail(`replay ${f}`, e.message.split('\n')[0]); await teardown(c, PG); process.exit(1); }
   }
   console.log('replay OK:', files.length, 'current migrations');
