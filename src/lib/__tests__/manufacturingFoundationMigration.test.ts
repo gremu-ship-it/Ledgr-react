@@ -272,6 +272,10 @@ describe('manufacturing foundation migration contract', () => {
       // Inventory backfill reconciliation: forward-only, period-safe, and
       // read-only reconciliation for unsupported historical invoice sales.
       '20270322000000',
+      // SEC-01–SEC-03: clinical security remediation and prescription audit attribution.
+      '20270323000000',
+      // SEC-04: explicit, branch-isolated patient data-subject export authorization.
+      '20270323000001',
     ]).toContain(latest);
     expect(versions.filter((v) => v === '20261103000000')).toHaveLength(1);
     expect(versions.filter((v) => v === '20261104000000')).toHaveLength(1);

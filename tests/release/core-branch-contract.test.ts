@@ -165,14 +165,19 @@ test(meta(
 
 test(meta(
   'CORE.BRANCH.INVENTORY-LOCATION-SCOPE',
-  'An A1-assigned stock clerk reaches only A1 through can_access_location and inventory_locations RLS. Raw inventory balance/movement table access is additionally denied 42501 by current table grants, so it cannot be used as a direct A2 read/write route; its installed RLS policies still carry the location-derived predicate.',
+  'An A1-assigned stock clerk reaches only A1 through can_access_location and inventory_locations RLS. Inventory balances are readable only for permitted locations, and direct stock movement writes to A2 are denied; installed inventory policies retain their location-derived predicates.',
 ), async () => {
   const clerk = identities.A_stock_clerk.id;
+
   const helper = await db.asRole('authenticated', clerk,
     'select public.can_access_location($1,$2) as own_location, public.can_access_location($1,$3) as other_location',
     [orgs.A.business, orgs.A.location, locationA2],
   );
-  expect(helper.rows[0]).toMatchObject({ own_location: true, other_location: false });
+
+  expect(helper.rows[0]).toMatchObject({
+    own_location: true,
+    other_location: false,
+  });
 
   const visible = await db.asRole('authenticated', clerk,
     `select
@@ -180,12 +185,41 @@ test(meta(
        (select count(*)::int from public.inventory_locations where id=$2) as other_location`,
     [orgs.A.location, locationA2],
   );
-  expect(visible.rows[0]).toMatchObject({ own_location: 1, other_location: 0 });
 
-  await denied(() => db.asRole('authenticated', clerk,
-    'select count(*)::int from public.inventory_balances where business_id=$1 and product_id=$2',
+  expect(visible.rows[0]).toMatchObject({
+    own_location: 1,
+    other_location: 0,
+  });
+
+  const fixtureRows = await (db.client as unknown as Client).query(
+    `select location_id, count(*)::int as row_count
+       from public.inventory_balances
+      where business_id = $1
+        and product_id = $2
+      group by location_id
+      order by location_id`,
     [orgs.A.business, orgs.A.product],
-  ));
+  );
+
+  expect(fixtureRows.rows).toEqual(expect.arrayContaining([
+    { location_id: orgs.A.location, row_count: 1 },
+    { location_id: locationA2, row_count: 1 },
+  ]));
+
+  const visibleRows = await db.asRole('authenticated', clerk,
+    `select location_id, count(*)::int as row_count
+       from public.inventory_balances
+      where business_id = $1
+        and product_id = $2
+      group by location_id
+      order by location_id`,
+    [orgs.A.business, orgs.A.product],
+  );
+
+  expect(visibleRows.rows).toEqual([
+    { location_id: orgs.A.location, row_count: 1 },
+  ]);
+
   await denied(() => db.asRole('authenticated', clerk,
     `insert into public.stock_movements(
        business_id,product_id,location_id,movement_type,movement_date,quantity,unit_cost,notes
@@ -200,8 +234,12 @@ test(meta(
         and policyname in ('inventory_balances_member_read','stock_movements_writer_insert')
       order by tablename`,
   );
+
   expect(policies.rows).toHaveLength(2);
-  for (const row of policies.rows) expect(String(row.predicate)).toContain('can_access_location');
+
+  for (const row of policies.rows) {
+    expect(String(row.predicate)).toContain('can_access_location');
+  }
 });
 
 test(meta(

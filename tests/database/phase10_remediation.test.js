@@ -15,6 +15,7 @@ const getEmbeddedPostgresPaths = require(
 // bodies. 20270207000001's post-check refuses to run without them, and several
 // of these historical suites carried a stub that did not match production.
 const { installAuthHelpers, grantAuthAccess, authHelperMismatches } = require(process.env.LEDGR_PLATFORM_SHIM);
+const { replayMigration } = require(process.env.LEDGR_MIGRATION_REPLAY_HOOK);
 
 const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54330);
 const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.resolve(process.cwd(), 'supabase/migrations');
@@ -64,7 +65,8 @@ async function main() {
 
   const files = fs.readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort();
   for (const f of files) {
-    try { await c.query(fs.readFileSync(path.join(MIG_DIR, f), 'utf8')); }
+    const source = fs.readFileSync(path.join(MIG_DIR, f), 'utf8');
+    try { await replayMigration(c, f, source); }
     catch (e) { console.log('REPLAY FAIL', f, '::', e.message.split('\n')[0]); process.exit(1); }
   }
   console.log('replay OK:', files.length, 'migrations');
@@ -165,7 +167,7 @@ async function main() {
     const prod = (await asUser(`insert into public.products (business_id, name, sku, product_type, track_inventory, is_active, purchase_price, sale_price, reorder_level, reorder_quantity, purchase_tax_code, sales_tax_code, currency)
       values ($1,'R-Product','R-SKU','product',true,true,100,150,5,10,'none','none','MWK') returning id`, [biz])).rows[0].id;
     const loc = (await asUser(`insert into public.inventory_locations (business_id, name, is_active, is_default) values ($1,'Main',true,true) returning id`, [biz])).rows[0].id;
-    await asUser(`insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, quantity_available, average_cost) values ($1,$2,$3,10,0,10,100)`, [biz, prod, loc]);
+    await q(`insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, quantity_available, average_cost) values ($1,$2,$3,10,0,10,100)`, [biz, prod, loc]);
     await expectRefused('A-04: negative inventory quantity_on_hand rejected (23514)',
       `update public.inventory_balances set quantity_on_hand = quantity_on_hand - 100, quantity_available = quantity_available - 100 where business_id=$1 and product_id=$2 and location_id=$3`, [biz, prod, loc]);
     await expectRefused('A-04: negative inventory quantity_reserved rejected (23514)',

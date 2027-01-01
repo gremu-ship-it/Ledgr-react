@@ -20,6 +20,8 @@ import { Client } from 'pg';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+const { replayMigration } = createRequire(import.meta.url)(process.env.LEDGR_MIGRATION_REPLAY_HOOK);
 
 // embedded-postgres ships CJS (`exports.default`) — normalize for both
 // interop shapes so the import works under ESM and require alike.
@@ -89,7 +91,8 @@ async function main() {
   // ── Replay the current migration set (including the UUID-shape fix) ───────
   const files = fs.readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort();
   for (const f of files) {
-    try { await c.query(fs.readFileSync(path.join(MIG_DIR, f), 'utf8')); }
+    const source = fs.readFileSync(path.join(MIG_DIR, f), 'utf8');
+    try { await replayMigration(c, f, source); }
     catch (e) { fail(`replay ${f}`, e.message.split('\n')[0]); await teardown(c, PG); process.exit(1); }
   }
   console.log('replay OK:', files.length, 'current migrations');
@@ -114,7 +117,7 @@ async function main() {
   const acc = async (code) => (await q(`select id from public.accounts where business_id=$1 and code=$2`, [biz, code])).rows[0].id;
   const acc1141 = await acc('1141'), acc1131 = await acc('1131'), acc4110 = await acc('4110');
   // Opening stock so save_quick_sale can read an average cost.
-  await owner(`insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, quantity_available, average_cost)
+  await q(`insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, quantity_available, average_cost)
     values ($1,$2,$3,10,0,10,500)`, [biz, prod, loc]);
   console.log('seed OK');
 

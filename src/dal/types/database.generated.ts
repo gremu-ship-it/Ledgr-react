@@ -6567,6 +6567,50 @@ export type Database = {
           },
         ]
       }
+      healthcare_patient_dsr_export_grants: {
+        Row: {
+          business_id: string
+          grant_reason: string
+          granted_at: string
+          granted_by: string
+          id: string
+          revoked_at: string | null
+          revoked_by: string | null
+          revoked_reason: string | null
+          user_id: string
+        }
+        Insert: {
+          business_id: string
+          grant_reason: string
+          granted_at?: string
+          granted_by: string
+          id?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          revoked_reason?: string | null
+          user_id: string
+        }
+        Update: {
+          business_id?: string
+          grant_reason?: string
+          granted_at?: string
+          granted_by?: string
+          id?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          revoked_reason?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "healthcare_patient_dsr_export_grants_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       healthcare_visit_billed_items: {
         Row: {
           business_id: string
@@ -11872,6 +11916,7 @@ export type Database = {
       }
       prescription_items: {
         Row: {
+          business_id: string
           created_at: string
           dispensed_at: string | null
           dosage: string
@@ -11888,6 +11933,7 @@ export type Database = {
           unit_price: number
         }
         Insert: {
+          business_id: string
           created_at?: string
           dispensed_at?: string | null
           dosage: string
@@ -11904,6 +11950,7 @@ export type Database = {
           unit_price?: number
         }
         Update: {
+          business_id?: string
           created_at?: string
           dispensed_at?: string | null
           dosage?: string
@@ -11920,6 +11967,13 @@ export type Database = {
           unit_price?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "prescription_items_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "prescription_items_prescription_id_fkey"
             columns: ["prescription_id"]
@@ -14798,6 +14852,14 @@ export type Database = {
         Args: { p_business_id: string; p_counter_name: string; p_scope_key: string; p_period_key: string; p_existing_max: number | null }
         Returns: number
       }
+      _healthcare_patient_dsr_branch_access_ok: {
+        Args: { p_business_id: string | null; p_patient_id: string }
+        Returns: boolean
+      }
+      _healthcare_patient_dsr_export_granted: {
+        Args: { p_business_id: string | null; p_user_id: string | null }
+        Returns: boolean
+      }
       _ledgr_account_by_code: {
         Args: { p_business_id: string; p_code: string }
         Returns: string
@@ -15080,6 +15142,10 @@ export type Database = {
         Args: { p: string }
         Returns: string
       }
+      _log_healthcare_patient_dsr_export_audit: {
+        Args: { p_business_id: string; p_patient_id: string; p_reason: string }
+        Returns: undefined
+      }
       _manufacturing_bom_member: {
         Args: { p_business_id: string }
         Returns: boolean
@@ -15300,6 +15366,10 @@ export type Database = {
       }
       can_current_user_access_partner_client: {
         Args: { p_partner_id: string; p_business_id: string }
+        Returns: boolean
+      }
+      can_export_healthcare_patient_dsr: {
+        Args: { p_business_id: string }
         Returns: boolean
       }
       can_manage_partner_assignment: {
@@ -15596,6 +15666,10 @@ export type Database = {
         Args: { p_business_id: string; p_from_date?: string | null; p_to_date?: string | null; p_user_id?: string | null; p_resource_type?: string | null; p_event_type?: string | null; p_search?: string | null; p_after_id?: number | null; p_up_to_id?: number | null; p_limit?: number | null }
         Returns: { id: number; occurred_at: string; occurred_at_utc: string; event_type: string; resource_type: string; resource_id: string; resource_ref: string; user_id: string; user_email: string; notes: string; entry_hash: string; prev_hash: string }[]
       }
+      export_healthcare_patient_dsr_package: {
+        Args: { p_business_id: string | null; p_patient_id: string | null; p_reason: string | null }
+        Returns: Json
+      }
       finalize_and_pay_visit_invoice: {
         Args: { p_business_id: string; p_visit_id: string | null; p_invoice_id: string; p_payment: Json | null; p_client_key: string; p_mark_visit_completed?: boolean | null }
         Returns: Json
@@ -15713,6 +15787,10 @@ export type Database = {
         Args: { p_business_id: string | null; p_user_id: string | null; p_capability: string; p_reason: string | null }
         Returns: Json
       }
+      grant_healthcare_patient_dsr_export: {
+        Args: { p_business_id: string | null; p_user_id: string | null; p_reason: string | null }
+        Returns: Json
+      }
       grant_user_business_access: {
         Args: { p_user_email_or_id: string; p_business_id: string; p_role?: string }
         Returns: { out_user_id: string; out_business_id: string; out_role: string; out_action: string }[]
@@ -15724,6 +15802,10 @@ export type Database = {
       healthcare_drug_interaction_rules: {
         Args: Record<PropertyKey, never>
         Returns: { a: string[]; b: string[]; severity: string; message: string }[]
+      }
+      healthcare_patient_dsr_export_grants_for: {
+        Args: { p_business_id: string }
+        Returns: Json
       }
       healthcare_prescription_safety_warnings: {
         Args: { p_patient_id: string; p_medication_names: string[] | null }
@@ -16071,6 +16153,10 @@ export type Database = {
         Args: { p_payment: Json | null; p_client_key: string | null }
         Returns: Json
       }
+      record_healthcare_patient_dsr_export_failure: {
+        Args: { p_business_id: string | null; p_patient_id: string; p_reason: string | null }
+        Returns: undefined
+      }
       record_inventory_journal_movement: {
         Args: { p_payload: Json | null }
         Returns: Json
@@ -16182,6 +16268,10 @@ export type Database = {
         Returns: Json
       }
       revoke_construction_procurement_capability: {
+        Args: { p_grant_id: string; p_reason: string | null }
+        Returns: Json
+      }
+      revoke_healthcare_patient_dsr_export: {
         Args: { p_grant_id: string; p_reason: string | null }
         Returns: Json
       }

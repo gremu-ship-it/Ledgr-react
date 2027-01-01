@@ -14,6 +14,7 @@ const getEmbeddedPostgresPaths = require(
 // bodies. 20270207000001's post-check refuses to run without them, and several
 // of these historical suites carried a stub that did not match production.
 const { installAuthHelpers, grantAuthAccess, authHelperMismatches } = require(process.env.LEDGR_PLATFORM_SHIM);
+const { replayMigration } = require(process.env.LEDGR_MIGRATION_REPLAY_HOOK);
 
 const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54329);
 const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.resolve(process.cwd(), 'supabase/migrations');
@@ -63,7 +64,8 @@ async function main() {
 
   const files = fs.readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort();
   for (const f of files) {
-    try { await c.query(fs.readFileSync(path.join(MIG_DIR, f), 'utf8')); }
+    const source = fs.readFileSync(path.join(MIG_DIR, f), 'utf8');
+    try { await replayMigration(c, f, source); }
     catch (e) { console.log('REPLAY FAIL', f, '::', e.message.split('\n')[0]); process.exit(1); }
   }
   console.log('replay OK:', files.length, 'migrations');
@@ -159,16 +161,16 @@ async function main() {
     const prod = (await asUser(`insert into public.products (business_id, name, sku, product_type, track_inventory, is_active, purchase_price, sale_price, reorder_level, reorder_quantity, purchase_tax_code, sales_tax_code, currency)
       values ($1,'A-Product','A-SKU','product',true,true,100,150,5,10,'none','none','MWK') returning id`, [biz])).rows[0].id;
     const loc = (await asUser(`insert into public.inventory_locations (business_id, name, is_active, is_default) values ($1,'Main',true,true) returning id`, [biz])).rows[0].id;
-    await asUser(`insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, quantity_available, average_cost) values ($1,$2,$3,10,0,10,100)`, [biz, prod, loc]);
+    await q(`insert into public.inventory_balances (business_id, product_id, location_id, quantity_on_hand, quantity_reserved, quantity_available, average_cost) values ($1,$2,$3,10,0,10,100)`, [biz, prod, loc]);
     // simulate sale of 3
-    await asUser(`update public.inventory_balances set quantity_on_hand = quantity_on_hand - 3, quantity_available = quantity_available - 3 where business_id=$1 and product_id=$2 and location_id=$3`, [biz, prod, loc]);
+    await q(`update public.inventory_balances set quantity_on_hand = quantity_on_hand - 3, quantity_available = quantity_available - 3 where business_id=$1 and product_id=$2 and location_id=$3`, [biz, prod, loc]);
     const qty = (await q(`select quantity_on_hand, quantity_available from public.inventory_balances where business_id=$1 and product_id=$2`, [biz, prod])).rows[0];
     if (Number(qty.quantity_on_hand) === 7 && Number(qty.quantity_available) === 7) ok(`inventory identity: 10 - 3 = ${qty.quantity_on_hand}`);
     else fail('inventory identity', JSON.stringify(qty));
 
     // insufficient stock (no DB guard on negative?)
     try {
-      await asUser(`update public.inventory_balances set quantity_on_hand = quantity_on_hand - 100, quantity_available = quantity_available - 100 where business_id=$1 and product_id=$2 and location_id=$3`, [biz, prod, loc]);
+      await q(`update public.inventory_balances set quantity_on_hand = quantity_on_hand - 100, quantity_available = quantity_available - 100 where business_id=$1 and product_id=$2 and location_id=$3`, [biz, prod, loc]);
       const neg = (await q(`select quantity_on_hand from public.inventory_balances where business_id=$1 and product_id=$2`, [biz, prod])).rows[0];
       if (Number(neg.quantity_on_hand) < 0) fail('inventory: NEGATIVE stock allowed (no DB CHECK) — app-level guard only?');
       else ok('inventory: no negative');

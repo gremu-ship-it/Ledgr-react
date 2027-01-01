@@ -638,8 +638,15 @@ export function getExportTableCount(): number {
 }
 
 /**
- * Compile a portable Patient Data-Subject-Rights (DSR) package scoped strictly
- * to one patient within a business (runs under caller RLS).
+ * LEGACY DSR HELPER — NOT AUTHORIZED FOR PATIENT DATA EXPORT.
+ *
+ * This function performs direct table queries under caller RLS. It does not
+ * enforce the explicit SEC-04 DSR export permission or the RPC's complete
+ * branch-isolation checks.
+ *
+ * Preserve for compatibility, but do not wire into a DSR export UI or use
+ * as an authorization boundary. Any future DSR export flow MUST use
+ * export_healthcare_patient_dsr_package through the authorized RPC.
  */
 export async function buildPatientDsrPackage(
   businessId: string,
@@ -754,6 +761,12 @@ export async function buildPatientDsrPackage(
   };
 }
 
+/**
+ * LEGACY DOWNLOAD HELPER — NOT APPROVED FOR DSR EXPORT.
+ *
+ * Do not expose or call this function from a patient DSR UI. Future DSR
+ * downloads must obtain their package through the SEC-04 authorized RPC.
+ */
 export async function exportPatientDsrJson(
   businessId: string,
   patientId: string,
