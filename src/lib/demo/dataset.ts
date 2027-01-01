@@ -1028,11 +1028,11 @@ function seedPeriods(b: DatasetBuilder, anchor: Date): void {
  */
 function seedPriorYearProfit(b: DatasetBuilder, anchor: Date): void {
   const firstTradingYear = addMonths(anchor, -5).getFullYear();
-  const accountsById = new Map(
-    b.rows('accounts').map((account) => [String(account.id), account]),
+  const accountsById = new Map<string, DemoRow>(
+    b.rows('accounts').map((account) => [String(account.id), account] as const),
   );
-  const journalDates = new Map(
-    b.rows('journal_entries').map((entry) => [String(entry.id), String(entry.entry_date)]),
+  const journalDates = new Map<string, string>(
+    b.rows('journal_entries').map((entry) => [String(entry.id), String(entry.entry_date)] as const),
   );
 
   for (let year = firstTradingYear; year < anchor.getFullYear(); year += 1) {
