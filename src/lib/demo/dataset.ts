@@ -381,6 +381,7 @@ export function buildDemoDataset(now: Date = new Date()): DemoTables {
   seedTaxReturns(b, anchor);
   seedCashSweep(b, anchor);
   seedPos(b, anchor);
+  seedPriorYearProfit(b, anchor);
 
   return b.tables;
 }
@@ -991,8 +992,12 @@ function seedTax(b: DatasetBuilder, anchor: Date): void {
 }
 
 function seedPeriods(b: DatasetBuilder, anchor: Date): void {
+  // Keep a rolling twelve-month window ending in the current month. A
+  // calendar-year-only list loses all closed periods when the demo opens in
+  // January, even though its six-month trading history crosses the prior year.
+  const firstMonth = addMonths(anchor, -11);
   for (let m = 0; m < 12; m += 1) {
-    const start = new Date(anchor.getFullYear(), m, 1);
+    const start = new Date(firstMonth.getFullYear(), firstMonth.getMonth() + m, 1);
     const end = lastDayOfMonth(start);
     // Lock everything older than the demo's six-month trading window so the
     // period management screen has something real to show.
@@ -1008,6 +1013,82 @@ function seedPeriods(b: DatasetBuilder, anchor: Date): void {
       closed_by: isClosed ? DEMO_EMAIL : null,
       created_at: toTs(new Date(anchor.getFullYear(), 0, 1)),
       updated_at: toTs(anchor),
+    });
+  }
+}
+
+/**
+ * Close prior calendar-year demo trading results into account 3130.
+ *
+ * The demo's six-month trading window can cross 31 December. Without this
+ * close, the prior year's income and expense balances remain outside equity
+ * while the SOFP is compared with current-year profit only. Close each
+ * represented prior year after all demo journals have been seeded; leave the
+ * current year open so the live YTD result remains visible.
+ */
+function seedPriorYearProfit(b: DatasetBuilder, anchor: Date): void {
+  const firstTradingYear = addMonths(anchor, -5).getFullYear();
+  const accountsById = new Map(
+    b.rows('accounts').map((account) => [String(account.id), account]),
+  );
+  const journalDates = new Map(
+    b.rows('journal_entries').map((entry) => [String(entry.id), String(entry.entry_date)]),
+  );
+
+  for (let year = firstTradingYear; year < anchor.getFullYear(); year += 1) {
+    const yearStart = `${year}-01-01`;
+    const yearEndDate = new Date(year, 11, 31);
+    const yearEnd = toDateStr(yearEndDate);
+    const accountMovement = new Map<string, { account: DemoRow; debitNet: number }>();
+
+    for (const line of b.rows('journal_lines')) {
+      const entryDate = journalDates.get(String(line.journal_entry_id));
+      if (!entryDate || entryDate < yearStart || entryDate > yearEnd) continue;
+
+      const account = accountsById.get(String(line.account_id));
+      if (!account || !['income', 'expense'].includes(String(account.account_type)) || account.is_group) continue;
+
+      const amount = Number(line.amount_base ?? line.amount ?? 0);
+      const debitNet = line.is_debit ? amount : -amount;
+      const key = String(account.id);
+      const existing = accountMovement.get(key);
+      accountMovement.set(key, {
+        account,
+        debitNet: (existing?.debitNet ?? 0) + debitNet,
+      });
+    }
+
+    const closingLines: {
+      accountCode: string;
+      debit?: number;
+      credit?: number;
+      description: string;
+    }[] = [];
+    let profit = 0;
+
+    for (const { account, debitNet } of accountMovement.values()) {
+      if (Math.abs(debitNet) <= 0.005) continue;
+      profit -= debitNet;
+      closingLines.push({
+        accountCode: String(account.code),
+        ...(debitNet > 0 ? { credit: debitNet } : { debit: -debitNet }),
+        description: `Close ${String(account.name)} for ${year}`,
+      });
+    }
+
+    if (closingLines.length === 0) continue;
+    closingLines.push({
+      accountCode: '3130',
+      ...(profit > 0 ? { credit: profit } : profit < 0 ? { debit: -profit } : {}),
+      description: `Transfer ${year} result to Current Year Profit / Loss`,
+    });
+
+    b.journal({
+      entryDate: yearEndDate,
+      description: `Year-end close — ${year}`,
+      sourceType: 'year_end_close',
+      reference: `YE-${year}`,
+      lines: closingLines,
     });
   }
 }
