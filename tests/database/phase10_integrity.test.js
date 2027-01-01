@@ -14,6 +14,7 @@ const getEmbeddedPostgresPaths = require(
 // bodies. 20270207000001's post-check refuses to run without them, and several
 // of these historical suites carried a stub that did not match production.
 const { installAuthHelpers, grantAuthAccess, authHelperMismatches } = require(process.env.LEDGR_PLATFORM_SHIM);
+const { replayMigration } = require(process.env.LEDGR_MIGRATION_REPLAY_HOOK);
 
 const PORT = Number(process.env.LEDGR_LEGACY_PORT || 54329);
 const MIG_DIR = process.env.LEDGR_MIGRATIONS_DIR || path.resolve(process.cwd(), 'supabase/migrations');
@@ -63,7 +64,8 @@ async function main() {
 
   const files = fs.readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql')).sort();
   for (const f of files) {
-    try { await c.query(fs.readFileSync(path.join(MIG_DIR, f), 'utf8')); }
+    const source = fs.readFileSync(path.join(MIG_DIR, f), 'utf8');
+    try { await replayMigration(c, f, source); }
     catch (e) { console.log('REPLAY FAIL', f, '::', e.message.split('\n')[0]); process.exit(1); }
   }
   console.log('replay OK:', files.length, 'migrations');
