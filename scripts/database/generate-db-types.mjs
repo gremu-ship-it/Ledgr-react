@@ -218,9 +218,44 @@ async function generateDatabaseTypesSource() {
   process.env.LEDGR_R13_REPO_SHAPE = '1';
   let db;
   let previousMigration = 'bootstrap';
+  let compatibilityStubCreated = false;
+  const compatibilityMigration =
+    '20261230115936_restrict_internal_inventory_posting_access.sql';
+  const compatibilitySignature =
+    'uuid, text, date, text, text, text, numeric, uuid, uuid, jsonb';
   try {
     db = await createDatabaseFixture({
       beforeMigration: async ({ client, name, source }) => {
+        // Production recorded a legacy 10-argument overload that is absent from
+        // the repository migration chain. The restored production ACL migration
+        // revokes this exact signature, so model it only while replaying that
+        // migration. It must not survive into the generated schema or types.
+        if (name === compatibilityMigration) {
+          if (compatibilityStubCreated) {
+            throw new Error('Legacy _ledgr_post_entry replay stub already exists.');
+          }
+          await client.query(`
+            CREATE FUNCTION public._ledgr_post_entry(
+              uuid, text, date, text, text, text, numeric, uuid, uuid, jsonb
+            )
+            RETURNS void
+            LANGUAGE plpgsql
+            AS $compat$
+            BEGIN
+              RETURN;
+            END;
+            $compat$;
+          `);
+          compatibilityStubCreated = true;
+        } else if (compatibilityStubCreated) {
+          await client.query(`
+            DROP FUNCTION public._ledgr_post_entry(
+              uuid, text, date, text, text, text, numeric, uuid, uuid, jsonb
+            );
+          `);
+          compatibilityStubCreated = false;
+        }
+
         recordViewDeclarations(name, source);
         const catalog = await client.query(RELATION_CATALOG_SQL);
         recordRelationSnapshot(previousMigration, catalog.rows);
