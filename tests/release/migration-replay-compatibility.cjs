@@ -50,7 +50,6 @@ async function replayMigration(client, name, source, execute = (sql) => client.q
         throw new Error('Restored inventory ACL migration did not revoke EXECUTE on the legacy 10-argument overload.');
       }
     }
-    return result;
     if (createdTemporaryOverload) await client.query(DROP_SQL);
     return result;
   } catch (error) {
