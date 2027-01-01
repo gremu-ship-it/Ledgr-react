@@ -12,6 +12,7 @@ import { assertLocalOnly, removeOwnedDirectory } from './safety.mjs';
 // The shared production-shape definition (CommonJS, so the four command suites
 // can require it too — see tests/support/production-shape.cjs).
 const productionShape = createRequire(import.meta.url)('../support/production-shape.cjs');
+const { replayMigration } = createRequire(import.meta.url)('./migration-replay-compatibility.cjs');
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export async function createDatabaseFixture({ beforeMigration } = {}) {
@@ -78,50 +79,8 @@ export async function createDatabaseFixture({ beforeMigration } = {}) {
         liveShapeApplied = true;
         await productionShape.apply(client);
       }
-      // Production contains a legacy 10-argument _ledgr_post_entry overload
-      // that was created outside the checked-in migration history. The sealed
-      // 20261230115936 migration revokes that exact identity. A clean replay
-      // therefore needs its historical catalog precondition represented here;
-      // this disposable-only fail-closed stub supplies the signature, not the
-      // posting implementation. The migration still runs unchanged and its
-      // immutability hash is still checked by migration_immutability.test.ts.
-      const hasLegacyTenArgPostingRevoke = name === '20261230115936_restrict_internal_inventory_posting_access.sql'
-        && source.includes('uuid, text, date, text, text, text, numeric, uuid, uuid, jsonb');
-      if (hasLegacyTenArgPostingRevoke) {
-        await client.query(`DO $r13$
-        BEGIN
-          IF to_regprocedure('public._ledgr_post_entry(uuid,text,date,text,text,text,numeric,uuid,uuid,jsonb)') IS NULL THEN
-            EXECUTE $ddl$
-              CREATE FUNCTION public._ledgr_post_entry(
-                uuid, text, date, text, text, text, numeric, uuid, uuid, jsonb
-              ) RETURNS uuid
-              LANGUAGE plpgsql
-              SECURITY INVOKER
-              SET search_path = pg_catalog
-              AS $body$
-              BEGIN
-                RAISE EXCEPTION 'R13 fixture-only legacy _ledgr_post_entry overload is not executable'
-                  USING ERRCODE = '0A000';
-              END;
-              $body$
-            $ddl$;
-          END IF;
-        END
-        $r13$;`);
-      }
-      const sql = source.replace(/create extension if not exists (pg_cron|pg_net)\s*;/gi, '-- R13 platform stub: extension installation excluded');
-      try { await client.query(sql); }
-      catch (e) { throw new Error(`Migration ${name} SQLSTATE ${e.code ?? 'unknown'} (payload suppressed)`); }
-      if (hasLegacyTenArgPostingRevoke) {
-        const { rows } = await client.query(`SELECT
-          has_function_privilege('authenticated',
-            'public._ledgr_post_entry(uuid,text,date,text,text,text,numeric,uuid,uuid,jsonb)', 'EXECUTE') AS authenticated_can_execute,
-          has_function_privilege('anon',
-            'public._ledgr_post_entry(uuid,text,date,text,text,text,numeric,uuid,uuid,jsonb)', 'EXECUTE') AS anon_can_execute`);
-        if (rows[0].authenticated_can_execute || rows[0].anon_can_execute) {
-          throw new Error('R13 immutable inventory migration did not revoke the legacy overload');
-        }
-      }
+      try { await replayMigration(client, name, sql); }
+      catch (e) { throw new Error(`Migration ${name} SQLSTATE ${e.code ?? 'unknown'} (payload suppressed): ${e.message}`); }
       migrations.push({ name, sha256: createHash('sha256').update(source).digest('hex'), platformSubstitution: sql !== source });
     }
     const asRole = async (role, uid, sql, values = [], commit = false) => {
