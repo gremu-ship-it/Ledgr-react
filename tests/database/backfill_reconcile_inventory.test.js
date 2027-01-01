@@ -33,6 +33,7 @@ import { createRequire } from 'node:module';
 // bodies. 20270207000001's post-check refuses to run without them, and several
 // of these historical suites carried a stub that did not match production.
 const { installAuthHelpers, grantAuthAccess, authHelperMismatches } = createRequire(import.meta.url)(process.env.LEDGR_PLATFORM_SHIM);
+const { replayMigration } = createRequire(import.meta.url)(process.env.LEDGR_MIGRATION_REPLAY_HOOK);
 
 const EP = EPkg.default ?? EPkg;
 const requireFromHere = createRequire(import.meta.url);
@@ -144,7 +145,7 @@ async function bootScenario({ name, port, dataDir }) {
   for (const f of BEFORE_TARGET) {
     const sql = f === BEFORE_TARGET[0] ? patchedBase : fs.readFileSync(path.join(MIG_DIR, f), 'utf8');
     try {
-      await c.query(sql);
+      await replayMigration(c, f, sql);
     } catch (err) {
       fail(`replay ${f}`, err.message.split('\n')[0]);
       await teardown(c, PG);
@@ -866,7 +867,8 @@ async function bootScenario({ name, port, dataDir }) {
 
   await check(`the ${AFTER_TARGET.length} migration(s) after it still replay`, async () => {
     for (const f of AFTER_TARGET) {
-      await s.c.query(fs.readFileSync(path.join(MIG_DIR, f), 'utf8'));
+      const source = fs.readFileSync(path.join(MIG_DIR, f), 'utf8');
+      await replayMigration(s.c, f, source);
     }
   });
 
