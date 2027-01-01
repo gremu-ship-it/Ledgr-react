@@ -484,7 +484,7 @@ test(branchMeta(
   for (const sql of [
     `insert into public.employee_contracts
        (business_id,employee_id,effective_from,pay_frequency,gross_salary,currency,contract_type)
-     values($1,$2,'2027-01-01','monthly',100000,'MWK','permanent')`,
+     values($1,$2,(current_date + 1),'monthly',100000,'MWK','permanent')`,
     `insert into public.employee_allowances
        (business_id,employee_id,name,amount,is_taxable,effective_from)
      values($1,$2,'B15 cross-branch',1000,true,current_date)`,
@@ -496,7 +496,7 @@ test(branchMeta(
   expect((await db!.asRole('authenticated', branchPayrollManagerId,
     `insert into public.employee_contracts
        (business_id,employee_id,effective_from,pay_frequency,gross_salary,currency,contract_type)
-     values($1,$2,'2027-01-01','monthly',100000,'MWK','permanent') returning id`,
+     values($1,$2,(current_date + 1),'monthly',100000,'MWK','permanent') returning id`,
     [A, scope!.empA])).rows).toHaveLength(1);
 
   // Hard delete stays owner/admin only: a payroll_manager's DELETE matches
