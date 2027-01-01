@@ -218,7 +218,11 @@ export class FinancialStatementRepository extends BaseRepository<'accounts'> {
     if (options.excludeReversalPairs) {
       query = query
         .neq('journal_entries.status', 'reversed')
-        .is('journal_entries.reversal_of', null);
+        .is('journal_entries.reversal_of', null)
+        // Year-end closing journals transfer the prior year's nominal
+        // balances into equity; they are not trading activity and must not
+        // erase December's revenue and expense from period P&L reports.
+        .neq('journal_entries.source_type', 'year_end_close');
     }
 
     if (options.asOfDate) {
