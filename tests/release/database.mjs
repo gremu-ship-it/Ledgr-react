@@ -79,9 +79,9 @@ export async function createDatabaseFixture({ beforeMigration } = {}) {
         liveShapeApplied = true;
         await productionShape.apply(client);
       }
-      try { await replayMigration(client, name, sql); }
+      try { await replayMigration(client, name, source); }
       catch (e) { throw new Error(`Migration ${name} SQLSTATE ${e.code ?? 'unknown'} (payload suppressed): ${e.message}`); }
-      migrations.push({ name, sha256: createHash('sha256').update(source).digest('hex'), platformSubstitution: sql !== source });
+      migrations.push({ name, sha256: createHash('sha256').update(source).digest('hex'), platformSubstitution: false });
     }
     const asRole = async (role, uid, sql, values = [], commit = false) => {
       if (!['anon', 'authenticated', 'service_role'].includes(role)) throw new Error('Invalid test role');
