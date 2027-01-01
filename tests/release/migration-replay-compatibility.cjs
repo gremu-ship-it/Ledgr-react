@@ -51,16 +51,19 @@ async function replayMigration(client, name, source, execute = (sql) => client.q
       }
     }
     return result;
+    if (createdTemporaryOverload) await client.query(DROP_SQL);
+    return result;
   } catch (error) {
     if (createdTemporaryOverload) {
-      try { await client.query(DROP_SQL); } catch { /* preserve the migration error */ }
+      // A failed migration may leave its explicit transaction aborted. Roll it
+      // back before removing the disposable compatibility function.
+      try { await client.query('ROLLBACK'); } catch { /* no open transaction */ }
+      try {
+        const present = await client.query('SELECT to_regprocedure($1) IS NOT NULL AS present', [SIGNATURE_LOOKUP]);
+        if (present.rows[0].present) await client.query(DROP_SQL);
+      } catch { /* preserve the migration error */ }
     }
     throw error;
-  } finally {
-    if (createdTemporaryOverload) {
-      const present = await client.query('SELECT to_regprocedure($1) IS NOT NULL AS present', [SIGNATURE_LOOKUP]);
-      if (present.rows[0].present) await client.query(DROP_SQL);
-    }
   }
 }
 
