@@ -22,7 +22,7 @@ async function replayMigration(client, name, source, execute = (sql) => client.q
   let needsTemporaryOverload = false;
 
   if (isTarget) {
-    const normalizedSource = source.replace(/\\s+/g, ' ');
+    const normalizedSource = source.replace(/\s+/g, ' ');
     const hasLegacyRevoke = normalizedSource.includes(
       `public._ledgr_post_entry( ${SIGNATURE_SQL} ) FROM PUBLIC, anon, authenticated`,
     );
